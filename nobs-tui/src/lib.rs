@@ -2501,11 +2501,13 @@ mod tests {
                 "tests::the_screen_holds_ctrl_c_and_ctrl_backslash_from_open_to_close_and_gives_them_back",
             );
         }
+        unsafe { libc::signal(libc::SIGQUIT, libc::SIG_IGN) };
         let before = handlers();
         let screen = Screen::open(Vec::new(), |_| Ok(())).unwrap();
         let open = handlers();
         drop(screen);
 
+        assert_eq!(before, [libc::SIG_DFL, libc::SIG_IGN]);
         assert_eq!(open, [nothing as *const () as libc::sighandler_t; 2]);
         assert_eq!(handlers(), before);
     }
