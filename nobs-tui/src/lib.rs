@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant, SystemTime};
+use std::{mem, ptr};
 
 use crossterm::event::{self, Event, KeyEvent};
 use crossterm::terminal::{
@@ -490,15 +491,51 @@ fn restore(out: &mut impl Write, raw: &mut impl FnMut(bool) -> io::Result<()>) {
     let _ = leave(out, raw);
 }
 
+struct Interrupts(Vec<(libc::c_int, libc::sigaction)>);
+
+extern "C" fn nothing(_: libc::c_int) {}
+
+impl Interrupts {
+    fn hold() -> io::Result<Interrupts> {
+        let mut action: libc::sigaction = unsafe { mem::zeroed() };
+        // A handler, not ignore: exec resets a handler, so a program nobs starts still ends at Ctrl-C and Ctrl-\.
+        action.sa_sigaction = nothing as *const () as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        let mut held = Interrupts(Vec::new());
+        for signal in [libc::SIGINT, libc::SIGQUIT] {
+            let mut previous: libc::sigaction = unsafe { mem::zeroed() };
+            if unsafe { libc::sigaction(signal, &action, &mut previous) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            held.0.push((signal, previous));
+        }
+        Ok(held)
+    }
+}
+
+impl Drop for Interrupts {
+    fn drop(&mut self) {
+        for (signal, previous) in &self.0 {
+            unsafe { libc::sigaction(*signal, previous, ptr::null_mut()) };
+        }
+    }
+}
+
 struct Screen<W: Write, R: FnMut(bool) -> io::Result<()>> {
     out: W,
     raw: R,
+    _interrupts: Interrupts,
 }
 
 impl<W: Write, R: FnMut(bool) -> io::Result<()>> Screen<W, R> {
     fn open(out: W, mut raw: R) -> Result<Screen<W, R>, String> {
+        let interrupts = Interrupts::hold().map_err(failed)?;
         raw(true).map_err(failed)?;
-        let mut screen = Screen { out, raw };
+        let mut screen = Screen {
+            out,
+            raw,
+            _interrupts: interrupts,
+        };
         execute!(screen.out, EnterAlternateScreen).map_err(failed)?;
         Ok(screen)
     }
@@ -718,6 +755,7 @@ mod tests {
         Screen {
             out: Vec::new(),
             raw: |_| Ok(()),
+            _interrupts: Interrupts(Vec::new()),
         }
     }
 
@@ -2457,6 +2495,24 @@ mod tests {
     }
 
     #[test]
+    fn the_screen_holds_ctrl_c_and_ctrl_backslash_from_open_to_close_and_gives_them_back() {
+        if !is_child() {
+            return passed_in_a_terminal(
+                "tests::the_screen_holds_ctrl_c_and_ctrl_backslash_from_open_to_close_and_gives_them_back",
+            );
+        }
+        unsafe { libc::signal(libc::SIGQUIT, libc::SIG_IGN) };
+        let before = handlers();
+        let screen = Screen::open(Vec::new(), |_| Ok(())).unwrap();
+        let open = handlers();
+        drop(screen);
+
+        assert_eq!(before, [libc::SIG_DFL, libc::SIG_IGN]);
+        assert_eq!(open, [nothing as *const () as libc::sighandler_t; 2]);
+        assert_eq!(handlers(), before);
+    }
+
+    #[test]
     fn a_sudo_refusal_steps_aside_once_and_the_answer_reaches_the_model_before_the_next_frame() {
         if !is_child() {
             return passed_in_a_terminal(
@@ -2474,6 +2530,7 @@ mod tests {
                 raw.push(on);
                 Ok(())
             },
+            _interrupts: Interrupts(Vec::new()),
         };
         let mut frames = Vec::new();
         let before = handlers();
@@ -2579,6 +2636,7 @@ mod tests {
                     Ok(())
                 }
             },
+            _interrupts: Interrupts(Vec::new()),
         };
 
         let result = turns(
