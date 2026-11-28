@@ -1,5 +1,4 @@
 use std::io::{self, Write};
-use std::{mem, ptr};
 
 use crossterm::execute;
 use crossterm::terminal::EnterAlternateScreen;
@@ -16,7 +15,6 @@ pub(crate) fn ask_aside<W: Write, R: FnMut(bool) -> io::Result<()>>(
     lines: &[String],
     asker: &dyn Asker,
 ) -> io::Result<io::Result<i32>> {
-    let interrupts = Interrupts::hold()?;
     leave(out, raw)?;
     for line in lines {
         writeln!(out, "{line}")?;
@@ -26,7 +24,6 @@ pub(crate) fn ask_aside<W: Write, R: FnMut(bool) -> io::Result<()>>(
     raw(true)?;
     discard_typed()?;
     execute!(out, EnterAlternateScreen)?;
-    drop(interrupts);
     Ok(asked)
 }
 
@@ -38,39 +35,10 @@ fn discard_typed() -> io::Result<()> {
     }
 }
 
-struct Interrupts(Vec<(libc::c_int, libc::sigaction)>);
-
-extern "C" fn nothing(_: libc::c_int) {}
-
-impl Interrupts {
-    fn hold() -> io::Result<Interrupts> {
-        let mut action: libc::sigaction = unsafe { mem::zeroed() };
-        // A handler, not ignore: exec resets a handler, so the asking child still ends at Ctrl-C and Ctrl-\.
-        action.sa_sigaction = nothing as *const () as libc::sighandler_t;
-        action.sa_flags = libc::SA_RESTART;
-        let mut held = Interrupts(Vec::new());
-        for signal in [libc::SIGINT, libc::SIGQUIT] {
-            let mut previous: libc::sigaction = unsafe { mem::zeroed() };
-            if unsafe { libc::sigaction(signal, &action, &mut previous) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            held.0.push((signal, previous));
-        }
-        Ok(held)
-    }
-}
-
-impl Drop for Interrupts {
-    fn drop(&mut self) {
-        for (signal, previous) in &self.0 {
-            unsafe { libc::sigaction(*signal, previous, ptr::null_mut()) };
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::ffi::OsString;
+    use std::mem;
     use std::path::Path;
     use std::sync::mpsc::{self, Receiver};
     use std::sync::Mutex;
@@ -272,6 +240,35 @@ pub(crate) mod tests {
         assert_eq!(code, 0, "{seen}");
         assert!(seen.contains("nobs-t-back asked=Ok(Err("), "{seen}");
         assert!(seen.contains("same=true raw=true keys=false"), "{seen}");
+    }
+
+    #[test]
+    fn an_interrupt_that_reaches_nobs_after_the_question_leaves_the_process_alive() {
+        if is_child() {
+            let mut screen = Screen::open(io::stdout(), raw_mode).unwrap();
+            let asked = screen.ask(
+                &[],
+                &Script {
+                    program: "/bin/sh",
+                    args: ["-c", "true"].map(OsString::from).to_vec(),
+                    aside: Mutex::new(None),
+                },
+            );
+            for signal in [libc::SIGINT, libc::SIGQUIT] {
+                unsafe { libc::raise(signal) };
+            }
+            drop(screen);
+            println!("nobs-t-alive asked={asked:?}");
+            return;
+        }
+
+        let (seen, code) = Child::start(
+            "aside::tests::an_interrupt_that_reaches_nobs_after_the_question_leaves_the_process_alive",
+        )
+        .end();
+
+        assert_eq!(code, 0, "{seen}");
+        assert!(seen.contains("nobs-t-alive asked=Ok(Ok(0))"), "{seen}");
     }
 
     #[test]
