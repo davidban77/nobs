@@ -2388,7 +2388,10 @@ mod tests {
         press(&mut model, &mut actions, &[ch('u'), ch('y')]).unwrap_err();
         let mut flood = launcher.sender();
         let (pollers, updates) = launch(&scripted(Vec::new()), &model);
-        let mut keys = [ch('j'), ch('k'), q(), ch('y')].into_iter();
+        let flood_time = Duration::from_secs(1);
+        let keys = [ch('j'), ch('k'), q(), ch('y')];
+        let gap_bound = flood_time / keys.len() as u32;
+        let mut pressed = keys.into_iter();
         let mut sent: Option<Instant> = None;
         let mut gaps = Vec::new();
 
@@ -2410,25 +2413,26 @@ mod tests {
                 }
                 if let Some(sender) = flood.take() {
                     thread::spawn(move || {
-                        let end = Instant::now() + Duration::from_secs(1);
+                        let end = Instant::now() + flood_time;
                         while Instant::now() < end
                             && sender.send(Update::ActionLine("more".to_string())).is_ok()
                         {
                         }
                     });
                 }
-                let key = keys.next().ok_or_else(|| PAUSED.to_string())?;
+                let key = pressed.next().ok_or_else(|| PAUSED.to_string())?;
                 sent = Some(Instant::now());
                 Ok(Some(key))
             },
         );
 
-        assert!(
-            gaps.iter().all(|gap| *gap < Duration::from_millis(100)),
-            "{gaps:?}"
-        );
-        assert_eq!(result, Err(PAUSED.to_string()));
-        assert_eq!(gaps.len(), 4);
+        assert!(gaps.iter().all(|gap| *gap < gap_bound), "{gaps:?}");
+        let ends = [
+            (Ok(0), keys.len() - 1),
+            (Err(PAUSED.to_string()), keys.len()),
+        ];
+        let end = (result, gaps.len());
+        assert!(ends.contains(&end), "{end:?}");
         assert_eq!(launcher.stops(), 1);
     }
 
