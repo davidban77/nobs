@@ -587,7 +587,9 @@ mod tests {
     use crate::shell::tests::{defined, every_service_up, finding, listing, SECRET, USER};
     use crate::shell::{Agreement, Login, RunState};
 
-    const CLOSED: (&str, &str) = ("SONDA_SERVER_URL", "http://127.0.0.1:1");
+    // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
+    const REFUSING: &str = "http://127.0.0.1:1";
+    const CLOSED: (&str, &str) = ("SONDA_SERVER_URL", REFUSING);
     const TWO: &str = "{\"Service\":\"grafana\",\"State\":\"running\"}\n{\"Service\":\"loki\",\"State\":\"exited\"}\n";
     const LOKI: &str = "{\"Service\":\"loki\",\"State\":\"running\"}\n";
     const DOCKER_DOWN: &str = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock";
@@ -3397,11 +3399,6 @@ mod tests {
         SERVICES.iter().map(|row| row.compose).collect()
     }
 
-    fn closed_url() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    }
-
     fn polled(
         begin: Start,
         runner: Arc<dyn Runner + Send + Sync>,
@@ -3547,15 +3544,14 @@ mod tests {
     fn a_set_address_without_a_compose_file_is_asked_and_a_refused_one_gives_no_answer_and_the_red_line(
     ) {
         let counter = Counter::start();
-        let closed = closed_url();
         let env = [
             ("PROMETHEUS_URL", counter.url.as_str()),
-            ("ALERTMANAGER_URL", closed.as_str()),
+            ("ALERTMANAGER_URL", REFUSING),
         ];
         let begin = Start {
             urls: Urls {
                 prometheus: counter.url.clone(),
-                alertmanager: closed.clone(),
+                alertmanager: REFUSING.to_string(),
                 set: vec![Service::Metrics, Service::Alerts],
                 ..Urls::defaults()
             },
@@ -3620,16 +3616,15 @@ mod tests {
             200,
             r#"[{"labels":{"alertname":"BgpSessionNotUp","device":"srl1"},"status":{"state":"active","silencedBy":[],"inhibitedBy":[]},"startsAt":"2026-11-09T13:40:00.000Z"}]"#,
         )]);
-        let closed = closed_url();
         let env = [
             ("ALERTMANAGER_URL", stub.url()),
-            ("PROMETHEUS_URL", closed.as_str()),
+            ("PROMETHEUS_URL", REFUSING),
         ];
         let begin = Start {
-            source: Some(Arc::new(Dialing(closed.clone()))),
+            source: Some(Arc::new(Dialing(REFUSING.to_string()))),
             urls: Urls {
                 alertmanager: stub.url().to_string(),
-                prometheus: closed.clone(),
+                prometheus: REFUSING.to_string(),
                 ..Urls::defaults()
             },
             ..start(vec![composed(&env)], false)
