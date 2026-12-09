@@ -2681,12 +2681,16 @@ mod tests {
         }
     }
 
+    const ASIDE: Duration = Duration::from_millis(3500);
+
     impl Asker for Waiting {
         fn ask(&self) -> io::Result<i32> {
-            let before = self.count();
-            thread::sleep(poll::PS_PERIOD + Duration::from_millis(500));
-            let after = self.count();
-            self.calls.lock().unwrap().extend([before, after]);
+            let opened = self.count();
+            thread::sleep(ASIDE / 4);
+            let settled = self.count();
+            thread::sleep(ASIDE - ASIDE / 4);
+            let closed = self.count();
+            self.calls.lock().unwrap().extend([opened, settled, closed]);
             Ok(1)
         }
     }
@@ -2719,10 +2723,21 @@ mod tests {
         );
         pollers.send(Command::Ask(Service::Sonda, true));
         let _ = services(&updates);
+        let first_of_each = |paths: &[&str]| {
+            let seen = waiting.sonda.requests();
+            paths
+                .iter()
+                .all(|path| seen.iter().any(|request| request.path == *path))
+        };
         let end = Instant::now() + Duration::from_secs(5);
-        while waiting.count().1 == 0 && Instant::now() < end {
+        while !first_of_each(&["/health", "/scenarios"]) && Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
         }
+        assert!(
+            first_of_each(&["/health", "/scenarios"]),
+            "{:?}",
+            waiting.sonda.requests()
+        );
 
         turns(
             &mut Console {
@@ -2742,15 +2757,15 @@ mod tests {
         let aside = waiting.calls.lock().unwrap().clone();
         let _ = services(&updates);
         let end = Instant::now() + Duration::from_secs(5);
-        while waiting.count().1 == aside[1].1 && Instant::now() < end {
+        while waiting.count().1 == aside[2].1 && Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
         }
 
-        assert!(aside[0].1 > 0, "{aside:?}");
-        assert_eq!(aside[0], aside[1]);
+        assert!(ASIDE - ASIDE / 4 > poll::PS_PERIOD.max(PERIOD));
+        assert_eq!(aside[1], aside[2], "{aside:?}");
         let again = waiting.count();
         assert!(
-            again.0 > aside[1].0 && again.1 > aside[1].1,
+            again.0 > aside[2].0 && again.1 > aside[2].1,
             "{again:?} {aside:?}"
         );
     }
