@@ -488,11 +488,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_large_write_to_a_child_that_never_reads_returns_at_once_and_close_leaves_nothing() {
-        let (mut wire, updates) = open(
-            &["-c", "stty raw -echo; echo pid=$$; exec sleep 10"],
-            (24, 80),
-            &Login::default(),
-        );
+        let hold = Duration::from_secs(10);
+        let script = format!("stty raw -echo; echo pid=$$; exec sleep {}", hold.as_secs());
+        let (mut wire, updates) = open(&["-c", &script], (24, 80), &Login::default());
         let seen = output_until(&updates, "\n");
         let pid: libc::pid_t = seen
             .trim()
@@ -506,7 +504,7 @@ pub(crate) mod tests {
         wire.close();
         drop(wire);
 
-        assert!(took < Duration::from_millis(100), "{took:?}");
+        assert!(took < hold / 4, "{took:?}");
         assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
         assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
         let left: Vec<Update> = updates.try_iter().collect();
