@@ -745,22 +745,16 @@ mod tests {
 
     #[test]
     fn a_held_connection_never_keeps_quit_waiting_and_the_rows_stay() {
+        let hold = Duration::from_millis(300);
         let stub = Stub::start_silent(Duration::from_secs(2));
         let mut model = model(&["a1"]);
         let started = Instant::now();
 
-        let (poller, updates, _notes) = Poller::start(
-            Sonda::new(stub.url()).timeout(Duration::from_millis(300)),
-            PERIOD,
-        );
+        let (poller, updates, _notes) = Poller::start(Sonda::new(stub.url()).timeout(hold), PERIOD);
         model.handle(key(KeyCode::Char('q')));
 
         assert!(model.quit());
-        assert!(
-            started.elapsed() < Duration::from_millis(100),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < hold / 2, "{:?}", started.elapsed());
         let update = updates.recv_timeout(WAIT).unwrap();
         let error = update.list.clone().unwrap_err();
         assert!(

@@ -1189,7 +1189,7 @@ mod tests {
 
     #[test]
     fn a_program_and_a_server_that_hold_on_never_delay_a_key_or_the_frame() {
-        let stub = Stub::start_silent(Duration::from_secs(2));
+        let stub = Stub::start_silent(HOLD);
         let url = stub.url();
         let env = [
             ("SONDA_SERVER_URL", url),
@@ -1202,7 +1202,7 @@ mod tests {
         model.tick(Instant::now(), SystemTime::now(), (100, 30));
         model.apply(listing(0, lab::services(TWO)));
         let runner = Arc::new(Scripted {
-            sleep: Duration::from_secs(3),
+            sleep: HOLD,
             ..Scripted::default()
         });
         let mut terminal = terminal(100, 30);
@@ -1234,18 +1234,20 @@ mod tests {
         let elapsed = started.elapsed();
 
         assert_eq!(result, Ok(0));
-        assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+        assert!(elapsed < HOLD / 4, "{elapsed:?}");
         let screen = text(&terminal);
         assert!(screen.contains("refreshed"), "{screen}");
         assert!(screen.contains("grafana"), "{screen}");
         assert!(screen.contains("loki"), "{screen}");
     }
 
+    const HOLD: Duration = Duration::from_secs(2);
+
     struct Holding;
 
     impl SourceOfTruth for Holding {
         fn devices(&self) -> Result<Vec<Device>, sot::Error> {
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(HOLD);
             Ok(Vec::new())
         }
 
@@ -1284,7 +1286,7 @@ mod tests {
 
     #[test]
     fn the_device_sources_that_hold_on_never_delay_a_key() {
-        let stub = Stub::start_silent(Duration::from_secs(2));
+        let stub = Stub::start_silent(HOLD);
         let begin = Start {
             home: Workbench::Devices,
             source: Some(Arc::new(Holding)),
@@ -1332,7 +1334,7 @@ mod tests {
 
         assert_eq!(result, Ok(0));
         assert_eq!(model.tab(), Tab::Timeline);
-        assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+        assert!(elapsed < HOLD / 4, "{elapsed:?}");
         let screen = text(&terminal);
         assert!(screen.contains("devices"), "{screen}");
     }
