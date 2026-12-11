@@ -2,6 +2,10 @@ name: pipeline
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -17,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: ${{ fromJSON(format('["ubuntu-24.04"{0}]', inputs.macos && ',"macos-15"' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,16 +46,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-          - platform: linux-x86_64
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-          - platform: linux-aarch64
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
+        include: >-
+          ${{ fromJSON(format('[
+            {{"platform": "linux-x86_64", "runner": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl"}},
+            {{"platform": "linux-aarch64", "runner": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-musl"}}{0}
+          ]', inputs.macos && ',{"platform": "macos-arm64", "runner": "macos-15", "target": "aarch64-apple-darwin"}' || '')) }}
     env:
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
@@ -114,12 +113,17 @@ jobs:
           path: dist
           merge-multiple: true
       - name: one file in each archive, one sum for each archive
+        env:
+          MACOS: ${{ inputs.macos }}
         run: |
+          platforms="linux-x86_64 linux-aarch64"
+          if [ "$MACOS" = true ]; then platforms="$platforms macos-arm64"; fi
+          count=$(echo "$platforms" | wc -w)
           version=$(sh .github/scripts/version.sh)
           cd dist
           sha256sum nobs-v*.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          for platform in macos-arm64 linux-x86_64 linux-aarch64; do
+          for platform in $platforms; do
             archive="nobs-v$version-$platform.tar.gz"
             list=$(tar -tzf "$archive")
             echo "$archive holds: $list"
@@ -138,8 +142,8 @@ jobs:
               exit 1
             fi
           done
-          if [ "$(wc -l < SHA256SUMS)" -ne 3 ]; then
-            echo "SHA256SUMS must have one line for each of the 3 archives" >&2
+          if [ "$(wc -l < SHA256SUMS)" -ne "$count" ]; then
+            echo "SHA256SUMS must have one line for each of the $count archives" >&2
             exit 1
           fi
           sha256sum -c SHA256SUMS

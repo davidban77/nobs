@@ -12,3 +12,5 @@ permissions:
 jobs:
   pipeline:
     uses: ./.github/workflows/pipeline.yml
+    with:
+      macos: ${{ github.event_name != 'pull_request' }}
