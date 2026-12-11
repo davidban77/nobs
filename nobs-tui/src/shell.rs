@@ -1,8 +1,10 @@
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::vec::Drain;
@@ -439,6 +441,7 @@ struct RunView {
     overflow: usize,
     drawn: bool,
     cut: Vec<String>,
+    rows: RefCell<Option<(usize, Rc<[ratatui::text::Line<'static>]>)>>,
 }
 
 impl Default for RunView {
@@ -449,6 +452,7 @@ impl Default for RunView {
             overflow: 0,
             drawn: false,
             cut: Vec::new(),
+            rows: RefCell::default(),
         }
     }
 }
@@ -1499,7 +1503,8 @@ impl Model {
         };
         if let Some(run) = self.run.as_mut() {
             run.state = RunState::NotRun;
-            run.lines = vec![line];
+            run.lines.clear();
+            push_line(run, &mut self.run_view, line);
             run.ended = Some(self.now);
         }
         Vec::new()
@@ -2296,6 +2301,19 @@ impl Model {
 
     pub(crate) fn run_overflow(&self) -> usize {
         self.run_view.overflow
+    }
+
+    pub(crate) fn run_rows(
+        &self,
+        width: usize,
+        wrap: impl FnOnce(&Run, usize) -> Vec<ratatui::text::Line<'static>>,
+    ) -> Option<Rc<[ratatui::text::Line<'static>]>> {
+        let run = self.run.as_ref()?;
+        let mut rows = self.run_view.rows.borrow_mut();
+        if rows.as_ref().is_none_or(|(at, _)| *at != width) {
+            *rows = Some((width, wrap(run, width).into()));
+        }
+        rows.as_ref().map(|(_, rows)| Rc::clone(rows))
     }
 
     pub(crate) fn set_run_view(&mut self, measure: Option<RunMeasure>) {
@@ -4205,6 +4223,7 @@ fn keep_last(lines: &mut Vec<String>) -> Drain<'_, String> {
 
 fn push_line(run: &mut Run, view: &mut RunView, line: String) {
     run.lines.push(line);
+    view.rows.take();
     let left = keep_last(&mut run.lines);
     if !view.following {
         view.cut.extend(left);

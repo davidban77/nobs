@@ -22,8 +22,8 @@ use nobs_tui::actions::{Action, Ask, Row, ACTIONS};
 use nobs_tui::book::NodeRow;
 use nobs_tui::shell::{stacks, Health, Reach};
 use nobs_tui::{
-    data, draw, handle, measure, settle, view, Command, End, Focus, Shell, SondaTarget, Stack,
-    StackKind, Start, Update, Workbench,
+    data, draw, handle, measure, view, Command, End, Focus, Shell, SondaTarget, Stack, StackKind,
+    Start, Update, Workbench,
 };
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -678,7 +678,7 @@ fn answered(mut model: Shell, count: usize) -> Shell {
 
 fn settled(model: &mut Shell, width: u16, height: u16) {
     model.tick(model.now(), clock(), (width, height));
-    settle(model, Rect::new(0, 0, width, height));
+    measure(model, Rect::new(0, 0, width, height));
 }
 
 fn focused(mut model: Shell, width: u16, height: u16) -> Shell {

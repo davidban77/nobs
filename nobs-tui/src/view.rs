@@ -23,10 +23,6 @@ pub enum Part {
     Details,
 }
 
-pub fn draw(frame: &mut Frame, model: &Model, now: Instant) {
-    draw_in(frame, frame.area(), model, now, Some(Part::Scenarios));
-}
-
 pub fn draw_in(frame: &mut Frame, area: Rect, model: &Model, now: Instant, focus: Option<Part>) {
     let details_focused = focus == Some(Part::Details);
     let [top, left, right, bottom] = panes(area);
@@ -303,7 +299,9 @@ mod tests {
 
     fn screen(model: &Model, now: Instant, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw(frame, model, now)).unwrap();
+        terminal
+            .draw(|frame| draw_in(frame, frame.area(), model, now, Some(Part::Scenarios)))
+            .unwrap();
         let buffer = terminal.backend().buffer();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
