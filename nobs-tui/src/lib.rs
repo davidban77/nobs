@@ -1677,7 +1677,9 @@ mod tests {
         let sonda = Stack {
             name: "sonda only".to_string(),
             kind: StackKind::Sonda,
-            env: vec![("SONDA_SERVER_URL".to_string(), stub.url().to_string())],
+            env: [("SONDA_SERVER_URL".to_string(), stub.url().to_string())]
+                .into_iter()
+                .collect(),
             ..stack(&[])
         };
         let mut model = Model::new(start(vec![stack(&[CLOSED]), sonda], true));

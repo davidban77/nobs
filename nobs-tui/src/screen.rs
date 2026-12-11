@@ -4776,10 +4776,12 @@ mod tests {
         let dir = fixture("book-lab");
         let located = locate(&dir, Some(&dir)).unwrap();
         let mut first = stacks(Some(&located), Vec::new()).unwrap().remove(0);
-        first.env.push((
-            "SONDA_SERVER_URL".to_string(),
-            "http://localhost:8085".to_string(),
-        ));
+        first.env = (first.env.clone().into_iter())
+            .chain([(
+                "SONDA_SERVER_URL".to_string(),
+                "http://localhost:8085".to_string(),
+            )])
+            .collect();
         let chapters = (1..=12)
             .map(|index| Stack {
                 name: format!("ch{index}"),

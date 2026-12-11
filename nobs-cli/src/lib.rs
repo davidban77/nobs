@@ -5682,13 +5682,8 @@ fn screen_start_with(
             let lab_env = stacks
                 .iter()
                 .find(|stack| stack.path == located.dir)
-                .map_or(&[][..], |stack| stack.env.as_slice());
-            let lab_file = |name: &str| {
-                lab_env
-                    .iter()
-                    .find(|(key, _)| key == name)
-                    .map(|(_, value)| value.clone())
-            };
+                .map(|stack| &stack.env);
+            let lab_file = |name: &str| lab_env.and_then(|env| env.get(name)).map(str::to_string);
             let lookup = |name: &str| given(process(name)).or_else(|| given(lab_file(name)));
             let urls = Urls::from_lookup(&[process, &lab_file]);
             let ((source, source_error), source_service): (

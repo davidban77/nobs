@@ -140,10 +140,12 @@ fn sonda_only() -> Stack {
         compose: path.clone(),
         path,
         project: None,
-        env: vec![(
+        env: [(
             "SONDA_SERVER_URL".to_string(),
             "http://localhost:8080".to_string(),
-        )],
+        )]
+        .into_iter()
+        .collect(),
         shows_sonda: true,
     }
 }
@@ -2101,7 +2103,7 @@ fn topology_bench() -> Shell {
         compose: dir.join("docker-compose.yml"),
         path: dir.clone(),
         project: None,
-        env: Vec::new(),
+        env: Default::default(),
         shows_sonda: false,
     };
     let lab = Located {

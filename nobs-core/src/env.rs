@@ -1,4 +1,5 @@
 use std::env;
+use std::fmt;
 use std::fs;
 use std::path::Path;
 
@@ -20,7 +21,43 @@ pub fn load_env(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn read_env(dir: &Path) -> Result<Vec<(String, String)>, String> {
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct EnvPairs(Vec<(String, String)>);
+
+impl EnvPairs {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(seen, _)| seen == key)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+impl fmt::Debug for EnvPairs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("EnvPairs")?;
+        f.debug_list()
+            .entries(self.0.iter().map(|(key, _)| key))
+            .finish()
+    }
+}
+
+impl FromIterator<(String, String)> for EnvPairs {
+    fn from_iter<I: IntoIterator<Item = (String, String)>>(pairs: I) -> Self {
+        Self(pairs.into_iter().collect())
+    }
+}
+
+impl IntoIterator for EnvPairs {
+    type Item = (String, String);
+    type IntoIter = std::vec::IntoIter<(String, String)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+pub fn read_env(dir: &Path) -> Result<EnvPairs, String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     for name in [".env", ".setup.env"] {
         let earlier: Vec<Service> = pairs
@@ -47,7 +84,7 @@ pub fn read_env(dir: &Path) -> Result<Vec<(String, String)>, String> {
             }
         }
     }
-    Ok(pairs)
+    Ok(EnvPairs(pairs))
 }
 
 fn parse_line(line: &str) -> Option<(&str, &str)> {
@@ -97,18 +134,15 @@ mod tests {
         let pair = |key: &str, value: &str| (key.to_string(), value.to_string());
         assert_eq!(
             pairs,
-            Ok(vec![pair("A", "1"), pair("B", "2"), pair("C", "3")])
+            Ok([pair("A", "1"), pair("B", "2"), pair("C", "3")]
+                .into_iter()
+                .collect())
         );
     }
 
     fn metrics_from(dir: &std::path::Path) -> String {
         let pairs = read_env(dir).unwrap();
-        let file = |name: &str| {
-            pairs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.clone())
-        };
+        let file = |name: &str| pairs.get(name).map(str::to_string);
         status::address(Service::Metrics, &[], &[&file])
     }
 
@@ -132,11 +166,13 @@ mod tests {
         let pair = |key: &str, value: &str| (key.to_string(), value.to_string());
         assert_eq!(
             pairs,
-            Ok(vec![
+            Ok([
                 pair("METRICS_URL", "http://127.0.0.1:19001"),
                 pair("LOKI_URL", "http://127.0.0.1:19003"),
                 pair("A", "1"),
-            ])
+            ]
+            .into_iter()
+            .collect())
         );
     }
 

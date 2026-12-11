@@ -82,7 +82,7 @@ pub fn shell(home: Workbench) -> Shell {
             compose: path.join("docker-compose.yml"),
             path,
             project: None,
-            env: Vec::new(),
+            env: Default::default(),
             shows_sonda: false,
         }],
         sonda: SondaTarget {

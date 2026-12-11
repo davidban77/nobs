@@ -13,7 +13,7 @@ use nobs_core::check;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
 use nobs_core::device::{self, Password, Syntax};
-use nobs_core::env::read_env;
+use nobs_core::env::{read_env, EnvPairs};
 use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
@@ -234,7 +234,7 @@ pub struct Stack {
     pub path: PathBuf,
     pub compose: PathBuf,
     pub project: Option<String>,
-    pub env: Vec<(String, String)>,
+    pub env: EnvPairs,
     pub shows_sonda: bool,
 }
 
@@ -3216,7 +3216,7 @@ impl Model {
                 Step::User { .. } => device::USER,
                 Step::Password { .. } => device::PASSWORD,
             };
-            let Some(value) = device::credential(name, Some(text), &[]) else {
+            let Some(value) = device::credential(name, Some(text), &EnvPairs::default()) else {
                 return Vec::new();
             };
             if name == device::USER {
@@ -4138,11 +4138,8 @@ pub fn kind_text(kind: StackKind) -> &'static str {
     }
 }
 
-pub(crate) fn env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    env.iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.as_str())
-        .filter(|value| !value.trim().is_empty())
+pub(crate) fn env_value<'a>(env: &'a EnvPairs, name: &str) -> Option<&'a str> {
+    env.get(name).filter(|value| !value.trim().is_empty())
 }
 
 fn sonda_address<'a>(flag: Option<&'a str>, stack: Option<&'a Stack>) -> Option<&'a str> {
@@ -4664,7 +4661,9 @@ pub(crate) mod tests {
     #[test]
     fn the_chooser_sonda_row_is_a_stack_of_the_list_and_opens_the_sonda_tab() {
         let sonda = Stack {
-            env: vec![("SONDA_SERVER_URL".to_string(), "http://s:9".to_string())],
+            env: [("SONDA_SERVER_URL".to_string(), "http://s:9".to_string())]
+                .into_iter()
+                .collect(),
             ..sonda_stack()
         };
         let mut model = Model::new(start(vec![stack("a", &[]), sonda]));
@@ -5552,7 +5551,7 @@ pub(crate) mod tests {
 
         let workshops = vec![("w".to_string(), "W".to_string(), bad.0.clone())];
         let stacks = stacks(None, workshops).unwrap();
-        assert_eq!(stacks[0].env, []);
+        assert_eq!(stacks[0].env, EnvPairs::default());
 
         let error = sonda_only(&bad.0).unwrap_err();
         assert!(error.ends_with("line 1: empty key"), "{error}");
@@ -5588,6 +5587,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_debug_line_of_the_env_pairs_or_a_stack_shows_the_key_and_hides_the_value() {
+        let folder = Scratch::new("debug-env", "NOBS_T_KEY=nobs-t-not-a-secret\n");
+        let stack = sonda_only(&folder.0).unwrap();
+        let begin = start(vec![stack.clone()]);
+        for printed in [
+            format!("{:?}", stack.env),
+            format!("{stack:?}"),
+            format!("{begin:?}"),
+        ] {
+            assert!(printed.contains("NOBS_T_KEY"), "{printed}");
+            assert!(!printed.contains("nobs-t-not-a-secret"), "{printed}");
+        }
+    }
+
+    #[test]
     fn the_sonda_only_stack_reads_the_env_of_its_folder() {
         let folder = Scratch::new("sonda-env", "SONDA_SERVER_URL=http://s:9\n");
 
@@ -5601,6 +5615,8 @@ pub(crate) mod tests {
         assert_eq!(
             stack.env,
             [("SONDA_SERVER_URL".to_string(), "http://s:9".to_string())]
+                .into_iter()
+                .collect()
         );
     }
 
