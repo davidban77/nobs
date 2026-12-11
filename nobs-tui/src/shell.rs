@@ -12451,7 +12451,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn drawn(model: &Model) -> Option<(u64, String, &'static [&'static str])> {
+    fn drawn(model: &Model) -> Option<(u64, String, &'static [terminal::Hint])> {
         model
             .drawn_session()
             .map(|session| (session.id, session.state.word(), session.state.keys()))
@@ -12469,7 +12469,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_refresh_that_moves_the_rows_keeps_typing_and_the_picture_on_the_typed_session() {
-        let typing: &[&str] = &["Ctrl-] leave (session stays open)"];
+        let typing: &[terminal::Hint] =
+            &[(terminal::When::Always, "Ctrl-] leave (session stays open)")];
         let mut model = with_devices(&[SRL2, SRL1]);
         opened_id(&ch(&mut model, 't')).unwrap();
         leave(&mut model);
