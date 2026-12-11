@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::time::{Instant, UNIX_EPOCH};
 
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -260,7 +261,7 @@ fn regions(model: &Model, area: Rect) -> (Vec<String>, [Rect; 6]) {
         0
     } else if model.run_pane() {
         let width = usize::from(middle.width.saturating_sub(2));
-        let grown = model.focus() == Focus::Run;
+        let grown = (model.focus() == Focus::Run).then(|| run_all_rows(model, width).len());
         let pane = pane_height(model.run(), width, middle.height, least, grown);
         if pane < PANE_LEAST {
             run_line
@@ -278,7 +279,13 @@ fn regions(model: &Model, area: Rect) -> (Vec<String>, [Rect; 6]) {
     )
 }
 
-fn pane_height(run: Option<&Run>, width: usize, middle: u16, least: u16, grown: bool) -> u16 {
+fn pane_height(
+    run: Option<&Run>,
+    width: usize,
+    middle: u16,
+    least: u16,
+    grown: Option<usize>,
+) -> u16 {
     let rows = |count: usize| u16::try_from(count + 2).unwrap_or(u16::MAX);
     let command = run.map_or(0, |run| command_rows(run, width).len());
     let last = run
@@ -291,11 +298,10 @@ fn pane_height(run: Option<&Run>, width: usize, middle: u16, least: u16, grown: 
         .max(needed.min(middle / 2))
         .max(essential)
         .min(middle.saturating_sub(least));
-    if !grown {
+    let Some(all) = grown else {
         return ungrown;
-    }
-    let want = rows(run.map_or(0, |run| run_all_rows(run, width).len()));
-    let height = ungrown.max(want.min(middle));
+    };
+    let height = ungrown.max(rows(all).min(middle));
     if middle - height < least {
         middle
     } else {
@@ -313,7 +319,7 @@ pub(crate) fn run_view(model: &Model, area: Rect) -> Option<RunMeasure> {
     }
     let inner = Block::bordered().inner(bottom);
     let width = usize::from(inner.width);
-    let total = model.run().map_or(0, |run| run_all_rows(run, width).len());
+    let total = run_all_rows(model, width).len();
     Some(RunMeasure {
         overflow: total.saturating_sub(usize::from(inner.height)),
         cut_rows: model
@@ -2239,21 +2245,30 @@ fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
         return;
     };
     if model.focus() == Focus::Run {
-        let rows = run_all_rows(run, usize::from(inner.width));
-        let total = rows.len();
-        pane_rows(frame, inner, rows.into_iter(), model.run_scroll(), total);
+        let rows = run_all_rows(model, usize::from(inner.width));
+        pane_rows(
+            frame,
+            inner,
+            rows.iter().cloned(),
+            model.run_scroll(),
+            rows.len(),
+        );
         return;
     }
     let lines = run_rows(run, usize::from(inner.width), usize::from(inner.height));
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-fn run_all_rows(run: &Run, width: usize) -> Vec<Line<'static>> {
-    let output = run.lines.iter().flat_map(|line| line_rows(line, width));
-    command_lines(run, width)
-        .into_iter()
-        .chain(output)
-        .collect()
+fn run_all_rows(model: &Model, width: usize) -> Rc<[Line<'static>]> {
+    model
+        .run_rows(width, |run, width| {
+            let output = run.lines.iter().flat_map(|line| line_rows(line, width));
+            command_lines(run, width)
+                .into_iter()
+                .chain(output)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn command_lines(run: &Run, width: usize) -> Vec<Line<'static>> {
@@ -2264,18 +2279,14 @@ fn command_lines(run: &Run, width: usize) -> Vec<Line<'static>> {
 }
 
 fn line_rows(line: &str, width: usize) -> impl DoubleEndedIterator<Item = Line<'static>> {
-    let style = line_style(line);
-    wrapped(line, width)
-        .into_iter()
-        .map(move |row| Line::styled(row, style))
-}
-
-fn line_style(line: &str) -> Style {
-    if line.starts_with("nobs:") {
+    let style = if line.starts_with("nobs:") {
         Style::new().fg(Color::Red)
     } else {
         Style::new()
-    }
+    };
+    wrapped(line, width)
+        .into_iter()
+        .map(move |row| Line::styled(row, style))
 }
 
 fn run_rows(run: &Run, width: usize, height: usize) -> Vec<Line<'static>> {
@@ -4377,19 +4388,19 @@ mod tests {
         };
 
         assert_eq!(command_rows(&refused, 58).len(), 2);
-        assert_eq!(pane_height(Some(&refused), 58, 11, 3, false), 5);
-        assert_eq!(pane_height(Some(&refused), 58, 12, 3, false), 6);
-        assert_eq!(pane_height(Some(&running), 58, 11, 3, false), 5);
-        assert_eq!(pane_height(Some(&refused), 98, 26, 3, false), 9);
-        assert_eq!(pane_height(Some(&refused), 98, 27, 3, false), 9);
-        assert_eq!(pane_height(Some(&last_line(5)), 58, 11, 3, false), 7);
-        assert_eq!(pane_height(Some(&last_line(6)), 58, 11, 3, false), 8);
-        assert_eq!(pane_height(Some(&last_line(6)), 58, 12, 3, false), 8);
-        assert_eq!(pane_height(Some(&last_line(7)), 58, 12, 3, false), 9);
-        assert_eq!(pane_height(Some(&refused), 58, 11, 7, false), 4);
-        assert_eq!(pane_height(Some(&running), 98, 26, 7, false), 9);
-        assert_eq!(pane_height(Some(&last_line(7)), 58, 12, 7, false), 5);
-        assert_eq!(pane_height(None, 58, 11, 9, false), 2);
+        assert_eq!(pane_height(Some(&refused), 58, 11, 3, None), 5);
+        assert_eq!(pane_height(Some(&refused), 58, 12, 3, None), 6);
+        assert_eq!(pane_height(Some(&running), 58, 11, 3, None), 5);
+        assert_eq!(pane_height(Some(&refused), 98, 26, 3, None), 9);
+        assert_eq!(pane_height(Some(&refused), 98, 27, 3, None), 9);
+        assert_eq!(pane_height(Some(&last_line(5)), 58, 11, 3, None), 7);
+        assert_eq!(pane_height(Some(&last_line(6)), 58, 11, 3, None), 8);
+        assert_eq!(pane_height(Some(&last_line(6)), 58, 12, 3, None), 8);
+        assert_eq!(pane_height(Some(&last_line(7)), 58, 12, 3, None), 9);
+        assert_eq!(pane_height(Some(&refused), 58, 11, 7, None), 4);
+        assert_eq!(pane_height(Some(&running), 98, 26, 7, None), 9);
+        assert_eq!(pane_height(Some(&last_line(7)), 58, 12, 7, None), 5);
+        assert_eq!(pane_height(None, 58, 11, 9, None), 2);
         let newest: Vec<String> = run_rows(&last_line(7), 58, 7)
             .iter()
             .map(ToString::to_string)
@@ -4873,8 +4884,6 @@ mod tests {
     }
 
     fn looped(model: &mut Model, area: Rect) {
-        crate::settle(model, area);
-        model.set_terminal_size(terminal_size(model, area));
         crate::measure(model, area);
     }
 
@@ -5899,7 +5908,7 @@ mod tests {
 
     fn settled(model: &mut Model, width: u16, height: u16) -> Vec<String> {
         model.tick(model.now(), UNIX_EPOCH, (width, height));
-        crate::settle(model, Rect::new(0, 0, width, height));
+        crate::measure(model, Rect::new(0, 0, width, height));
         painted(width, height, |frame| draw(frame, model))
     }
 
@@ -5973,6 +5982,32 @@ mod tests {
                 assert!(one_double(&rows, "run"), "{}", rows.join("\n"));
             }
         }
+    }
+
+    #[test]
+    fn a_turn_measures_and_draws_the_run_rows_wrapped_once_for_its_width() {
+        let bench = &benches()[0];
+        let mut model = staged(bench, bench.tabs[0].0, false, Keys::Hints, true);
+        for line in numbered(60) {
+            model.apply(Update::ActionLine(line));
+        }
+        tab_to_run(&mut model, 100, 30);
+        model.apply(Update::ActionLine("nobs-t-x newest".to_string()));
+        model.run_rows(98, |_, _| vec![Line::raw("nobs-t-x wrapped once")]);
+        let rows = settled(&mut model, 100, 30);
+
+        assert_ne!(heights(&model, 100, 30).1, 0, "{}", rows.join("\n"));
+        assert_eq!(model.run_overflow(), 0, "{}", rows.join("\n"));
+        assert!(
+            rows.iter().any(|row| row.contains("nobs-t-x wrapped once")),
+            "{}",
+            rows.join("\n")
+        );
+        assert!(
+            !rows.iter().any(|row| row.contains("nobs-t-x newest")),
+            "{}",
+            rows.join("\n")
+        );
     }
 
     #[test]
@@ -6140,7 +6175,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_pane_that_is_not_drawn_gives_the_focus_to_the_list_through_settle() {
+    fn a_run_pane_that_is_not_drawn_gives_the_focus_to_the_list_through_measure() {
         let mut model = answered(&numbered(2));
         tab_to_run(&mut model, 100, 30);
         settled(&mut model, 59, 15);
@@ -8454,7 +8489,7 @@ mod tests {
     fn painted_buffer(model: &mut Model, (width, height): (u16, u16)) -> Buffer {
         looped(model, Rect::new(0, 0, width, height));
         model.tick(model.now(), UNIX_EPOCH, (width, height));
-        crate::settle(model, Rect::new(0, 0, width, height));
+        crate::measure(model, Rect::new(0, 0, width, height));
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw(frame, model)).unwrap();
         terminal.backend().buffer().clone()

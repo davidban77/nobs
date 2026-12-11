@@ -348,10 +348,7 @@ fn loop_turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
         let size = terminal.size().map_err(failed)?;
         model.tick(Instant::now(), SystemTime::now(), (size.width, size.height));
         let area = Rect::new(0, 0, size.width, size.height);
-        settle(model, area);
-        let inside = screen::terminal_size(model, area);
-        send(model.set_terminal_size(inside), actions, wires, pollers);
-        measure(model, area);
+        send(measure(model, area), actions, wires, pollers);
         terminal.draw(|frame| draw(frame, model)).map_err(failed)?;
         if let Some(key) = next_key(pace(model).1)? {
             send(handle(model, key), actions, wires, pollers);
@@ -363,18 +360,16 @@ fn loop_turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
     }
 }
 
-pub fn settle(model: &mut Model, area: Rect) {
-    let measure = screen::run_view(model, area);
-    model.set_run_view(measure);
-}
-
-pub fn measure(model: &mut Model, area: Rect) {
+pub fn measure(model: &mut Model, area: Rect) -> Vec<Command> {
+    model.set_run_view(screen::run_view(model, area));
+    let resized = model.set_terminal_size(screen::terminal_size(model, area));
     model.set_help_overflow(screen::help_overflow(model, area));
     model.set_overview_overflow(screen::overview_overflow(model, area));
     model.set_popup_overflow(screen::popup_overflow(model, area));
     model.set_lab_overflow(screen::lab_overflow(model, area));
     model.set_details_overflow(screen::sonda_overflow(model, area));
     model.set_shown(screen::shown_rows(model, area));
+    resized
 }
 
 fn send(commands: Vec<Command>, actions: &mut Actions, wires: &mut Wires, pollers: &Pollers) {

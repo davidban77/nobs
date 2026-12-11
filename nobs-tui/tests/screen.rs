@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use nobs_core::sonda::Sonda;
 use nobs_tui::data::{Model, Poller};
-use nobs_tui::view::draw;
+use nobs_tui::view::{draw_in, Part};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
@@ -41,7 +41,9 @@ fn the_first_update_of_the_poller_draws_the_fixture_scenario_and_its_stats() {
 
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     let now = Instant::now();
-    terminal.draw(|frame| draw(frame, &model, now)).unwrap();
+    terminal
+        .draw(|frame| draw_in(frame, frame.area(), &model, now, Some(Part::Scenarios)))
+        .unwrap();
 
     let buffer = terminal.backend().buffer();
     let lines: Vec<String> = (0..30)
