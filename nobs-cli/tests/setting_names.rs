@@ -1,10 +1,12 @@
 use std::fs;
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 #[path = "../../tests/support/stub.rs"]
 mod stub;
+
+#[path = "support/common.rs"]
+mod common;
 
 #[path = "support/product_code.rs"]
 mod product_code;
@@ -13,6 +15,7 @@ mod product_code;
 mod tree;
 
 use clap::CommandFactory;
+use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use nobs_cli::{Cli, WorkshopCli};
 use product_code::product_code;
 use stub::Stub;
@@ -78,31 +81,6 @@ impl Drop for Copy {
     }
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
-}
-
 fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command.arg("nobs-t-one").args(args).current_dir(copy.dir());
@@ -123,14 +101,6 @@ fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn healthy_stub() -> Stub {

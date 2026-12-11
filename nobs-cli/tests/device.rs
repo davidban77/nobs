@@ -1,3 +1,5 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/device_lab.rs"]
 mod device_lab;
 
@@ -5,7 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use device_lab::{assert_fails_with, stderr, Lab, TEST_PASSWORD};
+use common::stderr;
+use device_lab::{assert_fails_with, Lab, TEST_PASSWORD};
 use nobs_core::device::{self, Error};
 
 fn fixture(relative: &str) -> PathBuf {

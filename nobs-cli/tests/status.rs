@@ -1,11 +1,14 @@
 use std::fs;
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use stub::Stub;
 
 const SERVICES: [(&str, &str); 7] = [
@@ -46,22 +49,6 @@ impl Drop for Copy {
     }
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 fn healthy_stub() -> Stub {
     Stub::start(&[
         ("GET", "/api/health", 200, ""),
@@ -77,15 +64,6 @@ fn flags_at(url: &str, except: &[&str]) -> Vec<String> {
         .filter(|(service, _)| !except.contains(service))
         .flat_map(|(_, flag)| [flag.to_string(), url.to_string()])
         .collect()
-}
-
-fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
 }
 
 fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
@@ -106,14 +84,6 @@ fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
         command.env(name, value);
     }
     command.output().unwrap()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn row(stdout: &str, service: &str) -> (String, String) {

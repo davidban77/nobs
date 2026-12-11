@@ -1,8 +1,6 @@
-use std::ffi::OsString;
 use std::fs;
-use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
@@ -11,6 +9,12 @@ use nobs_core::infrahub::annotation;
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::{
+    closed_port_url, copy_tree, filter_answer, fixture, mutation_answer, path_with, stderr, stdout,
+};
 use stub::Stub;
 
 const TOKEN: &str = "secret-token";
@@ -120,39 +124,6 @@ impl Stubs {
     }
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
-}
-
-fn path_with(dir: &Path) -> OsString {
-    let mut paths = vec![dir.to_path_buf()];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    ));
-    std::env::join_paths(paths).unwrap()
-}
-
 fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command
@@ -177,14 +148,6 @@ fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     }
     command.env("PATH", path_with(&copy.bin()));
     command.envs(env.iter().copied()).output().unwrap()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn lines(list: &[&str]) -> String {
@@ -217,19 +180,6 @@ fn param(path: &str, name: &str) -> i64 {
         .unwrap()
         .parse()
         .unwrap()
-}
-
-fn filter_answer(kind: &str, id: Option<&str>, maintenance: bool) -> String {
-    match id {
-        Some(id) => format!(
-            r#"{{"data":{{"{kind}":{{"count":1,"edges":[{{"node":{{"id":"{id}","maintenance":{{"value":{maintenance}}}}}}}]}}}}}}"#
-        ),
-        None => format!(r#"{{"data":{{"{kind}":{{"count":0,"edges":[]}}}}}}"#),
-    }
-}
-
-fn mutation_answer(operation: &str, id: &str) -> String {
-    format!(r#"{{"data":{{"{operation}":{{"ok":true,"object":{{"id":"{id}"}}}}}}}}"#)
 }
 
 fn seed_answers() -> Vec<String> {

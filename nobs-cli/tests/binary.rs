@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -6,6 +5,10 @@ use std::process::{Command, Output};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::path_with;
 use stub::Stub;
 
 const ADDRESSES: &str = "\
@@ -837,12 +840,4 @@ fn fake_docker(name: &str) -> PathBuf {
     std::fs::write(&script, "#!/bin/sh\nexit \"${NOBS_T_CODE:-9}\"\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     dir
-}
-
-fn path_with(dir: &Path) -> OsString {
-    let mut paths = vec![dir.to_path_buf()];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    ));
-    std::env::join_paths(paths).unwrap()
 }

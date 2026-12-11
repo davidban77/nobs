@@ -1,3 +1,5 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/device_lab.rs"]
 mod device_lab;
 #[path = "support/listing.rs"]
@@ -7,7 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use device_lab::{assert_fails_with, stderr, Lab};
+use common::stderr;
+use device_lab::{assert_fails_with, Lab};
 use listing::listing;
 
 const NODES: [&str; 2] = ["nobs-t-srl1", "nobs-t-srl2"];

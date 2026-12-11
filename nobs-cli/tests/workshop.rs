@@ -1,9 +1,13 @@
+#[path = "support/common.rs"]
+mod common;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
+use common::{copy_tree, enter};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::{Call, FakeRunner};
 
@@ -11,12 +15,6 @@ fn fixture(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/fixtures")
         .join(relative)
-}
-
-fn enter(dir: &Path) -> PathBuf {
-    std::env::remove_var("NOBS_DIR");
-    std::env::set_current_dir(dir).unwrap();
-    std::env::current_dir().unwrap()
 }
 
 struct Scratch(PathBuf);
@@ -51,18 +49,6 @@ impl Bare {
 impl Drop for Bare {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
     }
 }
 

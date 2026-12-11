@@ -1,3 +1,6 @@
+#[path = "support/common.rs"]
+mod common;
+
 use std::ffi::OsString;
 use std::fs;
 use std::net::TcpListener;
@@ -5,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use clap::Parser;
+use common::{enter, stderr};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::FakeRunner;
 
@@ -12,12 +16,6 @@ fn fixture(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/fixtures")
         .join(relative)
-}
-
-fn enter(dir: &Path) -> PathBuf {
-    std::env::remove_var("NOBS_DIR");
-    std::env::set_current_dir(dir).unwrap();
-    std::env::current_dir().unwrap()
 }
 
 struct Bare(PathBuf);
@@ -52,10 +50,6 @@ fn binary(args: &[&str]) -> Output {
         .env("PATH", "")
         .output()
         .unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn compose_ps(project: Option<&str>, file: &Path, services: &[&str]) -> Vec<OsString> {

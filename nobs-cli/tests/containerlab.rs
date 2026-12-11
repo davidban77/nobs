@@ -1,21 +1,15 @@
-use std::ffi::OsString;
+#[path = "support/common.rs"]
+mod common;
+
 use std::path::PathBuf;
 
-use clap::Parser;
-use nobs_cli::{run, Cli};
+use common::{parse, words};
+use nobs_cli::run;
 use nobs_core::runner::FakeRunner;
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/fixtures/srlinux-two-node/lab.clab.yml")
-}
-
-fn parse(args: &[&str]) -> Cli {
-    Cli::try_parse_from(args).unwrap()
-}
-
-fn words(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
 }
 
 #[test]

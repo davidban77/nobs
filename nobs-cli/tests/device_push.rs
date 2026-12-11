@@ -1,10 +1,13 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/device_lab.rs"]
 mod device_lab;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use device_lab::{assert_fails_with, stderr, Lab, TEST_PASSWORD};
+use common::stderr;
+use device_lab::{assert_fails_with, Lab, TEST_PASSWORD};
 
 const TEMPLATE: &str =
     "set / system name host-name {{ name }}\nset / interface mgmt0 admin-state enable\n";

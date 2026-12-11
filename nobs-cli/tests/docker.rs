@@ -1,22 +1,18 @@
+#[path = "support/common.rs"]
+mod common;
+
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use clap::Parser;
+use common::{parse, words};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::FakeRunner;
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/fixtures/one-service/docker-compose.yml")
-}
-
-fn parse(args: &[&str]) -> Cli {
-    Cli::try_parse_from(args).unwrap()
-}
-
-fn words(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
 }
 
 #[test]

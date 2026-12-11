@@ -1,5 +1,4 @@
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -8,6 +7,10 @@ use nobs_core::infrahub::{annotation, read_schema};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::{closed_port_url, copy_tree, filter_answer, fixture, mutation_answer, stderr, stdout};
 use stub::{Seen, Stub};
 
 const TOKEN: &str = "secret-token";
@@ -81,31 +84,6 @@ impl Drop for Copy {
     }
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
-}
-
 fn run(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command.arg("nobs-t-one").args(args).current_dir(cwd);
@@ -128,27 +106,6 @@ fn nobs(copy: &Copy, args: &[&str]) -> Output {
 
 fn nobs_env(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     run(&copy.dir(), args, env)
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn filter_answer(kind: &str, id: Option<&str>, maintenance: bool) -> String {
-    match id {
-        Some(id) => format!(
-            r#"{{"data":{{"{kind}":{{"count":1,"edges":[{{"node":{{"id":"{id}","maintenance":{{"value":{maintenance}}}}}}}]}}}}}}"#
-        ),
-        None => format!(r#"{{"data":{{"{kind}":{{"count":0,"edges":[]}}}}}}"#),
-    }
-}
-
-fn mutation_answer(operation: &str, id: &str) -> String {
-    format!(r#"{{"data":{{"{operation}":{{"ok":true,"object":{{"id":"{id}"}}}}}}}}"#)
 }
 
 fn seed_answers(found: bool) -> Vec<String> {

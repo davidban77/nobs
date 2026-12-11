@@ -2,6 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Output;
 
+use crate::common::stderr;
+
 pub const TEST_PASSWORD: &str = "nobs-t-not-a-secret";
 
 pub struct Lab(pub PathBuf);
@@ -26,10 +28,6 @@ impl Drop for Lab {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-pub fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 pub fn assert_fails_with(output: &Output, line: &str) {

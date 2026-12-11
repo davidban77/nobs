@@ -5,6 +5,10 @@ use std::process::{Command, Output};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::{stderr, stdout};
 use stub::Stub;
 
 const NOT_FOUND: &str = r#"{"error":"not_found","detail":"scenario not found: x"}"#;
@@ -29,14 +33,6 @@ fn nobs(server: &str, args: &[&str]) -> Output {
         .current_dir(folder)
         .output()
         .unwrap()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]
