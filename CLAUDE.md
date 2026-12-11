@@ -9,7 +9,7 @@ Run these six checks from the project folder, each as written, before you call a
 5. `cargo fmt --all -- --check`
 6. `cargo audit`
 
-GitHub runs the same six checks on Linux x86_64 and macOS arm64 for every pull request and every push to `main`. It also builds and checks the three release archives. The workflow files are in `.github/workflows/`.
+For every pull request, GitHub runs the same six checks on Linux x86_64 and builds and checks the two Linux release archives. For every push to `main` and every version tag, it also runs the checks on macOS arm64 and builds and checks the macOS archive: three archives in all. The workflow files are in `.github/workflows/`.
 
 Write no code comments by default.
 
