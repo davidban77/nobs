@@ -105,10 +105,19 @@ pub struct Login {
     pub password: Option<Password>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SondaTarget {
     pub server: Option<String>,
     pub api_key: Option<String>,
+}
+
+impl fmt::Debug for SondaTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SondaTarget")
+            .field("server", &self.server)
+            .field("api_key", &self.api_key.as_ref().map(|_| ".."))
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5599,6 +5608,27 @@ pub(crate) mod tests {
             assert!(printed.contains("NOBS_T_KEY"), "{printed}");
             assert!(!printed.contains("nobs-t-not-a-secret"), "{printed}");
         }
+    }
+
+    #[test]
+    fn a_debug_line_of_the_sonda_target_shows_a_key_is_set_and_hides_the_key() {
+        let sonda = SondaTarget {
+            server: None,
+            api_key: Some("nobs-t-not-a-secret".to_string()),
+        };
+        let begin = Start {
+            sonda: sonda.clone(),
+            ..start(Vec::new())
+        };
+        for printed in [format!("{sonda:?}"), format!("{begin:?}")] {
+            assert!(printed.contains("api_key: Some(\"..\")"), "{printed}");
+            assert!(!printed.contains("nobs-t-not-a-secret"), "{printed}");
+        }
+        let unset = SondaTarget {
+            api_key: None,
+            ..sonda
+        };
+        assert!(format!("{unset:?}").contains("api_key: None"));
     }
 
     #[test]
