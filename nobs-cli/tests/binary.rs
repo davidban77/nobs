@@ -8,7 +8,7 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
-use common::path_with;
+use common::{compose_fixture, fixture_path, path_with, topology_fixture};
 use stub::Stub;
 
 const ADDRESSES: &str = "\
@@ -20,11 +20,6 @@ sot (Infrahub)         http://localhost:8000
 flows (Prefect)        http://localhost:4200
 sonda                  http://localhost:8085
 ";
-
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures/one-service/docker-compose.yml")
-}
 
 #[test]
 fn a_missing_compose_file_exits_1_and_names_the_file() {
@@ -44,7 +39,7 @@ fn nobs_exits_1_and_says_so_when_docker_cannot_start() {
     let empty = empty_folder();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["docker", "ps", "--compose"])
-        .arg(fixture())
+        .arg(compose_fixture())
         .env("PATH", &empty)
         .output()
         .unwrap();
@@ -84,7 +79,7 @@ fn a_scenario_from_a_bare_folder_exits_1_and_says_no_lab_was_found() {
 fn every_command_exits_with_the_code_of_the_docker_program_on_path() {
     let dir = fake_docker("passthrough");
     let path = path_with(&dir);
-    let fixture = fixture();
+    let fixture = compose_fixture();
     let file = fixture.to_str().unwrap();
     let commands: [Vec<&str>; 13] = [
         vec!["build", "--compose", file],
@@ -122,7 +117,7 @@ fn a_value_from_dot_env_reaches_the_docker_child() {
     std::fs::write(dir.join(".env"), "NOBS_T_CODE=5\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["docker", "ps", "--compose"])
-        .arg(fixture())
+        .arg(compose_fixture())
         .current_dir(&dir)
         .env("PATH", path_with(&dir))
         .env_remove("NOBS_T_CODE")
@@ -140,7 +135,7 @@ fn an_empty_key_in_dot_env_exits_1_before_docker_starts() {
     std::fs::write(dir.join(".env"), "=x\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["docker", "ps", "--compose"])
-        .arg(fixture())
+        .arg(compose_fixture())
         .current_dir(&dir)
         .env("PATH", empty_folder())
         .output()
@@ -169,7 +164,7 @@ fn a_missing_topology_exits_1_and_names_the_file() {
 fn nobs_exits_1_and_says_so_when_sudo_cannot_start() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["containerlab", "deploy"])
-        .arg(topology())
+        .arg(topology_fixture())
         .env("PATH", empty_folder())
         .output()
         .unwrap();
@@ -196,7 +191,7 @@ fn containerlab_deploy_from_a_bare_folder_exits_1_and_says_no_lab_was_found() {
 fn every_containerlab_command_gives_sudo_the_variable_names_and_exits_with_its_code() {
     let dir = fake_sudo("fake-sudo");
     let seen = dir.join("seen");
-    let topology = topology();
+    let topology = topology_fixture();
     let cases = [("deploy", ""), ("destroy", " --cleanup"), ("inspect", "")];
 
     for (command, tail) in cases {
@@ -227,7 +222,7 @@ fn a_value_from_dot_env_reaches_the_containerlab_child() {
     std::fs::write(dir.join(".env"), "NOBS_T_LABEL=nobs-t-from-dot-env\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["containerlab", "deploy"])
-        .arg(topology())
+        .arg(topology_fixture())
         .current_dir(&dir)
         .env("PATH", path_with(&dir))
         .env_remove("NOBS_T_LABEL")
@@ -469,7 +464,7 @@ fn the_dot_env_of_a_workshop_found_below_the_current_folder_reaches_docker() {
 
 #[test]
 fn workshops_lists_the_workshop_below_the_current_folder() {
-    let repo = fixture_folder("workshops-repo");
+    let repo = fixture_path("workshops-repo");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .arg("workshops")
@@ -491,7 +486,7 @@ fn workshops_lists_the_workshop_below_the_current_folder() {
 fn a_workshop_help_page_lists_ps() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["nobs-t-one", "--help"])
-        .current_dir(fixture_folder("workshop-one"))
+        .current_dir(fixture_path("workshop-one"))
         .env_remove("NOBS_DIR")
         .output()
         .unwrap();
@@ -520,7 +515,7 @@ fn workshop_setup_copies_the_example_once_and_then_keeps_the_env_file() {
     );
     assert_eq!(
         std::fs::read(copy.join(".env")).unwrap(),
-        std::fs::read(fixture_folder("workshop-one").join(".env.example")).unwrap()
+        std::fs::read(fixture_path("workshop-one").join(".env.example")).unwrap()
     );
 
     let second = nobs_in(&copy, &["nobs-t-one", "setup"]);
@@ -605,12 +600,12 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
-        fixture_folder("workshops-repo/workshops/nobs-t-two/nobs.toml"),
+        fixture_path("workshops-repo/workshops/nobs-t-two/nobs.toml"),
         two.join("nobs.toml"),
     )
     .unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_folder("workshop-one").join(file), one.join(file)).unwrap();
+        std::fs::copy(fixture_path("workshop-one").join(file), one.join(file)).unwrap();
     }
     let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("guard-docker");
     std::fs::create_dir_all(&bin).unwrap();
@@ -653,12 +648,12 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
-        fixture_folder("workshops-repo/workshops/nobs-t-two/nobs.toml"),
+        fixture_path("workshops-repo/workshops/nobs-t-two/nobs.toml"),
         two.join("nobs.toml"),
     )
     .unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_folder("workshop-one").join(file), one.join(file)).unwrap();
+        std::fs::copy(fixture_path("workshop-one").join(file), one.join(file)).unwrap();
     }
     let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("guard-docker-fails");
     std::fs::create_dir_all(&bin).unwrap();
@@ -725,7 +720,7 @@ fn example_copy(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(copy.join("sub")).unwrap();
     for file in ["nobs.toml", "docker-compose.yml", ".env.example"] {
-        std::fs::copy(fixture_folder("workshop-one").join(file), copy.join(file)).unwrap();
+        std::fs::copy(fixture_path("workshop-one").join(file), copy.join(file)).unwrap();
     }
     copy
 }
@@ -740,18 +735,12 @@ fn nobs_from_a_bare_folder(args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn fixture_folder(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(name)
-}
-
 fn workshop_copy(name: &str) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(copy.join("sub")).unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_folder("workshop-one").join(file), copy.join(file)).unwrap();
+        std::fs::copy(fixture_path("workshop-one").join(file), copy.join(file)).unwrap();
     }
     std::fs::write(copy.join(".env"), "NOBS_T_PROBE=from-env\n").unwrap();
     copy
@@ -820,11 +809,6 @@ fn fake_sudo(name: &str) -> PathBuf {
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     dir
-}
-
-fn topology() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures/srlinux-two-node/lab.clab.yml")
 }
 
 fn empty_folder() -> PathBuf {

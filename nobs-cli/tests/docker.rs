@@ -3,21 +3,15 @@ mod common;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;
-use std::path::PathBuf;
 
 use clap::Parser;
-use common::{parse, words};
+use common::{compose_fixture, parse, words};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::FakeRunner;
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures/one-service/docker-compose.yml")
-}
-
 #[test]
 fn the_child_exit_code_is_the_exit_code_of_nobs() {
-    let file = fixture();
+    let file = compose_fixture();
     let runner = FakeRunner::returning(3);
     let cli = parse(&["nobs", "docker", "ps", "--compose", file.to_str().unwrap()]);
 
@@ -61,7 +55,7 @@ fn a_runner_that_cannot_start_docker_makes_run_return_1() {
         "docker",
         "ps",
         "--compose",
-        fixture().to_str().unwrap(),
+        compose_fixture().to_str().unwrap(),
     ]);
 
     assert_eq!(run(cli, &runner), 1);
@@ -70,7 +64,7 @@ fn a_runner_that_cannot_start_docker_makes_run_return_1() {
 
 #[test]
 fn every_command_returns_the_child_exit_code_after_one_call() {
-    let file = fixture();
+    let file = compose_fixture();
     let file = file.to_str().unwrap();
     let cases: [(Vec<&str>, &str); 13] = [
         (vec!["build", "--compose", file], "compose"),
@@ -107,7 +101,7 @@ fn every_command_returns_the_child_exit_code_after_one_call() {
 
 #[test]
 fn the_flags_and_services_typed_on_the_command_line_reach_the_list() {
-    let file = fixture();
+    let file = compose_fixture();
     let file = file.to_str().unwrap();
     let rows = [
         (
@@ -211,7 +205,7 @@ fn compose_and_scenario_together_do_not_parse() {
 
 #[test]
 fn exec_defaults_the_command_to_bash_and_drops_the_terminal_when_stdin_is_none() {
-    let file = fixture();
+    let file = compose_fixture();
     let file = file.to_str().unwrap();
     let runner = FakeRunner::returning(0);
     run(
@@ -246,7 +240,7 @@ fn exec_defaults_the_command_to_bash_and_drops_the_terminal_when_stdin_is_none()
 
 #[test]
 fn update_pulls_then_recreates_and_stops_after_a_failed_pull() {
-    let file = fixture();
+    let file = compose_fixture();
     let file = file.to_str().unwrap();
     let runner = FakeRunner::returning(0);
     let cli = parse(&["nobs", "docker", "update", "--compose", file, "sleeper"]);
@@ -293,7 +287,7 @@ fn docker_compose_with_hash_changes_nothing() {
         "docker",
         "ps",
         "--compose",
-        fixture().to_str().unwrap(),
+        compose_fixture().to_str().unwrap(),
     ]);
 
     run(cli, &runner);

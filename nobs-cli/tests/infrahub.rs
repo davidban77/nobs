@@ -10,8 +10,12 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
+#[path = "support/stubs.rs"]
+mod stubs;
+
 use common::{closed_port_url, copy_tree, filter_answer, fixture, mutation_answer, stderr, stdout};
 use stub::{Seen, Stub};
+use stubs::{infrahub, requests, GRAPHQL, SCHEMA, SCHEMA_LOAD};
 
 const TOKEN: &str = "secret-token";
 const UNREACHED: &str = "http://192.0.2.1:1";
@@ -19,12 +23,6 @@ const REWRITTEN: &str = "INFRAHUB_ADDRESS rewritten to host-reachable http://loc
 const TOKEN_REQUIRED: &str =
     "nobs: INFRAHUB_API_TOKEN is required (set it in .env or pass --token).\n";
 const DEFAULT_SINK: &str = "http://loki:3001";
-
-const SCHEMA_LOAD: &str = "/api/schema/load?branch=main";
-const SCHEMA: &str = "/api/schema?branch=main";
-const GRAPHQL: &str = "/graphql/main";
-const APPLIED: &str = r#"{"schema_updated":true}"#;
-const KINDS_FOUND: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"},{"namespace":"Workshop","name":"BgpSession"}]}"#;
 
 const TABLE_CREATED: &str = "Node type           Created  Updated  Total\nWorkshopDevice      2        0        2\nWorkshopInterface   8        0        8\nWorkshopBgpSession  6        0        6";
 const TABLE_UPDATED: &str = "Node type           Created  Updated  Total\nWorkshopDevice      0        2        2\nWorkshopInterface   0        8        8\nWorkshopBgpSession  0        6        6";
@@ -138,28 +136,8 @@ fn maintenance_answers(kind: &str, previous: bool) -> Vec<String> {
     ]
 }
 
-fn infrahub(graphql: &[String]) -> Stub {
-    let mut routes = vec![
-        ("POST", SCHEMA_LOAD, 200, APPLIED),
-        ("GET", SCHEMA, 200, KINDS_FOUND),
-    ];
-    routes.extend(
-        graphql
-            .iter()
-            .map(|answer| ("POST", GRAPHQL, 200, answer.as_str())),
-    );
-    Stub::start(&routes)
-}
-
 fn sonda() -> Stub {
     Stub::start(&[("POST", "/events", 200, "{}")])
-}
-
-fn requests(stub: &Stub) -> Vec<String> {
-    stub.requests()
-        .iter()
-        .map(|request| format!("{} {}", request.method, request.path))
-        .collect()
 }
 
 fn seed_requests(schema: bool) -> Vec<String> {

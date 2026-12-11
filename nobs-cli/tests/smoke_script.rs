@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use common::path_with;
+use common::{path_with, stdout};
 
 const SERVICES: [&str; 6] = [
     "prefect-flows",
@@ -237,10 +237,6 @@ fn free_port() -> u16 {
         .local_addr()
         .unwrap()
         .port()
-}
-
-fn stdout(out: &Output) -> String {
-    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn lines(out: &Output) -> Vec<String> {

@@ -8,15 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use clap::Parser;
-use common::{enter, stderr};
+use common::{enter, fixture_path, stderr};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::FakeRunner;
-
-fn fixture(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(relative)
-}
 
 struct Bare(PathBuf);
 
@@ -68,7 +62,7 @@ fn inspect(file: &Path) -> Vec<OsString> {
 
 #[test]
 fn a_workshop_name_from_below_its_folder_runs_ps_with_its_project() {
-    let here = enter(&fixture("workshop-one/sub"));
+    let here = enter(&fixture_path("workshop-one/sub"));
     let file = here.parent().unwrap().join("docker-compose.yml");
 
     let (code, runner) = nobs(&["nobs-t-one", "ps"]);
@@ -90,7 +84,7 @@ fn a_workshop_name_from_below_its_folder_runs_ps_with_its_project() {
 
 #[test]
 fn a_workshop_below_the_current_folder_is_found_and_its_missing_compose_file_named() {
-    let here = enter(&fixture("workshops-repo"));
+    let here = enter(&fixture_path("workshops-repo"));
     let file = here.join("workshops/nobs-t-two/docker-compose.yml");
 
     let (code, runner) = nobs(&["nobs-t-two", "ps"]);
@@ -108,7 +102,7 @@ fn a_workshop_below_the_current_folder_is_found_and_its_missing_compose_file_nam
 
 #[test]
 fn an_unknown_workshop_name_exits_2_and_names_the_known_ones() {
-    enter(&fixture("workshops-repo"));
+    enter(&fixture_path("workshops-repo"));
 
     let (code, runner) = nobs(&["nobs-t-none", "ps"]);
 
@@ -146,7 +140,7 @@ fn a_bad_nobs_toml_met_by_the_walk_stops_a_workshop_name_with_exit_1() {
 
 #[test]
 fn a_scenario_in_a_book_lab_uses_the_chapter_compose_file() {
-    let here = enter(&fixture("book-lab/chapters/ch1"));
+    let here = enter(&fixture_path("book-lab/chapters/ch1"));
 
     let (code, runner) = nobs(&["docker", "ps", "-s", "ch1"]);
 
@@ -163,7 +157,7 @@ fn a_nobs_toml_project_beside_the_book_layout_reaches_docker() {
     for file in ["chapters/ch1/docker-compose.yml", "containerlab/lab.yml"] {
         let target = copy.0.join(file);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::copy(fixture("book-lab").join(file), target).unwrap();
+        fs::copy(fixture_path("book-lab").join(file), target).unwrap();
     }
     fs::write(
         copy.0.join("nobs.toml"),
@@ -187,7 +181,7 @@ fn a_nobs_toml_project_beside_the_book_layout_reaches_docker() {
 
 #[test]
 fn containerlab_in_a_book_lab_uses_lab_yml() {
-    let here = enter(&fixture("book-lab/chapters/ch1"));
+    let here = enter(&fixture_path("book-lab/chapters/ch1"));
     let book = here.parent().unwrap().parent().unwrap();
 
     let (code, runner) = nobs(&["containerlab", "inspect", "--no-sudo"]);
@@ -200,7 +194,7 @@ fn containerlab_in_a_book_lab_uses_lab_yml() {
 
 #[test]
 fn containerlab_in_a_labcli_lab_falls_back_to_lab_clab_yml() {
-    let here = enter(&fixture("labcli-example"));
+    let here = enter(&fixture_path("labcli-example"));
 
     let (code, runner) = nobs(&["containerlab", "inspect", "--no-sudo"]);
 
@@ -213,7 +207,7 @@ fn containerlab_in_a_labcli_lab_falls_back_to_lab_clab_yml() {
 
 #[test]
 fn containerlab_in_a_labcli_lab_prefers_lab_clab_yaml() {
-    let here = enter(&fixture("labcli-yaml"));
+    let here = enter(&fixture_path("labcli-yaml"));
 
     let (code, runner) = nobs(&["containerlab", "inspect", "--no-sudo"]);
 
@@ -226,7 +220,7 @@ fn containerlab_in_a_labcli_lab_prefers_lab_clab_yaml() {
 
 #[test]
 fn docker_in_a_lab_with_a_project_override_passes_the_project_name() {
-    let here = enter(&fixture("labcli-yaml"));
+    let here = enter(&fixture_path("labcli-yaml"));
 
     let (code, runner) = nobs(&["docker", "ps"]);
 
@@ -239,7 +233,7 @@ fn docker_in_a_lab_with_a_project_override_passes_the_project_name() {
 
 #[test]
 fn docker_in_a_workshop_folder_passes_the_workshop_project_name() {
-    let here = enter(&fixture("workshop-one"));
+    let here = enter(&fixture_path("workshop-one"));
 
     let (code, runner) = nobs(&["docker", "ps"]);
 
@@ -277,7 +271,7 @@ fn docker_and_containerlab_from_a_bare_folder_exit_1_without_a_call() {
 fn an_explicit_compose_file_needs_no_lab_folder() {
     let bare = Bare::new("explicit");
     enter(&bare.0);
-    let file = fs::canonicalize(fixture("one-service/docker-compose.yml")).unwrap();
+    let file = fs::canonicalize(fixture_path("one-service/docker-compose.yml")).unwrap();
 
     let (code, runner) = nobs(&["docker", "ps", "-c", file.to_str().unwrap()]);
 
@@ -334,7 +328,7 @@ fn workshops_from_a_bare_folder_prints_nothing() {
 fn dir_names_the_workshop_folder_from_a_bare_folder() {
     let bare = Bare::new("dir-workshop");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
 
     let (code, runner) = nobs(&["--dir", workshop.to_str().unwrap(), "nobs-t-one", "ps"]);
 
@@ -370,7 +364,7 @@ fn dir_naming_a_bare_folder_exits_1_and_names_it() {
 
 #[test]
 fn a_missing_scenario_compose_file_in_a_book_lab_exits_1_and_names_it() {
-    let here = enter(&fixture("book-lab"));
+    let here = enter(&fixture_path("book-lab"));
     let file = here.join("chapters/ch9/docker-compose.yml");
 
     let (code, runner) = nobs(&["docker", "ps", "-s", "ch9"]);
@@ -390,7 +384,7 @@ fn a_missing_scenario_compose_file_in_a_book_lab_exits_1_and_names_it() {
 fn workshops_with_dir_lists_the_named_workshop_from_a_bare_folder() {
     let bare = Bare::new("workshops-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
 
     let output = binary(&["--dir", workshop.to_str().unwrap(), "workshops"]);
 
@@ -403,7 +397,7 @@ fn workshops_with_dir_lists_the_named_workshop_from_a_bare_folder() {
 
 #[test]
 fn workshops_from_inside_a_workshop_lists_it_once() {
-    let here = enter(&fixture("workshop-one/sub"));
+    let here = enter(&fixture_path("workshop-one/sub"));
 
     let output = binary(&["workshops"]);
 
@@ -486,7 +480,7 @@ fn a_bad_nobs_toml_found_upward_stops_workshop_commands_even_with_dir() {
     fs::create_dir_all(bare.0.join("sub")).unwrap();
     let here = enter(&bare.0.join("sub"));
     let file = here.parent().unwrap().join("nobs.toml");
-    let good = fs::canonicalize(fixture("workshop-one")).unwrap();
+    let good = fs::canonicalize(fixture_path("workshop-one")).unwrap();
     let good = good.to_str().unwrap();
 
     for args in [

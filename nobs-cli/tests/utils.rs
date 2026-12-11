@@ -8,7 +8,7 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
-use common::{closed_port_url, copy_tree, stderr, stdout};
+use common::{closed_port_url, copy_tree, fixture_path, stderr, stdout};
 use stub::Stub;
 
 const TOKEN: &str = "nobs-t-token";
@@ -104,7 +104,7 @@ impl Copy {
     fn new(name: &str) -> Self {
         let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-utils-{name}"));
         let _ = fs::remove_dir_all(&root);
-        copy_tree(&fixture("book-lab"), &root.join("nobs-t-book"));
+        copy_tree(&fixture_path("book-lab"), &root.join("nobs-t-book"));
         let copy = Self(root.canonicalize().unwrap());
         copy.write(".env", &format!("NAUTOBOT_SUPERUSER_API_TOKEN={TOKEN}\n"));
         let topology = fs::read_to_string(copy.dir().join("containerlab/lab.yml")).unwrap();
@@ -141,12 +141,6 @@ impl Drop for Copy {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(name)
 }
 
 fn nobs(cwd: &Path, args: &[&str]) -> Output {
@@ -498,7 +492,7 @@ fn a_file_that_cannot_be_read_exits_1_and_sends_nothing() {
 #[test]
 fn a_workshop_folder_is_refused_by_both_commands() {
     let stub = nautobot();
-    let workshop = fixture("workshop-one").canonicalize().unwrap();
+    let workshop = fixture_path("workshop-one").canonicalize().unwrap();
 
     for name in COMMANDS {
         let output = nobs(

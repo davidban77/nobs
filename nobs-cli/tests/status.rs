@@ -8,8 +8,12 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
+#[path = "support/stubs.rs"]
+mod stubs;
+
 use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use stub::Stub;
+use stubs::healthy_stub;
 
 const SERVICES: [(&str, &str); 7] = [
     ("grafana", "--grafana-url"),
@@ -47,15 +51,6 @@ impl Drop for Copy {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-fn healthy_stub() -> Stub {
-    Stub::start(&[
-        ("GET", "/api/health", 200, ""),
-        ("GET", "/-/ready", 200, ""),
-        ("GET", "/ready", 200, ""),
-        ("GET", "/health", 200, ""),
-    ])
 }
 
 fn flags_at(url: &str, except: &[&str]) -> Vec<String> {

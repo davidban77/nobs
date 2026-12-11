@@ -11,6 +11,9 @@ mod common;
 #[path = "support/product_code.rs"]
 mod product_code;
 
+#[path = "support/stubs.rs"]
+mod stubs;
+
 #[path = "support/tree.rs"]
 mod tree;
 
@@ -19,6 +22,7 @@ use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use nobs_cli::{Cli, WorkshopCli};
 use product_code::product_code;
 use stub::Stub;
+use stubs::healthy_stub;
 use tree::commands;
 
 const NAMES: [&str; 8] = [
@@ -101,15 +105,6 @@ fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
-}
-
-fn healthy_stub() -> Stub {
-    Stub::start(&[
-        ("GET", "/api/health", 200, ""),
-        ("GET", "/-/ready", 200, ""),
-        ("GET", "/ready", 200, ""),
-        ("GET", "/health", 200, ""),
-    ])
 }
 
 fn paths(stub: &Stub) -> Vec<String> {

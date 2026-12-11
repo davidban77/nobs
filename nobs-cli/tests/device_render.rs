@@ -6,10 +6,10 @@ mod device_lab;
 mod listing;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-use common::stderr;
+use common::{fixture_path, stderr};
 use device_lab::{assert_fails_with, Lab};
 use listing::listing;
 
@@ -36,7 +36,7 @@ const LINUX_VARS: &str = "nodes:
 impl Lab {
     fn project(name: &str) -> Lab {
         let lab = Lab::new(name);
-        let fixture = fixture("project-two-node");
+        let fixture = fixture_path("project-two-node");
         fs::copy(
             fixture.join("nobs_project.yml"),
             lab.0.join("nobs_project.yml"),
@@ -60,12 +60,6 @@ impl Lab {
         );
         lab
     }
-}
-
-fn fixture(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(relative)
 }
 
 fn nobs(here: &Path, args: &[&str]) -> Output {
@@ -165,7 +159,7 @@ fn a_name_the_topology_does_not_hold_names_the_topology() {
 #[test]
 fn in_the_book_lab_the_kind_has_no_template() {
     assert_fails_with(
-        &render(&fixture("book-lab"), "nobs-t-srl1"),
+        &render(&fixture_path("book-lab"), "nobs-t-srl1"),
         "nobs: render nobs-t-srl1: no template for kind nokia_srlinux: expected templates/srl.j2",
     );
 }
@@ -259,7 +253,7 @@ fn a_project_not_yet_rendered_gives_the_topology_line() {
 
 #[test]
 fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
-    let workshop = fixture("workshop-one");
+    let workshop = fixture_path("workshop-one");
     assert_fails_with(
         &render(&workshop, "nobs-t-srl1"),
         &format!(

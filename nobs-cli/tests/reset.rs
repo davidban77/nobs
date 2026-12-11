@@ -12,10 +12,14 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
+#[path = "support/stubs.rs"]
+mod stubs;
+
 use common::{
     closed_port_url, copy_tree, filter_answer, fixture, mutation_answer, path_with, stderr, stdout,
 };
 use stub::Stub;
+use stubs::{infrahub, requests, GRAPHQL, SCHEMA, SCHEMA_LOAD};
 
 const TOKEN: &str = "secret-token";
 const BEARER: &str = "Bearer sonda-key";
@@ -33,12 +37,6 @@ const DETECTED: &str =
     "detected 1 wedged baseline(s) after cascade delete; restarting sonda-server";
 const LOGS_WEDGED: &str =
     "sonda-logs srl1 streams look wedged (no logs (Loki) activity in last 60s); restarting";
-
-const SCHEMA_LOAD: &str = "/api/schema/load?branch=main";
-const SCHEMA: &str = "/api/schema?branch=main";
-const GRAPHQL: &str = "/graphql/main";
-const APPLIED: &str = r#"{"schema_updated":true}"#;
-const KINDS_FOUND: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"},{"namespace":"Workshop","name":"BgpSession"}]}"#;
 
 const TWO_DEVICES: &str = r#"{"data":{"WorkshopDevice":{"edges":[{"node":{"name":{"value":"srl1"}}},{"node":{"name":{"value":"srl2"}}}]}}}"#;
 const NO_KIND: &str = r#"{"data":null,"errors":[{"message":"Cannot query field WorkshopDevice"}]}"#;
@@ -167,13 +165,6 @@ fn compose_call(copy: &Copy, words: &str) -> String {
     )
 }
 
-fn requests(stub: &Stub) -> Vec<String> {
-    stub.requests()
-        .iter()
-        .map(|request| format!("{} {}", request.method, request.path))
-        .collect()
-}
-
 fn param(path: &str, name: &str) -> i64 {
     path.split(['?', '&'])
         .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
@@ -224,19 +215,6 @@ fn dirty_answers() -> Vec<String> {
         maintenance_answers(),
     ]
     .concat()
-}
-
-fn infrahub(graphql: &[String]) -> Stub {
-    let mut routes = vec![
-        ("POST", SCHEMA_LOAD, 200, APPLIED),
-        ("GET", SCHEMA, 200, KINDS_FOUND),
-    ];
-    routes.extend(
-        graphql
-            .iter()
-            .map(|answer| ("POST", GRAPHQL, 200, answer.as_str())),
-    );
-    Stub::start(&routes)
 }
 
 fn alertmanager(status: u16, silences: &str) -> Stub {
