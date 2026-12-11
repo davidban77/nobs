@@ -8,6 +8,9 @@ updates:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
     target-branch: "main"
+    ignore:
+      # tui-term 0.3 draws a vt100 0.16 screen; a newer vt100 does not build with it
+      - dependency-name: "vt100"
 
   - package-ecosystem: "github-actions"
     directory: "/"
