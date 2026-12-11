@@ -28,6 +28,15 @@ pub(crate) enum Closed {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum When {
+    Always,
+    CanScroll,
+    CanType,
+}
+
+pub(crate) type Hint = (When, &'static str);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
     Connecting { typing: bool },
     Typing,
@@ -51,11 +60,18 @@ impl State {
         }
     }
 
-    pub(crate) fn keys(&self) -> &'static [&'static str] {
+    pub(crate) fn keys(&self) -> &'static [Hint] {
         match self {
-            _ if self.typed() => &["Ctrl-] leave (session stays open)"],
-            State::Closed { .. } => &["t connect again", "j/k scroll"],
-            _ => &["t type in the terminal", "j/k scroll", "c close session"],
+            _ if self.typed() => &[(When::Always, "Ctrl-] leave (session stays open)")],
+            State::Closed { .. } => &[
+                (When::CanType, "t connect again"),
+                (When::CanScroll, "j/k scroll"),
+            ],
+            _ => &[
+                (When::CanType, "t type in the terminal"),
+                (When::CanScroll, "j/k scroll"),
+                (When::Always, "c close session"),
+            ],
         }
     }
 
@@ -73,6 +89,7 @@ pub(crate) struct Session {
     pub(crate) device: String,
     pub(crate) state: State,
     pub(crate) screen: vt100::Parser,
+    history: bool,
     left: u64,
     ended: u64,
 }
@@ -87,12 +104,7 @@ impl Session {
         let (State::Connected { up } | State::Closed { up, .. }) = self.state else {
             return false;
         };
-        if up > 0 {
-            return true;
-        }
-        let mut probe = self.screen.screen().clone();
-        probe.set_scrollback(1);
-        probe.scrollback() > 0
+        up > 0 || self.history
     }
 }
 
@@ -165,6 +177,7 @@ impl Sessions {
             device: device.to_string(),
             state: State::Connecting { typing: true },
             screen: vt100::Parser::new(rows, cols, LOG_LINES),
+            history: false,
             left: id,
             ended: 0,
         });
@@ -254,6 +267,11 @@ impl Sessions {
             return;
         };
         session.screen.process(bytes);
+        let screen = session.screen.screen_mut();
+        let shown = screen.scrollback();
+        screen.set_scrollback(1);
+        session.history = screen.scrollback() > 0;
+        screen.set_scrollback(shown);
         session.state = match session.state {
             State::Connecting { typing: true } => State::Typing,
             State::Connecting { typing: false } => State::Connected { up: 0 },
@@ -293,9 +311,16 @@ mod tests {
 
     #[test]
     fn each_reader_follows_the_one_state() {
-        let typing: &[&str] = &["Ctrl-] leave (session stays open)"];
-        let open: &[&str] = &["t type in the terminal", "j/k scroll", "c close session"];
-        let closed: &[&str] = &["t connect again", "j/k scroll"];
+        let typing: &[Hint] = &[(When::Always, "Ctrl-] leave (session stays open)")];
+        let open: &[Hint] = &[
+            (When::CanType, "t type in the terminal"),
+            (When::CanScroll, "j/k scroll"),
+            (When::Always, "c close session"),
+        ];
+        let closed: &[Hint] = &[
+            (When::CanType, "t connect again"),
+            (When::CanScroll, "j/k scroll"),
+        ];
         let states = [
             State::Connecting { typing: true },
             State::Connecting { typing: false },
@@ -313,7 +338,7 @@ mod tests {
         ];
 
         let words: Vec<String> = states.iter().map(State::word).collect();
-        let keys: Vec<&[&str]> = states.iter().map(State::keys).collect();
+        let keys: Vec<&[Hint]> = states.iter().map(State::keys).collect();
         let marked: Vec<bool> = states.iter().map(State::marked).collect();
         let typed: Vec<bool> = states.iter().map(State::typed).collect();
 
@@ -344,6 +369,83 @@ mod tests {
             typed,
             [true, false, true, false, false, false, false, false, false, false]
         );
+    }
+
+    #[test]
+    fn scrolling_needs_an_open_or_closed_session_with_lines_above_the_screen() {
+        let mut sessions = Sessions::new();
+        let lines: String = (0..40).map(|line| format!("line {line}\r\n")).collect();
+        let can_scroll =
+            |sessions: &Sessions, device: &str| sessions.of(device).unwrap().can_scroll();
+
+        let (long, _) = sessions.open("nobs-t-a");
+        sessions.leave();
+        let connecting = can_scroll(&sessions, "nobs-t-a");
+        sessions.output(long, b"short\r\n");
+        let no_scrollback = can_scroll(&sessions, "nobs-t-a");
+        sessions.output(long, lines.as_bytes());
+        let scrollback = can_scroll(&sessions, "nobs-t-a");
+        sessions.scroll("nobs-t-a", true, 3);
+        let scrolled_up = can_scroll(&sessions, "nobs-t-a");
+        sessions.resize((30, 90));
+        let resized = can_scroll(&sessions, "nobs-t-a");
+        sessions.close(long, Closed::ByYou);
+        let closed_up = can_scroll(&sessions, "nobs-t-a");
+        sessions.scroll("nobs-t-a", false, 3);
+        let closed_with_scrollback = can_scroll(&sessions, "nobs-t-a");
+
+        let (typing, _) = sessions.open("nobs-t-b");
+        sessions.output(typing, lines.as_bytes());
+        let typed = can_scroll(&sessions, "nobs-t-b");
+
+        let (short, _) = sessions.open("nobs-t-c");
+        sessions.leave();
+        sessions.output(short, b"short\r\n");
+        sessions.close(short, Closed::ByYou);
+        let closed_without_scrollback = can_scroll(&sessions, "nobs-t-c");
+
+        assert_eq!(
+            [
+                connecting,
+                no_scrollback,
+                scrollback,
+                scrolled_up,
+                resized,
+                closed_up,
+                closed_with_scrollback,
+                typed,
+                closed_without_scrollback,
+            ],
+            [false, false, true, true, true, true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn output_leaves_the_view_where_a_plain_screen_puts_it() {
+        let lines: String = (0..40).map(|line| format!("line {line}\r\n")).collect();
+        let mut sessions = Sessions::new();
+        let (id, _) = sessions.open("nobs-t-a");
+        sessions.leave();
+        let (rows, cols) = sessions.size();
+        let mut plain = vt100::Parser::new(rows, cols, LOG_LINES);
+        let views = |sessions: &Sessions, plain: &vt100::Parser| {
+            let session = sessions.of("nobs-t-a").unwrap();
+            (
+                session.screen.screen().scrollback(),
+                plain.screen().scrollback(),
+            )
+        };
+
+        sessions.output(id, lines.as_bytes());
+        plain.process(lines.as_bytes());
+        let at_bottom = views(&sessions, &plain);
+        sessions.scroll("nobs-t-a", true, 3);
+        plain.screen_mut().set_scrollback(3);
+        sessions.output(id, b"more\r\n");
+        plain.process(b"more\r\n");
+        let scrolled_up = views(&sessions, &plain);
+
+        assert_eq!([at_bottom, scrolled_up], [(0, 0), (4, 4)]);
     }
 
     fn ended(why: Closed) -> State {

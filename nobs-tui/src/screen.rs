@@ -25,7 +25,7 @@ use crate::shell::{
     RunMeasure, RunState, StackKind, StackState, Tab, Workbench, NO_BREAK, OBSERVABILITY_TABS,
     SERVICES_TABS,
 };
-use crate::terminal::SHELL;
+use crate::terminal::{When, SHELL};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -2674,20 +2674,16 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
                 .collect()
         }
         (Workbench::Devices, Focus::Tabs, Tab::Terminal) => match model.drawn_session() {
-            Some(session) => {
-                let scrolls = session.can_scroll();
-                let types = model.can_type_in_terminal();
-                owned(session.state.keys().iter().map(|hint| {
-                    let acts = match *hint {
-                        scroll if scroll == PANE_HINTS[1] => scrolls,
-                        shell if shell.starts_with(SHELL.key) => types,
-                        _ => true,
-                    };
-                    (acts, *hint)
-                }))
-                .chain(owned([(!model.in_session(), PANE_HINTS[2])]))
-                .collect()
-            }
+            Some(session) => owned(session.state.keys().iter().map(|&(when, hint)| {
+                let acts = match when {
+                    When::Always => true,
+                    When::CanScroll => session.can_scroll(),
+                    When::CanType => model.can_type_in_terminal(),
+                };
+                (acts, hint)
+            }))
+            .chain(owned([(!model.in_session(), PANE_HINTS[2])]))
+            .collect(),
             None => vec![
                 (
                     model.can_type_in_terminal(),
