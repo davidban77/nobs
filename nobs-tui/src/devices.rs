@@ -4,6 +4,7 @@ use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nobs_core::alertmanager::Alert;
+use nobs_core::lab::{self, Platform};
 use nobs_core::loki::Line;
 use nobs_core::prefect::FlowRun;
 use nobs_core::prometheus::Sample;
@@ -252,9 +253,11 @@ pub fn health(
 pub fn kind_short(kind: Option<&str>) -> String {
     match kind {
         None => DASH.to_string(),
-        Some("nokia_srlinux" | "srl") => "srl".to_string(),
-        Some("ceos" | "arista_ceos") => "ceos".to_string(),
-        Some(other) => other.to_string(),
+        Some(kind) => match lab::platform(kind) {
+            Some(Platform::SrLinux) => "srl".to_string(),
+            Some(Platform::Ceos) => "ceos".to_string(),
+            None => kind.to_string(),
+        },
     }
 }
 

@@ -210,8 +210,8 @@ fn double_quoted(text: &str) -> Option<(Cow<'_, str>, &str)> {
 }
 
 pub fn driver(kind: &str) -> Result<Driver, Error> {
-    if lab::SRLINUX_KINDS.contains(&kind) {
-        Ok(Driver {
+    match lab::platform(kind) {
+        Some(lab::Platform::SrLinux) => Ok(Driver {
             running_config: "info flat",
             open: &["enter candidate private name nobs", "discard stay"],
             commit: "commit now",
@@ -223,9 +223,8 @@ pub fn driver(kind: &str) -> Result<Driver, Error> {
                 management: "mgmt0",
                 name_letters: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/",
             },
-        })
-    } else {
-        Err(Error::NoDriver(kind.to_string()))
+        }),
+        Some(lab::Platform::Ceos) | None => Err(Error::NoDriver(kind.to_string())),
     }
 }
 
