@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::count::counted;
+use crate::env::EnvPairs;
 use crate::runner::Output;
 use crate::{intended, lab};
 
@@ -505,21 +506,18 @@ impl Flapper<'_> {
 }
 
 pub fn credentials() -> Result<Credentials, Error> {
-    let found = |name| credential(name, std::env::var(name).ok(), &[]);
+    let found = |name| credential(name, std::env::var(name).ok(), &EnvPairs::default());
     Ok(Credentials {
         user: found(USER).ok_or(Error::MissingCredentials)?,
         password: Password::new(found(PASSWORD).ok_or(Error::MissingCredentials)?),
     })
 }
 
-pub fn credential(name: &str, shell: Option<String>, lab: &[(String, String)]) -> Option<String> {
+pub fn credential(name: &str, shell: Option<String>, lab: &EnvPairs) -> Option<String> {
     let filled = |value: &String| !value.trim().is_empty();
-    shell.filter(filled).or_else(|| {
-        lab.iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-            .filter(filled)
-    })
+    shell
+        .filter(filled)
+        .or_else(|| lab.get(name).map(str::to_string).filter(filled))
 }
 
 pub fn error_line(name: &str, error: &Error) -> String {
@@ -708,7 +706,7 @@ mod tests {
     #[test]
     fn a_credential_is_the_shell_value_when_not_blank_else_the_first_lab_value_when_not_blank() {
         let shell = |value: &str| Some(value.to_string());
-        let lab = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        let lab = |pairs: &[(&str, &str)]| -> EnvPairs {
             pairs
                 .iter()
                 .map(|(key, value)| (key.to_string(), value.to_string()))
