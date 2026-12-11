@@ -5,6 +5,8 @@ use minijinja::value::Serde;
 use minijinja::{path_loader, Environment, UndefinedBehavior};
 use serde_json::{json, Map, Value};
 
+use crate::lab::{self, Platform};
+
 pub const TEMPLATES: &str = "templates";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -94,10 +96,10 @@ impl Renderer {
 }
 
 pub fn template_name(kind: &str) -> String {
-    let short = match kind {
-        "nokia_srlinux" | "srl" => "srl",
-        "ceos" | "arista_ceos" => "ceos",
-        other => other,
+    let short = match lab::platform(kind) {
+        Some(Platform::SrLinux) => "srl",
+        Some(Platform::Ceos) => "ceos",
+        None => kind,
     };
     format!("{short}.j2")
 }

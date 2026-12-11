@@ -10,6 +10,7 @@ use ureq::typestate::WithBody;
 use ureq::{Agent, Body, RequestBuilder};
 
 use crate::http::{self, Reply};
+use crate::lab::{self, Platform};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PAGE: usize = 200;
@@ -149,10 +150,9 @@ impl Kind {
 }
 
 pub fn device_type(kind: &str) -> Option<(&'static str, &'static str)> {
-    match kind {
-        "ceos" | "arista_ceos" => Some(TYPES[0]),
-        "nokia_srlinux" | "srl" => Some(TYPES[1]),
-        _ => None,
+    match lab::platform(kind)? {
+        Platform::Ceos => Some(TYPES[0]),
+        Platform::SrLinux => Some(TYPES[1]),
     }
 }
 

@@ -8,10 +8,22 @@ use serde::Deserialize;
 pub const PROJECT: &str = "netobs";
 pub const NETWORK: &str = "network-observability";
 pub const SUBNET: &str = "198.51.100.0/24";
-pub const CEOS_KINDS: [&str; 2] = ["ceos", "arista_ceos"];
-pub const SRLINUX_KINDS: [&str; 2] = ["nokia_srlinux", "srl"];
 
 const POLL: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Ceos,
+    SrLinux,
+}
+
+pub fn platform(kind: &str) -> Option<Platform> {
+    match kind {
+        "ceos" | "arista_ceos" => Some(Platform::Ceos),
+        "nokia_srlinux" | "srl" => Some(Platform::SrLinux),
+        _ => None,
+    }
+}
 
 pub fn scenarios(dir: &Path) -> Result<Vec<String>, String> {
     let chapters = dir.join("chapters");

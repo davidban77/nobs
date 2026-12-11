@@ -3491,7 +3491,7 @@ impl<'a> LabRun<'a, Topology> {
                 )
             };
             match (
-                lab::CEOS_KINDS.contains(&entry.kind.as_str()),
+                lab::platform(&entry.kind) == Some(lab::Platform::Ceos),
                 &entry.variable,
             ) {
                 (true, Some(name)) => match std::env::var(name) {
