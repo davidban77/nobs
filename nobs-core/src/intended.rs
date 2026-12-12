@@ -60,6 +60,10 @@ pub fn lines(intended: &str) -> impl Iterator<Item = &str> {
         .filter(|line| !line.is_empty())
 }
 
+pub fn line_count(intended: &str) -> usize {
+    lines(intended).count()
+}
+
 pub fn compare<'a>(
     intended: &'a str,
     fetched: &'a [String],

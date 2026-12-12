@@ -1445,7 +1445,7 @@ impl Model {
     }
 
     fn intended_count(&self, name: &str) -> Option<usize> {
-        Some(intended::lines(self.intended_text(name)?).count())
+        Some(intended::line_count(self.intended_text(name)?))
     }
 
     fn pushed_device(&self) -> Option<String> {
