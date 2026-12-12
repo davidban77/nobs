@@ -235,6 +235,7 @@ impl Wires {
 
     fn collect(&self, folder: &Path) {
         let entries = check::load(folder);
+        // The entries are read; a folder that stays makes the next --save run say it cannot make it.
         let _ = fs::remove_dir_all(folder);
         let _ = self.sender.send(Update::Checked(entries));
     }

@@ -2488,6 +2488,7 @@ fn push_device(
         return 1;
     }
     if let Some(folder) = save {
+        // made_folder only proves the folder can be made; a taken push makes it again and says so if it stayed.
         let _ = fs::remove_dir(folder);
     }
     let name = &node.name;
@@ -2498,7 +2499,7 @@ fn push_device(
             return 1;
         }
     };
-    let count = intended::lines(&text).count();
+    let count = intended::line_count(&text);
     if count == 0 {
         device_says(err, PUSH, name, "the intended configuration has no line");
         return 1;
