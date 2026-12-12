@@ -277,6 +277,9 @@ impl Sessions {
             State::Connecting { typing: false } => State::Connected { up: 0 },
             state => state,
         };
+        if let State::Connected { up } | State::Closed { up, .. } = &mut session.state {
+            *up = shown;
+        }
     }
 
     pub(crate) fn ended(&mut self, id: u64, code: i32) {
@@ -446,6 +449,24 @@ mod tests {
         let scrolled_up = views(&sessions, &plain);
 
         assert_eq!([at_bottom, scrolled_up], [(0, 0), (4, 4)]);
+    }
+
+    #[test]
+    fn the_word_names_the_place_of_the_view_after_output_and_scrolling() {
+        let lines: String = (0..40).map(|line| format!("line {line}\r\n")).collect();
+        let mut sessions = Sessions::new();
+        let (id, _) = sessions.open("nobs-t-a");
+        sessions.leave();
+        let word = |sessions: &Sessions| sessions.of("nobs-t-a").unwrap().state.word();
+
+        sessions.output(id, lines.as_bytes());
+        sessions.scroll("nobs-t-a", true, 3);
+        sessions.output(id, b"more\r\n");
+        let after_output = word(&sessions);
+        sessions.scroll("nobs-t-a", false, 4);
+        let at_bottom = word(&sessions);
+
+        assert_eq!([after_output, at_bottom], ["4 lines up", "connected"]);
     }
 
     fn ended(why: Closed) -> State {
