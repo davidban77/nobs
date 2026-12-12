@@ -1975,6 +1975,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 .iter()
                 .find(|screen| screen.contains(" SERVICE "))
                 .map_or("", String::as_str);
+            assert_eq!(services.is_empty(), reach == Reach::NotInLab, "{label}");
             let checked = match reach {
                 Reach::Answers | Reach::NoAnswer => Some("ok"),
                 Reach::StackDown => Some("—"),
