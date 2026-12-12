@@ -70,15 +70,6 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo build --release --target "$TARGET" -p nobs-cli
-      - name: nobs --version
-        run: |
-          expected="nobs $(sh .github/scripts/version.sh)"
-          actual=$("target/$TARGET/release/nobs" --version)
-          echo "$actual"
-          if [ "$actual" != "$expected" ]; then
-            echo "nobs --version printed '$actual', not '$expected'" >&2
-            exit 1
-          fi
       - name: static
         if: runner.os == 'Linux'
         run: |
@@ -94,6 +85,24 @@ jobs:
         run: |
           mkdir dist
           tar -czf "dist/nobs-v$(sh .github/scripts/version.sh)-$PLATFORM.tar.gz" -C "target/$TARGET/release" nobs
+      - name: run nobs from the archive
+        run: |
+          version=$(sh .github/scripts/version.sh)
+          unpacked=$(mktemp -d)
+          tar -xzf "dist/nobs-v$version-$PLATFORM.tar.gz" -C "$unpacked"
+          if ! actual=$("$unpacked/nobs" --version); then
+            echo "nobs from the $PLATFORM archive cannot be run" >&2
+            exit 1
+          fi
+          echo "$actual"
+          if [ "$actual" != "nobs $version" ]; then
+            echo "nobs --version printed '$actual', not 'nobs $version'" >&2
+            exit 1
+          fi
+          if ! "$unpacked/nobs" --help; then
+            echo "nobs --help from the $PLATFORM archive failed" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nobs-${{ matrix.platform }}
