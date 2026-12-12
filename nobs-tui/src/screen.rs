@@ -644,11 +644,7 @@ fn stacks(frame: &mut Frame, area: Rect, model: &Model) {
     let block = Block::bordered()
         .border_type(border_of(model, Holder::Stacks))
         .title_top(format!(" stacks {} ", visible.len()));
-    if !visible.is_empty()
-        && visible
-            .iter()
-            .all(|index| model.stack_state(*index).total() == Some(0))
-    {
+    if !model.tab_line_shown() {
         let inner = block.inner(area);
         frame.render_widget(block, area);
         dim_line(frame, inner, "no services in this lab".to_string());
@@ -740,7 +736,9 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         area,
     );
     let [tab_row, content] = tab_content(area);
-    tabs(frame, tab_row, model, wide);
+    if model.tab_line_shown() {
+        tabs(frame, tab_row, model, wide);
+    }
     match model.tab() {
         Tab::Overview
         | Tab::Interfaces
@@ -2624,7 +2622,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         ) => owned([
             (true, "Tab focus"),
             (model.services_can_step(), "j/k move"),
-            (true, "[ ] tab"),
+            (model.tab_line_shown(), "[ ] tab"),
             (model.can_open_logs(), "Enter logs"),
             esc(model, "Esc back"),
         ])
@@ -2632,13 +2630,18 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         .collect(),
         (Workbench::Services, Focus::Tabs, Tab::Logs) => {
             let following = model.logs_open().then(|| model.logs_following());
-            owned(log_hints(model, following, model.logs_can_scroll()))
-                .chain(actions)
-                .collect()
+            owned(log_hints(
+                model,
+                following,
+                model.logs_can_pause(),
+                model.logs_can_scroll(),
+            ))
+            .chain(actions)
+            .collect()
         }
         (Workbench::Services, Focus::Tabs, Tab::Sonda) => owned([
             (true, "Tab focus"),
-            (true, "[ ] tab"),
+            (model.tab_line_shown(), "[ ] tab"),
             esc(model, "Esc back"),
         ])
         .chain(actions)
@@ -2671,6 +2674,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         (Workbench::Devices, Focus::Tabs, Tab::Logs) => owned(log_hints(
             model,
             Some(model.device_logs_following()),
+            model.device_logs_can_pause(),
             model.device_logs_can_scroll(),
         ))
         .chain(actions)
@@ -2748,7 +2752,7 @@ fn tab_hints(model: &Model, steps: bool) -> [(bool, &'static str); 4] {
     [
         (true, "Tab focus"),
         (steps, "j/k move"),
-        (true, "[ ] tab"),
+        (model.tab_line_shown(), "[ ] tab"),
         esc(model, "Esc back"),
     ]
 }
@@ -2811,13 +2815,18 @@ fn lab_hints(model: &Model) -> Vec<(bool, &'static str)> {
     ]
 }
 
-fn log_hints(model: &Model, following: Option<bool>, scrolls: bool) -> Vec<(bool, &'static str)> {
+fn log_hints(
+    model: &Model,
+    following: Option<bool>,
+    pauses: bool,
+    scrolls: bool,
+) -> Vec<(bool, &'static str)> {
     let follow = if following == Some(true) {
         "f pause"
     } else {
         "f follow"
     };
-    [(following.is_some(), follow)]
+    [(pauses, follow)]
         .into_iter()
         .chain(pane_hints(model, following.is_some(), scrolls))
         .collect()
@@ -2828,7 +2837,7 @@ fn pane_hints(model: &Model, filters: bool, scrolls: bool) -> [(bool, &'static s
     [
         (filters, filter),
         (scrolls, scroll),
-        (true, tab),
+        (model.tab_line_shown(), tab),
         esc(model, back),
     ]
 }
@@ -7341,6 +7350,14 @@ mod tests {
                 true,
             ),
             pin(
+                "devices logs, following, no lines",
+                || device_log_of(0),
+                Char('f'),
+                "f pause",
+                false,
+                false,
+            ),
+            pin(
                 "devices logs, paused",
                 || {
                     let mut model = device_log_of(2);
@@ -7642,6 +7659,14 @@ mod tests {
                 "f pause",
                 true,
                 true,
+            ),
+            pin(
+                "observability logs, following, no lines",
+                || lab_logs_of(0),
+                Char('f'),
+                "f pause",
+                false,
+                false,
             ),
             pin(
                 "observability logs, paused",
@@ -8325,6 +8350,14 @@ mod tests {
                     "f pause",
                     true,
                     true,
+                ),
+                pin(
+                    "services logs, following, no lines",
+                    || services_log_of(Vec::new()),
+                    Char('f'),
+                    "f pause",
+                    false,
+                    false,
                 ),
                 pin(
                     "services logs, paused",
