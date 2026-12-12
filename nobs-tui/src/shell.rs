@@ -2615,6 +2615,15 @@ impl Model {
         }
     }
 
+    pub(crate) fn tab_line_shown(&self) -> bool {
+        let visible = self.visible_stacks();
+        self.workbench != Workbench::Services
+            || visible.is_empty()
+            || visible
+                .iter()
+                .any(|index| self.stack_state(*index).total() != Some(0))
+    }
+
     pub(crate) fn stacks_can_step(&self) -> bool {
         self.visible_stacks()
             .iter()
@@ -3450,7 +3459,7 @@ impl Model {
     }
 
     fn services_key(&mut self, key: KeyEvent) -> Vec<Command> {
-        if self.focus != Focus::List {
+        if self.focus != Focus::List && self.tab_line_shown() {
             match key.code {
                 KeyCode::Char('[') => return self.go_tab(step(&SERVICES_TABS, self.tab, false)),
                 KeyCode::Char(']') => return self.go_tab(step(&SERVICES_TABS, self.tab, true)),

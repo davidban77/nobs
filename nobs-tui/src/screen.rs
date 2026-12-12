@@ -644,11 +644,7 @@ fn stacks(frame: &mut Frame, area: Rect, model: &Model) {
     let block = Block::bordered()
         .border_type(border_of(model, Holder::Stacks))
         .title_top(format!(" stacks {} ", visible.len()));
-    if !visible.is_empty()
-        && visible
-            .iter()
-            .all(|index| model.stack_state(*index).total() == Some(0))
-    {
+    if !model.tab_line_shown() {
         let inner = block.inner(area);
         frame.render_widget(block, area);
         dim_line(frame, inner, "no services in this lab".to_string());
@@ -740,7 +736,9 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         area,
     );
     let [tab_row, content] = tab_content(area);
-    tabs(frame, tab_row, model, wide);
+    if model.tab_line_shown() {
+        tabs(frame, tab_row, model, wide);
+    }
     match model.tab() {
         Tab::Overview
         | Tab::Interfaces
@@ -2624,7 +2622,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         ) => owned([
             (true, "Tab focus"),
             (model.services_can_step(), "j/k move"),
-            (true, "[ ] tab"),
+            (model.tab_line_shown(), "[ ] tab"),
             (model.can_open_logs(), "Enter logs"),
             esc(model, "Esc back"),
         ])
@@ -2643,7 +2641,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         }
         (Workbench::Services, Focus::Tabs, Tab::Sonda) => owned([
             (true, "Tab focus"),
-            (true, "[ ] tab"),
+            (model.tab_line_shown(), "[ ] tab"),
             esc(model, "Esc back"),
         ])
         .chain(actions)
@@ -2754,7 +2752,7 @@ fn tab_hints(model: &Model, steps: bool) -> [(bool, &'static str); 4] {
     [
         (true, "Tab focus"),
         (steps, "j/k move"),
-        (true, "[ ] tab"),
+        (model.tab_line_shown(), "[ ] tab"),
         esc(model, "Esc back"),
     ]
 }
@@ -2839,7 +2837,7 @@ fn pane_hints(model: &Model, filters: bool, scrolls: bool) -> [(bool, &'static s
     [
         (filters, filter),
         (scrolls, scroll),
-        (true, tab),
+        (model.tab_line_shown(), tab),
         esc(model, back),
     ]
 }
