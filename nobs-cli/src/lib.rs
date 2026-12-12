@@ -2488,7 +2488,7 @@ fn push_device(
         return 1;
     }
     if let Some(folder) = save {
-        // A probe only: a taken push makes the folder again and reports one that stayed.
+        // made_folder only proves the folder can be made; a taken push makes it again and says so if it stayed.
         let _ = fs::remove_dir(folder);
     }
     let name = &node.name;
