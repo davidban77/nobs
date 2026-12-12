@@ -1,26 +1,15 @@
-use std::ffi::OsString;
+#[path = "support/common.rs"]
+mod common;
+
 use std::path::PathBuf;
 
-use clap::Parser;
-use nobs_cli::{run, Cli};
+use common::{parse, topology_fixture, words};
+use nobs_cli::run;
 use nobs_core::runner::FakeRunner;
-
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures/srlinux-two-node/lab.clab.yml")
-}
-
-fn parse(args: &[&str]) -> Cli {
-    Cli::try_parse_from(args).unwrap()
-}
-
-fn words(list: &[&str]) -> Vec<OsString> {
-    list.iter().map(OsString::from).collect()
-}
 
 #[test]
 fn deploy_runs_sudo_with_the_variables_of_the_topology_kept() {
-    let file = fixture();
+    let file = topology_fixture();
     let file = file.to_str().unwrap();
     let runner = FakeRunner::returning(0);
 
@@ -46,7 +35,7 @@ fn deploy_runs_sudo_with_the_variables_of_the_topology_kept() {
 
 #[test]
 fn no_sudo_runs_containerlab_itself() {
-    let file = fixture();
+    let file = topology_fixture();
     let file = file.to_str().unwrap();
     let runner = FakeRunner::returning(0);
     let cli = parse(&["nobs", "containerlab", "deploy", "--no-sudo", file]);
@@ -61,7 +50,7 @@ fn no_sudo_runs_containerlab_itself() {
 
 #[test]
 fn the_last_of_sudo_and_no_sudo_wins() {
-    let file = fixture();
+    let file = topology_fixture();
     let file = file.to_str().unwrap();
     let cases = [
         (["--sudo", "--no-sudo"], "containerlab"),
@@ -79,7 +68,7 @@ fn the_last_of_sudo_and_no_sudo_wins() {
 
 #[test]
 fn every_command_returns_the_child_exit_code_after_one_call() {
-    let file = fixture();
+    let file = topology_fixture();
     let file = file.to_str().unwrap();
 
     for command in ["deploy", "destroy", "inspect"] {
@@ -125,7 +114,7 @@ fn a_runner_that_cannot_start_the_program_makes_run_return_1() {
         "nobs",
         "containerlab",
         "deploy",
-        fixture().to_str().unwrap(),
+        topology_fixture().to_str().unwrap(),
     ]);
 
     assert_eq!(run(cli, &runner), 1);
@@ -134,7 +123,7 @@ fn a_runner_that_cannot_start_the_program_makes_run_return_1() {
 
 #[test]
 fn the_fixture_is_a_two_node_srlinux_lab() {
-    let text = std::fs::read_to_string(fixture()).unwrap();
+    let text = std::fs::read_to_string(topology_fixture()).unwrap();
 
     for part in [
         "name: nobs-t-lab",

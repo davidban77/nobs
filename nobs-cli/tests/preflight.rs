@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+use common::{copy_tree, fixture, stderr, stdout};
 use stub::Stub;
 
 const TOKEN: &str = "secret-token";
@@ -37,22 +41,6 @@ impl Copy {
 impl Drop for Copy {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
     }
 }
 
@@ -109,14 +97,6 @@ fn preflight(copy: &Copy, args: &[&str]) -> Command {
         command.env_remove(name);
     }
     command
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn a_file_as_the_out_dir(copy: &Copy) -> PathBuf {

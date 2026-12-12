@@ -1,5 +1,4 @@
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -8,7 +7,15 @@ use nobs_core::infrahub::{annotation, read_schema};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
+#[path = "support/common.rs"]
+mod common;
+
+#[path = "support/stubs.rs"]
+mod stubs;
+
+use common::{closed_port_url, copy_tree, filter_answer, fixture, mutation_answer, stderr, stdout};
 use stub::{Seen, Stub};
+use stubs::{infrahub, requests, GRAPHQL, SCHEMA, SCHEMA_LOAD};
 
 const TOKEN: &str = "secret-token";
 const UNREACHED: &str = "http://192.0.2.1:1";
@@ -16,12 +23,6 @@ const REWRITTEN: &str = "INFRAHUB_ADDRESS rewritten to host-reachable http://loc
 const TOKEN_REQUIRED: &str =
     "nobs: INFRAHUB_API_TOKEN is required (set it in .env or pass --token).\n";
 const DEFAULT_SINK: &str = "http://loki:3001";
-
-const SCHEMA_LOAD: &str = "/api/schema/load?branch=main";
-const SCHEMA: &str = "/api/schema?branch=main";
-const GRAPHQL: &str = "/graphql/main";
-const APPLIED: &str = r#"{"schema_updated":true}"#;
-const KINDS_FOUND: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"},{"namespace":"Workshop","name":"BgpSession"}]}"#;
 
 const TABLE_CREATED: &str = "Node type           Created  Updated  Total\nWorkshopDevice      2        0        2\nWorkshopInterface   8        0        8\nWorkshopBgpSession  6        0        6";
 const TABLE_UPDATED: &str = "Node type           Created  Updated  Total\nWorkshopDevice      0        2        2\nWorkshopInterface   0        8        8\nWorkshopBgpSession  0        6        6";
@@ -81,31 +82,6 @@ impl Drop for Copy {
     }
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
-}
-
 fn run(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command.arg("nobs-t-one").args(args).current_dir(cwd);
@@ -128,27 +104,6 @@ fn nobs(copy: &Copy, args: &[&str]) -> Output {
 
 fn nobs_env(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     run(&copy.dir(), args, env)
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn filter_answer(kind: &str, id: Option<&str>, maintenance: bool) -> String {
-    match id {
-        Some(id) => format!(
-            r#"{{"data":{{"{kind}":{{"count":1,"edges":[{{"node":{{"id":"{id}","maintenance":{{"value":{maintenance}}}}}}}]}}}}}}"#
-        ),
-        None => format!(r#"{{"data":{{"{kind}":{{"count":0,"edges":[]}}}}}}"#),
-    }
-}
-
-fn mutation_answer(operation: &str, id: &str) -> String {
-    format!(r#"{{"data":{{"{operation}":{{"ok":true,"object":{{"id":"{id}"}}}}}}}}"#)
 }
 
 fn seed_answers(found: bool) -> Vec<String> {
@@ -181,28 +136,8 @@ fn maintenance_answers(kind: &str, previous: bool) -> Vec<String> {
     ]
 }
 
-fn infrahub(graphql: &[String]) -> Stub {
-    let mut routes = vec![
-        ("POST", SCHEMA_LOAD, 200, APPLIED),
-        ("GET", SCHEMA, 200, KINDS_FOUND),
-    ];
-    routes.extend(
-        graphql
-            .iter()
-            .map(|answer| ("POST", GRAPHQL, 200, answer.as_str())),
-    );
-    Stub::start(&routes)
-}
-
 fn sonda() -> Stub {
     Stub::start(&[("POST", "/events", 200, "{}")])
-}
-
-fn requests(stub: &Stub) -> Vec<String> {
-    stub.requests()
-        .iter()
-        .map(|request| format!("{} {}", request.method, request.path))
-        .collect()
 }
 
 fn seed_requests(schema: bool) -> Vec<String> {

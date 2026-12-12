@@ -44,11 +44,17 @@ fn surface() -> String {
             if command.is_hide_set() {
                 lines.push(format!("{path} hidden"));
             }
-            lines.extend(
-                command
-                    .get_arguments()
-                    .map(|argument| format!("{path} {}", names(argument))),
-            );
+            for argument in command.get_arguments() {
+                let line = format!("{path} {}", names(argument));
+                lines.push(line.clone());
+                for value in argument.get_possible_values() {
+                    lines.extend(
+                        value
+                            .get_name_and_aliases()
+                            .map(|word| format!("{line} value {word}")),
+                    );
+                }
+            }
         }
     }
     lines.join("\n") + "\n"

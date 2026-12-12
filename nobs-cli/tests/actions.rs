@@ -1,8 +1,12 @@
+#[path = "support/common.rs"]
+mod common;
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::{CommandFactory, Parser};
+use common::fixture_path;
 use nobs_cli::{Cli, Command, WorkshopCli};
 use nobs_core::device::{PASSWORD, USER};
 use nobs_core::locate::{locate, Kind, Located, Nodes};
@@ -18,12 +22,6 @@ const INTERFACE: &str = "ethernet-1/1";
 const TEXT: &str = "show version";
 const CHAPTER: &str = "ch1";
 const SUDO_NO_PROMPT: &str = "sudo-no-prompt";
-
-fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(name)
-}
 
 fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
     Shell::new(Start {
@@ -51,7 +49,7 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
 }
 
 fn workshop_model() -> Shell {
-    let dir = fixture("workshop-one");
+    let dir = fixture_path("workshop-one");
     let located = locate(&dir, Some(&dir)).unwrap();
     let Kind::Workshop(workshop) = &located.kind else {
         panic!("{} is not a workshop", dir.display());
@@ -73,7 +71,7 @@ fn workshop_model() -> Shell {
 }
 
 fn book_model() -> Shell {
-    let dir = fixture("book-lab");
+    let dir = fixture_path("book-lab");
     let located = locate(&dir, Some(&dir)).unwrap();
     let stacks = stacks(Some(&located), Vec::new()).unwrap();
     let mut model = model(located, stacks);
@@ -100,9 +98,9 @@ fn stack_index(model: &Shell, kind: StackKind, name: Option<&str>) -> usize {
 
 fn nodes_model(nodes: &[Nodes]) -> Shell {
     let dir = if nodes.contains(&Nodes::Project) {
-        fixture("project-two-node")
+        fixture_path("project-two-node")
     } else {
-        fixture("labcli-example")
+        fixture_path("labcli-example")
     };
     let located = locate(&dir, Some(&dir)).unwrap();
     let stacks = stacks(Some(&located), Vec::new()).unwrap();

@@ -597,6 +597,8 @@ nobs <workshop> cycle <device>
 nobs <workshop> cycle <peer>
 nobs <workshop> cycle --trigger
 nobs <workshop> cycle --status
+nobs <workshop> cycle --status value firing
+nobs <workshop> cycle --status value resolved
 nobs <workshop> cycle --minutes
 nobs <workshop> cycle --alerts-url
 nobs <workshop> cycle --am-url hidden

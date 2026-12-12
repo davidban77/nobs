@@ -134,7 +134,7 @@ mod tests {
 
     const PACKT: &str = r#"{device="{device}",peer_address="{peer}"} != "license""#;
     const AUTOCON5: &str = r#"{device="{device}"} != "license" |~ "(bgp|BGP|neighbor|session|route|ipv4-unicast|{peer})""#;
-    const MISSING_REASON: &str = "device not found in Infrahub";
+    const MISSING_REASON: &str = "device not found in the sot (Infrahub)";
 
     fn intent(maintenance: bool, sessions: Vec<Session>) -> Device {
         Device {

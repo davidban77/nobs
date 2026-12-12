@@ -1,3 +1,5 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/device_lab.rs"]
 mod device_lab;
 

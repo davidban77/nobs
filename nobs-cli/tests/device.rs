@@ -1,18 +1,15 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/device_lab.rs"]
 mod device_lab;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-use device_lab::{assert_fails_with, stderr, Lab, TEST_PASSWORD};
+use common::{fixture_path, stderr};
+use device_lab::{assert_fails_with, Lab, TEST_PASSWORD};
 use nobs_core::device::{self, Error};
-
-fn fixture(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(relative)
-}
 
 fn nobs(here: &Path, args: &[&str], user: Option<&str>, password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
@@ -75,7 +72,7 @@ fn outside_a_lab_the_device_commands_exit_1_with_the_locate_line() {
 
 #[test]
 fn in_a_workshop_the_device_commands_exit_1_with_the_workshop_line() {
-    let workshop = fixture("workshop-one");
+    let workshop = fixture_path("workshop-one");
     for args in four("nobs-t-srl1") {
         assert_fails_with(
             &with_credentials(&workshop, &in_dir(&workshop, &args)),
@@ -114,7 +111,7 @@ fn a_missing_topology_or_a_text_that_is_not_one_exits_1_with_the_topology_line()
 
 #[test]
 fn a_name_the_topology_does_not_hold_exits_1_naming_the_topology_file() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     let topology = lab.join("containerlab/lab.clab.yml");
     for args in both("nobs-t-srl9") {
         assert_fails_with(
@@ -129,7 +126,7 @@ fn a_name_the_topology_does_not_hold_exits_1_naming_the_topology_file() {
 
 #[test]
 fn a_kind_without_a_driver_exits_1_naming_the_kind() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     for args in both("nobs-t-ceos1") {
         assert_fails_with(
             &with_credentials(&lab, &in_dir(&lab, &args)),
@@ -140,7 +137,7 @@ fn a_kind_without_a_driver_exits_1_naming_the_kind() {
 
 #[test]
 fn a_missing_or_blank_credential_exits_1_naming_both_variables_and_the_places() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     for (user, password) in [
         (None, Some(TEST_PASSWORD)),
         (Some("admin"), None),
@@ -158,7 +155,7 @@ fn a_missing_or_blank_credential_exits_1_naming_both_variables_and_the_places() 
 
 #[test]
 fn a_device_error_is_the_error_line_of_nobs_core() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     let topology = lab.join("containerlab/lab.clab.yml");
     for (name, error, user) in [
         ("nobs-t-srl9", Error::NotANode(topology), Some("nobs-t-x")),
@@ -186,7 +183,7 @@ fn device_lab_with_env(name: &str, env: &str) -> Lab {
     for file in ["nobs.toml", "containerlab/lab.clab.yml"] {
         lab.write(
             file,
-            &fs::read_to_string(fixture(&format!("device-lab/{file}"))).unwrap(),
+            &fs::read_to_string(fixture_path(&format!("device-lab/{file}"))).unwrap(),
         );
     }
     lab.write(".env", env);
@@ -238,7 +235,7 @@ fn a_shell_user_of_only_spaces_falls_to_the_dot_env_user() {
 
 #[test]
 fn the_shell_without_a_terminal_exits_1_with_its_line_and_opens_no_connection() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     assert_fails_with(
         &with_credentials(&lab, &in_dir(&lab, &["device", "shell", "nobs-t-srl1"])),
         "nobs: the shell needs a terminal",
@@ -264,7 +261,7 @@ fn a_check_of_a_lab_with_no_nodes_exits_0_and_prints_nothing() {
 
 #[test]
 fn check_save_with_no_folder_is_a_usage_error_with_exit_2() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     let output = with_credentials(&lab, &in_dir(&lab, &["device", "check", "--save"]));
     let stderr = stderr(&output);
 
@@ -278,7 +275,7 @@ fn check_save_with_no_folder_is_a_usage_error_with_exit_2() {
 
 #[test]
 fn device_alone_or_a_missing_argument_is_a_usage_error_with_exit_2() {
-    let lab = fixture("device-lab");
+    let lab = fixture_path("device-lab");
     for args in [
         &["device"][..],
         &["device", "fetch"][..],

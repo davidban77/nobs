@@ -1,3 +1,5 @@
+#[path = "support/common.rs"]
+mod common;
 #[path = "support/listing.rs"]
 mod listing;
 
@@ -9,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use clap::Parser;
+use common::copy_tree;
 use listing::listing;
 use nobs_cli::{run, Cli};
 use nobs_core::project::{self, Rendered};
@@ -62,18 +65,6 @@ fn fixture() -> PathBuf {
 
 fn expected(name: &str) -> String {
     fs::read_to_string(fixture().join("expected").join(name)).unwrap()
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
 }
 
 fn nobs(args: &[&str], cwd: &Path) -> Output {

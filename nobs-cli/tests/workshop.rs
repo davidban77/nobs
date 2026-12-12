@@ -1,23 +1,15 @@
+#[path = "support/common.rs"]
+mod common;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
+use common::{copy_tree, enter, fixture_path};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::{Call, FakeRunner};
-
-fn fixture(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/fixtures")
-        .join(relative)
-}
-
-fn enter(dir: &Path) -> PathBuf {
-    std::env::remove_var("NOBS_DIR");
-    std::env::set_current_dir(dir).unwrap();
-    std::env::current_dir().unwrap()
-}
 
 struct Scratch(PathBuf);
 
@@ -54,30 +46,21 @@ impl Drop for Bare {
     }
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 fn workshop_copy(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
     let dir = scratch.0.join("nobs-t-one");
-    copy_tree(&fixture("workshop-one"), &dir);
+    copy_tree(&fixture_path("workshop-one"), &dir);
     (scratch, dir)
 }
 
 fn repo_copy(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
     let repo = scratch.0.join("repo");
-    copy_tree(&fixture("workshops-repo"), &repo);
-    copy_tree(&fixture("workshop-one"), &repo.join("workshops/nobs-t-one"));
+    copy_tree(&fixture_path("workshops-repo"), &repo);
+    copy_tree(
+        &fixture_path("workshop-one"),
+        &repo.join("workshops/nobs-t-one"),
+    );
     (scratch, repo)
 }
 
@@ -226,7 +209,7 @@ fn setup_makes_no_call_and_copies_the_example() {
     assert!(runner.outputs().is_empty());
     assert_eq!(
         fs::read(dir.join(".env")).unwrap(),
-        fs::read(fixture("workshop-one/.env.example")).unwrap()
+        fs::read(fixture_path("workshop-one/.env.example")).unwrap()
     );
 }
 
