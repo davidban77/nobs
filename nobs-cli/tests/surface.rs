@@ -213,6 +213,30 @@ fn the_root_help_gives_the_about_texts_of_setup_and_preflight() {
     );
 }
 
+#[test]
+fn the_root_help_says_how_to_reach_the_commands_of_a_workshop_with_and_without_one() {
+    let bare = Path::new(env!("CARGO_TARGET_TMPDIR")).join("root-help-bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    let workshop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+
+    for folder in [bare, workshop] {
+        let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+            .arg("--help")
+            .current_dir(&folder)
+            .env_remove("NOBS_DIR")
+            .output()
+            .unwrap();
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{folder:?}");
+        assert!(
+            help.ends_with(
+                "Each workshop has its own commands: nobs <workshop> <command>.\nnobs workshops lists the workshops; nobs <workshop> --help lists the commands of a workshop.\n"
+            ),
+            "{folder:?}\n{help}"
+        );
+    }
+}
+
 fn help(args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(args)
