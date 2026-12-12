@@ -1,7 +1,7 @@
  nobs  nobs-t-project lab  sot none                13:42:07
  1 devices  [2 services]  3 observability    ? keys  q quit
 ╔ stacks 1 ═══════════╗┌ project-two-node  refreshed 2s ago┐
-║no services in this …║│OVERVIEW  logs  sonda              │
+║no services in this …║│                                   │
 ║                     ║│ SERVICE  STATE  HLTH  PORT        │
 ║                     ║│                                   │
 ║                     ║│                                   │

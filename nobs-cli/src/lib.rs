@@ -105,7 +105,8 @@ const HOSTS: [&str; 5] = [
 #[command(
     name = "nobs",
     version,
-    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen"
+    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen",
+    after_help = "Each workshop has its own commands: nobs <workshop> <command>.\nnobs workshops lists the workshops; nobs <workshop> --help lists the commands of a workshop."
 )]
 pub struct Cli {
     #[arg(

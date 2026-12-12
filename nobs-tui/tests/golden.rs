@@ -1779,6 +1779,27 @@ fn a_lab_without_a_compose_file_says_it_has_no_services_and_shows_no_ps_red_line
     );
 }
 
+#[test]
+fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() {
+    let after = |keys: &[KeyCode]| {
+        let mut model = without_a_compose_file();
+        for key in keys {
+            press(&mut model, *key);
+        }
+        assert_eq!(model.focus(), Focus::Tabs);
+        lines(&render(model, 100, 30))
+    };
+    let focused = after(&[KeyCode::Tab]);
+    let stepped = after(&[KeyCode::Tab, KeyCode::Char(']')]);
+    let back = after(&[KeyCode::Tab, KeyCode::Char('[')]);
+
+    let shown = focused.join("\n");
+    assert!(shown.contains("no services in this lab"), "{shown}");
+    assert!(!shown.contains("OVERVIEW"), "{shown}");
+    assert!(!shown.contains("[ ] tab"), "{shown}");
+    assert_eq!([&stepped, &back], [&focused, &focused]);
+}
+
 const STATES: [Reach; 5] = [
     Reach::Unknown,
     Reach::NotInLab,
@@ -1953,7 +1974,8 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let services = screens[screens.len() - 3..]
                 .iter()
                 .find(|screen| screen.contains(" SERVICE "))
-                .unwrap();
+                .map_or("", String::as_str);
+            assert_eq!(services.is_empty(), reach == Reach::NotInLab, "{label}");
             let checked = match reach {
                 Reach::Answers | Reach::NoAnswer => Some("ok"),
                 Reach::StackDown => Some("—"),
