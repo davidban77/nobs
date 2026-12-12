@@ -587,12 +587,12 @@ fn words(pieces: &[Vec<OsString>]) -> String {
 }
 
 #[derive(Default)]
-struct Filter {
+struct TypedText {
     text: Option<String>,
     typing: bool,
 }
 
-impl Filter {
+impl TypedText {
     fn start(&mut self) {
         self.typing = true;
         self.text.get_or_insert_with(String::new);
@@ -600,7 +600,7 @@ impl Filter {
 
     fn type_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc => *self = Filter::default(),
+            KeyCode::Esc => *self = TypedText::default(),
             KeyCode::Enter => {
                 self.typing = false;
                 if self.text.as_deref() == Some("") {
@@ -657,7 +657,7 @@ impl Then {
 struct Asked {
     args: Vec<Vec<OsString>>,
     target: Target,
-    text: Filter,
+    text: TypedText,
     step: Step,
     then: Then,
     typed: Login,
@@ -684,7 +684,7 @@ struct DeviceLine {
 struct LogStream {
     lines: Vec<DeviceLine>,
     following: bool,
-    filter: Filter,
+    filter: TypedText,
 }
 
 impl Default for LogStream {
@@ -692,7 +692,7 @@ impl Default for LogStream {
         LogStream {
             lines: Vec::new(),
             following: true,
-            filter: Filter::default(),
+            filter: TypedText::default(),
         }
     }
 }
@@ -739,7 +739,7 @@ struct LogsState {
     service: String,
     lines: Vec<String>,
     following: bool,
-    filter: Filter,
+    filter: TypedText,
     scroll: usize,
 }
 
@@ -767,7 +767,7 @@ pub struct Model {
     focus: Focus,
     tab: Tab,
     chooser: bool,
-    filter: Filter,
+    filter: TypedText,
     services: Vec<Service>,
     services_at: Option<Instant>,
     health: Vec<Health>,
@@ -794,14 +794,14 @@ pub struct Model {
     devices_at: Option<Instant>,
     device: usize,
     cursor: Cursor,
-    device_filter: Filter,
+    device_filter: TypedText,
     metrics: Option<Vec<Sample>>,
     alerts: Vec<Alert>,
     alerts_ok: bool,
     kept_alert: Option<BTreeMap<String, String>>,
-    alert_filter: Filter,
+    alert_filter: TypedText,
     kept_device: Option<String>,
-    metrics_filter: Filter,
+    metrics_filter: TypedText,
     runs: Vec<FlowRun>,
     rcas: Vec<Line>,
     device_logs: LogStream,
@@ -811,7 +811,7 @@ pub struct Model {
     lab_asked: bool,
     view: Tab,
     config_scroll: usize,
-    config_filter: Filter,
+    config_filter: TypedText,
     config_view: ConfigView,
     intended: BTreeMap<String, Intended>,
     window: u64,
@@ -904,7 +904,7 @@ impl Model {
                 Tab::Overview
             },
             chooser,
-            filter: Filter::default(),
+            filter: TypedText::default(),
             services: Vec::new(),
             services_at: None,
             health: Vec::new(),
@@ -931,14 +931,14 @@ impl Model {
             devices_at: None,
             device: 0,
             cursor: Cursor::Device(0),
-            device_filter: Filter::default(),
+            device_filter: TypedText::default(),
             metrics: None,
             alerts: Vec::new(),
             alerts_ok: false,
             kept_alert: None,
-            alert_filter: Filter::default(),
+            alert_filter: TypedText::default(),
             kept_device: None,
-            metrics_filter: Filter::default(),
+            metrics_filter: TypedText::default(),
             runs: Vec::new(),
             rcas: Vec::new(),
             device_logs: LogStream::default(),
@@ -948,7 +948,7 @@ impl Model {
             lab_asked: false,
             view: Tab::Alerts,
             config_scroll: 0,
-            config_filter: Filter::default(),
+            config_filter: TypedText::default(),
             config_view: ConfigView::Intended,
             intended: BTreeMap::new(),
             window: WINDOW_MINUTES,
@@ -1752,7 +1752,7 @@ impl Model {
         step: Step,
         typed: Login,
     ) {
-        let mut text = Filter::default();
+        let mut text = TypedText::default();
         text.start();
         self.asked = Some(Asked {
             args,
@@ -2368,7 +2368,7 @@ impl Model {
         self.devices_matching(&self.device_filter)
     }
 
-    fn devices_matching(&self, filter: &Filter) -> Vec<usize> {
+    fn devices_matching(&self, filter: &TypedText) -> Vec<usize> {
         (0..self.devices.len())
             .filter(|index| filter.matches_any_case(&self.devices[*index].name))
             .collect()
@@ -3688,7 +3688,7 @@ impl Model {
             return Vec::new();
         };
         self.workbench = Workbench::Devices;
-        self.device_filter = Filter::default();
+        self.device_filter = TypedText::default();
         self.cursor = Cursor::Device(index);
         self.open_device_on(index, tab)
     }
@@ -3958,7 +3958,7 @@ impl Model {
             service: service.clone().unwrap_or_default(),
             lines: Vec::new(),
             following: true,
-            filter: Filter::default(),
+            filter: TypedText::default(),
             scroll: 0,
         });
         self.tab = Tab::Logs;
