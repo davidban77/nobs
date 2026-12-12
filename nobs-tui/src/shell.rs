@@ -2575,6 +2575,7 @@ impl Model {
 
     pub(crate) fn lab_can_pause(&self) -> bool {
         self.asking().contains(&status::Service::Logs)
+            && (!self.lab_logs.following || !self.lab_logs.lines.is_empty())
     }
 
     pub(crate) fn lab_can_filter(&self) -> bool {
@@ -2649,6 +2650,12 @@ impl Model {
 
     pub(crate) fn logs_following(&self) -> bool {
         self.logs.as_ref().is_some_and(|logs| logs.following)
+    }
+
+    pub(crate) fn logs_can_pause(&self) -> bool {
+        self.logs
+            .as_ref()
+            .is_some_and(|logs| !logs.following || !logs.lines.is_empty())
     }
 
     pub(crate) fn logs_can_scroll(&self) -> bool {
@@ -2729,6 +2736,10 @@ impl Model {
 
     pub(crate) fn device_logs_following(&self) -> bool {
         self.device_logs.following
+    }
+
+    pub(crate) fn device_logs_can_pause(&self) -> bool {
+        !self.device_logs.following || !self.device_logs.lines.is_empty()
     }
 
     pub(crate) fn device_logs_can_scroll(&self) -> bool {
@@ -3784,7 +3795,7 @@ impl Model {
             return commands;
         }
         match code {
-            KeyCode::Char('f') => {
+            KeyCode::Char('f') if self.device_logs_can_pause() => {
                 let following = self.device_logs.toggle();
                 if following {
                     self.logs_scroll = 0;
@@ -3914,11 +3925,12 @@ impl Model {
         {
             return commands;
         }
+        let pauses = self.logs_can_pause();
         let Some(logs) = self.logs.as_mut() else {
             return Vec::new();
         };
         match code {
-            KeyCode::Char('f') => {
+            KeyCode::Char('f') if pauses => {
                 logs.following = !logs.following;
                 if logs.following {
                     logs.scroll = 0;
@@ -6352,6 +6364,10 @@ pub(crate) mod tests {
             let srl2 = Command::SelectDevice("srl2".to_string());
             assert_eq!(ch(&mut model, ']'), [srl2, Command::OpenTab(expected)]);
         }
+        model.apply(Update::DeviceLogs(
+            "srl2".to_string(),
+            Ok(vec![log_line(1, "link down")]),
+        ));
         assert_eq!(ch(&mut model, 'f'), [Command::FollowDevice(false)]);
         assert!(!model.device_logs().unwrap().2);
 
@@ -6370,6 +6386,7 @@ pub(crate) mod tests {
     fn the_services_f_does_not_pause_the_device_logs_and_the_device_f_does_not_pause_the_services_tail(
     ) {
         let mut services = logs_open("grafana");
+        services.apply(Update::Logs(0, "grafana".to_string(), Ok(timed(&["one"]))));
         assert_eq!(ch(&mut services, 'f'), [Command::Follow(false)]);
 
         let mut devices = devices_model(workshop_located("infrahub"));
@@ -6378,6 +6395,10 @@ pub(crate) mod tests {
             ch(&mut devices, ']');
         }
         assert_eq!(devices.tab(), Tab::Logs);
+        devices.apply(Update::DeviceLogs(
+            "srl1".to_string(),
+            Ok(vec![log_line(1, "link down")]),
+        ));
         assert_eq!(ch(&mut devices, 'f'), [Command::FollowDevice(false)]);
         assert_eq!(ch(&mut devices, 'f'), [Command::FollowDevice(true)]);
     }
