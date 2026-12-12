@@ -3,12 +3,11 @@ mod common;
 
 use std::ffi::OsString;
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use clap::Parser;
-use common::{enter, fixture_path, stderr};
+use common::{closed_port_url, enter, fixture_path, stderr};
 use nobs_cli::{run, Cli};
 use nobs_core::runner::FakeRunner;
 
@@ -294,18 +293,8 @@ fn docker_network_needs_no_lab_folder() {
 fn sonda_needs_no_lab_folder() {
     let bare = Bare::new("sonda");
     enter(&bare.0);
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
 
-    let output = binary(&[
-        "sonda",
-        "--server",
-        &format!("http://127.0.0.1:{port}"),
-        "health",
-    ]);
+    let output = binary(&["sonda", "--server", &closed_port_url(), "health"]);
 
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);

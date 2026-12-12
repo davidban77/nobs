@@ -211,21 +211,14 @@ fn has_items(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     const ALERTS_PATH: &str = "/api/v2/alerts?active=true&silenced=true&inhibited=false";
     const ONE_ALERT: &str = r#"[{"labels":{"alertname":"A"},"status":{"state":"active","silencedBy":[],"inhibitedBy":[]},"startsAt":"2026-11-06T10:15:30Z"}]"#;
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {

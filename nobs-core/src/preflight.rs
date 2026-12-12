@@ -193,8 +193,7 @@ mod tests {
     }
 
     fn closed_host() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("127.0.0.1:{}", listener.local_addr().unwrap().port())
+        "127.0.0.1:1".to_string()
     }
 
     fn disk_answer(free_kib: u64) -> String {
@@ -327,7 +326,7 @@ mod tests {
         assert_eq!(network.status, Status::Ok);
         assert_eq!(network.detail, "2 hosts answered");
 
-        let (first, second) = (closed_host(), closed_host());
+        let (first, second) = (closed_host(), "127.0.0.1:2".to_string());
         let checks = preflight(&runner, Path::new("."), &[&first, &open, &second]);
         assert_eq!(
             find(&checks, "network").detail,

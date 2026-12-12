@@ -279,11 +279,10 @@ pub fn probe_all(urls: &Urls) -> Vec<Probe> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
     use std::time::Instant;
 
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     fn target(service: Service, base: &str, path: &'static str) -> Target {
         Target {
@@ -294,12 +293,7 @@ mod tests {
     }
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     fn urls_all_at(base: &str) -> Urls {
