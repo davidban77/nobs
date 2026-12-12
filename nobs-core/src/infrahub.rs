@@ -554,10 +554,8 @@ pub fn annotation(device: &str, state: bool, sink: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
     use crate::lab_vars;
 
     const TOKEN: &str = "nobs-t-token";
@@ -570,12 +568,7 @@ mod tests {
     }
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     fn graphql_stub(answers: &[String]) -> Stub {

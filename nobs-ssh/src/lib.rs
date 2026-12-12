@@ -544,6 +544,9 @@ mod tests {
         }
     }
 
+    // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
+    const CLOSED_PORT: u16 = 1;
+
     fn free_port() -> u16 {
         TcpListener::bind("127.0.0.1:0")
             .unwrap()
@@ -674,8 +677,7 @@ mod tests {
 
     #[test]
     fn a_closed_port_is_unreachable() {
-        let port = free_port();
-        let error = ask(port, "right", "answer").unwrap_err();
+        let error = ask(CLOSED_PORT, "right", "answer").unwrap_err();
         assert!(
             matches!(&error, Error::Unreachable { host, .. } if host == "127.0.0.1"),
             "{error:?}"
@@ -811,7 +813,7 @@ mod tests {
                 "case {case}"
             );
         }
-        let (closed, keys_taken) = shell(free_port(), "right", "xterm").end_and_keys_taken();
+        let (closed, keys_taken) = shell(CLOSED_PORT, "right", "xterm").end_and_keys_taken();
         assert!(
             matches!(&closed, Err(Error::Unreachable { host, .. }) if host == "127.0.0.1"),
             "{closed:?}"

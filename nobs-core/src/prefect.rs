@@ -187,10 +187,8 @@ fn optional(value: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     const FLOW_RUNS: &str = r#"[{"id":"q1","name":"quarantine_bgp | srl1:10.1.99.2","parameters":{"device":"srl1","peer_address":"10.1.99.2"},
   "start_time":"2026-11-06T10:15:40.512345Z","state":{"type":"COMPLETED"},"parent_task_run_id":"t0"},
@@ -199,12 +197,7 @@ mod tests {
     const TASK_RUNS: &str = r#"[{"id":"t0","flow_run_id":"r0"},{"id":"t1","flow_run_id":"q1"}]"#;
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     fn with_api(stub: &Stub) -> Prefect {

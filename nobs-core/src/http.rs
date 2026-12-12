@@ -45,10 +45,9 @@ pub(crate) mod stub;
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
     use std::time::Instant;
 
-    use super::stub::Stub;
+    use super::stub::{Stub, CLOSED_URL};
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -90,12 +89,7 @@ mod tests {
 
     #[test]
     fn get_on_a_closed_port_is_an_error_that_starts_with_cannot_reach() {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let url = format!("http://127.0.0.1:{port}/up");
+        let url = format!("{CLOSED_URL}/up");
 
         let error = get(&url, WAIT).unwrap_err();
 

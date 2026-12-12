@@ -6082,7 +6082,6 @@ mod tests {
     use nobs_core::device::{FakeTerminal, FakeTransport};
     use nobs_core::runner::FakeRunner;
     use std::cell::RefCell;
-    use std::net::TcpListener;
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
@@ -6104,8 +6103,7 @@ mod tests {
     }
 
     fn closed_host() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("127.0.0.1:{}", listener.local_addr().unwrap().port())
+        "127.0.0.1:1".to_string()
     }
 
     fn passing() -> FakeRunner {

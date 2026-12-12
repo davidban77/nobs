@@ -2,7 +2,6 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -42,13 +41,11 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+// Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
+pub const CLOSED_PORT: u16 = 1;
+
 pub fn closed_port_url() -> String {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    format!("http://127.0.0.1:{port}")
+    format!("http://127.0.0.1:{CLOSED_PORT}")
 }
 
 pub fn path_with(dir: &Path) -> OsString {

@@ -219,10 +219,8 @@ fn parse_series(body: &str) -> Result<Vec<BTreeMap<String, String>>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     const ROUTE: &str = "/loki/api/v1/query_range*";
     const SERIES_ROUTE: &str = "/loki/api/v1/series*";
@@ -237,12 +235,7 @@ mod tests {
     }
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     fn texts(lines: &[Line]) -> Vec<&str> {

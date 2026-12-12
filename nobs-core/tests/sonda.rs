@@ -1,4 +1,3 @@
-use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use nobs_core::sonda::{Reply, Sonda};
@@ -6,7 +5,7 @@ use nobs_core::sonda::{Reply, Sonda};
 #[path = "../../tests/support/stub.rs"]
 mod stub;
 
-use stub::Stub;
+use stub::{Stub, CLOSED_URL};
 
 fn call_all(sonda: &Sonda) {
     sonda.health().unwrap();
@@ -142,14 +141,9 @@ fn a_409_is_a_reply_with_its_body_not_an_error() {
 
 #[test]
 fn a_closed_port_is_an_error_that_starts_with_cannot_reach() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let url = format!("http://127.0.0.1:{port}");
+    let url = CLOSED_URL;
 
-    let error = Sonda::new(&url).health().unwrap_err();
+    let error = Sonda::new(url).health().unwrap_err();
 
     assert!(
         error.starts_with(&format!("cannot reach {url}: ")),

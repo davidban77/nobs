@@ -1,4 +1,3 @@
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -8,7 +7,7 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
-use common::{stderr, stdout};
+use common::{closed_port_url, stderr, stdout};
 use stub::Stub;
 
 const NOT_FOUND: &str = r#"{"error":"not_found","detail":"scenario not found: x"}"#;
@@ -262,13 +261,7 @@ fn version_exits_1_when_the_metrics_have_no_build_info() {
 
 #[test]
 fn health_against_a_closed_port_exits_1_and_says_cannot_reach() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-
-    let output = nobs(&format!("http://127.0.0.1:{port}"), &["health"]);
+    let output = nobs(&closed_port_url(), &["health"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
