@@ -141,10 +141,8 @@ fn sample(entry: &Value) -> Option<Sample> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     const ROUTE: &str = "/api/v1/query*";
     const QUERY: &str = r#"bgp_admin_state{device="srl1",peer_address="10.1.99.2",afi_safi_name="ipv4-unicast",name="default"}"#;
@@ -152,12 +150,7 @@ mod tests {
     const NO_SERIES: &str = r#"{"status":"success","data":{"resultType":"vector","result":[]}}"#;
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}")
+        CLOSED_URL.to_string()
     }
 
     #[test]

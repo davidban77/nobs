@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{path_with, stdout};
+use common::{path_with, stdout, CLOSED_PORT};
 
 const SERVICES: [&str; 6] = [
     "prefect-flows",
@@ -59,7 +59,7 @@ impl Fixture {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let fixture = Fixture {
             dir,
-            port: free_port(),
+            port: CLOSED_PORT,
         };
         fixture.write_nobs(false);
         write_executable(
@@ -229,14 +229,6 @@ impl Fixture {
 fn write_executable(path: &Path, content: &str) {
     std::fs::write(path, content).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn lines(out: &Output) -> Vec<String> {

@@ -163,10 +163,8 @@ pub fn post(url: &str, body: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     const NOW_SECONDS: u64 = 1_793_960_400;
 
@@ -191,12 +189,7 @@ mod tests {
     }
 
     fn closed_port_url() -> String {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        format!("http://127.0.0.1:{port}/v1/api/webhook")
+        format!("{CLOSED_URL}/v1/api/webhook")
     }
 
     #[test]

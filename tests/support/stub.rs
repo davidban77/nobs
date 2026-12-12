@@ -6,6 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+// Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
+pub const CLOSED_URL: &str = "http://127.0.0.1:1";
+
 #[derive(Debug, Clone)]
 pub struct Seen {
     pub method: String,

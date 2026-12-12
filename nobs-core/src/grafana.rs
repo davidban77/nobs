@@ -42,12 +42,10 @@ impl Grafana {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
-
     use serde_json::json;
 
     use super::*;
-    use crate::http::stub::Stub;
+    use crate::http::stub::{Stub, CLOSED_URL};
 
     #[test]
     fn new_drops_every_trailing_slash() {
@@ -101,14 +99,9 @@ mod tests {
 
     #[test]
     fn a_closed_port_is_cannot_reach_with_the_url() {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let url = format!("http://127.0.0.1:{port}");
+        let url = CLOSED_URL;
 
-        let error = Grafana::new(&url, "admin", "admin")
+        let error = Grafana::new(url, "admin", "admin")
             .ds_query(&json!({}))
             .unwrap_err();
 
