@@ -17,6 +17,7 @@ use nobs_core::device::{
     self, Credentials, Flap, Flapped, NotBack, Pushed, Terminal, Transport, Turn,
 };
 use nobs_core::env::{load_env, read_env};
+use nobs_core::environment::{Backend, Environment, Extras};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
@@ -25,7 +26,7 @@ use nobs_core::intended::{self, intended, Failure};
 use nobs_core::lab::{self, TopologyNode, WaitError};
 use nobs_core::lab_vars;
 use nobs_core::layers;
-use nobs_core::locate::{find_workshops, locate, Kind, LocateError, Located};
+use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located};
 use nobs_core::loki::{self, Loki};
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
 use nobs_core::prefect::{FlowRun, Prefect};
@@ -34,7 +35,6 @@ use nobs_core::project;
 use nobs_core::prometheus::Prometheus;
 use nobs_core::reset;
 use nobs_core::runner::{Output, Runner};
-use nobs_core::settings::Workshop;
 use nobs_core::sonda::{
     build_info, check_runnable, pretty, scenario_rows, Reply, ScenarioRow, Sonda,
 };
@@ -966,7 +966,7 @@ pub struct LoadInfrahubFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Schema file; the schema_file setting of nobs.toml when none is given; a relative path is taken from the environment folder"
+        help = "Schema file; the schema key of the [sot] block of nobs.toml when none is given; a relative path is taken from the environment folder"
     )]
     schema: Option<PathBuf>,
     #[arg(
@@ -1027,8 +1027,10 @@ pub struct DevicesFlags {
 
 #[derive(Debug, Args)]
 pub struct SchemaArgs {
-    #[arg(help = "Schema file; a relative path is taken from the environment folder")]
-    path: PathBuf,
+    #[arg(
+        help = "Schema file; the schema key of the [sot] block of nobs.toml when none is given; a relative path is taken from the environment folder"
+    )]
+    path: Option<PathBuf>,
     #[command(flatten)]
     infrahub: InfrahubFlags,
 }
@@ -1870,7 +1872,7 @@ fn in_environment(
     match locate(&here, given) {
         Ok(
             located @ Located {
-                kind: Kind::Workshop(_),
+                kind: Kind::Environment(_),
                 ..
             },
         ) => with_env(&located.dir, || arm(&located, &here)),
@@ -1920,12 +1922,12 @@ fn environment_list(
     if let Some(error) = bad_settings_upward(here) {
         return Err(error.to_string());
     }
-    let mut found = find_workshops(here);
+    let mut found = find_environments(here);
     match locate(here, given) {
         Ok(Located {
             dir,
-            kind: Kind::Workshop(workshop),
-        }) => found.push((workshop.name, workshop.title, here.join(dir))),
+            kind: Kind::Environment(environment) | Kind::BookLab(Some(environment)),
+        }) => found.push((environment.name, environment.title, here.join(dir))),
         Ok(_) | Err(LocateError::NotFound) => {}
         Err(error) => return Err(error.to_string()),
     }
@@ -2236,18 +2238,46 @@ fn run_sot_command(command: SotCommand, located: &Located) -> i32 {
         SotCommand::Load { flags } => run_load_infrahub(flags, located),
         SotCommand::Schema {
             schema: SchemaArgs { path, infrahub },
-        } => run_schema_load(&located.dir.join(path), infrahub),
+        } => match schema_file(located, path.as_ref()) {
+            Ok(file) => run_schema_load(&file, infrahub),
+            Err(error) => infrahub_failed(error),
+        },
     }
 }
 
+fn environment_of(located: &Located) -> &Environment {
+    let Kind::Environment(environment) = &located.kind else {
+        unreachable!("an environment command runs in an environment with a nobs.toml");
+    };
+    environment
+}
+
+fn schema_file(located: &Located, given: Option<&PathBuf>) -> Result<PathBuf, String> {
+    let configured = match &environment_of(located).sot.backend {
+        Backend::Infrahub { schema, .. } => schema.as_ref(),
+        Backend::File { .. } => None,
+    };
+    given
+        .or(configured)
+        .map(|file| located.dir.join(file))
+        .ok_or_else(|| "sot.schema: missing in nobs.toml".to_string())
+}
+
 fn run_extra_command(command: ExtraCommand, located: &Located, runner: &dyn Runner) -> i32 {
+    let Some(extras) = &environment_of(located).workshop else {
+        eprintln!(
+            "nobs: {} needs a [workshop] block in nobs.toml",
+            command.word()
+        );
+        return 1;
+    };
     match command {
         ExtraCommand::Rca { flags } => run_rca(flags, located),
-        ExtraCommand::Evidence { flags } => run_evidence(flags, located),
+        ExtraCommand::Evidence { flags } => run_evidence(flags, located, extras),
         ExtraCommand::Cycle { flags } => run_cycle(flags, located),
         ExtraCommand::Page { flags } => run_page(flags, located),
         ExtraCommand::TryIt { flags } => run_try_it(flags, located),
-        ExtraCommand::Reset { flags } => run_reset(flags, located, runner),
+        ExtraCommand::Reset { flags } => run_reset(flags, located, extras, runner),
         ExtraCommand::Preflight { flags } => run_workshop_preflight(flags, located),
     }
 }
@@ -2536,9 +2566,9 @@ fn run_device(
 }
 
 fn device_nodes(located: &Located) -> Result<(PathBuf, Vec<TopologyNode>), i32> {
-    if matches!(located.kind, Kind::Workshop(_)) {
+    if matches!(located.kind, Kind::Environment(_)) && located.nodes().is_none() {
         eprintln!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
+            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
             located.dir.display()
         );
         return Err(1);
@@ -3059,8 +3089,8 @@ fn nautobot_client(
 ) -> Result<(Nautobot, String), i32> {
     let other = match located.kind {
         Kind::BookLab(_) => None,
-        Kind::Workshop(_) => Some("a workshop"),
-        Kind::LabcliLab(_) => Some("a labcli lab"),
+        Kind::Environment(_) => Some("an environment with a nobs.toml"),
+        Kind::LabcliLab => Some("a labcli lab"),
     };
     if let Some(kind) = other {
         eprintln!(
@@ -3165,8 +3195,8 @@ fn nautobot_table(load: &Load) -> String {
 fn run_lab_command(command: LabCommand, located: &Located, runner: &dyn Runner) -> Result<(), i32> {
     let other = match located.kind {
         Kind::BookLab(_) => None,
-        Kind::Workshop(_) => Some("a workshop"),
-        Kind::LabcliLab(_) => Some("a labcli lab"),
+        Kind::Environment(_) => Some("an environment with a nobs.toml"),
+        Kind::LabcliLab => Some("a labcli lab"),
     };
     if let Some(kind) = other {
         eprintln!(
@@ -4003,14 +4033,19 @@ fn connected(address: Option<&str>, token: Option<&str>) -> Option<Infrahub> {
 }
 
 fn opened(
-    workshop: &Workshop,
+    located: &Located,
     address: Option<&str>,
     token: Option<&str>,
     kind: Option<&str>,
 ) -> Option<Box<dyn SourceOfTruth>> {
-    let (line, source) = sot::open(workshop, address, token, kind, &|name| {
-        std::env::var(name).ok()
-    });
+    let (line, source) = sot::open(
+        environment_of(located),
+        &located.dir,
+        address,
+        token,
+        kind,
+        &|name| std::env::var(name).ok(),
+    );
     print_line(line);
     or_report(source)
 }
@@ -4069,19 +4104,16 @@ fn apply_schema(
 
 fn load_into_infrahub(
     infrahub: &Infrahub,
-    schema_file: &Path,
+    schema_file: Option<&Path>,
     lab_file: &Path,
-    skip_schema: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Seed, String> {
-    let schema = if skip_schema {
-        None
-    } else {
-        Some(read_text(schema_file, "schema", read_schema)?)
-    };
+    let schema = schema_file
+        .map(|file| read_text(file, "schema", read_schema).map(|schema| (file, schema)))
+        .transpose()?;
     let lab = read_text(lab_file, "lab_vars", lab_vars::read)?;
-    if let Some(schema) = &schema {
-        apply_schema(schema_file, || infrahub.load_schema(schema), say)?;
+    if let Some((file, schema)) = &schema {
+        apply_schema(file, || infrahub.load_schema(schema), say)?;
     }
     say(format!(
         "Loading {} into Infrahub at {}",
@@ -4106,30 +4138,28 @@ fn devices_seeded(seed: &Seed) -> u32 {
 }
 
 fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let Some(infrahub) = connected(
         flags.infrahub.sot.given().as_deref(),
         flags.infrahub.token.as_deref(),
     ) else {
         return 1;
     };
-    let schema_file = located
-        .dir
-        .join(flags.schema.as_ref().unwrap_or(&workshop.schema_file));
+    let schema_file = if flags.skip_schema {
+        None
+    } else {
+        match schema_file(located, flags.schema.as_ref()) {
+            Ok(file) => Some(file),
+            Err(error) => return infrahub_failed(error),
+        }
+    };
     let lab_file = located.dir.join(
         flags
             .lab_vars
             .unwrap_or_else(|| PathBuf::from("lab_vars.yml")),
     );
-    let seed = load_into_infrahub(
-        &infrahub,
-        &schema_file,
-        &lab_file,
-        flags.skip_schema,
-        &mut |line| println!("{line}"),
-    );
+    let seed = load_into_infrahub(&infrahub, schema_file.as_deref(), &lab_file, &mut |line| {
+        println!("{line}")
+    });
     let seed = match seed {
         Ok(seed) => seed,
         Err(error) => return infrahub_failed(error),
@@ -4226,12 +4256,9 @@ fn clear_or_set_maintenance(
 }
 
 fn run_maintenance(flags: MaintenanceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let state = flags.state || !flags.clear;
     let Some(source) = opened(
-        workshop,
+        located,
         flags.infrahub.sot.given().as_deref(),
         flags.infrahub.token.as_deref(),
         Some(&flags.kind),
@@ -4245,11 +4272,8 @@ fn run_maintenance(flags: MaintenanceFlags, located: &Located) -> i32 {
 }
 
 fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let Some(source) = opened(
-        workshop,
+        located,
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
         None,
@@ -4470,12 +4494,9 @@ fn metrics_block(metrics: &Metrics) -> String {
     )
 }
 
-fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+fn run_evidence(flags: EvidenceFlags, located: &Located, extras: &Extras) -> i32 {
     let Some(source) = opened(
-        workshop,
+        located,
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
         None,
@@ -4492,7 +4513,7 @@ fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
         &flags.afi_safi,
         &flags.instance,
     );
-    let query = evidence::fill(&workshop.evidence_query, &flags.device, &flags.peer);
+    let query = evidence::fill(&extras.evidence_query, &flags.device, &flags.peer);
     let lines = Loki::new(flags.logs.address(&[&process]))
         .query_range(
             &query,
@@ -4504,7 +4525,6 @@ fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
     let found = intent.as_ref().ok().and_then(Option::as_ref);
     let session = found.and_then(|found| evidence::session(found, &flags.peer, &flags.afi_safi));
     let missing = match &intent {
-        Ok(_) if workshop.sot == "none" => sot::Error::NoSource.to_string(),
         Ok(_) => format!(
             "device not found in the {}",
             status::row(Service::Sot).label()
@@ -4795,9 +4815,6 @@ fn decision_panel(
 }
 
 fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let CycleFlags {
         device,
         peer,
@@ -4831,7 +4848,7 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
         "{}",
         decision_panel(
             &loki,
-            &workshop.workflow_label,
+            &environment_of(located).workflow_label(),
             &device,
             &peer,
             minutes,
@@ -4988,9 +5005,7 @@ fn set_maintenance(source: &dyn SourceOfTruth, device: &str, state: bool) -> Opt
 }
 
 fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+    let workflow_label = environment_of(located).workflow_label();
     let lookup = |name: &str| std::env::var(name).ok();
     let prometheus = flags.metrics.address(&[&lookup]);
     let loki_address = flags.logs.address(&[&lookup]);
@@ -5009,7 +5024,7 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
         return 1;
     }
     let loki = Loki::new(loki_address);
-    let paths = try_it::paths(&workshop.workflow_label);
+    let paths = try_it::paths(&workflow_label);
     let mut timed_out = 0;
     for (index, path) in paths.iter().enumerate() {
         print_panel(path.title, path.body);
@@ -5060,8 +5075,7 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
     print_panel(
         "Done",
         &format!(
-            "All four canonical paths exercised.\nOpen Grafana → Explore → Loki and run:\n  {{workflow=\"{}\"}}\nto see the audit trail.",
-            workshop.workflow_label
+            "All four canonical paths exercised.\nOpen Grafana → Explore → Loki and run:\n  {{workflow=\"{workflow_label}\"}}\nto see the audit trail."
         ),
     );
     if timed_out > 0 {
@@ -5103,9 +5117,7 @@ fn follow_scenarios(sonda: &Sonda, ids: &[String], done: &[&str]) {
 }
 
 fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+    let environment = environment_of(located);
     let FlapInterfaceFlags {
         device,
         interface,
@@ -5122,7 +5134,7 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     let sink = service_address(loki_url, ("SONDA_LOKI_SINK_URL", LOKI_SINK), |name| {
         std::env::var(name).ok()
     });
-    let (prefix, title) = (&workshop.cascade_prefix, &workshop.title);
+    let (prefix, title) = (&environment.cascade_prefix(), &environment.title);
     let cycle = cascade::Cycle {
         duration: &duration,
         up: &up_duration,
@@ -5346,10 +5358,7 @@ impl Warnings {
     }
 }
 
-fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn Runner) -> i32 {
     let lookup = |name: &str| std::env::var(name).ok();
     let alertmanager = Alertmanager::new(flags.alerts.address(&[&lookup]));
     let loki = Loki::new(flags.logs.address(&[&lookup]));
@@ -5363,7 +5372,7 @@ fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
     let mut warnings = Warnings::default();
     reset_infrahub_data(
         &infrahub,
-        &located.dir.join(&workshop.schema_file),
+        schema_file(located, None),
         &located.dir.join("lab_vars.yml"),
         &mut warnings,
     );
@@ -5372,13 +5381,13 @@ fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
         Ok(()) => println!("  re-applied sonda-server baseline scenarios (idempotent)"),
         Err(error) => warnings.add(error),
     }
-    expire_workshop_silences(&alertmanager, &workshop.silence_hints, &mut warnings);
+    expire_workshop_silences(&alertmanager, &extras.silence_hints, &mut warnings);
     delete_cascade_scenarios(&sonda, &mut warnings);
     restart_sonda_server_if_wedged(
         &sonda,
         &compose,
         runner,
-        &workshop.cascade_prefix,
+        &environment_of(located).cascade_prefix(),
         &mut warnings,
     );
     if !flags.skip_sonda_logs {
@@ -5393,7 +5402,7 @@ fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
 
 fn reset_infrahub_data(
     infrahub: &Infrahub,
-    schema_file: &Path,
+    schema_file: Result<PathBuf, String>,
     lab_file: &Path,
     warnings: &mut Warnings,
 ) {
@@ -5414,7 +5423,9 @@ fn reset_infrahub_data(
         names.len(),
         KINDS[0]
     );
-    match load_into_infrahub(infrahub, schema_file, lab_file, false, &mut |_| {}) {
+    let seed = schema_file
+        .and_then(|file| load_into_infrahub(infrahub, Some(&file), lab_file, &mut |_| {}));
+    match seed {
         Ok(seed) => println!(
             "  re-loaded Infrahub schema + data ({} device(s) seeded)",
             devices_seeded(&seed)
@@ -5455,9 +5466,6 @@ fn write_output(path: &Path, text: &str) -> bool {
 }
 
 fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let lookup = |name: &str| std::env::var(name).ok();
     let prometheus = Prometheus::new(flags.metrics.address(&[&lookup]));
     let loki = Loki::new(flags.logs.address(&[&lookup]));
@@ -5549,7 +5557,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     );
     println!("{}", tail.layer_c);
     let report = layers::report(
-        &workshop.title,
+        &environment_of(located).title,
         &layers::stamp(SystemTime::now()),
         &waits,
         &results,
@@ -5780,26 +5788,24 @@ fn screen_start_with(
                 (Option<std::sync::Arc<dyn SourceOfTruth>>, _),
                 _,
             ) = match &located.kind {
-                Kind::Workshop(workshop) if workshop.sot == "none" => ((None, None), None),
-                Kind::Workshop(workshop) => {
-                    match sot::open(workshop, None, None, None, &lookup).1 {
+                Kind::Environment(environment) => {
+                    match sot::open(environment, &located.dir, None, None, None, &lookup).1 {
                         Ok(source) => (
                             (Some(std::sync::Arc::from(source)), None),
-                            Some(Service::Sot),
+                            matches!(environment.sot.backend, Backend::Infrahub { .. })
+                                .then_some(Service::Sot),
                         ),
                         Err(text) => ((None, Some(text)), None),
                     }
                 }
-                Kind::BookLab(_) | Kind::LabcliLab(_) => {
-                    ((containerlab_source(&located), None), None)
-                }
+                Kind::BookLab(_) | Kind::LabcliLab => ((containerlab_source(&located), None), None),
             };
             let nodes = located.nodes();
             let topology = Some(located.topology());
             let home = match located.kind {
                 _ if nodes.is_some() => nobs_tui::Workbench::Lab,
-                Kind::Workshop(_) => nobs_tui::Workbench::Devices,
-                Kind::LabcliLab(_) if source.is_some() => nobs_tui::Workbench::Devices,
+                Kind::Environment(_) => nobs_tui::Workbench::Devices,
+                Kind::LabcliLab if source.is_some() => nobs_tui::Workbench::Devices,
                 _ => home,
             };
             let shell = [device::USER, device::PASSWORD].map(|name| (name, process(name)));
@@ -5870,8 +5876,7 @@ fn containerlab_source(located: &Located) -> Option<std::sync::Arc<dyn SourceOfT
     let path = located.dir.join("containerlab").join("lab_vars.yml");
     let followed = match located.kind {
         Kind::BookLab(_) => true,
-        Kind::LabcliLab(_) => path.exists(),
-        Kind::Workshop(_) => false,
+        Kind::LabcliLab | Kind::Environment(_) => path.exists(),
     };
     followed.then(|| {
         std::sync::Arc::new(sot::LabVarsFile::new(&path)) as std::sync::Arc<dyn SourceOfTruth>
@@ -7046,14 +7051,17 @@ mod tests {
         );
     }
 
-    fn workshop_scratch(name: &str, sot: Option<&str>, env: Option<&str>) -> Scratch {
+    fn workshop_scratch(name: &str, file_source: bool, env: Option<&str>) -> Scratch {
         let scratch = Scratch::new(name);
         let fixture =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
         let mut settings = fs::read_to_string(fixture.join("nobs.toml")).unwrap();
-        if let Some(sot) = sot {
-            settings =
-                settings.replace("[image_pins]", &format!("sot = \"{sot}\"\n\n[image_pins]"));
+        if file_source {
+            settings = settings.replace(
+                "backend = \"infrahub\"\nschema = \"infrahub/schema.yml\"\n",
+                "backend = \"file\"\npath = \"lab_vars.yml\"\n",
+            );
+            assert!(settings.contains("backend = \"file\""), "{settings}");
         }
         fs::write(scratch.0.join("nobs.toml"), settings).unwrap();
         fs::copy(fixture.join("lab_vars.yml"), scratch.0.join("lab_vars.yml")).unwrap();
@@ -7067,7 +7075,7 @@ mod tests {
     fn a_workshop_starts_on_the_devices_workbench_and_the_book_lab_on_the_lab_one() {
         let workshop = workshop_scratch(
             "screen-home-workshop",
-            None,
+            false,
             Some("INFRAHUB_API_TOKEN=nobs-t-token\nINFRAHUB_ADDRESS=http://127.0.0.1:1\n"),
         );
         let start = screen_start_with(&workshop.0, None, flags(None), false, &|_| None).unwrap();
@@ -7095,13 +7103,23 @@ mod tests {
         let header = nobs_tui::Shell::new(start).header();
         assert!(header.ends_with("sot lab_vars"), "{header}");
 
-        let none = workshop_scratch("screen-home-none", Some("none"), None);
-        let start = screen_start_with(&none.0, None, flags(None), false, &|_| None).unwrap();
+        let file = workshop_scratch("screen-home-file", true, None);
+        let start = screen_start_with(&file.0, None, flags(None), false, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
-        assert!(start.source.is_none());
         assert!(start.source_error.is_none());
+        assert!(start.source_service.is_none());
+        let names: Vec<_> = start
+            .source
+            .as_ref()
+            .unwrap()
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| device.name)
+            .collect();
+        assert_eq!(names, ["srl1", "srl2"]);
         let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot none"), "{header}");
+        assert!(header.ends_with("sot file"), "{header}");
     }
 
     #[test]
@@ -7208,7 +7226,7 @@ mod tests {
         ];
 
         for (name, shell, env, setup) in cases {
-            let lab = workshop_scratch(&format!("screen-names-{name}"), Some("none"), Some(&env));
+            let lab = workshop_scratch(&format!("screen-names-{name}"), true, Some(&env));
             if let Some(setup) = setup {
                 fs::write(lab.0.join(".setup.env"), setup).unwrap();
             }
@@ -7391,7 +7409,7 @@ mod tests {
 
     #[test]
     fn a_workshop_gives_the_screen_no_lab_files_and_so_no_intended_poller() {
-        let workshop = workshop_scratch("screen-intended-workshop", Some("none"), None);
+        let workshop = workshop_scratch("screen-intended-workshop", true, None);
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let files = |dir: &Path| {
             let start = screen_start_with(dir, None, flags(None), false, &|_| None).unwrap();
@@ -7829,7 +7847,7 @@ mod tests {
         }
 
         set_credentials();
-        let workshop = workshop_scratch("device-shell-workshop", None, None);
+        let workshop = workshop_scratch("device-shell-workshop", false, None);
         for command in [
             DeviceCommand::Run {
                 name: "nobs-t-srl1".to_string(),

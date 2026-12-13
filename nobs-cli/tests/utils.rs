@@ -515,7 +515,7 @@ fn a_workshop_folder_is_refused_by_both_commands() {
         assert_eq!(
             stderr(&output),
             format!(
-                "nobs: utils {name} needs the book lab (chapters/ and containerlab/lab.yml); {} is a workshop\n",
+                "nobs: utils {name} needs the book lab (chapters/ and containerlab/lab.yml); {} is an environment with a nobs.toml\n",
                 workshop.display()
             ),
             "{name}"

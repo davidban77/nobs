@@ -72,7 +72,7 @@ pub fn shell(home: Workbench) -> Shell {
     Shell::new(Start {
         lab: Some(Located {
             dir: path.clone(),
-            kind: Kind::LabcliLab(None),
+            kind: Kind::LabcliLab,
         }),
         nodes: None,
         topology: None,

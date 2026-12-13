@@ -63,13 +63,13 @@ The chooser is a list with one row per workshop nobs can find, in the same place
 - The `sonda only` row shows the address of the Sonda server: the variable `SONDA_SERVER_URL` in the shell, else the same variable in the `.env` file of the folder you started nobs in, else `http://localhost:8080`.
 - `j`, `k` and the arrow keys move the selection. `PgUp` and `PgDn` move one page.
 - `Enter` on a workshop opens the screen on it. `Enter` on `sonda only` opens the Sonda tab on the stack `sonda only` with the focus on the tabs, and the workshops stay in the list of stacks.
-- `q` quits. nobs then prints `nobs: no lab or workshop found from here` and exits with 1, as every command does when it finds no lab.
+- `q` quits. nobs then prints `nobs: no environment found from here` and exits with 1, as every command does when it finds no lab.
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
 
 `nobs tui` opens the same screen on the lab it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no lab, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
 
-When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab or workshop, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
+When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not an environment, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
 
 The screen reads the `.env` file of each stack itself, and asks each stack's Sonda at the address of that stack. A stack has a Sonda address when `--server`, the variable `SONDA_SERVER_URL` in the shell, or that stack's own `.env` file sets it. The stack `sonda only` always has Sonda.
 
@@ -77,7 +77,7 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 
 | Part | Where | What it shows |
 |---|---|---|
-| header | the first line | `nobs`, the name and the kind of the lab, and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot none` as the `sot` setting of `nobs.toml` says in a workshop, `sot lab_vars` in a book lab and in a labcli lab that has the file `containerlab/lab_vars.yml`, `sot none` in a labcli lab without it (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
+| header | the first line | `nobs`, the name and the kind of the lab, and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot file` as the `backend` key of the `[sot]` block of `nobs.toml` says in a folder with a `nobs.toml`, `sot lab_vars` in a book lab and in a labcli lab that has the file `containerlab/lab_vars.yml`, `sot none` in a labcli lab without it (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
 | switcher | the second line | `1 devices` and `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, or `obs` when the line has no room, with the open workbench in brackets; `? keys  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
 | run line | the line above the last | `run  none` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end; when the run pane is open, the pane takes the place of the run line, and `Tab` can move the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
@@ -184,15 +184,15 @@ The timeline tab merges what happened to the device in a time window, at first t
 
 The logs tab shows the Loki lines of the device, newest first, each with its time in UTC, without the RCA records, which the timeline tab shows as `rca`. nobs asks for the last 200 lines at first, then again every 2 seconds while the log follows, and keeps the last 2,000. At the right end of the tab row it shows `<device>  following` or `<device>  paused`. When the row is too short it shows only `following` or `paused`, and at 60 columns it shows nothing. `f` pauses and resumes, `j` and `k` scroll the log (`j` shows the older lines below, `k` the newer lines above); while it follows, `j` pauses it first, unless the log has only one line, and `k` does nothing, and `/` filters the lines (type the text, then `Enter` keeps the filter and `Esc` clears it). While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. A line in JSON shows its `message` field instead of the whole line.
 
-With `sot = "none"` in `nobs.toml`, the lab has no source of truth. The list and the body of the tab then show one dim line, `no source of truth (sot = "none")`, and the alerts box is filled when the lab has an alerts service. A labcli lab shows the same line.
+With `backend = "file"` in the `[sot]` block of `nobs.toml`, the devices come from the file of `path`. A labcli lab without `containerlab/lab_vars.yml` has no source of truth. The list and the body of the tab then show one dim line, `no source of truth`, and the alerts box is filled when the lab has an alerts service.
 
-The `sot` word of the header is found like this: in a workshop, it is the `sot` setting of `nobs.toml` (`infrahub` or `none`); in a book lab, it is `lab_vars`, and the devices come from `containerlab/lab_vars.yml`, which nobs reads again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10; in a labcli lab, it is `none`. A workshop that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth (sot = "none")`. To get the devices, start plain `nobs` in the workshop folder.
+The `sot` word of the header is found like this: in a folder with a `nobs.toml`, it is the `backend` key of its `[sot]` block (`infrahub` or `file`); in a book lab, it is `lab_vars`, and the devices come from `containerlab/lab_vars.yml`, which nobs reads again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10; in a labcli lab, it is `none`. A workshop that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth`. To get the devices, start plain `nobs` in the workshop folder.
 
 When nobs cannot open the source of truth, for example because `INFRAHUB_API_TOKEN` is not set or `containerlab/lab_vars.yml` cannot be read, the screen still opens. The red error row under the switcher names it (`sot:` and the reason). The list has no devices. It and the body of the tab show one of these dim lines:
 
 | Dim line | When |
 |---|---|
-| `no source of truth (sot = "none")` | there is no source of truth |
+| `no source of truth` | there is no source of truth |
 | `source of truth not opened` | opening the source of truth failed |
 | `no answer yet` | the source of truth has not answered yet |
 | `no devices` | the source of truth answered with no device |
@@ -382,7 +382,7 @@ The overview has these lines:
 | Line | What it shows |
 |---|---|
 | `topology` | the topology file; in a folder with `nobs_project.yml` it is `containerlab/lab.clab.yml`, the file `nobs project render` writes |
-| `project` | the Docker Compose project, only when the lab has a project name (the `project` setting of its `nobs.toml`) |
+| `project` | the Docker Compose project, only when the lab has a project name (the `project` key of the `[services]` block of its `nobs.toml`) |
 | `nodes` | how many nodes run; `0 of 0 running` while the topology file is not written yet |
 | `files` | only in a folder with `nobs_project.yml`: whether the files under `containerlab/` are what `nobs project render` would write now |
 | `last` | the last action of the workbench and how it ended; `—` when there was none |
@@ -651,7 +651,7 @@ The screen needs a terminal of at least 60 columns and 15 rows. A smaller termin
 | `q` or Ctrl-C on the screen, also after you opened a row of the chooser | 0 |
 | `q` and then `y` while an action runs, and the action stops | 0 |
 | `q` and then `y` while an action runs, and the action ends `not stopped` | 1, after `nobs: the action did not stop: a program it started is still running in process group <group>`; nobs gives the terminal back first |
-| `q` or Ctrl-C in the chooser | 1, after `nobs: no lab or workshop found from here` |
+| `q` or Ctrl-C in the chooser | 1, after `nobs: no environment found from here` |
 | plain `nobs` without a terminal | 2, after the help on stderr |
 | `nobs tui` without a terminal | 1, after `nobs: the screen needs a terminal` |
 | the terminal fails while the screen is open | 1, after `nobs: the screen failed: <error>`; nobs gives the terminal back first |
@@ -742,7 +742,7 @@ nobs knows five kinds of lab folder:
 
 | Kind | How nobs knows it |
 |---|---|
-| A workshop, or a lab with its own settings | the folder holds a `nobs.toml` file |
+| An environment with a `nobs.toml`, such as a workshop | the folder holds a `nobs.toml` file (see [The environment file](#the-environment-file)) |
 | The book lab | the folder holds a `chapters/` folder and the file `containerlab/lab.yml` |
 | A project | the folder holds a `nobs_project.yml` file |
 | A labcli lab | the folder holds a `docker-compose.yml` file |
@@ -758,28 +758,28 @@ These commands need a lab folder:
 - a `nobs containerlab` command without a `TOPOLOGY` file;
 - `nobs lab ...`, which needs the book lab, not any lab folder (see [Book lab](#book-lab));
 - `nobs project ...` (see [Project](#project));
-- `nobs device ...`, which needs a lab with containerlab nodes, not a workshop (see [Device](#device));
+- `nobs device ...`, which needs a lab with containerlab nodes (see [Device](#device));
 - `nobs up`, `nobs status`, `nobs sot ...`, `nobs workshop ...` and the other [commands of an environment](#the-commands-of-an-environment), which need an environment with a `nobs.toml`.
 
 These commands do not need a lab folder. They work from any folder and ignore `--environment` and `NOBS_ENVIRONMENT`: `nobs docker network`, `nobs sonda`, a `nobs docker` command given `--compose FILE`, and a `nobs containerlab` command given a `TOPOLOGY` file. `nobs environment list` does not need a lab folder either, but it uses `--environment` and `NOBS_ENVIRONMENT` when they are set (see [The commands of an environment](#the-commands-of-an-environment)). `nobs tui` and plain `nobs` do the same: they use `--environment` and `NOBS_ENVIRONMENT` when they are set (see [The screen](#the-screen)).
 
-In the lab folder, `nobs docker` uses `docker-compose.yml`, and with `--scenario NAME` it uses `chapters/NAME/docker-compose.yml`. `nobs containerlab` uses `containerlab/lab.yml` in the book lab. In a project, it uses `containerlab/lab.clab.yml`, the file `nobs project render` writes (see [Project](#project)). In a workshop or another labcli lab, it uses `containerlab/lab.clab.yaml`, else `containerlab/lab.clab.yml`. Docker Compose groups the containers of one stack under a project name. For a workshop, nobs gives Docker Compose the project name from the workshop's `nobs.toml`. For the book lab, nobs gives it the project name `netobs`, as netobs does, so every `nobs docker` command in the book lab passes `--project-name netobs`, unless a `nobs.toml` of the book lab sets `project`.
+In the lab folder, `nobs docker` uses `docker-compose.yml`, and with `--scenario NAME` it uses `chapters/NAME/docker-compose.yml`. `nobs containerlab` uses `containerlab/lab.yml` in the book lab. In a project, it uses `containerlab/lab.clab.yml`, the file `nobs project render` writes (see [Project](#project)). In a folder with a `nobs.toml` or in another labcli lab, it uses `containerlab/lab.clab.yaml`, else `containerlab/lab.clab.yml`. Docker Compose groups the containers of one stack under a project name. In a folder with a `nobs.toml`, nobs gives Docker Compose the project name from the `project` key of its `[services]` block, when it has one. For the book lab, nobs gives it the project name `netobs`, as netobs does, so every `nobs docker` command in the book lab passes `--project-name netobs`, unless a `nobs.toml` of the book lab sets `project`.
 
-A labcli lab may also hold a `nobs.toml` with `kind = "lab"`. In it, `compose` and `topology` name other files to use, relative to the lab folder, and `project` sets the project name. nobs also accepts `network`, but a labcli lab does not use it. Each of these is optional.
+A `nobs.toml` may name other files and names than the defaults. All paths are relative to the folder of the `nobs.toml`. `file` in `[services]` names the compose file, and `project` the project name. `topology` in `[devices]` names the containerlab topology file. In a project folder, the file `nobs project render` writes still comes first. `network` in `[devices]` names the network that `nobs lab deploy` and `nobs lab prepare` create in the book lab; a labcli lab does not use it. Each of these is optional (see [The environment file](#the-environment-file)).
 
-A `nobs.toml` with `kind = "lab"` in the book lab folder, next to `chapters/` and `containerlab/lab.yml`, keeps the folder a book lab and overrides its defaults: `topology`, `project` and `network` (the network `nobs lab deploy` and `nobs lab prepare` create). The `lab` commands do not use `compose`, because each scenario has its own `docker-compose.yml`. Which folder nobs takes is still decided by the walk above, so a `nobs.toml` in a parent folder wins over a book lab lower down.
+A `nobs.toml` in the book lab folder, next to `chapters/` and `containerlab/lab.yml`, keeps the folder a book lab and overrides its defaults: `topology`, `project` and `network`. The `lab` commands do not use `file` of `[services]`, because each scenario has its own `docker-compose.yml`. Which folder nobs takes is still decided by the walk above, so a `nobs.toml` in a parent folder wins over a book lab lower down.
 
-When nobs finds no lab folder, it prints `nobs: no lab or workshop found from here` and exits with 1. When `--environment` or `NOBS_ENVIRONMENT` names a folder that is none of the five kinds, it prints `nobs: no lab or workshop at PATH` and exits with 1. When nobs cannot read a `nobs.toml` file it meets on the way, it prints the file and what is wrong (the setting, or the line), and exits with 1. In each case nobs runs nothing.
+When nobs finds no lab folder, it prints `nobs: no environment found from here` and exits with 1. When `--environment` or `NOBS_ENVIRONMENT` names a folder that is none of the five kinds, it prints `nobs: no environment at PATH` and exits with 1. When nobs cannot read a `nobs.toml` file it meets on the way, it prints the file and what is wrong (the key, or the line), and exits with 1. In each case nobs runs nothing.
 
 A command that needs a lab folder reads the `.env` file (and the `.setup.env` file, when there is one) of the lab folder. A command that does not need one reads them from the current folder. This is a change from labcli and netobs, which always read the current folder.
 
 ## The commands of an environment
 
-An environment is the lab folder a command works on (see [Where nobs runs from](#where-nobs-runs-from)). A workshop is an environment whose `nobs.toml` file has `kind = "workshop"`.
+An environment is the lab folder a command works on (see [Where nobs runs from](#where-nobs-runs-from)). A folder with a `nobs.toml` describes its environment in that file (see [The environment file](#the-environment-file)). A workshop is an environment whose `nobs.toml` has a `[workshop]` block.
 
 A command never takes the name of an environment. It works on the environment of the current folder, or on the one that `--environment` or `NOBS_ENVIRONMENT` names. To work on an environment in another folder, give its folder: `nobs -e /home/me/repo/workshops/nobs-t-two status`. A first word that is not a command of nobs is a usage error: nobs prints the error of the command line and exits with 2.
 
-`nobs environment list` lists the environments nobs can find, one per line: the name, the title and the folder, with two spaces between them, sorted by name. For now it lists only environments with a `nobs.toml` of a workshop. nobs looks in these places:
+`nobs environment list` lists the environments nobs can find, one per line: the name, the title and the folder, with two spaces between them, sorted by name. For now it lists only environments with a `nobs.toml`. nobs looks in these places:
 
 - the environment that holds the current folder;
 - the environment that `--environment` or `NOBS_ENVIRONMENT` names;
@@ -791,7 +791,7 @@ A command never takes the name of an environment. It works on the environment of
 | no environment | prints nothing | 0 |
 | a `nobs.toml` it cannot read, in a folder below the current folder | skips that folder | 0 |
 | a `nobs.toml` it cannot read, upward or in the folder `--environment` or `NOBS_ENVIRONMENT` names | prints the file and what is wrong | 1 |
-| `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab or workshop | prints `nobs: no lab or workshop at PATH` | 1 |
+| `--environment` or `NOBS_ENVIRONMENT` names a folder that is not an environment | prints `nobs: no environment at PATH` | 1 |
 
 For example, from a folder that holds `workshops/nobs-t-two/nobs.toml`:
 
@@ -802,11 +802,11 @@ nobs-t-two  Workshop two  /home/me/repo/workshops/nobs-t-two
 
 The commands in the table below are plain commands of nobs. Each one works on the environment of the current folder: the lab folder nobs finds from there, as in [Where nobs runs from](#where-nobs-runs-from), or the folder that `--environment` or `NOBS_ENVIRONMENT` names. nobs reads the `.env` file of that folder first. For example, from `/home/me/repo/workshops/nobs-t-one/sub`, `nobs up` starts the stack of `nobs-t-one`. From any folder, `nobs -e /home/me/repo/workshops/nobs-t-one up` does the same.
 
-For now these commands need an environment with a `nobs.toml` of a workshop. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. In the book lab, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
+For now these commands need an environment with a `nobs.toml`. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. In the book lab, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
 
-Two groups hold some of the commands. `nobs sot` holds the two commands that fill the source of truth: `nobs sot load` and `nobs sot schema PATH`. `nobs workshop` holds the seven commands that belong to the workshop itself: `rca`, `evidence`, `cycle`, `page`, `try-it`, `reset` and `preflight`.
+Two groups hold some of the commands. `nobs sot` holds the two commands that fill the source of truth: `nobs sot load` and `nobs sot schema [PATH]`. `nobs workshop` holds the seven commands that belong to the workshop itself: `rca`, `evidence`, `cycle`, `page`, `try-it`, `reset` and `preflight`.
 
-There are twenty-five commands. Sixteen of them make no Docker call, and the second column below says so. Each of the others runs `docker compose --project-name <project> -f <folder>/docker-compose.yml`, then the words in the second column. `<project>` is the `project` setting in the `nobs.toml` of the environment, and `<folder>` is the environment folder. `SERVICES` are service names from the compose file; when you give none, the command acts on all of them.
+There are twenty-five commands. Sixteen of them make no Docker call, and the second column below says so. Each of the others runs `docker compose --project-name <project> -f <folder>/docker-compose.yml`, then the words in the second column. `<project>` is the `project` key of the `[services]` block in the `nobs.toml` of the environment, and `<folder>` is the environment folder. `SERVICES` are service names from the compose file; when you give none, the command acts on all of them.
 
 | Command | What it runs | Notes |
 |---|---|---|
@@ -822,7 +822,7 @@ There are twenty-five commands. Sixteen of them make no Docker call, and the sec
 | `nobs alerts [OPTIONS]` | no Docker call | lists the active alerts of Alertmanager as one table; the options are in [alerts and silences](#alerts-and-silences) |
 | `nobs silences [OPTIONS]` | no Docker call | lists the silences of Alertmanager as one table; the options are in [alerts and silences](#alerts-and-silences) |
 | `nobs sot load [OPTIONS]` | no Docker call | applies the schema file to Infrahub, then loads the lab variables into it; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
-| `nobs sot schema PATH [OPTIONS]` | no Docker call | applies one schema file to Infrahub; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
+| `nobs sot schema [PATH] [OPTIONS]` | no Docker call | applies one schema file to Infrahub, by default the `schema` key of `[sot]`; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
 | `nobs maintenance -d NAME [OPTIONS]` | no Docker call | sets or clears the maintenance flag of a device in Infrahub, then tells Sonda; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
 | `nobs devices [OPTIONS]` | no Docker call | prints the devices of the lab's source of truth as one table; the options are in [devices](#devices) |
 | `nobs workshop rca [DEVICE] [PEER] [OPTIONS]` | no Docker call | prints the most recent AI RCA records from Loki; the options are in [workshop rca and workshop evidence](#workshop-rca-and-workshop-evidence) |
@@ -866,44 +866,120 @@ flows (Prefect)        http://localhost:4200
 sonda                  http://localhost:8085
 ```
 
-A workshop's `nobs.toml` holds `kind = "workshop"` and 12 settings. The example leaves out `sot`, because it is optional:
+### The environment file
+
+The file `nobs.toml` describes an environment. It is a TOML file in blocks. A block is a line like `[sot]` and the keys under it. Only `[sot]` is required. An example with every block:
 
 ```toml
-kind = "workshop"
-name = "nobs-t-one"
-title = "Workshop one"
-project = "nobs-t-one"
-network = "workshop-nobs-t-one"
-workflow_label = "nobs_t_one_quarantine_bgp"
-cascade_prefix = "nobs-t-one-cascade-"
-scenario_prefix = "nobs-t-one-"
-evidence_query = "{device=\"srl1\"}"
-silence_hints = ["Workshop", "workshop"]
-schema_file = "infrahub/schema.yml"
+name  = "packt"
+title = "Packt"
 
-[image_pins]
-sonda = "ghcr.io/davidban77/sonda:1.22.2"
+[sot]
+backend = "infrahub"
+version = "1.11"
+schema  = "infrahub/schema.yml"
+
+[devices]
+reach    = "simulated"
+topology = "containerlab/lab.clab.yml"
+network  = "netobs"
+
+[observability]
+metrics = "prometheus"
+logs    = "loki"
+alerts  = "alertmanager"
+
+[services]
+host    = "compose"
+file    = "docker-compose.yml"
+project = "packt"
+
+[actions]
+read  = "allow"
+write = "ask"
+
+[workshop]
+workflow_label = "packt_quarantine_bgp"
+cascade_prefix = "packt-cascade-"
+evidence_query = '{device="{device}"}'
+silence_hints  = ["Workshop"]
 ```
 
-Every setting is required except `sot` and `[image_pins]`, and an unknown key is an error. nobs uses only `name`, `title`, `project`, `schema_file`, `evidence_query`, `workflow_label`, `cascade_prefix`, `silence_hints` and `sot`; it checks the others but does not use them. `flap-interface` uses `cascade_prefix` as the start of each scenario name, and `title` as the first words of each description (see [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios)). `nobs workshop reset` uses `silence_hints` to find the silences to expire, and `cascade_prefix` to find the baselines that a cascade left stuck (see [workshop reset](#workshop-reset)). `nobs workshop cycle` uses `workflow_label` as the value of the `workflow` label it looks for in Loki (see [workshop cycle and workshop page](#workshop-cycle-and-workshop-page)).
+The smallest file has only the source of truth:
 
-The `evidence_query` setting is a Loki query. It may hold the placeholders `{device}` and `{peer}`. `nobs workshop evidence` replaces each one with the device and the peer you give it, and sends the result to Loki. For example, `evidence_query = "{device=\"{device}\"} != \"license\""` becomes `{device="srl1"} != "license"` for the device `srl1`. The braces around the placeholders belong to the query and stay.
-
-The `sot` setting says which system is the source of truth of the lab. A source of truth is the system that holds what the lab should look like: its devices, their interfaces and BGP sessions, and the maintenance flag of each device. Today that system is Infrahub. The value is `"infrahub"` or `"none"`. When you leave `sot` out, it is `"infrahub"`, so a `nobs.toml` written before this setting keeps working. The value `"none"` says the lab has no source of truth. Any other value is an error, like an unknown key: nobs runs nothing, prints the file and what is wrong, and exits with 1. For example, with `sot = "netbox"`:
-
-```
-nobs: /home/me/repo/workshops/nobs-t-one/nobs.toml: sot: must be "infrahub" or "none", not "netbox"
+```toml
+[sot]
+backend = "file"
+path    = "devices.yml"
 ```
 
-With `sot = "none"`, three commands change. None of them asks for a token or prints the rewrite line (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)), because none of them calls Infrahub.
+A source of truth is the system that holds what the lab should look like: its devices, their interfaces and BGP sessions, and the maintenance flag of each device. A path is relative to the folder of the `nobs.toml`.
 
-| Command | With `sot = "none"` |
+| Key | Type | Default | What it is |
+|---|---|---|---|
+| `name` | text | the folder name | the name of the environment |
+| `title` | text | `name` | the title, used in descriptions and reports |
+| `[sot]` `backend` | `"infrahub"` or `"file"` | required | the system that is the source of truth |
+| `[sot]` `version` | text | none | the version of that system; shown only |
+| `[sot]` `schema` | path | none | the Infrahub schema file of `nobs sot load` and `nobs sot schema`; only for `"infrahub"` |
+| `[sot]` `path` | path | required for `"file"` | a file in the format of `lab_vars.yml` that lists the devices; only for `"file"` |
+| `[devices]` `reach` | `"simulated"` or `"ssh"` | `"simulated"` | how nobs reaches the devices |
+| `[devices]` `topology` | path | the rules of [Where nobs runs from](#where-nobs-runs-from) | the containerlab topology file |
+| `[devices]` `network` | text | none | the network of the book lab |
+| `[observability]` `metrics` | `"prometheus"`, or a table `{ backend = "prometheus", version = "3" }` | `"prometheus"` | the metrics system |
+| `[observability]` `logs` | `"loki"`, or a table with `backend` and `version` | `"loki"` | the logs system |
+| `[observability]` `alerts` | `"alertmanager"`, or a table with `backend` and `version` | `"alertmanager"` | the alerts system |
+| `[services]` `host` | `"compose"` or `"external"` | `"compose"` | who runs the services: Docker Compose, or someone else |
+| `[services]` `file` | path | `docker-compose.yml` | the compose file; only for `"compose"` |
+| `[services]` `project` | text | none | the Docker Compose project name; only for `"compose"` |
+| `[actions]` `read` | `"allow"`, `"ask"` or `"deny"` | `"allow"` | whether nobs may run actions that only read |
+| `[actions]` `write` | `"allow"`, `"ask"` or `"deny"` | `"deny"` when `host` is `"external"`, else `"ask"` | whether nobs may run actions that change something |
+| `[workshop]` `evidence_query` | text | required in the block | the Loki query of `nobs workshop evidence` |
+| `[workshop]` `silence_hints` | list of texts | required in the block | the words `nobs workshop reset` looks for in silences |
+| `[workshop]` `workflow_label` | text | `<name>_quarantine_bgp` | the `workflow` label of the automation in Loki |
+| `[workshop]` `cascade_prefix` | text | `<name>-cascade-` | the start of each cascade scenario name |
+
+Today, `backend = "infrahub"` needs the workshop's Infrahub schema, because nobs asks Infrahub for the kinds of that schema. nobs reads and checks `version`, `reach`, the `[observability]` block and the `[actions]` block, but does not use them yet. `kubernetes`, NetBox and Nautobot are not values yet.
+
+The `[workshop]` block is needed only by the seven `nobs workshop` commands. `flap-interface` and `nobs workshop reset` use `cascade_prefix`; `flap-interface` works without the block and then uses the default, and `flap-interface` uses `title` as the first words of each description (see [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios)). `nobs workshop reset` uses `silence_hints` to find the silences to expire (see [workshop reset](#workshop-reset)). `nobs workshop cycle` and `nobs workshop try-it` use `workflow_label` as the value of the `workflow` label they look for in Loki (see [workshop cycle and workshop page](#workshop-cycle-and-workshop-page)).
+
+When nobs cannot read a `nobs.toml`, it runs nothing, prints the file and what is wrong, and exits with 1. What is wrong is a key, with its block before a dot, and a reason:
+
+| Reason | When |
 |---|---|
-| `devices` | prints the header line `NAME  KIND  SITE  ROLE  MAINT` and no device; exit code 0 |
-| `maintenance` | prints `nobs: this lab has no source of truth` on standard error and exits with 1; it sends nothing to Infrahub or Sonda |
-| `workshop evidence` | prints `Source of truth` and `this lab has no source of truth.` as its first block; it still prints the Prometheus and Loki blocks, and ends with the policy hint `decision: stop` and `reason  : this lab has no source of truth`; exit code 0 |
+| `kind: no longer used; nobs.toml now describes an environment` | the file has the key `kind` of the older form of `nobs.toml` |
+| `sot: missing` | there is no `[sot]` block |
+| `sot.backend: missing` | `[sot]` has no `backend` |
+| `sot.backend: must be "infrahub" or "file", not "netbox"` | `backend` has another value |
+| `sot.path: needed when backend is "file"` | a `"file"` source has no `path` |
+| `sot.path: only for backend "file"` | an `"infrahub"` source has a `path` |
+| `sot.load_from: only for backend "infrahub"`, `sot.schema: only for backend "infrahub"` | a `"file"` source has one of these keys |
+| `devices.reach: must be "simulated" or "ssh", not "x"` | `reach` has another value |
+| `observability.metrics: must be "prometheus", not "x"` | another metrics system; the same for `logs` (`"loki"`) and `alerts` (`"alertmanager"`) |
+| `services.host: must be "compose" or "external", not "kubernetes"` | `host` has another value |
+| `services.file: only for host "compose"`, `services.project: only for host "compose"` | an `"external"` host has one of these keys |
+| `actions.write: must be "allow", "ask" or "deny", not "x"` | `write` has another value; the same for `read` |
+| `workshop.evidence_query: missing`, `workshop.silence_hints: missing` | the `[workshop]` block lacks one of them |
+| `devices.colour: unknown key` | a key nobs does not know, with its full dotted path |
+| `line 2: <reason>` | the text is not valid TOML |
 
-The setting changes only these three commands and the devices workbench of the screen. `nobs sot load`, `nobs sot schema`, `nobs workshop try-it`, `nobs workshop reset` and `nobs workshop preflight` still talk to Infrahub whatever `sot` says. `status` and the `HEALTH` column of the screen still ask Infrahub whether it is up. The header of the screen shows the setting (see [The five parts of the screen](#the-five-parts-of-the-screen)).
+For example:
+
+```
+nobs: /home/me/repo/workshops/nobs-t-one/nobs.toml: sot.backend: must be "infrahub" or "file", not "netbox"
+```
+
+The `evidence_query` key is a Loki query. It may hold the placeholders `{device}` and `{peer}`. `nobs workshop evidence` replaces each one with the device and the peer you give it, and sends the result to Loki. For example, `evidence_query = "{device=\"{device}\"} != \"license\""` becomes `{device="srl1"} != "license"` for the device `srl1`. The braces around the placeholders belong to the query and stay.
+
+With `backend = "file"`, three commands read the file of `path` again on each run. None of them asks for a token or prints the rewrite line (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)), because none of them calls Infrahub.
+
+| Command | With `backend = "file"` |
+|---|---|
+| `devices` | prints the devices of the file; exit code 0 |
+| `maintenance` | prints `nobs: this environment's source of truth is a file, which cannot hold the maintenance flag` on standard error and exits with 1; it sends nothing to Infrahub or Sonda |
+| `workshop evidence` | takes the device from the file; when the file does not hold it, it prints `Source of truth` and `device not found in the sot (Infrahub).` as its first block, and ends with the policy hint `decision: stop`; exit code 0 |
+
+The backend changes only these three commands and the devices workbench of the screen. `nobs sot load`, `nobs sot schema`, `nobs workshop try-it`, `nobs workshop reset` and `nobs workshop preflight` still talk to Infrahub whatever the backend is. `status` and the `HEALTH` column of the screen still ask Infrahub whether it is up. The header of the screen shows the backend (see [The five parts of the screen](#the-five-parts-of-the-screen)).
 
 ### status
 
@@ -1047,7 +1123,7 @@ Infrahub is the database where the workshop keeps its devices, interfaces and BG
 
 | Command | Flag or argument | What it does |
 |---|---|---|
-| `sot load` | `--schema PATH` | gives the schema file; the default is the `schema_file` setting of `nobs.toml` |
+| `sot load` | `--schema PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; without it, nobs prints `nobs: sot.schema: missing in nobs.toml` and exits with 1 |
 | `sot load` | `--lab-vars PATH` | gives the lab variables file; the default is `lab_vars.yml` |
 | `sot load` | `--skip-schema` | does not apply the schema, and does not look for the schema file |
 | `sot schema` | `PATH` | gives the schema file |
@@ -1070,7 +1146,7 @@ The old flags `--address` and `--infrahub-url` still work for the address. The f
 
 The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. Before any other line, it then prints the rewrite line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
 
-`sot load` and `maintenance` check the token first; `maintenance` does not when the lab has `sot = "none"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` reads the schema file (unless you give `--skip-schema`) and the lab variables file. `sot schema` first checks that its schema file is there, then checks the token, then reads the file. `sot load` and `sot schema` send nothing to Infrahub before they have read their files. When a file is missing, nobs prints `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>`. When a file is there but is not valid YAML, or does not have the shape nobs expects, nobs prints `nobs: cannot read <path>: <reason>`.
+`sot load` and `maintenance` check the token first; `maintenance` does not when the `backend` of `[sot]` is `"file"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` reads the schema file (unless you give `--skip-schema`) and the lab variables file. `sot schema` first checks that its schema file is there, then checks the token, then reads the file. `sot load` and `sot schema` send nothing to Infrahub before they have read their files. When a file is missing, nobs prints `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>`. When a file is there but is not valid YAML, or does not have the shape nobs expects, nobs prints `nobs: cannot read <path>: <reason>`.
 
 `sot load` prints the rewrite line when there is one, then `Applying schema <path>` and `Schema applied` (both left out with `--skip-schema`), then `Loading <path> into Infrahub at <address>`. Infrahub needs a moment before it shows the kinds of a new schema, so nobs waits up to 30 seconds until Infrahub shows `WorkshopDevice`, `WorkshopInterface` and `WorkshopBgpSession`. Then nobs prints one progress line for each device, as soon as it has created or updated that device, for example `device srl1 created` or `device srl1 updated`. After that line, nobs loads the interfaces and BGP sessions of the device, and prints no line for them. Then one table and one last line. For example:
 
@@ -1128,7 +1204,7 @@ These three variables follow the same rule as the Infrahub variables: the shell 
 | Exit code | When |
 |---|---|
 | 0 | the command finished |
-| 1 | `maintenance` in a lab with `sot = "none"`: `nobs: this lab has no source of truth`; nobs asks for no token and sends nothing |
+| 1 | `maintenance` with `backend = "file"`: `nobs: this environment's source of truth is a file, which cannot hold the maintenance flag`; nobs asks for no token and sends nothing |
 | 1 | there is no token: `nobs: INFRAHUB_API_TOKEN is required (set it in .env or pass --token).` |
 | 1 | a file is missing: `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>` |
 | 1 | a file cannot be read: `nobs: cannot read <path>: <reason>` |
@@ -1184,7 +1260,7 @@ srl2  —     lab   edge  no
 
 After `nobs maintenance -d srl1 --state`, the line of `srl1` ends with `yes`. When the source holds no device, nobs prints the header line alone and exits with 0.
 
-When the lab has `sot = "none"`, nobs prints the header line alone, asks for no token and prints no rewrite line (see [The commands of an environment](#the-commands-of-an-environment)). When nobs cannot read the devices from Infrahub, it prints one line on standard error and exits with 1. Standard output then holds nothing, except the rewrite line when one came first.
+With `backend = "file"`, nobs prints the devices of the file, asks for no token and prints no rewrite line (see [The commands of an environment](#the-commands-of-an-environment)). When nobs cannot read the devices from Infrahub, it prints one line on standard error and exits with 1. Standard output then holds nothing, except the rewrite line when one came first.
 
 | Exit code | When |
 |---|---|
@@ -1227,7 +1303,7 @@ nobs finds each address and the token in this order: the flag, then the variable
 | the address of the source of truth (`evidence`) | `--sot-url URL` | `INFRAHUB_ADDRESS` | `http://localhost:8000` |
 | the token for Infrahub (`evidence`) | `--token TOKEN` | `INFRAHUB_API_TOKEN` | none |
 
-The old names still work: `--prom-url` and `PROMETHEUS_URL` for the metrics service, `--loki-url` and `LOKI_URL` for the logs service, and `--infrahub-url` and `--address` for the source of truth. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the workshop, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A trailing `/` on an address is dropped. Each call waits at most 10 seconds. `evidence` treats the Infrahub address and the token as `nobs sot load` does (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)): when the address names `infrahub-server`, nobs prints the rewrite line first and uses `http://localhost:8000`, and with no token it prints the required-token line and sends nothing. With `sot = "none"`, `evidence` asks for no token and does not call Infrahub (see [The commands of an environment](#the-commands-of-an-environment)).
+The old names still work: `--prom-url` and `PROMETHEUS_URL` for the metrics service, `--loki-url` and `LOKI_URL` for the logs service, and `--infrahub-url` and `--address` for the source of truth. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the workshop, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A trailing `/` on an address is dropped. Each call waits at most 10 seconds. `evidence` treats the Infrahub address and the token as `nobs sot load` does (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)): when the address names `infrahub-server`, nobs prints the rewrite line first and uses `http://localhost:8000`, and with no token it prints the required-token line and sends nothing. With `backend = "file"`, `evidence` takes the device from the file, asks for no token and does not call Infrahub (see [The commands of an environment](#the-commands-of-an-environment)).
 
 `rca` sends one request to Loki for the lines that carry the labels `source="prefect"` and `ai_rca="true"`, and the labels `device` and `peer_address` when you give them. It asks for the newest lines first, at most `--last` of them. When Loki returns no line, nobs prints one line, where `<scope>` is `device=D peer=P`, `device=D`, `peer=P` or `any device/peer`, and `<folder>` is the workshop folder:
 
@@ -1287,7 +1363,7 @@ The first block depends on what Infrahub answered. A peer is intended when the d
 | has the device | `Source of truth (Infrahub)` and the lines of the example |
 | has no such device | `Source of truth`, then `device not found in the sot (Infrahub).` |
 | did not answer, or answered with an error | `Source of truth`, then `sot query failed: <error>`, where `<error>` is `cannot reach <address>: <reason>`, `the source of truth answered <status> on <path>: <answer>` or `the source of truth: <message>` |
-| is not asked, because the lab has `sot = "none"` | `Source of truth`, then `this lab has no source of truth.` |
+| is not asked, because the `backend` of `[sot]` is `"file"` | the same lines as above, from the file: `Source of truth (Infrahub)` and the lines of the device, or `device not found in the sot (Infrahub).` |
 
 In the second block, the `Value` column is right-aligned. A whole number shows without a fraction (`1`, `10`) and any other number as it is (`0.5`). A missing `admin_state` or `oper_state` shows as `-1`, a missing counter as `0`, and a number that is not finite as `?`. `Decoded` is `enable` for an `admin_state` of 1 and `disable` for 2, and `up`, `down`, `idle`, `connect` or `active` for an `oper_state` of 1 to 5. Any other number is `unknown`, a missing state is `—`, and the four counters always show `—`.
 
@@ -1395,7 +1471,7 @@ The silence table has one header line and one line per silence, with these colum
 
 For the flow runs, nobs asks Prefect for the 100 newest flow runs and keeps those whose `device` and `peer_address` parameters are `DEVICE` and `PEER`. Some flows start other flows: the run that starts another run is its parent, and the run it starts is a child. Prefect links a child to its parent through a task run, one step inside the parent run. When a selected run has a parent, nobs asks Prefect once for those task runs, and shows each child under its parent as `├─ <name>`, with `└─ <name>` for the last one, the oldest first. The name of a child is cut before the first ` | `. A run whose parent is not among the selected runs gets its own line. A run whose parent is itself a child is not shown. When no selected run has a parent, or when the call for the task runs fails, the list is flat. The columns are `Started` (the time part `HH:MM:SS` of the start, in UTC), `State` (the state type that Prefect sent, for example `COMPLETED`, `RUNNING` or `FAILED`, or `?`) and `Flow` (the name of the run, or `?` when it has none).
 
-For the decision, nobs sends one request to Loki for the newest line that has the labels `source="prefect"`, `workflow` equal to the `workflow_label` setting of the workshop, `device`, `peer_address` and a `decision` that is not empty. It prints `<time>  decision=<decision>` and `reason: <message>`, where `<time>` is the `HH:MM:SS` part of the `timestamp` of the line, `<decision>` is its `decision` label (`?` when it is missing) and `<message>` is its `message`. When the line is not a JSON object, the body is `Could not parse latest decision JSON.`
+For the decision, nobs sends one request to Loki for the newest line that has the labels `source="prefect"`, `workflow` equal to the `workflow_label` key of the `[workshop]` block, `device`, `peer_address` and a `decision` that is not empty. It prints `<time>  decision=<decision>` and `reason: <message>`, where `<time>` is the `HH:MM:SS` part of the `timestamp` of the line, `<decision>` is its `decision` label (`?` when it is missing) and `<message>` is its `message`. When the line is not a JSON object, the body is `Could not parse latest decision JSON.`
 
 Without `--trigger`, nobs ends with the blank line and the two lines of the example above. With `--trigger`, nobs first does this:
 
@@ -1445,7 +1521,7 @@ You're awake. The dashboard is your only friend.
 
 `try-it` walks the four paths of the alert automation of the workshop, one after another, and proves each path with a query to Loki. The webhook is the web address that receives an alert and starts the flow that handles it. For each path, nobs sends a fake alert to the webhook, then asks Loki until a log line shows what the automation decided. A Loki match is a log line in Loki that fits the query of the path. The maintenance flag is a setting of a device in Infrahub: while it is true, the automation skips the alerts of that device. `try-it` changes the lab: each alert starts real flow runs, and path 2 sets and then clears the maintenance flag of `srl1`. To run it with nobody at the keyboard, for example in CI (an automatic test job), give `--auto`. It makes no Docker call.
 
-The four paths always run in this order. Every path uses the device `srl1`. The panel title of a path is `Path <number> - <title>`. `<workflow_label>` is the `workflow_label` setting of the workshop's `nobs.toml`.
+The four paths always run in this order. Every path uses the device `srl1`. The panel title of a path is `Path <number> - <title>`. `<workflow_label>` is the `workflow_label` key of the `[workshop]` block of `nobs.toml`, by default `<name>_quarantine_bgp`.
 
 | Path | Title | What nobs sends | The Loki query nobs waits for |
 |---|---|---|---|
@@ -1532,7 +1608,7 @@ To take a real interface of a lab device down, use `nobs device flap` (see [Devi
 
 `flap-interface` posts one cascade for an interface and one cascade for each healthy BGP peer on that link (defined below). The interface cascade flaps the interface: it is up for `--up-duration`, then down for `--down-duration`, again and again until `--duration` is over. While the interface is down, its operational state is held at `2` (down). From `--cascade-delay` after it goes down, a log line with the process `UPDOWN` goes to Loki every 2 seconds. A BGP cascade holds the six BGP metrics of one peer at their down values. It is shifted by `--cascade-delay`, so BGP goes down after the interface and comes back with it. The baseline scenarios of the workshop have a `while:` clause, a rule that lets a scenario run only while a condition on another signal holds. The clause names these cascades, so the baselines pause while a cascade runs and resume when it finishes.
 
-The name of the interface cascade is `<cascade_prefix><device>-intf-<interface>`, with each `/` of the interface written as `-`. The name of a BGP cascade is `<cascade_prefix><device>-bgp-<peer>`, with each `.` of the address written as `-`. `<cascade_prefix>` is the `cascade_prefix` setting of the workshop, and the description of each cascade starts with its `title` setting. For the workshop in the example of this page, the names are `nobs-t-one-cascade-srl1-intf-ethernet-1-1` and `nobs-t-one-cascade-srl1-bgp-10-1-2-2`. The device must be `srl1` or `srl2`: `srl1` uses the metric and label names of gNMI collection, and `srl2` those of SNMP. Sonda refuses a cascade whose name is the name of a scenario that is still active, so wait until the first one has finished before you run the command again.
+The name of the interface cascade is `<cascade_prefix><device>-intf-<interface>`, with each `/` of the interface written as `-`. The name of a BGP cascade is `<cascade_prefix><device>-bgp-<peer>`, with each `.` of the address written as `-`. `<cascade_prefix>` is the `cascade_prefix` key of the `[workshop]` block, by default `<name>-cascade-`, and the description of each cascade starts with its `title` setting. For the workshop in the example of this page, the names are `nobs-t-one-cascade-srl1-intf-ethernet-1-1` and `nobs-t-one-cascade-srl1-bgp-10-1-2-2`. The device must be `srl1` or `srl2`: `srl1` uses the metric and label names of gNMI collection, and `srl2` those of SNMP. Sonda refuses a cascade whose name is the name of a scenario that is still active, so wait until the first one has finished before you run the command again.
 
 A healthy peer is an intended BGP peer of the device, in `lab_vars.yml` of the workshop folder, whose address lies inside the IPv4 network of the interface. That network is the address and the prefix length that `lab_vars.yml` gives the interface. A peer outside that network, for example one set up with a wrong address on purpose, never cascades. When no peer fits, nobs prints a warning and flaps the interface alone. With `--no-cascade`, nobs does not read the file and posts the interface cascade alone.
 
@@ -1651,7 +1727,7 @@ In the post and poll lines, `<error>` is `cannot reach <url>: <reason>` or `sond
 | 7 | unless `--skip-sonda-logs` is given, asks Loki for one log line of `srl1` from the last minute, and restarts `sonda-logs` when there is none |
 | 8 | prints the last line, but only when no step printed a warning |
 
-A baseline is stuck when its state is `paused` and the name in the `pending_ref` of its scenario starts with the `cascade_prefix` setting or with `incident-link-failover-`. `pending_ref` is the field of a scenario in `sonda-server` that names the scenario it waits for. After step 5, a baseline should run again by itself, and sometimes it does not. In step 7, the question to Loki is `{device="srl1", pipeline="direct"}`. No line in the last minute means that the log sink of Sonda does not deliver, and a restart of `sonda-logs` resets it.
+A baseline is stuck when its state is `paused` and the name in the `pending_ref` of its scenario starts with the `cascade_prefix` of the environment or with `incident-link-failover-`. `pending_ref` is the field of a scenario in `sonda-server` that names the scenario it waits for. After step 5, a baseline should run again by itself, and sometimes it does not. In step 7, the question to Loki is `{device="srl1", pipeline="direct"}`. No line in the last minute means that the log sink of Sonda does not deliver, and a restart of `sonda-logs` resets it.
 
 | Flag | Variable | Default | What it does |
 |---|---|---|---|
@@ -2091,7 +2167,7 @@ Each command runs its steps one after another. nobs builds the path of each file
 
 1. It takes the stack of the scenario down and removes its volumes.
 2. It runs `containerlab destroy -t <topology> --cleanup`. When the topology sets a management network (`mgmt.network`) with a name other than the network of step 3, nobs does not remove it, and it can stay. To remove it, run `docker network rm <name>`.
-3. It removes the network that `deploy` uses. nobs finds its name as `deploy` does: `LAB_NETWORK_NAME`, else the `network` setting of `nobs.toml`, else `network-observability`. nobs lists the Docker networks. When the network does not exist, nobs prints nothing. This happens when the topology uses that network as its management network, because step 2 then removed it. When a container is attached to the network, nobs prints `lab destroy: network <network> is still in use, kept` and keeps the network. This counts a running container, a stopped one and one that was only created. To find it, run `docker ps -a --filter network=<network>`. Remove it, then run `destroy` again. Otherwise nobs prints `lab destroy: removing network <network>` and runs `docker network rm <network>`. `destroy` and `purge` take no `--network-name` flag, so they do not know a network that was named only by `deploy --network-name`. To name it for every command, use `LAB_NETWORK_NAME` or the `network` setting of `nobs.toml`.
+3. It removes the network that `deploy` uses. nobs finds its name as `deploy` does: `LAB_NETWORK_NAME`, else the `network` key of the `[devices]` block of `nobs.toml`, else `network-observability`. nobs lists the Docker networks. When the network does not exist, nobs prints nothing. This happens when the topology uses that network as its management network, because step 2 then removed it. When a container is attached to the network, nobs prints `lab destroy: network <network> is still in use, kept` and keeps the network. This counts a running container, a stopped one and one that was only created. To find it, run `docker ps -a --filter network=<network>`. Remove it, then run `destroy` again. Otherwise nobs prints `lab destroy: removing network <network>` and runs `docker network rm <network>`. `destroy` and `purge` take no `--network-name` flag, so they do not know a network that was named only by `deploy --network-name`. To name it for every command, use `LAB_NETWORK_NAME` or the `network` key of the `[devices]` block of `nobs.toml`.
 
 `nobs lab purge` runs these steps:
 
@@ -2136,10 +2212,10 @@ nobs takes each setting from the first source that has it: the flag, then the va
 |---|---|---|---|---|
 | `-s`, `--scenario NAME` | `LAB_SCENARIO` | none | none: nobs stops with exit 2 | `deploy`, `destroy`, `show`, `prepare`, `update`, `rebuild` |
 | `SERVICE...` (zero or more names, not a flag) | none | none | none: all services of the scenario | `update`, `rebuild` |
-| `--topology FILE` | none | `topology` | `containerlab/lab.yml` | `deploy`, `destroy`, `purge`, `show`, `prepare` |
+| `--topology FILE` | none | `topology` of `[devices]` | `containerlab/lab.yml` | `deploy`, `destroy`, `purge`, `show`, `prepare` |
 | `--sudo`, `--no-sudo` | `LAB_SUDO` | none | no `sudo` | `deploy`, `destroy`, `purge`, `show`, `prepare` |
 | `--sudo-no-prompt` | none | none | off (`sudo` may ask) | `deploy`, `destroy`, `purge`, `show`, `prepare` |
-| `--network-name NAME` | `LAB_NETWORK_NAME` | `network` | `network-observability` | `deploy`, `prepare` |
+| `--network-name NAME` | `LAB_NETWORK_NAME` | `network` of `[devices]` | `network-observability` | `deploy`, `prepare` |
 | `--subnet CIDR` | `LAB_SUBNET` | none | `198.51.100.0/24` | `deploy`, `prepare` |
 | `--wait SECONDS` | none | none | `300` | `deploy`, `prepare`, `update`, `rebuild` |
 | none | none | `project` | `netobs` | all seven (the project name) |
@@ -2289,7 +2365,7 @@ The lines below go to standard error. `<command>` is the command you ran. Inside
 
 | Line | Exit code | When it appears |
 |---|---|---|
-| `nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); <folder> is a workshop` | 1 | the lab folder is a workshop; it says `a labcli lab` for a labcli lab |
+| `nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); <folder> is an environment with a nobs.toml` | 1 | the lab folder has a `nobs.toml` and is not a book lab; it says `a labcli lab` for a labcli lab |
 | `nobs: lab <command> needs --scenario NAME or LAB_SCENARIO` | 2 | no scenario was given; a line `known: <names>`, with the scenarios separated by `, `, follows when there are any |
 | `nobs: no scenario named <name> under <folder>/chapters` | 1 | the scenario is not in `chapters/`; the `known:` line follows when there are any scenarios |
 | `nobs: lab <command>: cannot list scenarios: <error>` | 1 | nobs cannot read the `chapters/` folder |
@@ -2362,7 +2438,7 @@ lab deploy: ready after <seconds>s
 lab deployed: scenario ch1
 ```
 
-Then `destroy` takes the stack down and destroys the topology. containerlab removes the network `nobs-t-net` in this step, because it is the management network of that topology. Then nobs looks for the network named by `LAB_NETWORK_NAME`, else by the `network` setting of `nobs.toml`, else `network-observability`, because `destroy` takes no `--network-name`. The test lab has no `nobs.toml`, so without `LAB_NETWORK_NAME` nobs looks for `network-observability`. When that network does not exist, nobs prints nothing more:
+Then `destroy` takes the stack down and destroys the topology. containerlab removes the network `nobs-t-net` in this step, because it is the management network of that topology. Then nobs looks for the network named by `LAB_NETWORK_NAME`, else by the `network` key of the `[devices]` block of `nobs.toml`, else `network-observability`, because `destroy` takes no `--network-name`. The test lab has no `nobs.toml`, so without `LAB_NETWORK_NAME` nobs looks for `network-observability`. When that network does not exist, nobs prints nothing more:
 
 ```
 $ orb -m clab <path> --environment <lab> lab destroy -s ch1 --sudo
@@ -2389,7 +2465,7 @@ Both commands run in the book lab folder. nobs finds the folder as it does for `
 | both | `--environment PATH` | gives the lab folder to use instead of the one nobs finds |
 | both | `--nautobot-url URL` | gives the address of Nautobot |
 | both | `--nautobot-token TOKEN` | gives the token: the secret key that lets nobs use Nautobot |
-| `load-nautobot` | `--topology FILE` | gives the topology file; the default is the `topology` setting of `nobs.toml`, else `containerlab/lab.yml` |
+| `load-nautobot` | `--topology FILE` | gives the topology file; the default is the `topology` key of the `[devices]` block of `nobs.toml`, else `containerlab/lab.yml` |
 | `load-nautobot` | `--extra-topology-vars FILE` | gives the lab variables file; the default is `containerlab/lab_vars.yml` |
 
 nobs finds the address and the token in this order: the flag, then the variable, then the default.
@@ -2489,7 +2565,7 @@ Each error ends the command with exit 1. nobs prints the line on standard error,
 | `nobs: utils load-nautobot: <reason>` | the files do not have the shape nobs needs, or more than one object in Nautobot matches; for example `topology has no mgmt.ipv4-subnet` |
 | `nobs: utils <command>: <METHOD> <path> failed: <status> <first line of the answer>` | Nautobot answers with a status outside 200 to 299 |
 | `nobs: utils <command>: cannot reach <url>: <reason>` | nobs gets no answer from Nautobot |
-| `nobs: utils <command> needs the book lab (chapters/ and containerlab/lab.yml); <dir> is a workshop` | the folder is a workshop; for a labcli lab, the line ends with `is a labcli lab` |
+| `nobs: utils <command> needs the book lab (chapters/ and containerlab/lab.yml); <dir> is an environment with a nobs.toml` | the folder has a `nobs.toml` and is not a book lab; for a labcli lab, the line ends with `is a labcli lab` |
 
 nobs checks the folder first, then the token, then the address, then the two files, and only then sends requests. After an error, nobs prints no table and no `Done` line. The lines it printed before the error stay. nobs tries each request once.
 
@@ -2843,8 +2919,8 @@ Each error ends the command with exit 1. nobs prints the line on standard error.
 | `nobs: project: templates/<file>: <error from the template engine>` | a template is not valid, or names a variable the data lacks |
 | `nobs: project: cannot write <path>: <error>` | nobs cannot write a file; `<path>` is relative to the lab folder |
 | `nobs: project deploy: sudo needs a password and cannot ask for it here; run sudo -v in this terminal, then try again` | `deploy` with `--sudo-no-prompt`, and `sudo` cannot run without a password; nobs writes no file |
-| `nobs: no lab or workshop at <path>` | `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab folder |
-| `nobs: no lab or workshop found from here` | nobs finds no lab folder from the current folder |
+| `nobs: no environment at <path>` | `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab folder |
+| `nobs: no environment found from here` | nobs finds no lab folder from the current folder |
 | `nobs: cannot run <program>: <error>` | `deploy` cannot start `<program>`: `sudo`, or `containerlab` with `--no-sudo` |
 
 A wrong command line exits with 2. When containerlab starts and fails, its own exit code is the exit code of nobs. After a write error, the `wrote` lines already printed stay, and the files already written stay.
@@ -3012,7 +3088,7 @@ What the device says passes through. For `fetch` and `run`, its output goes to t
 
 | Line | When |
 |---|---|
-| `nobs: device commands need a lab with containerlab nodes; <dir> is a workshop` | the lab folder is a workshop |
+| `nobs: device commands need a lab with containerlab nodes; <dir> is an environment with a nobs.toml and no topology` | the lab folder has a `nobs.toml`, and neither a `nobs_project.yml` nor a topology file |
 | `nobs: topology file not found: <path>` | the lab folder has no topology file |
 | `nobs: cannot read topology file: <path>: <error>` | nobs cannot read the topology file, or it is not a topology |
 | `nobs: the shell needs a terminal` | the input of `nobs device shell` is not a terminal |
@@ -3059,7 +3135,7 @@ The exit code of a push:
 
 - 0: the device took the push and is in sync.
 - 1: nothing was pushed and the device is as before. This happens when:
-  - the folder is a workshop, or the lab's topology file is missing or cannot be read;
+  - the folder has a `nobs.toml` and no topology, or the lab's topology file is missing or cannot be read;
   - the name is not a node of the lab;
   - the `--save` folder cannot be made;
   - the node has no template, or its intended text has an error or no line;

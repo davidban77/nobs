@@ -51,7 +51,10 @@ impl Lab {
 
     fn linux(name: &str) -> Lab {
         let lab = Lab::new(name);
-        lab.write("nobs.toml", "kind = \"lab\"\n");
+        lab.write(
+            "nobs.toml",
+            "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n",
+        );
         lab.write("containerlab/lab.clab.yml", LINUX_TOPOLOGY);
         lab.write("containerlab/lab_vars.yml", LINUX_VARS);
         lab.write(
@@ -278,7 +281,7 @@ fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
     assert_fails_with(
         &render(&workshop, "nobs-t-srl1"),
         &format!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
+            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
             workshop.display()
         ),
     );
@@ -286,6 +289,6 @@ fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
     let bare = Lab::new("no-lab");
     assert_fails_with(
         &nobs(&bare.0, &["device", "render", "nobs-t-srl1"]),
-        "nobs: no lab or workshop found from here",
+        "nobs: no environment found from here",
     );
 }

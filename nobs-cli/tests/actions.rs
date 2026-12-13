@@ -51,10 +51,14 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
 fn workshop_model() -> Shell {
     let dir = fixture_path("workshop-one");
     let located = locate(&dir, Some(&dir)).unwrap();
-    let Kind::Workshop(workshop) = &located.kind else {
-        panic!("{} is not a workshop", dir.display());
+    let Kind::Environment(environment) = &located.kind else {
+        panic!("{} is not an environment", dir.display());
     };
-    let workshops = vec![(workshop.name.clone(), workshop.title.clone(), dir.clone())];
+    let workshops = vec![(
+        environment.name.clone(),
+        environment.title.clone(),
+        dir.clone(),
+    )];
     let stacks = stacks(Some(&located), workshops).unwrap();
     let mut model = model(located, stacks);
     model.apply(Update::Devices(Ok(vec![Device {

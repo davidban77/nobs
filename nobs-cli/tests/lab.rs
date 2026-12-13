@@ -42,6 +42,7 @@ const SERVICES_MIXED: &str = concat!(
     r#"{"Service":"other","State":"exited","Health":""}"#
 );
 const SRLINUX: &str = "ghcr.io/nokia/srlinux:latest";
+const FILE_SOT: &str = "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n";
 
 const START: char = '\u{1e}';
 const END: &str = "\u{1f}";
@@ -520,7 +521,10 @@ fn sudo_no_prompt_without_sudo_changes_nothing() {
 #[test]
 fn network_and_subnet_come_from_the_flag_then_the_variable_then_the_setting_then_the_default() {
     let lab = Lab::new("network");
-    lab.file("nobs.toml", "kind = \"lab\"\nnetwork = \"settingnet\"\n");
+    lab.file(
+        "nobs.toml",
+        &format!("{FILE_SOT}[devices]\nnetwork = \"settingnet\"\n"),
+    );
     let created = |subnet: &'static str, name: &'static str| {
         call(&[
             "docker",
@@ -597,7 +601,7 @@ fn the_project_and_topology_settings_apply_and_the_topology_flag_starts_at_the_l
     let lab = Lab::new("settings");
     lab.file(
         "nobs.toml",
-        "kind = \"lab\"\nproject = \"p\"\ntopology = \"t/set.yml\"\ncompose = \"ignored.yml\"\n",
+        &format!("{FILE_SOT}[devices]\ntopology = \"t/set.yml\"\n[services]\nproject = \"p\"\nfile = \"ignored.yml\"\n"),
     );
     lab.file("t/set.yml", OTHER_TOPOLOGY);
     lab.file("t/flag.yml", OTHER_TOPOLOGY);
@@ -1248,7 +1252,7 @@ fn a_workshop_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
     let lab = Lab::new("wrong-kind");
 
     for (folder, kind) in [
-        ("workshop-one", "a workshop"),
+        ("workshop-one", "an environment with a nobs.toml"),
         ("labcli-example", "a labcli lab"),
     ] {
         let dir = fixture(folder);
@@ -1699,7 +1703,7 @@ fn update_and_rebuild_do_not_read_the_topology_file_but_deploy_does() {
     let lab = Lab::new("no-topology-read");
     lab.file(
         "nobs.toml",
-        "kind = \"lab\"\ntopology = \"t/missing.yml\"\n",
+        &format!("{FILE_SOT}[devices]\ntopology = \"t/missing.yml\"\n"),
     );
 
     for command in ["update", "rebuild"] {
@@ -2087,7 +2091,7 @@ fn prepare_update_and_rebuild_are_refused_in_a_workshop_folder() {
         assert_eq!(
             run.stderr,
             format!(
-                "nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); {} is a workshop\n",
+                "nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); {} is an environment with a nobs.toml\n",
                 dir.display()
             ),
             "{command}"

@@ -15,7 +15,10 @@ const TEMPLATE: &str =
 impl Lab {
     fn with(name: &str, kind: &str, template: &str) -> Lab {
         let lab = Lab::new(name);
-        lab.write("nobs.toml", "kind = \"lab\"\n");
+        lab.write(
+            "nobs.toml",
+            "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n",
+        );
         lab.write(
             "containerlab/lab.clab.yml",
             &format!(
@@ -111,14 +114,14 @@ fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
             &["device", "push", "nobs-t-srl1", "--yes"],
             Some(TEST_PASSWORD),
         ),
-        "nobs: no lab or workshop found from here",
+        "nobs: no environment found from here",
     );
 
     let workshop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
     assert_fails_with(
         &push(&workshop, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
         &format!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
+            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
             workshop.display()
         ),
     );

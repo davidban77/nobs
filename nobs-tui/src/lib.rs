@@ -2011,7 +2011,7 @@ mod tests {
         let start = Start {
             lab: Some(Located {
                 dir: dir.clone(),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes: Some(nobs_core::locate::Nodes::Topology),
             topology: Some(topology),
@@ -3547,7 +3547,7 @@ mod tests {
         let begin = Start {
             lab: Some(Located {
                 dir: PathBuf::from("/ws"),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes: None,
             topology: None,

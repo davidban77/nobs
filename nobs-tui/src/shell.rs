@@ -16,6 +16,7 @@ use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
 use nobs_core::device::{self, Password, Syntax};
 use nobs_core::env::{read_env, EnvPairs};
+use nobs_core::environment::Backend;
 use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
@@ -307,7 +308,7 @@ pub(crate) enum Need {
     AnyOf(&'static [Need]),
     ComposeServices,
     WorkshopStack,
-    Workshop,
+    InfrahubSource,
     Devices,
     LabNodes,
     Nodes(&'static [Nodes]),
@@ -1105,9 +1106,10 @@ impl Model {
                 .stacks
                 .iter()
                 .any(|stack| stack.kind == StackKind::Workshop),
-            Need::Workshop => matches!(
+            Need::InfrahubSource => matches!(
                 self.lab.as_ref().map(|lab| &lab.kind),
-                Some(Kind::Workshop(_))
+                Some(Kind::Environment(environment))
+                    if matches!(environment.sot.backend, Backend::Infrahub { .. })
             ),
             Need::Devices => self.source || self.source_error.is_some(),
             Need::LabNodes => self.lab_with_nodes(),
@@ -2413,7 +2415,7 @@ impl Model {
         } else if self.source_error.is_some() {
             Some("source of truth not opened")
         } else if !self.source {
-            Some("no source of truth (sot = \"none\")")
+            Some("no source of truth")
         } else if self.devices_at.is_none() {
             Some("no answer yet")
         } else {
@@ -2892,13 +2894,17 @@ impl Model {
 
     pub fn sot(&self) -> String {
         match self.lab.as_ref().map(|lab| &lab.kind) {
-            Some(Kind::Workshop(workshop)) => workshop.sot.clone(),
-            Some(Kind::BookLab(_) | Kind::LabcliLab(_))
+            Some(Kind::Environment(environment)) => match environment.sot.backend {
+                Backend::Infrahub { .. } => "infrahub",
+                Backend::File { .. } => "file",
+            }
+            .to_string(),
+            Some(Kind::BookLab(_) | Kind::LabcliLab)
                 if self.source || self.source_error.is_some() =>
             {
                 "lab_vars".to_string()
             }
-            Some(Kind::BookLab(_) | Kind::LabcliLab(_)) => "none".to_string(),
+            Some(Kind::BookLab(_) | Kind::LabcliLab) => "none".to_string(),
             None => {
                 let infrahub = self
                     .stacks
@@ -3010,7 +3016,7 @@ impl Model {
     pub fn lab_with_nodes(&self) -> bool {
         matches!(
             self.lab.as_ref().map(|lab| &lab.kind),
-            Some(Kind::BookLab(_) | Kind::LabcliLab(_))
+            Some(Kind::BookLab(_) | Kind::LabcliLab)
         )
     }
 
@@ -4091,23 +4097,23 @@ fn row_press(code: KeyCode) -> Option<KeyEvent> {
 
 pub fn stacks(
     lab: Option<&Located>,
-    workshops: Vec<(String, String, PathBuf)>,
+    environments: Vec<(String, String, PathBuf)>,
 ) -> Result<Vec<Stack>, String> {
-    let workshops = workshops
+    let environments = environments
         .into_iter()
-        .map(|(name, _, dir)| workshop_stack(name, dir));
+        .map(|(name, _, dir)| environment_stack(name, dir));
     match lab {
         Some(lab) if matches!(lab.kind, Kind::BookLab(_)) => {
             let mut stacks = book_stacks(lab)?;
-            stacks.extend(workshops);
+            stacks.extend(environments);
             Ok(stacks)
         }
-        Some(lab) if matches!(lab.kind, Kind::LabcliLab(_)) => Ok(vec![lab_stack(lab)?]),
+        Some(lab) if matches!(lab.kind, Kind::LabcliLab) => Ok(vec![lab_stack(lab)?]),
         _ => {
             if let Some(lab) = lab {
                 read_env(&lab.dir)?;
             }
-            Ok(workshops.collect())
+            Ok(environments.collect())
         }
     }
 }
@@ -4124,10 +4130,10 @@ pub fn sonda_only(here: &Path) -> Result<Stack, String> {
     })
 }
 
-fn workshop_stack(name: String, dir: PathBuf) -> Stack {
+fn environment_stack(name: String, dir: PathBuf) -> Stack {
     let located = locate(&dir, Some(&dir))
         .ok()
-        .filter(|located| matches!(located.kind, Kind::Workshop(_)));
+        .filter(|located| matches!(located.kind, Kind::Environment(_)));
     Stack {
         kind: StackKind::Workshop,
         compose: located.as_ref().map_or_else(
@@ -4182,9 +4188,9 @@ fn folder_name(dir: &Path) -> String {
 
 fn located_name(lab: &Located) -> (String, &'static str) {
     match &lab.kind {
-        Kind::Workshop(workshop) => (workshop.name.clone(), "workshop"),
+        Kind::Environment(environment) => (environment.name.clone(), "workshop"),
         Kind::BookLab(_) => (folder_name(&lab.dir), "book lab"),
-        Kind::LabcliLab(_) => (folder_name(&lab.dir), "lab"),
+        Kind::LabcliLab => (folder_name(&lab.dir), "lab"),
     }
 }
 
@@ -4836,7 +4842,7 @@ pub(crate) mod tests {
     #[test]
     fn in_a_project_lab_one_to_four_open_devices_services_lab_and_observability() {
         let model = lab_model("project-two-node", "project-two-node/expected/lab_vars.yml");
-        assert!(matches!(model.located().unwrap().kind, Kind::LabcliLab(_)));
+        assert!(matches!(model.located().unwrap().kind, Kind::LabcliLab));
         assert_eq!(
             workbenches_after(model, "23143"),
             [
@@ -5563,7 +5569,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_labcli_lab_gives_one_stack_named_after_its_folder() {
-        let dir = fixture("labcli-yaml");
+        let dir = fixture("labcli-example");
         let located = locate(&dir, Some(&dir)).unwrap();
 
         let stacks = stacks(
@@ -5573,8 +5579,31 @@ pub(crate) mod tests {
         .unwrap();
 
         assert_eq!(stacks.len(), 1);
-        assert_eq!(stacks[0].name, "labcli-yaml");
+        assert_eq!(stacks[0].name, "labcli-example");
         assert_eq!(stacks[0].kind, StackKind::Lab);
+        assert_eq!(stacks[0].path, dir);
+        assert_eq!(stacks[0].compose, located.compose(None));
+        assert_eq!(stacks[0].project, None);
+    }
+
+    #[test]
+    fn an_environment_gives_one_stack_with_its_project() {
+        let dir = fixture("labcli-yaml");
+        let located = locate(&dir, Some(&dir)).unwrap();
+
+        let stacks = stacks(
+            Some(&located),
+            vec![(
+                "labcli-yaml".to_string(),
+                "labcli-yaml".to_string(),
+                dir.clone(),
+            )],
+        )
+        .unwrap();
+
+        assert_eq!(stacks.len(), 1);
+        assert_eq!(stacks[0].name, "labcli-yaml");
+        assert_eq!(stacks[0].kind, StackKind::Workshop);
         assert_eq!(stacks[0].path, dir);
         assert_eq!(stacks[0].compose, located.compose(None));
         assert_eq!(stacks[0].project.as_deref(), Some("nobs-t-yaml"));
@@ -5604,7 +5633,7 @@ pub(crate) mod tests {
         let bad = Scratch::new("bad-env", "=x\n");
         let located = Located {
             dir: bad.0.clone(),
-            kind: Kind::LabcliLab(None),
+            kind: Kind::LabcliLab,
         };
         let error = stacks(Some(&located), vec![]).unwrap_err();
         assert!(error.contains("empty key"), "{error}");
@@ -5625,7 +5654,7 @@ pub(crate) mod tests {
             fs::copy(one.join(file), copy.0.join(file)).unwrap();
         }
         let located = locate(&copy.0, Some(&copy.0)).unwrap();
-        assert!(matches!(located.kind, Kind::Workshop(_)));
+        assert!(matches!(located.kind, Kind::Environment(_)));
 
         let error = stacks(
             Some(&located),
@@ -6204,11 +6233,13 @@ pub(crate) mod tests {
         assert_eq!(model.page(), 9);
     }
 
-    pub(crate) fn workshop_located(sot: &str) -> Located {
+    pub(crate) fn workshop_located(backend: &str) -> Located {
         let dir = fixture("workshop-one");
         let mut located = locate(&dir, Some(&dir)).unwrap();
-        if let Kind::Workshop(workshop) = &mut located.kind {
-            workshop.sot = sot.to_string();
+        if let (Kind::Environment(environment), "file") = (&mut located.kind, backend) {
+            environment.sot.backend = Backend::File {
+                path: PathBuf::from("lab_vars.yml"),
+            };
         }
         located
     }
@@ -6487,7 +6518,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sot_word_comes_from_the_workshop_setting_and_is_lab_vars_in_the_book_lab() {
+    fn the_sot_word_is_the_backend_of_the_environment_and_lab_vars_in_the_book_lab() {
         let header = |located: Located, source: Option<Arc<dyn SourceOfTruth>>| {
             Model::new(Start {
                 nodes: located.nodes(),
@@ -6499,7 +6530,10 @@ pub(crate) mod tests {
             })
             .header()
         };
-        assert!(header(workshop_located("none"), None).ends_with("sot none"));
+        assert!(header(workshop_located("file"), None).ends_with("sot file"));
+        let lab = fixture("labcli-example");
+        let located = locate(&lab, Some(&lab)).unwrap();
+        assert!(header(located, None).ends_with("sot none"));
         assert!(header(workshop_located("infrahub"), None).ends_with("sot infrahub"));
         let book = fixture("book-lab");
         let located = locate(&book, Some(&book)).unwrap();
@@ -7985,10 +8019,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_workshop_is_had_only_when_the_lab_is_a_workshop() {
-        let workshop = [Need::Workshop];
+    fn an_infrahub_source_is_had_only_in_an_environment_whose_backend_is_infrahub() {
+        let workshop = [Need::InfrahubSource];
 
         assert!(devices_model(workshop_located("infrahub")).has(&workshop));
+        assert!(!devices_model(workshop_located("file")).has(&workshop));
         assert!(!lab_devices_model().has(&workshop));
         assert!(!Model::new(start(vec![stack("a", &[])])).has(&workshop));
     }
@@ -8039,8 +8074,8 @@ pub(crate) mod tests {
         let model = devices_model(workshop_located("infrahub"));
 
         assert!(model.has(&[]));
-        assert!(model.has(&[Need::Workshop, Need::Devices]));
-        assert!(!model.has(&[Need::Workshop, Need::LabNodes]));
+        assert!(model.has(&[Need::InfrahubSource, Need::Devices]));
+        assert!(!model.has(&[Need::InfrahubSource, Need::LabNodes]));
     }
 
     #[test]
@@ -9569,7 +9604,7 @@ pub(crate) mod tests {
     fn g_in_a_project_lab_runs_device_fetch_of_the_selected_device() {
         let lab = fixture("project-two-node").to_string_lossy().into_owned();
         let mut model = lab_model("project-two-node", "project-two-node/expected/lab_vars.yml");
-        assert!(matches!(model.located().unwrap().kind, Kind::LabcliLab(_)));
+        assert!(matches!(model.located().unwrap().kind, Kind::LabcliLab));
 
         assert_eq!(
             ch(&mut model, 'g'),

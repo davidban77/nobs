@@ -8,6 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::alertmanager::Alert;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::device::{error_line, Error as DeviceError, PASSWORD, USER};
+use nobs_core::environment::Backend;
 use nobs_core::intended::Failure;
 use nobs_core::lab::{services, Service};
 use nobs_core::lab_vars;
@@ -439,9 +440,11 @@ fn without_a_source() -> Shell {
     let dir = PathBuf::from(WORKSHOP_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
-    if let Kind::Workshop(workshop) = &mut lab.kind {
-        workshop.name = "autocon5".to_string();
-        workshop.sot = "none".to_string();
+    if let Kind::Environment(environment) = &mut lab.kind {
+        environment.name = "autocon5".to_string();
+        environment.sot.backend = Backend::File {
+            path: PathBuf::from("lab_vars.yml"),
+        };
     }
     let mut model = model_with(false, false, None, Some(lab));
     press(&mut model, KeyCode::Char('1'));
@@ -1746,9 +1749,8 @@ fn workshop_unpolled() -> Shell {
     let dir = PathBuf::from(WORKSHOP_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
-    if let Kind::Workshop(workshop) = &mut lab.kind {
-        workshop.name = "autocon5".to_string();
-        workshop.sot = "infrahub".to_string();
+    if let Kind::Environment(environment) = &mut lab.kind {
+        environment.name = "autocon5".to_string();
     }
     let source = lab_vars_source(Path::new(WORKSHOP_ONE));
     let mut model = Shell::new(Start {
@@ -2166,7 +2168,7 @@ fn topology_bench() -> Shell {
     };
     let lab = Located {
         dir,
-        kind: Kind::LabcliLab(None),
+        kind: Kind::LabcliLab,
     };
     let mut model = Shell::new(Start {
         chooser: false,
@@ -3251,7 +3253,7 @@ fn the_metrics_view_of_a_lab_without_a_device_list_says_what_is_missing_in_grey(
         &[KeyCode::Char('3'), KeyCode::Char('[')],
     );
     let buffer = render(model, 100, 30);
-    let note = "no source of truth (sot = \"none\")";
+    let note = "no source of truth";
 
     let at = position(&buffer, note, note);
     assert!(buffer[at].modifier.contains(dim()));

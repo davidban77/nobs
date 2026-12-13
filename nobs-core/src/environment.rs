@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{self, MapAccess, Visitor};
 use serde::Deserialize;
-use toml::de::DeTable;
-
-use crate::settings::{at_line, deserialize};
+use toml::de::{DeTable, Deserializer, Error};
+use toml::Spanned;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Environment {
@@ -256,11 +255,70 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
 
 pub fn read_environment_file(path: &Path) -> Result<Environment, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let folder = std::path::absolute(path)
+    read_environment(&text, &folder_of(path))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn folder_of(file: &Path) -> String {
+    std::path::absolute(file)
         .ok()
         .and_then(|path| Some(path.parent()?.file_name()?.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    read_environment(&text, &folder).map_err(|error| format!("{}: {error}", path.display()))
+        .unwrap_or_default()
+}
+
+fn deserialize<'i, T: Deserialize<'i>>(
+    text: &str,
+    root: Spanned<DeTable<'i>>,
+) -> Result<T, String> {
+    T::deserialize(Deserializer::from(root.clone())).map_err(|error| {
+        let message = error.message();
+        if let Some(key) = quoted(message, "missing field `") {
+            return format!("{key}: missing");
+        }
+        if let Some(key) = quoted(message, "unknown field `") {
+            let path = error
+                .span()
+                .and_then(|span| key_at(root.get_ref(), span.start))
+                .unwrap_or_else(|| key.to_string());
+            return format!("{path}: unknown key");
+        }
+        match error
+            .span()
+            .and_then(|span| key_at(root.get_ref(), span.start))
+        {
+            Some(key) => format!("{key}: {message}"),
+            None => at_line(text, &error),
+        }
+    })
+}
+
+fn quoted<'m>(message: &'m str, prefix: &str) -> Option<&'m str> {
+    message.strip_prefix(prefix)?.split('`').next()
+}
+
+fn key_at(table: &DeTable, offset: usize) -> Option<String> {
+    table.iter().find_map(|(key, value)| {
+        if let Some(inner) = value
+            .get_ref()
+            .as_table()
+            .and_then(|table| key_at(table, offset))
+        {
+            return Some(format!("{}.{inner}", key.get_ref()));
+        }
+        (key.span().contains(&offset) || value.span().contains(&offset))
+            .then(|| key.get_ref().to_string())
+    })
+}
+
+fn at_line(text: &str, error: &Error) -> String {
+    match error.span() {
+        Some(span) => {
+            let before = &text.as_bytes()[..span.start.min(text.len())];
+            let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+            format!("line {line}: {}", error.message())
+        }
+        None => error.message().to_string(),
+    }
 }
 
 fn must_be(key: &str, allowed: &[&str], value: &str) -> String {
@@ -734,6 +792,14 @@ silence_hints = ["Workshop"]
             error(&format!("{SMALL}[devices]\nnetwork = 1\n")),
             "devices.network: invalid type: integer `1`, expected a string"
         );
+    }
+
+    #[test]
+    fn silence_hints_that_is_not_a_list_is_an_error() {
+        let error = error(&format!(
+            "{SMALL}[workshop]\nevidence_query = \"q\"\nsilence_hints = \"x\"\n"
+        ));
+        assert!(error.starts_with("workshop.silence_hints: "), "{error}");
     }
 
     #[test]

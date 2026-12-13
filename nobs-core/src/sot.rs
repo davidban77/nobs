@@ -3,10 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::environment::{Backend, Environment};
 use crate::infrahub;
 use crate::lab_vars::{self, LabVars};
 use crate::render::NodeVars;
-use crate::settings::Workshop;
 
 const BODY_CUT: usize = 200;
 
@@ -70,6 +70,7 @@ pub enum Error {
         device: String,
     },
     NoSource,
+    MaintenanceInFile,
     NoTemplateData,
     LabVars(String),
 }
@@ -92,6 +93,10 @@ impl fmt::Display for Error {
                 write!(f, "{kind} {device} not found in the source of truth.")
             }
             Error::NoSource => write!(f, "this lab has no source of truth"),
+            Error::MaintenanceInFile => write!(
+                f,
+                "this environment's source of truth is a file, which cannot hold the maintenance flag"
+            ),
             Error::NoTemplateData => write!(f, "the source of truth gives no data for templates"),
             Error::LabVars(text) => f.write_str(text),
         }
@@ -181,8 +186,8 @@ impl SourceOfTruth for LabVarsFile {
         self.fixed()?.device(name)
     }
 
-    fn set_maintenance(&self, device: &str, state: bool) -> Result<Maintenance, Error> {
-        self.fixed()?.set_maintenance(device, state)
+    fn set_maintenance(&self, _device: &str, _state: bool) -> Result<Maintenance, Error> {
+        Err(Error::MaintenanceInFile)
     }
 
     fn node_vars(&self, name: &str) -> Result<Option<NodeVars>, Error> {
@@ -206,35 +211,16 @@ fn at(path: &Path, error: impl fmt::Display) -> String {
     format!("{}: {error}", path.display())
 }
 
-struct Empty;
-
-impl SourceOfTruth for Empty {
-    fn devices(&self) -> Result<Vec<Device>, Error> {
-        Ok(Vec::new())
-    }
-
-    fn device(&self, _name: &str) -> Result<Option<Device>, Error> {
-        Ok(None)
-    }
-
-    fn set_maintenance(&self, _device: &str, _state: bool) -> Result<Maintenance, Error> {
-        Err(Error::NoSource)
-    }
-
-    fn node_vars(&self, _name: &str) -> Result<Option<NodeVars>, Error> {
-        Ok(None)
-    }
-}
-
 pub fn open(
-    workshop: &Workshop,
+    environment: &Environment,
+    dir: &Path,
     address: Option<&str>,
     token: Option<&str>,
     kind: Option<&str>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> (Option<String>, Result<Box<dyn SourceOfTruth>, String>) {
-    if workshop.sot == "none" {
-        return (None, Ok(Box::new(Empty)));
+    if let Backend::File { path } = &environment.sot.backend {
+        return (None, Ok(Box::new(LabVarsFile::new(&dir.join(path)))));
     }
     let (line, client) = infrahub::connect(address, token, lookup);
     let source = client.map(|mut client| {
@@ -286,20 +272,12 @@ mod tests {
     use std::thread;
 
     use super::*;
-    use crate::settings::{read_settings, Settings};
+    use crate::environment::read_environment;
 
-    const NO_SOURCE_WORKSHOP: &str = r#"kind = "workshop"
-sot = "none"
-name = "nobs-t-one"
-title = "Workshop one"
-project = "nobs-t-one"
-network = "workshop-nobs-t-one"
-workflow_label = "nobs_t_one_quarantine_bgp"
-cascade_prefix = "nobs-t-one-cascade-"
-scenario_prefix = "nobs-t-one-"
-evidence_query = "{device=\"srl1\"}"
-silence_hints = ["Workshop"]
-schema_file = "infrahub/schema.yml"
+    const FILE_ENVIRONMENT: &str = r#"name = "nobs-t-one"
+[sot]
+backend = "file"
+path = "containerlab/lab_vars.yml"
 "#;
 
     fn book_lab() -> Fixed {
@@ -512,13 +490,13 @@ schema_file = "infrahub/schema.yml"
     }
 
     #[test]
-    fn open_for_a_lab_with_no_source_makes_no_connection_and_has_nothing_to_set() {
-        let Ok(Settings::Workshop(workshop)) = read_settings(NO_SOURCE_WORKSHOP) else {
-            panic!("the workshop text does not parse");
-        };
+    fn open_for_a_file_source_makes_no_connection_reads_the_file_and_refuses_maintenance() {
+        let environment = read_environment(FILE_ENVIRONMENT, "lab").unwrap();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
 
         let (line, source) = open(
-            &workshop,
+            &environment,
+            &dir,
             Some("http://infrahub-server:8000"),
             None,
             None,
@@ -527,14 +505,14 @@ schema_file = "infrahub/schema.yml"
 
         assert_eq!(line, None);
         let source = source.unwrap();
-        assert_eq!(source.devices(), Ok(Vec::new()));
+        assert_eq!(source.devices(), book_lab().devices());
         assert_eq!(source.device("srl1"), Ok(None));
         assert_eq!(
             source
-                .set_maintenance("srl1", true)
+                .set_maintenance("nobs-t-srl1", true)
                 .unwrap_err()
                 .to_string(),
-            "this lab has no source of truth"
+            "this environment's source of truth is a file, which cannot hold the maintenance flag"
         );
     }
 }

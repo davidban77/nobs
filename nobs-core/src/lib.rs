@@ -27,7 +27,6 @@ pub mod provider;
 pub mod render;
 pub mod reset;
 pub mod runner;
-pub mod settings;
 pub mod sonda;
 pub mod sot;
 pub mod status;

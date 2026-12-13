@@ -486,7 +486,7 @@ fn in_a_project_folder_deploy_destroy_and_inspect_name_the_rendered_topology() {
     let copy = Copy::new("one-topology");
     fs::write(
         copy.dir().join("nobs.toml"),
-        "kind = \"lab\"\ntopology = \"t/x.yml\"\n",
+        "[sot]\nbackend = \"file\"\npath = \"nobs_project.yml\"\n[devices]\ntopology = \"t/x.yml\"\n",
     )
     .unwrap();
     fs::create_dir_all(copy.dir().join("t")).unwrap();

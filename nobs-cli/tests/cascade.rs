@@ -153,6 +153,83 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
     assert_eq!(stderr(&output), "");
 }
 
+fn drop_workshop_block(copy: &Copy) {
+    let path = copy.dir().join("nobs.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let (kept, _) = settings.split_once("[workshop]").unwrap();
+    fs::write(path, kept).unwrap();
+}
+
+#[test]
+fn without_a_workshop_block_flap_interface_uses_the_default_cascade_prefix_of_the_name() {
+    let list = format!(r#"{{"scenarios":[{INTERFACE_ANSWER}]}}"#);
+    let stub = Stub::start(&[("POST", "/scenarios", 201, &list)]);
+    let copy = copy_for("flap-no-block", &stub);
+    drop_workshop_block(&copy);
+
+    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(posted(&stub), [interface_body("ethernet-1/1", LOKI)]);
+    assert!(posted(&stub)[0].contains("\"nobs-t-one-cascade-srl1-intf-ethernet-1-1\""));
+}
+
+#[test]
+fn a_cascade_prefix_in_the_workshop_block_wins_over_the_default() {
+    let list = format!(r#"{{"scenarios":[{INTERFACE_ANSWER}]}}"#);
+    let stub = Stub::start(&[("POST", "/scenarios", 201, &list)]);
+    let copy = copy_for("flap-own-prefix", &stub);
+    let path = copy.dir().join("nobs.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    fs::write(
+        path,
+        settings.replace("[workshop]\n", "[workshop]\ncascade_prefix = \"own-\"\n"),
+    )
+    .unwrap();
+
+    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let body = cascade::interface_cascade("own-", TITLE, "srl1", "ethernet-1/1", &CYCLE, LOKI)
+        .unwrap()
+        .to_string();
+    assert_eq!(posted(&stub), [body]);
+}
+
+#[test]
+fn without_a_workshop_block_each_extra_is_refused_with_exit_1_and_sends_nothing() {
+    let stub = cascade_stub();
+    let copy = copy_for("extras-no-block", &stub);
+    drop_workshop_block(&copy);
+
+    for (extra, args) in [
+        ("rca", &["srl1", "10.1.2.2"][..]),
+        ("evidence", &["srl1", "10.1.2.2"][..]),
+        ("cycle", &["srl1", "10.1.2.2"][..]),
+        ("page", &[][..]),
+        ("try-it", &[][..]),
+        ("reset", &[][..]),
+        ("preflight", &[][..]),
+    ] {
+        let mut line = vec!["workshop", extra];
+        line.extend(args);
+        let output = run(&copy, &line);
+
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{extra}: {}",
+            stderr(&output)
+        );
+        assert_eq!(
+            stderr(&output),
+            format!("nobs: workshop {extra} needs a [workshop] block in nobs.toml\n")
+        );
+        assert_eq!(stdout(&output), "", "{extra}");
+    }
+    assert!(stub.requests().is_empty());
+}
+
 #[test]
 fn no_cascade_posts_only_the_interface_body_and_does_not_read_lab_vars() {
     let list = format!(r#"{{"scenarios":[{INTERFACE_ANSWER},{BGP_ANSWER}]}}"#);

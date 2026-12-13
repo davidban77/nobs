@@ -21,7 +21,7 @@ impl Row {
     pub(crate) fn needs(self) -> Vec<Need> {
         match self {
             Row::Stack => vec![Need::WorkshopStack],
-            Row::Device => vec![Need::Workshop, Need::Devices],
+            Row::Device => vec![Need::InfrahubSource, Need::Devices],
             Row::Node | Row::Interface => NODE_DEVICE.to_vec(),
             Row::EveryNode => vec![Need::LabNodes],
             Row::Chapter => vec![Need::Nodes(&[Nodes::Chapters]), Need::Chapters],
@@ -400,7 +400,7 @@ pub(crate) fn pieces(
         (Row::Device, Target::Device(name)) => {
             let lab = model
                 .located()
-                .filter(|lab| matches!(lab.kind, Kind::Workshop(_)))?;
+                .filter(|lab| matches!(lab.kind, Kind::Environment(_)))?;
             let device = model.devices().iter().find(|device| device.name == *name)?;
             let flag = if device.maintenance {
                 "--clear"

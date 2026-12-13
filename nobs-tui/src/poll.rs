@@ -820,7 +820,7 @@ mod tests {
         Start {
             lab: Some(Located {
                 dir: PathBuf::from("/lab"),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes,
             topology,

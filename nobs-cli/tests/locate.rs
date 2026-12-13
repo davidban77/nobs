@@ -130,7 +130,7 @@ fn a_bad_nobs_toml_met_by_the_walk_stops_an_environment_command_with_exit_1() {
     let bare = Bare::new("bad-toml");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     enter(&bare.0);
@@ -146,6 +146,36 @@ fn a_bad_nobs_toml_met_by_the_walk_stops_an_environment_command_with_exit_1() {
         stderr.contains("nobs.toml: colour: unknown key"),
         "{stderr}"
     );
+}
+
+#[test]
+fn an_old_nobs_toml_with_kind_is_refused_with_exit_1() {
+    let bare = Bare::new("old-toml");
+    fs::write(
+        bare.0.join("nobs.toml"),
+        "kind = \"workshop\"\nname = \"x\"\n",
+    )
+    .unwrap();
+    let here = enter(&bare.0);
+
+    for args in [
+        &["ps"][..],
+        &["environment", "list"][..],
+        &["docker", "ps"][..],
+    ] {
+        let output = binary(args);
+        let stderr = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "nobs: {}: kind: no longer used; nobs.toml now describes an environment\n",
+                here.join("nobs.toml").display()
+            ),
+            "{args:?}"
+        );
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
 }
 
 #[test]
@@ -171,7 +201,7 @@ fn a_nobs_toml_project_beside_the_book_layout_reaches_docker() {
     }
     fs::write(
         copy.0.join("nobs.toml"),
-        "kind = \"lab\"\nproject = \"p\"\n",
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.yml\"\n[services]\nproject = \"p\"\n",
     )
     .unwrap();
     let here = enter(&copy.0);
@@ -271,7 +301,7 @@ fn docker_and_containerlab_from_a_bare_folder_exit_1_without_a_call() {
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         let stderr = stderr(&output);
         assert!(
-            stderr.contains("nobs: no lab or workshop found from here"),
+            stderr.contains("nobs: no environment found from here"),
             "{args:?}: {stderr}"
         );
     }
@@ -310,7 +340,7 @@ fn sonda_needs_no_lab_folder() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(stderr.contains("cannot reach"), "{stderr}");
-    assert!(!stderr.contains("no lab or workshop"), "{stderr}");
+    assert!(!stderr.contains("no environment"), "{stderr}");
 }
 
 #[test]
@@ -357,7 +387,7 @@ fn environment_naming_a_bare_folder_exits_1_and_names_it() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
+        stderr.contains(&format!("nobs: no environment at {named}")),
         "{stderr}"
     );
 }
@@ -468,6 +498,26 @@ fn environment_list_with_environment_lists_the_named_environment_from_a_bare_fol
 }
 
 #[test]
+fn environment_list_finds_a_folder_with_a_new_nobs_toml_and_names_it_after_the_folder() {
+    let bare = Bare::new("environment-list-new");
+    fs::create_dir_all(bare.0.join("packt")).unwrap();
+    fs::write(
+        bare.0.join("packt/nobs.toml"),
+        "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+    )
+    .unwrap();
+    let here = enter(&bare.0);
+
+    let output = binary(&["environment", "list"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("packt  packt  {}\n", here.join("packt").display())
+    );
+}
+
+#[test]
 fn environment_list_from_inside_an_environment_lists_it_once() {
     let here = enter(&fixture_path("workshop-one/sub"));
 
@@ -494,7 +544,7 @@ fn environment_list_with_environment_naming_a_bare_folder_exits_1_and_names_it()
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
+        stderr.contains(&format!("nobs: no environment at {named}")),
         "{stderr}"
     );
 }
@@ -504,7 +554,7 @@ fn environment_list_stops_with_exit_1_on_a_bad_nobs_toml_found_upward() {
     let bare = Bare::new("environment-list-bad-toml");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     fs::create_dir_all(bare.0.join("sub")).unwrap();
@@ -536,7 +586,7 @@ fn an_environment_command_with_environment_naming_a_bare_folder_exits_1_and_name
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
+        stderr.contains(&format!("nobs: no environment at {named}")),
         "{stderr}"
     );
 }
@@ -546,7 +596,7 @@ fn a_bad_nobs_toml_found_upward_stops_environment_commands_even_with_environment
     let bare = Bare::new("bad-toml-with-dir");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     fs::create_dir_all(bare.0.join("sub")).unwrap();

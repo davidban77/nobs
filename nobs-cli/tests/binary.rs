@@ -56,7 +56,7 @@ fn docker_ps_from_a_bare_folder_exits_1_and_says_no_lab_was_found() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("no lab or workshop found from here"),
+        stderr.contains("no environment found from here"),
         "{stderr}"
     );
     assert!(!stderr.contains("cannot run"), "{stderr}");
@@ -69,7 +69,7 @@ fn a_scenario_from_a_bare_folder_exits_1_and_says_no_lab_was_found() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("no lab or workshop found from here"),
+        stderr.contains("no environment found from here"),
         "{stderr}"
     );
     assert!(!stderr.contains("cannot run"), "{stderr}");
@@ -181,7 +181,7 @@ fn containerlab_deploy_from_a_bare_folder_exits_1_and_says_no_lab_was_found() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("no lab or workshop found from here"),
+        stderr.contains("no environment found from here"),
         "{stderr}"
     );
     assert!(!stderr.contains("cannot run"), "{stderr}");

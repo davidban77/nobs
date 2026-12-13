@@ -310,7 +310,47 @@ fn an_absolute_schema_path_stays_as_it_is() {
 }
 
 #[test]
-fn the_schema_defaults_to_the_schema_file_setting_of_the_workshop() {
+fn sot_schema_without_a_path_applies_the_schema_key_of_the_sot_block() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = Copy::new("schema-setting", stub.url());
+    let dir = copy.shown();
+
+    let output = nobs(&copy, &["sot", "schema"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with(&format!("Applying schema {dir}/infrahub/schema.yml\n")),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn without_a_schema_key_sot_load_and_sot_schema_exit_1_and_send_nothing() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("no-schema-key", stub.url());
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &toml.replace("schema = \"infrahub/schema.yml\"\n", ""),
+    );
+    let commands: [&[&str]; 2] = [&["sot", "load"], &["sot", "schema"]];
+
+    for args in commands {
+        let output = nobs(&copy, args);
+
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            "nobs: sot.schema: missing in nobs.toml\n",
+            "{args:?}"
+        );
+    }
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn the_schema_defaults_to_the_schema_key_of_the_sot_block() {
     let stub = infrahub(&seed_answers(false));
     let copy = Copy::new("setting", stub.url());
     let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();

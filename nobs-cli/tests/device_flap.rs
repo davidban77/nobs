@@ -11,7 +11,10 @@ use device_lab::{assert_fails_with, Lab, TEST_PASSWORD};
 impl Lab {
     fn srl(name: &str) -> Lab {
         let lab = Lab::new(name);
-        lab.write("nobs.toml", "kind = \"lab\"\n");
+        lab.write(
+            "nobs.toml",
+            "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.clab.yml\"\n",
+        );
         lab.write(
             "containerlab/lab.clab.yml",
             "name: nobs-t-dev\ntopology:\n  nodes:\n    nobs-t-srl1:\n      kind: srl\n",

@@ -14,7 +14,11 @@ use stub::Stub;
 const TOKEN: &str = "secret-token";
 const GRAPHQL: &str = "/graphql/main";
 const HEADER: &str = "NAME  KIND  SITE  ROLE  MAINT\n";
-const NO_SOURCE: &str = "this lab has no source of truth";
+const NOT_FOUND: &str = "device not found in the sot (Infrahub)";
+const FILE_MAINTENANCE: &str =
+    "this environment's source of truth is a file, which cannot hold the maintenance flag";
+const FILE_DEVICES: &str =
+    "NAME  KIND  SITE  ROLE  MAINT\nsrl1  —     lab   edge  no\nsrl2  —     lab   edge  no\n";
 const NO_EDGES: &str = r#"{"data":{"WorkshopDevice":{"edges":[]}}}"#;
 const TWO_DEVICES: &str = r#"{"data":{"WorkshopDevice":{"edges":[{"node":{"name":{"value":"srl1"},"maintenance":{"value":true},"site_name":{"value":"lab"},"role":{"value":"edge"}}},{"node":{"name":{"value":"srl2"},"maintenance":{"value":false},"site_name":{"value":"lab"},"role":{"value":"edge"}}}]}}}"#;
 const NO_STREAMS: &str = r#"{"status":"success","data":{"resultType":"streams","result":[]}}"#;
@@ -32,11 +36,15 @@ impl Copy {
         copy
     }
 
-    fn without_source(name: &str, env: &str) -> Self {
+    fn with_file_source(name: &str, env: &str) -> Self {
         let copy = Self::new(name, env);
         let path = copy.dir().join("nobs.toml");
-        let settings = fs::read_to_string(&path).unwrap();
-        fs::write(path, format!("sot = \"none\"\n{settings}")).unwrap();
+        let settings = fs::read_to_string(&path).unwrap().replace(
+            "backend = \"infrahub\"\nschema = \"infrahub/schema.yml\"\n",
+            "backend = \"file\"\npath = \"lab_vars.yml\"\n",
+        );
+        assert!(settings.contains("backend = \"file\""), "{settings}");
+        fs::write(path, settings).unwrap();
         copy
     }
 
@@ -51,14 +59,14 @@ impl Drop for Copy {
     }
 }
 
-struct NoSource {
+struct FileSource {
     copy: Copy,
     infrahub: Stub,
     sonda: Stub,
     observability: Stub,
 }
 
-impl NoSource {
+impl FileSource {
     fn new(name: &str) -> Self {
         let infrahub = Stub::start(&[("POST", GRAPHQL, 200, TWO_DEVICES)]);
         let sonda = Stub::start(&[("POST", "/events", 200, "{}")]);
@@ -74,7 +82,7 @@ impl NoSource {
             observability.url()
         );
         Self {
-            copy: Copy::without_source(name, &env),
+            copy: Copy::with_file_source(name, &env),
             infrahub,
             sonda,
             observability,
@@ -155,20 +163,20 @@ fn devices_prints_the_error_alone_and_exits_1_when_infrahub_cannot_be_reached() 
 }
 
 #[test]
-fn devices_under_no_source_prints_the_header_alone_and_asks_infrahub_nothing() {
-    let lab = NoSource::new("none-devices");
+fn devices_under_a_file_source_lists_the_file_and_asks_infrahub_nothing() {
+    let lab = FileSource::new("file-devices");
 
     let output = lab.run(&["devices"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");
-    assert_eq!(stdout(&output), HEADER);
+    assert_eq!(stdout(&output), FILE_DEVICES);
     assert_eq!(lab.infrahub.requests().len(), 0);
 }
 
 #[test]
-fn evidence_under_no_source_prints_the_no_source_form_and_asks_infrahub_nothing() {
-    let lab = NoSource::new("none-evidence");
+fn evidence_under_a_file_source_reads_the_file_and_asks_infrahub_nothing() {
+    let lab = FileSource::new("file-evidence");
 
     let output = lab.run(&["workshop", "evidence", "srl1", "10.1.99.2"]);
 
@@ -177,24 +185,34 @@ fn evidence_under_no_source_prints_the_no_source_form_and_asks_infrahub_nothing(
     let text = stdout(&output);
     let blocks: Vec<&str> = text.trim().split("\n\n").collect();
     assert_eq!(blocks.len(), 4, "{text}");
-    assert_eq!(blocks[0], format!("Source of truth\n{NO_SOURCE}."));
-    assert_eq!(
-        blocks[3],
-        format!("Policy hint\ndecision: stop\nreason  : {NO_SOURCE}")
+    assert!(
+        blocks[0].contains("\ndevice          srl1   site=lab  role=edge\n"),
+        "{text}"
     );
     assert_eq!(lab.infrahub.requests().len(), 0);
     assert_eq!(lab.observability.requests().len(), 7);
+
+    let output = lab.run(&["workshop", "evidence", "srl9", "10.1.99.2"]);
+
+    let text = stdout(&output);
+    let blocks: Vec<&str> = text.trim().split("\n\n").collect();
+    assert_eq!(blocks[0], format!("Source of truth\n{NOT_FOUND}."));
+    assert_eq!(
+        blocks[3],
+        format!("Policy hint\ndecision: stop\nreason  : {NOT_FOUND}")
+    );
+    assert_eq!(lab.infrahub.requests().len(), 0);
 }
 
 #[test]
-fn maintenance_under_no_source_says_so_exits_1_and_posts_nothing_to_sonda() {
-    let lab = NoSource::new("none-maintenance");
+fn maintenance_under_a_file_source_is_refused_exits_1_and_posts_nothing_to_sonda() {
+    let lab = FileSource::new("file-maintenance");
 
     let output = lab.run(&["maintenance", "-d", "srl1"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), format!("nobs: {NO_SOURCE}\n"));
+    assert_eq!(stderr(&output), format!("nobs: {FILE_MAINTENANCE}\n"));
     assert_eq!(lab.infrahub.requests().len(), 0);
     assert_eq!(lab.sonda.requests().len(), 0);
 }
