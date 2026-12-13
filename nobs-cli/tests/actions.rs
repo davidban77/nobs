@@ -27,6 +27,7 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
     Shell::new(Start {
         nodes: lab.nodes(),
         topology: Some(lab.topology()),
+        backend: Some(lab.environment().sot.backend),
         lab: Some(lab),
         stacks,
         sonda: SondaTarget {

@@ -708,6 +708,7 @@ mod tests {
         Start {
             nodes: lab.as_ref().and_then(Located::nodes),
             topology: lab.as_ref().map(Located::topology),
+            backend: lab.as_ref().map(|lab| lab.environment().sot.backend),
             lab,
             stacks,
             sonda: target(),

@@ -78,6 +78,7 @@ pub struct Start {
     pub source: Option<Arc<dyn SourceOfTruth>>,
     pub source_error: Option<String>,
     pub source_service: Option<status::Service>,
+    pub backend: Option<Backend>,
     pub urls: Urls,
     pub program: PathBuf,
     pub login: Lookup,
@@ -96,6 +97,7 @@ impl fmt::Debug for Start {
             .field("source", &self.source.as_ref().map(|_| ".."))
             .field("source_error", &self.source_error)
             .field("source_service", &self.source_service)
+            .field("backend", &self.backend)
             .field("urls", &self.urls)
             .field("program", &self.program)
             .field("login", &"..")
@@ -861,6 +863,7 @@ impl Model {
             source,
             source_error,
             source_service,
+            backend,
             urls,
             program,
             login,
@@ -885,7 +888,6 @@ impl Model {
             .map(|text| (error_source(status::Service::Sot).to_string(), text, now))
             .into_iter()
             .collect();
-        let backend = lab.as_ref().map(|lab| lab.environment().sot.backend);
         let mut model = Model {
             nodes_from: nodes,
             topology,
@@ -4384,6 +4386,7 @@ pub(crate) mod tests {
             source: None,
             source_error: None,
             source_service: None,
+            backend: None,
             urls: Urls::defaults(),
             program: PathBuf::from("/bin/nobs"),
             login: finding(Some(USER), Some(SECRET)),
@@ -6163,6 +6166,7 @@ pub(crate) mod tests {
         let model = Model::new(Start {
             nodes: located.nodes(),
             topology: Some(located.topology()),
+            backend: Some(located.environment().sot.backend),
             lab: Some(located),
             chooser: false,
             ..start(vec![ws])
@@ -6175,6 +6179,7 @@ pub(crate) mod tests {
             nodes: locate(&dir, Some(&dir)).unwrap().nodes(),
             topology: Some(locate(&dir, Some(&dir)).unwrap().topology()),
             lab: Some(locate(&dir, Some(&dir)).unwrap()),
+            backend: Some(locate(&dir, Some(&dir)).unwrap().environment().sot.backend),
             chooser: false,
             ..start(vec![own, stack("other", &[])])
         });
@@ -6189,6 +6194,13 @@ pub(crate) mod tests {
             nodes: locate(&book, Some(&book)).unwrap().nodes(),
             topology: Some(locate(&book, Some(&book)).unwrap().topology()),
             lab: Some(locate(&book, Some(&book)).unwrap()),
+            backend: Some(
+                locate(&book, Some(&book))
+                    .unwrap()
+                    .environment()
+                    .sot
+                    .backend,
+            ),
             source: Some(lab_vars_source("book-lab/containerlab/lab_vars.yml")),
             chooser: false,
             ..start(vec![plain])
@@ -6537,6 +6549,7 @@ pub(crate) mod tests {
             Model::new(Start {
                 nodes: located.nodes(),
                 topology: Some(located.topology()),
+                backend: Some(located.environment().sot.backend),
                 lab: Some(located),
                 source,
                 chooser: false,

@@ -1,9 +1,9 @@
- nobs  nobs-t-project lab  sot none                13:42:07
+ nobs  nobs-t-project lab  sot file                13:42:07
  [1 devices]  2 services  3 observability    ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME    HLTH  ALRT││OVERVIEW  ifaces  config ›         │
 │   nobs-…  —        —││kind —   site lab   role edge      │
-│>  nobs-…  —        —││maintenance no   sot none …        │
+│>  nobs-…  —        —││maintenance no   sot file …        │
 │                     ││bgp sessions  1 intended …         │
 ├ alerts — ───────────┤│ 192.0.2.0  ipv4-unicast  —        │
 │no alerts in this lab││no metrics in this lab             │

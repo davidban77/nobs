@@ -157,6 +157,7 @@ fn begin(lab: Option<Located>, stacks: Vec<Stack>, home: Workbench) -> Start {
     Start {
         nodes: lab.as_ref().and_then(Located::nodes),
         topology: lab.as_ref().map(Located::topology),
+        backend: lab.as_ref().map(|lab| lab.environment().sot.backend),
         lab,
         stacks,
         sonda: SondaTarget {
@@ -559,12 +560,14 @@ fn devices_model_finding(
     for chapter in &mut chapters {
         chapter.path = PathBuf::from(lab_dir);
     }
+    let backend = Some(lab.environment().sot.backend);
     lab.dir = PathBuf::from(lab_dir);
     let source = lab_vars_source(&dir.join(lab_vars));
     let devices = source.devices().unwrap();
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(source)),
+        backend,
         login: Arc::new(login),
         ..begin(Some(lab), chapters, Workbench::Devices)
     });
@@ -1771,9 +1774,11 @@ fn without_a_compose_file() -> Shell {
     for chapter in &mut chapters {
         chapter.path = PathBuf::from("/home/me/nobs-t-project");
     }
+    let backend = Some(lab.environment().sot.backend);
     lab.dir = PathBuf::from("/home/me/nobs-t-project");
     let mut model = Shell::new(Start {
         chooser: false,
+        backend,
         ..begin(Some(lab), chapters, Workbench::Services)
     });
     model.tick(Instant::now(), clock(), (80, 24));

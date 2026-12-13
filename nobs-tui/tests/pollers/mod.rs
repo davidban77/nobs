@@ -69,11 +69,13 @@ pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
 
 pub fn shell(home: Workbench) -> Shell {
     let path = PathBuf::from("/ws");
+    let lab = Located {
+        dir: path.clone(),
+        kind: Kind::LabcliLab,
+    };
     Shell::new(Start {
-        lab: Some(Located {
-            dir: path.clone(),
-            kind: Kind::LabcliLab,
-        }),
+        backend: Some(lab.environment().sot.backend),
+        lab: Some(lab),
         nodes: None,
         topology: None,
         stacks: vec![Stack {
