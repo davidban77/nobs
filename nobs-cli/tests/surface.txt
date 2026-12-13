@@ -122,6 +122,13 @@ nobs docker update --dir
 nobs docker update --help -h
 nobs docker network
 nobs docker network <action>
+nobs docker network <action> value connect
+nobs docker network <action> value create
+nobs docker network <action> value disconnect
+nobs docker network <action> value inspect
+nobs docker network <action> value ls
+nobs docker network <action> value prune
+nobs docker network <action> value rm
 nobs docker network --name -n
 nobs docker network --driver
 nobs docker network --subnet

@@ -184,7 +184,17 @@ pub enum NetworkAction {
 }
 
 impl NetworkAction {
-    fn word(self) -> &'static str {
+    pub const ALL: [NetworkAction; 7] = [
+        Self::Connect,
+        Self::Create,
+        Self::Disconnect,
+        Self::Inspect,
+        Self::Ls,
+        Self::Prune,
+        Self::Rm,
+    ];
+
+    pub fn word(self) -> &'static str {
         match self {
             Self::Connect => "connect",
             Self::Create => "create",
