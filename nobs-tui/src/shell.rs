@@ -785,6 +785,7 @@ pub struct Model {
     errors: Vec<(String, String, Instant)>,
     help: bool,
     help_scroll: usize,
+    menu: Option<usize>,
     help_overflow: usize,
     run_pane: bool,
     size: (u16, u16),
@@ -926,6 +927,7 @@ impl Model {
             errors,
             help: false,
             help_scroll: 0,
+            menu: None,
             help_overflow: 0,
             run_pane: false,
             size: (80, 24),
@@ -2032,16 +2034,7 @@ impl Model {
                 return Some(self.ask_login_then(Then::Act(action), args, target));
             }
             None if action.row == Row::Stack => {
-                let mut notice = format!(
-                    "{} {} is for an environment with a nobs.toml",
-                    action.key, action.hint
-                );
-                let chapter = matches!(target, Target::Stack(index)
-                    if self.stacks.get(index).is_some_and(|stack| stack.kind == StackKind::BookLab));
-                if chapter {
-                    notice.push_str("; a chapter has its actions in the lab workbench");
-                }
-                self.notice = Some(notice);
+                self.notice = Some(self.stack_notice(action, &target));
             }
             None => {}
         }
@@ -2275,6 +2268,76 @@ impl Model {
 
     pub fn help(&self) -> bool {
         self.help
+    }
+
+    pub(crate) fn menu(&self) -> Option<usize> {
+        self.menu
+    }
+
+    pub(crate) fn menu_rows(&self) -> Vec<(Action, Option<String>)> {
+        let shell = (self.workbench == SHELL.workbench).then_some(SHELL);
+        ACTIONS
+            .into_iter()
+            .filter(|action| action.workbench == self.workbench && fits(action, self))
+            .filter(|action| action.row != Row::Stack || self.stack_actions_reach())
+            .chain(shell)
+            .map(|action| {
+                let reason = self.blocked(&action);
+                (action, reason)
+            })
+            .collect()
+    }
+
+    fn blocked(&self, action: &Action) -> Option<String> {
+        let Some(target) = self.action_target(action.row) else {
+            return Some("nothing selected for it".to_string());
+        };
+        if action.key == SHELL.key && action.workbench == SHELL.workbench {
+            return (!self.can_type_in_terminal()).then(|| "cannot run here".to_string());
+        }
+        match pieces(action, &target, self) {
+            None if action.row == Row::Stack => Some(self.stack_notice(action, &target)),
+            None => Some("cannot run here".to_string()),
+            Some(_) => self
+                .active()
+                .map(|run| format!("one action at a time: {} is running", run.words)),
+        }
+    }
+
+    fn stack_notice(&self, action: &Action, target: &Target) -> String {
+        let mut notice = format!(
+            "{} {} is for an environment with a nobs.toml",
+            action.key, action.hint
+        );
+        let chapter = matches!(target, Target::Stack(index)
+            if self.stacks.get(*index).is_some_and(|stack| stack.kind == StackKind::BookLab));
+        if chapter {
+            notice.push_str("; a chapter has its actions in the lab workbench");
+        }
+        notice
+    }
+
+    fn menu_key(&mut self, code: KeyCode, row: usize) -> Vec<Command> {
+        let rows = self.menu_rows();
+        match code {
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.menu = Some((row + 1).min(rows.len().saturating_sub(1)));
+            }
+            KeyCode::Char('k') | KeyCode::Up => self.menu = Some(row.saturating_sub(1)),
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => self.menu = None,
+            KeyCode::Enter => {
+                self.menu = None;
+                match rows.get(row) {
+                    Some((action, None)) => {
+                        return self.workbench_key(KeyEvent::from(KeyCode::Char(action.key)))
+                    }
+                    Some((_, reason)) => self.notice.clone_from(reason),
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
     }
 
     pub(crate) fn help_scroll(&self) -> usize {
@@ -3381,6 +3444,7 @@ impl Model {
                 self.help_scroll = 0;
             }
             KeyCode::Char('x') => self.dismiss_error(),
+            KeyCode::Char('a' | ' ') if self.focus != Focus::Run => self.menu = Some(0),
             KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
             KeyCode::Char('o') => {
                 self.run_pane = true;
@@ -4185,6 +4249,9 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
             _ => {}
         }
         return Vec::new();
+    }
+    if let Some(row) = model.menu {
+        return model.menu_key(key.code, row);
     }
     if model.chooser {
         return model.chooser_key(key.code);
@@ -9900,6 +9967,97 @@ pub(crate) mod tests {
 
             assert!(acts(&mut shown, pressed), "shown: {pressed:?}");
             assert!(!acts(&mut hidden, pressed), "hidden: {pressed:?}");
+        }
+    }
+
+    fn menu_keys(model: &Model) -> Vec<(char, bool, Option<String>)> {
+        model
+            .menu_rows()
+            .into_iter()
+            .map(|(action, reason)| (action.key, action.writes, reason))
+            .collect()
+    }
+
+    #[test]
+    fn a_and_space_open_the_action_menu_of_the_selected_thing_on_each_workbench() {
+        for opener in ['a', ' '] {
+            let cases = [
+                (
+                    lab_devices_model(),
+                    &['m', 'g', 's', 'G', 'P', 'F', 't'][..],
+                ),
+                (opened(&["nobs-t-packt"]), &['u', 'd', 'X', 'R', 'p', 's']),
+                (
+                    nodes_model(&fixture("book-lab")),
+                    &['D', 'X', 'P', 'R', 'U', 'B', 'S'],
+                ),
+                (observability_model(Vec::new()), &[]),
+            ];
+            for (mut model, keys) in cases {
+                assert_eq!(model.menu(), None);
+
+                assert_eq!(ch(&mut model, opener), []);
+
+                assert_eq!(model.menu(), Some(0), "{opener:?}");
+                let shown: Vec<char> = menu_keys(&model).iter().map(|row| row.0).collect();
+                assert_eq!(shown, keys, "{:?}", model.workbench());
+            }
+        }
+    }
+
+    #[test]
+    fn enter_in_the_action_menu_runs_the_chosen_action_by_the_path_of_its_key() {
+        let mut direct = lab_devices_model();
+        let mut menu = lab_devices_model();
+        let at = menu_keys(&menu)
+            .iter()
+            .position(|row| row.0 == 'g')
+            .unwrap();
+        ch(&mut menu, 'a');
+        for _ in 0..at {
+            ch(&mut menu, 'j');
+        }
+
+        let chosen = code(&mut menu, KeyCode::Enter);
+        let pressed = ch(&mut direct, 'g');
+
+        assert!(!pressed.is_empty() || direct.login_entry().is_some());
+        assert_eq!(format!("{chosen:?}"), format!("{pressed:?}"));
+        assert_eq!(snapshot(&menu), snapshot(&direct));
+        assert_eq!(menu.login_entry().is_some(), direct.login_entry().is_some());
+        assert_eq!(menu.menu(), None);
+    }
+
+    #[test]
+    fn a_dim_row_of_the_action_menu_gives_its_reason_and_does_not_run() {
+        let mut model = hidden_by_zz(lab_devices_model());
+        let first = menu_keys(&model).remove(0);
+        assert_eq!(
+            first,
+            ('m', true, Some("nothing selected for it".to_string()))
+        );
+        ch(&mut model, 'a');
+        let before = snapshot(&model);
+
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+
+        assert_eq!(model.notice(), Some("nothing selected for it"));
+        assert_eq!(snapshot(&model), before);
+        assert!(model.question().is_none() && model.login_entry().is_none());
+    }
+
+    #[test]
+    fn esc_left_and_h_close_the_action_menu_without_moving() {
+        for closer in [KeyCode::Esc, KeyCode::Left, KeyCode::Char('h')] {
+            let mut model = lab_devices_model();
+            ch(&mut model, 'a');
+            assert_eq!(model.menu(), Some(0));
+            let before = (model.workbench(), model.focus(), model.tab());
+
+            assert_eq!(code(&mut model, closer), []);
+
+            assert_eq!(model.menu(), None, "{closer:?}");
+            assert_eq!((model.workbench(), model.focus(), model.tab()), before);
         }
     }
 

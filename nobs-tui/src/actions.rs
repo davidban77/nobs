@@ -65,6 +65,7 @@ pub struct Action {
     pub sudo: bool,
     pub hands_back: HandsBack,
     pub login: bool,
+    pub writes: bool,
 }
 
 const OTHER_CHAPTERS_DOWN: &str = "takes the other chapters' services down";
@@ -82,6 +83,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'd',
@@ -93,6 +95,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'X',
@@ -104,6 +107,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'R',
@@ -115,6 +119,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'p',
@@ -126,6 +131,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 's',
@@ -137,6 +143,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: false,
     },
     Action {
         key: 'm',
@@ -148,6 +155,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'g',
@@ -159,6 +167,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Lines,
         login: true,
+        writes: false,
     },
     Action {
         key: 's',
@@ -170,6 +179,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: true,
+        writes: true,
     },
     Action {
         key: 'G',
@@ -181,6 +191,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Folder,
         login: true,
+        writes: false,
     },
     Action {
         key: 'D',
@@ -192,6 +203,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'X',
@@ -203,6 +215,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'P',
@@ -214,6 +227,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'R',
@@ -225,6 +239,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'U',
@@ -238,6 +253,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'B',
@@ -249,6 +265,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'S',
@@ -260,6 +277,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: false,
     },
     Action {
         key: 'D',
@@ -271,6 +289,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'D',
@@ -282,6 +301,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'X',
@@ -293,6 +313,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'R',
@@ -304,6 +325,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: true,
     },
     Action {
         key: 'S',
@@ -315,6 +337,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
+        writes: false,
     },
     Action {
         key: 'P',
@@ -326,6 +349,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Folder,
         login: true,
+        writes: true,
     },
     Action {
         key: 'F',
@@ -337,6 +361,7 @@ pub const ACTIONS: [Action; 24] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: true,
+        writes: true,
     },
 ];
 
@@ -468,7 +493,9 @@ mod tests {
     use crate::shell::tests::{fixture, nodes_model, stack, start};
     use crate::shell::WORKBENCHES;
 
-    const GLOBAL_KEYS: [KeyCode; 13] = [
+    const GLOBAL_KEYS: [KeyCode; 15] = [
+        KeyCode::Char('a'),
+        KeyCode::Char(' '),
         KeyCode::Char('q'),
         KeyCode::Char('?'),
         KeyCode::Char('x'),
@@ -534,6 +561,28 @@ mod tests {
             .copied()
             .chain(switch)
             .collect()
+    }
+
+    #[test]
+    fn only_status_fetch_check_all_show_and_typing_in_the_terminal_only_read() {
+        let reads: Vec<&[&str]> = ACTIONS
+            .iter()
+            .chain([&crate::terminal::SHELL])
+            .filter(|action| !action.writes)
+            .map(|action| action.words)
+            .collect();
+        let shell = crate::terminal::SHELL.words;
+        assert_eq!(
+            reads,
+            [
+                &["status"][..],
+                &["device", "fetch"],
+                &["device", "check"],
+                &["lab", "show"],
+                &["containerlab", "inspect"],
+                shell,
+            ]
+        );
     }
 
     #[test]

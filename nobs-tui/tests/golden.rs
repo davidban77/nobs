@@ -1057,6 +1057,15 @@ fn the_devices_frame_is_pinned() {
 }
 
 #[test]
+fn the_devices_action_menu_frame_is_pinned() {
+    golden("action-menu", || {
+        let mut model = devices_model();
+        press(&mut model, KeyCode::Char('a'));
+        model
+    });
+}
+
+#[test]
 fn the_devices_interfaces_frame_is_pinned() {
     golden("devices-interfaces", || on_tab(1));
 }

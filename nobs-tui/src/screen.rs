@@ -152,6 +152,7 @@ const BORDERS: u16 = 2;
 enum Holder {
     Chooser,
     Keys,
+    Menu,
     Entry,
     Stacks,
     Chapters,
@@ -170,6 +171,9 @@ fn holder(model: &Model) -> Holder {
     }
     if model.help() {
         return Holder::Keys;
+    }
+    if model.menu().is_some() {
+        return Holder::Menu;
     }
     match (model.workbench(), model.focus()) {
         (_, Focus::Run) => Holder::Run,
@@ -250,6 +254,9 @@ pub fn draw(frame: &mut Frame, model: &Model) {
     frame.render_widget(Paragraph::new(keys), key_row);
     if model.help() {
         help(frame, body.union(bottom), model);
+    }
+    if let Some(row) = model.menu() {
+        action_menu(frame, body.union(bottom), model, row);
     }
 }
 
@@ -354,6 +361,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
     match holder(model) {
         Holder::Chooser => inside(body),
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
+        Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(body))),
         Holder::Stacks => inside(service_panes(body)[0]),
         Holder::Chapters => inside(lab_panes(model, device_panes(body)[0])[1]),
@@ -2370,6 +2378,55 @@ fn timeline_popup(
     rows_mark(frame, border_below(inner), first, room, total);
 }
 
+fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
+    let theme = model.theme();
+    let rows = model.menu_rows();
+    let hint_width = rows
+        .iter()
+        .map(|(action, _)| action.hint.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = Vec::new();
+    for (index, (action, reason)) in rows.iter().enumerate() {
+        let kind = if action.writes { "write" } else { "read" };
+        let text = format!(" {}  {:<hint_width$}  {kind} ", action.key, action.hint);
+        let style = match (index == row, reason.is_some()) {
+            (true, _) => theme.selected_row(),
+            (false, true) => theme.dim(),
+            (false, false) => theme.base(),
+        };
+        lines.push(Line::styled(text, style));
+        if let Some(reason) = reason {
+            lines.push(Line::styled(format!("    {reason} "), theme.dim()));
+        }
+    }
+    if rows.is_empty() {
+        lines.push(Line::styled(" no actions here ", theme.dim()));
+    }
+    let title = " actions ";
+    let width = lines
+        .iter()
+        .map(Line::width)
+        .chain([title.len()])
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let bounds = popup_area(area);
+    let popup = Rect::new(
+        bounds.x,
+        bounds.y,
+        u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width),
+        u16::try_from(lines.len() + 2)
+            .unwrap_or(u16::MAX)
+            .min(bounds.height),
+    );
+    clear(frame, popup, theme);
+    let block = boxed(model, Holder::Menu).title_top(title);
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
 fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
     let reach = model.reach(Service::Logs);
     if let Some(sentence) = absent(reach, row(Service::Logs).word) {
@@ -3046,6 +3103,11 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         .filter(|(offered, _)| *offered)
         .map(|(_, hint)| hint.to_string())
         .collect();
+    }
+    if model.menu().is_some() {
+        return ["j/k select", "Enter run", "Esc close"]
+            .map(String::from)
+            .to_vec();
     }
     if model.chooser() {
         return ["j/k select", "Enter open", "q quit"]

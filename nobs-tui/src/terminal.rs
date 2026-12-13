@@ -17,6 +17,7 @@ pub(crate) const SHELL: Action = Action {
     sudo: false,
     hands_back: HandsBack::Nothing,
     login: true,
+    writes: false,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
