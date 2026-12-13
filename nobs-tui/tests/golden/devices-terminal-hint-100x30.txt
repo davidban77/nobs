@@ -1,7 +1,7 @@
  nobs  book-lab book lab  sot file                                                         13:42:07
  [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
-│overview  interfaces  config  timeline  logs  TERMINAL                                            │
+│overview  interfaces 1  config  timeline 0  logs  TERMINAL                                        │
 │press t to open a shell on nobs-t-srl1                                                            │
 │                                                                                                  │
 │                                                                                                  │

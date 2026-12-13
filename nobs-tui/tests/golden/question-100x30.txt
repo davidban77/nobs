@@ -1,9 +1,9 @@
  nobs  packt environment  sot file                                                         13:42:07
  1 devices  [2 services]  3 observability                                            ? keys  q quit
 ╭ stacks 3 ────────────────────╮╭ packt  2 services  no answer yet ────────────────────────────────╮
-│ autocon5  up 7/7             ││OVERVIEW  logs  sonda                                             │
-│>packt     down 0/2           ││ SERVICE  STATE  HEALTH  PORT  AGE                                │
-│ demo      down 0/3           ││                                                                  │
+│ autocon5  ● up 7/7           ││OVERVIEW  logs  sonda                                             │
+│>packt     ○ down 0/2         ││ SERVICE  STATE  HEALTH  PORT  AGE                                │
+│ demo      ○ down 0/3         ││                                                                  │
 │                              ││                                                                  │
 │                              ││                                                                  │
 │                              ││                                                                  │

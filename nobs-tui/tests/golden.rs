@@ -2031,24 +2031,24 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 Reach::StackDown => Some("—"),
                 Reach::Unknown | Reach::NotInLab => None,
             };
-            let health_cell = cells_after(services, 3, row.compose).get(2).copied();
+            let health_cell = cells_after(services, 3, row.compose).get(4).copied();
             assert_eq!(health_cell, checked, "{} {reach:?}\n{services}", row.word);
             let answered = reach == Reach::Answers;
             let list = &screens[0];
             match row.service {
                 status::Service::Metrics => {
-                    let health = cells_after(list, 1, "srl1").get(3).copied();
+                    let health = cells_after(list, 1, "srl1").get(4).copied();
                     assert_eq!(health, Some(value(reach, "warn")), "{label}");
-                    let bgp = cells_after(list, 3, "10.1.2.2").get(2).copied();
+                    let bgp = cells_after(list, 3, "10.1.2.2").get(3).copied();
                     assert_eq!(bgp, Some(value(reach, "up")), "{label}");
                     let interface = cells_after(&all, 3, "ethernet-1/1");
-                    let states = (interface.get(2).copied(), interface.get(5).copied());
+                    let states = (interface.get(3).copied(), interface.get(8).copied());
                     let up = Some(value(reach, "up"));
                     assert_eq!(states, (up, up), "{label}");
                 }
                 status::Service::Alerts => {
                     let cells = cells_after(list, 1, "srl1");
-                    assert_eq!(cells.get(5).copied(), Some(value(reach, "1")), "{label}");
+                    assert_eq!(cells.get(8).copied(), Some(value(reach, "1")), "{label}");
                     let title = format!(" alerts {} ", value(reach, "2"));
                     assert!(list.contains(&title), "{label}");
                     let line = format!("alerts   {}", value(reach, "BgpSessionNotUp"));
@@ -2306,7 +2306,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-srl1  running│"), "{screen}");
+    assert!(screen.contains("nobs-t-s…  ● running│"), "{screen}");
     assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
@@ -2555,7 +2555,7 @@ fn a_long_node_name_never_cuts_the_state_title() {
         assert!(pane(top + 1).contains("  STATE"), "{}", screen.join("\n"));
         let row = pane(top + 2);
         assert!(
-            row.contains("…  ") && row.contains("  running"),
+            row.contains("…  ") && row.contains("  ● running"),
             "{}",
             screen.join("\n")
         );
@@ -3308,7 +3308,7 @@ fn a_no_data_row_is_grey() {
 fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
     let first = after(model_with(false, false, None, None), &[KeyCode::Char('3')]);
     let dismissed = after(observability_no_answer(), &[KeyCode::Char('x')]);
-    for (model, metrics) in [(first, "?"), (dismissed, "ok")] {
+    for (model, metrics) in [(first, "○ ?"), (dismissed, "● ok")] {
         let screen = lines(&render(model, 60, 15));
         let border = |corner: char| {
             let line = screen.iter().find(|line| line.starts_with(corner)).unwrap();
@@ -3320,7 +3320,7 @@ fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
         assert_eq!(border('╭'), "╭ ALERTS ?");
         let bottom = screen.iter().find(|line| line.starts_with('╰')).unwrap();
         assert!(
-            bottom.starts_with(&format!("╰ metrics {metrics}  logs ok  alerts ? ─")),
+            bottom.starts_with(&format!("╰ metrics {metrics}  logs ● ok  alerts ○ ? ─")),
             "{bottom}"
         );
     }
@@ -3395,8 +3395,8 @@ fn the_device_colours_are_fixed() {
 
     assert_eq!(cell("srl1", "warn").fg, warning());
     assert_eq!(cell("srl2", "ok").fg, good());
-    assert_eq!(cell("M srl2", "M").fg, warning());
-    assert!(cell("srl2", "—").modifier.contains(dim()));
+    assert_eq!(cell("● srl2", "●").fg, warning());
+    assert!(cell("srl2", "○ —").modifier.contains(dim()));
     assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, bad());
     assert!(cell("BgpSessionNotUp  srl1", "silenced")
         .modifier
@@ -3404,6 +3404,128 @@ fn the_device_colours_are_fixed() {
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
     assert_eq!(cell("10.1.99.2", "! expected").fg, warning());
     assert_eq!(cell("10.1.2.2", "up").fg, good());
+}
+
+fn mark_and_word(buffer: &Buffer, anchor: &str, marked: &str) -> [ratatui::buffer::Cell; 2] {
+    let (x, y) = position(buffer, anchor, marked);
+    [buffer[(x, y)].clone(), buffer[(x + 2, y)].clone()]
+}
+
+#[test]
+fn a_state_is_a_coloured_mark_and_its_word() {
+    let devices = render(devices_model(), 100, 30);
+    let services = render(model(false, false), 100, 30);
+    let observed = render(observability(), 100, 30);
+
+    for (buffer, anchor, marked, colour) in [
+        (&devices, "srl2", "● ok", good()),
+        (&devices, "srl1", "● warn", warning()),
+        (&devices, "srl1  ", "▲ 1", bad()),
+        (&services, "loki", "● down", bad()),
+        (&services, "grafana", "● running", good()),
+        (&services, "infrahub", "● http 503", warning()),
+        (&services, "autocon5", "● up 7/7", good()),
+        (&observed, "BgpSessionNotUp", "▲ firing", bad()),
+    ] {
+        for cell in mark_and_word(buffer, anchor, marked) {
+            assert_eq!(cell.fg, colour, "{anchor} {marked}");
+        }
+    }
+    for (buffer, anchor, marked) in [
+        (&devices, "srl1", "○ —"),
+        (&services, "demo", "○ down 0/3"),
+        (&observed, "BgpSessionNotUp", "▲ silenced"),
+    ] {
+        for cell in mark_and_word(buffer, anchor, marked) {
+            assert!(cell.modifier.contains(dim()), "{anchor} {marked}");
+        }
+    }
+    assert_eq!(buffer_cell(&devices, "│ ● srl2", "●").fg, warning());
+}
+
+fn buffer_cell(buffer: &Buffer, anchor: &str, needle: &str) -> ratatui::buffer::Cell {
+    buffer[position(buffer, anchor, needle)].clone()
+}
+
+#[test]
+fn an_unknown_health_is_a_hollow_dim_mark_and_a_question_mark() {
+    let source =
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
+    let devices = source.devices().unwrap();
+    let mut model = model_with(false, false, Some(Arc::new(source)), None);
+    press(&mut model, KeyCode::Char('1'));
+    model.apply(Update::Devices(Ok(devices)));
+    model.apply(Update::Metrics(Err("cannot reach http://x".to_string())));
+    press(&mut model, KeyCode::Char('x'));
+
+    let buffer = render(model, 100, 30);
+
+    for cell in mark_and_word(&buffer, "srl1", "○ ?") {
+        assert!(cell.modifier.contains(dim()));
+    }
+}
+
+#[test]
+fn every_alert_row_starts_with_the_triangle_of_its_state() {
+    for (width, height, firing, silenced) in [
+        (
+            100,
+            30,
+            "│▲ BgpSessionNotUp  srl1  firing  21s",
+            "│▲ BgpSessionNotUp  srl1  silenced  1m32s",
+        ),
+        (60, 15, "│▲ srl1  BgpSession", "│▲ srl1  BgpSession"),
+    ] {
+        let screen = lines(&render(devices_model(), width, height));
+        let alerts = screen
+            .iter()
+            .skip_while(|line| !line.starts_with("├ alerts"))
+            .skip(1)
+            .take(2)
+            .collect::<Vec<_>>();
+        assert!(alerts[0].starts_with(firing), "{}", screen.join("\n"));
+        assert!(alerts[1].starts_with(silenced), "{}", screen.join("\n"));
+    }
+}
+
+#[test]
+fn the_device_overview_says_maintenance_with_its_mark() {
+    let model = after(devices_model(), &[KeyCode::Char('j')]);
+
+    let buffer = render(model, 100, 30);
+
+    for cell in mark_and_word(&buffer, "││", "● maintenance") {
+        assert_eq!(cell.fg, warning());
+    }
+}
+
+#[test]
+fn an_ascii_locale_draws_ascii_marks_and_no_unicode_mark() {
+    let ascii = |mut model: Shell| {
+        model.set_theme(theme().with_ascii(true));
+        lines(&render(model, 100, 30)).join("\n")
+    };
+    let screens = [
+        ascii(devices_model()),
+        ascii(model(false, false)),
+        ascii(observability()),
+        ascii(lab_model()),
+    ];
+
+    for screen in &screens {
+        assert!(!screen.contains(['●', '○', '▲']), "{screen}");
+    }
+    let all = screens.join("\n");
+    for mark in ["* ok", "o —", "^ firing", "* running"] {
+        assert!(all.contains(mark), "{mark}\n{all}");
+    }
+}
+
+#[test]
+fn the_tabs_of_a_device_carry_their_counts() {
+    let screen = lines(&render(on_tab(1), 100, 30)).join("\n");
+
+    assert!(screen.contains("INTERFACES 4  timeline "), "{screen}");
 }
 
 #[test]

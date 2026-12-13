@@ -10,6 +10,6 @@
 │  13:41:45  srl1  system: ntp server 10.0.0.1 is reachab… │
 │                                                          │
 │                                                          │
-╰ metrics ok  logs ok  alerts ok ──────────────────────────╯
+╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
  f pause  j/k move  / filter  [ ] view  r refresh

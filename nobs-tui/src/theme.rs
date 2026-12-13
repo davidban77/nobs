@@ -1,4 +1,5 @@
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Span;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Depth {
@@ -20,9 +21,94 @@ pub fn depth(no_color: Option<&str>, colorterm: Option<&str>, term: Option<&str>
     }
 }
 
+pub fn utf8(lc_all: Option<&str>, lc_ctype: Option<&str>, lang: Option<&str>) -> bool {
+    [lc_all, lc_ctype, lang]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.is_empty())
+        .is_some_and(|locale| {
+            let locale = locale.to_lowercase();
+            locale.contains("utf-8") || locale.contains("utf8")
+        })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Good,
+    Warning,
+    Bad,
+    Dim,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    Dot,
+    Hollow,
+    Triangle,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct State {
+    pub mark: Mark,
+    pub role: Role,
+}
+
+const UNKNOWN: State = State {
+    mark: Mark::Hollow,
+    role: Role::Dim,
+};
+
+const STATES: [(&str, Mark, Role); 29] = [
+    ("ok", Mark::Dot, Role::Good),
+    ("up", Mark::Dot, Role::Good),
+    ("running", Mark::Dot, Role::Good),
+    ("established", Mark::Dot, Role::Good),
+    ("in sync", Mark::Dot, Role::Good),
+    ("warn", Mark::Dot, Role::Warning),
+    ("degraded", Mark::Dot, Role::Warning),
+    ("missing", Mark::Dot, Role::Warning),
+    ("maintenance", Mark::Dot, Role::Warning),
+    ("starting", Mark::Dot, Role::Warning),
+    ("pending", Mark::Dot, Role::Warning),
+    ("paused", Mark::Dot, Role::Warning),
+    ("waiting", Mark::Dot, Role::Warning),
+    ("restarting", Mark::Dot, Role::Warning),
+    ("active", Mark::Dot, Role::Warning),
+    ("idle", Mark::Dot, Role::Warning),
+    ("connect", Mark::Dot, Role::Warning),
+    ("removing", Mark::Dot, Role::Warning),
+    ("down", Mark::Dot, Role::Bad),
+    ("failed", Mark::Dot, Role::Bad),
+    ("exited", Mark::Dot, Role::Bad),
+    ("dead", Mark::Dot, Role::Bad),
+    ("firing", Mark::Triangle, Role::Bad),
+    ("unprocessed", Mark::Triangle, Role::Warning),
+    ("silenced", Mark::Triangle, Role::Dim),
+    ("inhibited", Mark::Triangle, Role::Dim),
+    ("finished", Mark::Hollow, Role::Dim),
+    ("stopped", Mark::Hollow, Role::Dim),
+    ("created", Mark::Hollow, Role::Dim),
+];
+
+pub fn state(word: &str) -> State {
+    STATES
+        .iter()
+        .find(|(name, ..)| *name == word)
+        .map(|&(_, mark, role)| State { mark, role })
+        .unwrap_or(if word.starts_with("http ") {
+            State {
+                mark: Mark::Dot,
+                role: Role::Warning,
+            }
+        } else {
+            UNKNOWN
+        })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Theme {
     depth: Depth,
+    ascii: bool,
 }
 
 struct Shade {
@@ -79,7 +165,43 @@ const SURFACE: Shade = Shade {
 
 impl Theme {
     pub fn new(depth: Depth) -> Theme {
-        Theme { depth }
+        Theme {
+            depth,
+            ascii: false,
+        }
+    }
+
+    pub fn with_ascii(self, ascii: bool) -> Theme {
+        Theme { ascii, ..self }
+    }
+
+    pub fn glyph(self, mark: Mark) -> &'static str {
+        match (mark, self.ascii) {
+            (Mark::Dot, false) => "●",
+            (Mark::Hollow, false) => "○",
+            (Mark::Triangle, false) => "▲",
+            (Mark::Dot, true) => "*",
+            (Mark::Hollow, true) => "o",
+            (Mark::Triangle, true) => "^",
+        }
+    }
+
+    pub fn role(self, role: Role) -> Style {
+        match role {
+            Role::Good => self.good(),
+            Role::Warning => self.warning(),
+            Role::Bad => self.bad(),
+            Role::Dim => self.dim(),
+        }
+    }
+
+    pub fn marked(self, word: &str, text: impl Into<String>) -> Vec<Span<'static>> {
+        let State { mark, role } = state(word);
+        let style = self.role(role);
+        vec![
+            Span::styled(format!("{} ", self.glyph(mark)), style),
+            Span::styled(text.into(), style),
+        ]
     }
 
     fn color(self, shade: &Shade) -> Option<Color> {
@@ -347,6 +469,81 @@ mod tests {
             assert_ne!(row, bench, "{depth:?}");
             assert_ne!(tab, bench, "{depth:?}");
         }
+    }
+
+    #[test]
+    fn the_first_set_locale_variable_decides_utf8() {
+        assert!(utf8(None, None, Some("en_US.UTF-8")));
+        assert!(utf8(None, Some("C.utf8"), Some("C")));
+        assert!(!utf8(Some("C"), Some("en_US.UTF-8"), None));
+        assert!(utf8(Some(""), None, Some("de_DE.UTF-8")));
+        assert!(!utf8(None, None, Some("POSIX")));
+        assert!(!utf8(None, None, None));
+    }
+
+    #[test]
+    fn good_warning_and_bad_are_filled_dots_unknown_is_hollow_and_an_alert_a_triangle() {
+        let of = |word| {
+            let State { mark, role } = state(word);
+            (mark, role)
+        };
+        assert_eq!(of("ok"), (Mark::Dot, Role::Good));
+        assert_eq!(of("established"), (Mark::Dot, Role::Good));
+        assert_eq!(of("degraded"), (Mark::Dot, Role::Warning));
+        assert_eq!(of("http 503"), (Mark::Dot, Role::Warning));
+        assert_eq!(of("down"), (Mark::Dot, Role::Bad));
+        assert_eq!(of("firing"), (Mark::Triangle, Role::Bad));
+        assert_eq!(of("silenced"), (Mark::Triangle, Role::Dim));
+        for unknown in ["?", "—", "something new", ""] {
+            assert_eq!(of(unknown), (Mark::Hollow, Role::Dim), "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn every_word_of_the_table_is_written_once() {
+        let mut words: Vec<&str> = STATES.iter().map(|(word, ..)| *word).collect();
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(words.len(), STATES.len());
+    }
+
+    #[test]
+    fn a_marked_state_is_its_mark_and_its_text_in_the_role_style() {
+        let theme = Theme::new(Depth::Ansi16);
+        assert_eq!(
+            theme.marked("down", "down"),
+            [
+                Span::styled("● ", fg(Color::Red)),
+                Span::styled("down", fg(Color::Red))
+            ]
+        );
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        assert_eq!(
+            theme.with_ascii(true).marked("?", "?"),
+            [Span::styled("o ", dim), Span::styled("?", dim)]
+        );
+    }
+
+    #[test]
+    fn ascii_marks_are_plain_ascii_and_differ_from_each_other() {
+        let theme = Theme::new(Depth::Ansi16).with_ascii(true);
+        let marks = [Mark::Dot, Mark::Hollow, Mark::Triangle].map(|mark| theme.glyph(mark));
+        assert!(marks.iter().all(|mark| mark.is_ascii()), "{marks:?}");
+        assert_eq!(marks, ["*", "o", "^"]);
+        let utf8 = Theme::new(Depth::Ansi16);
+        assert_eq!(
+            [Mark::Dot, Mark::Hollow, Mark::Triangle].map(|mark| utf8.glyph(mark)),
+            ["●", "○", "▲"]
+        );
+    }
+
+    #[test]
+    fn each_role_is_its_theme_style() {
+        let theme = Theme::new(Depth::TrueColor);
+        assert_eq!(theme.role(Role::Good), theme.good());
+        assert_eq!(theme.role(Role::Warning), theme.warning());
+        assert_eq!(theme.role(Role::Bad), theme.bad());
+        assert_eq!(theme.role(Role::Dim), theme.dim());
     }
 
     #[test]

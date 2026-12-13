@@ -25,6 +25,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-╰ metrics —  logs —  alerts — ─────────────────────────────────────────────────────────────────────╯
+╰ metrics ○ —  logs ○ —  alerts ○ — ───────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
  j/k move  / filter  [ ] view  Enter open the device  r refresh

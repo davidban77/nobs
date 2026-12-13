@@ -27,7 +27,7 @@ use crate::shell::{
     SERVICES_TABS,
 };
 use crate::terminal::{When, SHELL};
-use crate::theme::Theme;
+use crate::theme::{state, Theme};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -137,6 +137,7 @@ const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
 ];
 const KEYS_HINT: [&str; 2] = ["? keys", "q quit"];
 const STATE_WIDTH: usize = 9;
+const MARK_WIDTH: usize = 2;
 const COUNT_WIDTH: usize = 11;
 const HELP_MORE: &str = "j/k more";
 const FOLD: &str = "Esc fold";
@@ -591,32 +592,44 @@ fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
     }
 }
 
-fn state_style(state: &StackState, theme: Theme) -> Style {
+fn stack_word(state: &StackState) -> &'static str {
     match state {
-        StackState::Up { running, total } if running == total => theme.good(),
-        StackState::Up { .. } => theme.warning(),
-        StackState::Unknown | StackState::Failed => theme.bad(),
-        StackState::Down { .. } => theme.dim(),
+        StackState::Up { running, total } if running == total => "up",
+        StackState::Up { .. } => "degraded",
+        StackState::Down { .. } => "stopped",
+        StackState::Failed => "failed",
+        StackState::Unknown => "?",
     }
+}
+
+fn stack_marked(state: &StackState, theme: Theme) -> Vec<Span<'static>> {
+    theme.marked(stack_word(state), state.text())
 }
 
 fn state_width(model: &Model, indices: impl Iterator<Item = usize>) -> usize {
     indices
-        .map(|index| model.stack_state(index).text().chars().count())
+        .map(|index| model.stack_state(index).text().chars().count() + MARK_WIDTH)
         .max()
         .unwrap_or(0)
 }
 
-fn tone(text: &str, theme: Theme) -> Style {
-    match text {
-        "running" | "ok" | "established" | "up" => theme.good(),
-        "starting" | "pending" | "paused" | "waiting" | "restarting" | "warn" | "active"
-        | "idle" | "connect" => theme.warning(),
-        _ if text.starts_with("http") => theme.warning(),
-        "down" | "failed" | "firing" | "exited" | "dead" => theme.bad(),
-        "finished" | "stopped" | "created" | "?" | "—" => theme.dim(),
-        _ => Style::new(),
-    }
+fn marked_parts(theme: Theme, word: &str, text: String) -> Vec<(String, Style)> {
+    theme
+        .marked(word, text)
+        .into_iter()
+        .map(|span| (span.content.into_owned(), span.style))
+        .collect()
+}
+
+pub(crate) fn marked_cell(theme: Theme, word: &str) -> Cell<'static> {
+    Cell::from(Line::from(theme.marked(word, word)))
+}
+
+pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], column: usize) -> usize {
+    rows.iter()
+        .map(|row| row[column].as_ref().chars().count() + MARK_WIDTH)
+        .max()
+        .unwrap_or(0)
 }
 
 fn services(frame: &mut Frame, area: Rect, model: &Model) {
@@ -693,14 +706,13 @@ fn stack_list(
         .map(|&index| {
             let state = model.stack_state(index);
             let selected = Some(index) == selected;
-            let line = Line::from(vec![
-                Span::raw(format!(
-                    "{}{}  ",
-                    row_marker(model, selected, &target(index)),
-                    fit(&model.stacks()[index].name, name_width)
-                )),
-                Span::styled(state.text(), state_style(state, model.theme())),
-            ]);
+            let mut spans = vec![Span::raw(format!(
+                "{}{}  ",
+                row_marker(model, selected, &target(index)),
+                fit(&model.stacks()[index].name, name_width)
+            ))];
+            spans.extend(stack_marked(state, model.theme()));
+            let line = Line::from(spans);
             if selected {
                 highlighted(line, inner.width, model.theme())
             } else {
@@ -795,12 +807,6 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let word = model.drawn_session().map(|session| session.state.word());
     let width = usize::from(area.width)
         .saturating_sub(word.as_ref().map_or(0, |word| word.chars().count() + 2));
-    let line = tab_line(shown, model.tab(), wide, width, model.theme());
-    let room = usize::from(area.width).saturating_sub(line.width() + 2);
-    frame.render_widget(Paragraph::new(line), area);
-    if let Some(word) = word {
-        right(frame, area, Line::from(word), 0);
-    }
     let logs = if model.tab() != Tab::Logs {
         None
     } else if on_devices {
@@ -812,35 +818,83 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             .logs()
             .map(|(service, _, following, _)| (service, following))
     };
-    if let Some((service, following)) = logs {
-        let mode = if following { "following" } else { "paused" };
-        let both = format!("{service}  {mode}");
-        let status = [both, mode.to_string()]
-            .into_iter()
-            .find(|status| status.chars().count() <= room);
-        if let Some(status) = status {
-            right(frame, area, Line::from(status), 0);
-        }
+    let status = |line: &Line| {
+        let room = usize::from(area.width).saturating_sub(line.width() + 2);
+        logs.and_then(|(service, following)| {
+            let mode = if following { "following" } else { "paused" };
+            [format!("{service}  {mode}"), mode.to_string()]
+                .into_iter()
+                .find(|status| status.chars().count() <= room)
+        })
+    };
+    let plain = tab_line(shown, model.tab(), wide, width, model.theme(), |_| None);
+    let counted = tab_line(
+        shown,
+        model.tab(),
+        wide,
+        width,
+        model.theme(),
+        |tab| match (on_devices, tab) {
+            (true, Tab::Interfaces) => Some(model.interfaces().len()),
+            (true, Tab::Timeline) => Some(model.timeline().len()),
+            _ => None,
+        },
+    );
+    let line = if status(&counted) == status(&plain) {
+        counted
+    } else {
+        plain
+    };
+    let status = status(&line);
+    frame.render_widget(Paragraph::new(line), area);
+    if let Some(word) = word {
+        right(frame, area, Line::from(word), 0);
+    }
+    if let Some(status) = status {
+        right(frame, area, Line::from(status), 0);
     }
 }
 
-fn tab_line(tabs: &[Tab], open: Tab, wide: bool, width: usize, theme: Theme) -> Line<'static> {
-    let titles: Vec<&str> = tabs.iter().map(|tab| tab.title(wide)).collect();
+fn tab_line(
+    tabs: &[Tab],
+    open: Tab,
+    wide: bool,
+    width: usize,
+    theme: Theme,
+    count: impl Fn(Tab) -> Option<usize>,
+) -> Line<'static> {
+    let counted: Vec<String> = tabs
+        .iter()
+        .map(|tab| match count(*tab) {
+            Some(count) => format!("{} {count}", tab.title(wide)),
+            None => tab.title(wide).to_string(),
+        })
+        .collect();
+    let line_width = counted
+        .iter()
+        .map(|name| name.chars().count() + 2)
+        .sum::<usize>()
+        .saturating_sub(2);
+    let names: Vec<String> = if line_width <= width {
+        counted
+    } else {
+        tabs.iter().map(|tab| tab.title(wide).to_string()).collect()
+    };
+    let titles: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = tabs.iter().position(|tab| *tab == open).unwrap_or(0);
     let (first, end) = tab_window(&titles, at, width);
     let mut spans = Vec::new();
     if first > 0 {
         spans.push(Span::raw("‹ "));
     }
-    for (index, tab) in tabs.iter().enumerate().take(end).skip(first) {
+    for (index, (tab, name)) in tabs.iter().zip(&names).enumerate().take(end).skip(first) {
         if index > first {
             spans.push(Span::raw("  "));
         }
-        let name = tab.title(wide);
         spans.push(if *tab == open {
             Span::styled(name.to_uppercase(), theme.open_tab())
         } else {
-            Span::raw(name)
+            Span::raw(name.clone())
         });
     }
     if end < tabs.len() {
@@ -888,13 +942,16 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .collect();
     let columns = if wide { 5 } else { 4 };
     let titles = [
-        "SERVICE",
+        if wide { "SERVICE" } else { "NAME" },
         "STATE",
         if wide { "HEALTH" } else { "HLTH" },
         "PORT",
         "AGE",
     ];
     let mut widths = widest(titles, &rows);
+    for column in [1, 2] {
+        widths[column] = widths[column].max(marked_width(&rows, column));
+    }
     let fixed = 1 + widths[1..columns]
         .iter()
         .map(|width| width + 2)
@@ -906,8 +963,8 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let body_rows = rows.iter().map(|row| {
         let cells = [
             Cell::from(fit(&row[0], widths[0])),
-            Cell::from(row[1].as_str()).style(tone(&row[1], theme)),
-            Cell::from(row[2].as_str()).style(tone(&row[2], theme)),
+            marked_cell(theme, &row[1]),
+            marked_cell(theme, &row[2]),
             Cell::from(row[3].as_str()),
             Cell::from(row[4].as_str()).style(theme.dim()),
         ];
@@ -1141,7 +1198,25 @@ fn device_rows(
     let rows = model.device_rows();
     let metrics = model.reach(Service::Metrics);
     let alerts = model.reach(Service::Alerts);
-    let fixed = if wide { 27 } else { 15 };
+    let alert_cells: Vec<(&str, String)> = rows
+        .iter()
+        .map(|row| match (alerts, row.alerts) {
+            (Reach::Answers, Some((0, _))) => ("", String::new()),
+            (Reach::Answers, Some((count, _))) => ("firing", count.to_string()),
+            (reach, _) => {
+                let shown = cell(reach, "?");
+                (shown, shown.to_string())
+            }
+        })
+        .collect();
+    let alert_width = alert_cells
+        .iter()
+        .map(|(_, count)| count.chars().count() + MARK_WIDTH)
+        .max()
+        .unwrap_or(0)
+        .max(4);
+    let state_gap = if wide { " " } else { "  " };
+    let fixed = if wide { 29 } else { 17 } - 4 + alert_width;
     let name_width = rows
         .iter()
         .map(|row| row.name.chars().count())
@@ -1153,11 +1228,11 @@ fn device_rows(
     if wide {
         header.push_str("  KIND");
     }
-    header.push_str("  HLTH");
+    header.push_str("  HLTH  ");
     if wide {
-        header.push_str("  SYNC");
+        header.push_str(" SYNC  ");
     }
-    header.push_str("  ALRT");
+    header.push_str(&format!("{state_gap}{:>alert_width$}", "ALRT"));
     let cursor = model.cursor();
     let at = visible
         .iter()
@@ -1166,7 +1241,9 @@ fn device_rows(
     let start = first_row(at, table_room(area));
     let theme = model.theme();
     let mut lines = vec![Line::styled(header, theme.table_header())];
-    for (row, index) in rows.iter().zip(visible).skip(start) {
+    for ((row, index), (alert_word, count)) in
+        rows.iter().zip(visible).zip(&alert_cells).skip(start)
+    {
         let selected = cursor == Cursor::Device(*index);
         let open = model
             .session_of(&row.name)
@@ -1174,7 +1251,8 @@ fn device_rows(
         let mark = if open {
             Span::raw("t")
         } else if row.maintenance {
-            Span::styled("M", theme.warning())
+            let maintenance = state("maintenance");
+            Span::styled(theme.glyph(maintenance.mark), theme.role(maintenance.role))
         } else {
             Span::raw(" ")
         };
@@ -1185,24 +1263,26 @@ fn device_rows(
             Span::raw(format!(" {}", fit(&row.name, name_width))),
         ];
         if wide {
-            spans.push(Span::styled(
-                format!("  {}", fit(&row.kind, 4)),
-                tone(&row.kind, theme),
-            ));
+            spans.push(Span::raw(format!("  {}", fit(&row.kind, 4))));
         }
         let health = cell(metrics, row.health.text());
-        spans.push(Span::styled(format!("  {health:<4}"), tone(health, theme)));
+        spans.push(Span::raw("  "));
+        spans.extend(theme.marked(health, format!("{health:<4}")));
         if wide {
-            let (text, style) = sync_cell(model.agreement(&row.name), theme);
-            spans.push(Span::styled(format!("  {text:<4}"), style));
+            let (word, text) = sync_cell(model.agreement(&row.name));
+            spans.push(Span::raw(state_gap));
+            spans.extend(theme.marked(word, format!("{text:<4}")));
         }
-        let (count, style) = match (alerts, row.alerts) {
-            (Reach::Answers, Some((0, _))) => (String::new(), Style::new()),
-            (Reach::Answers, Some((count, true))) => (count.to_string(), theme.bad()),
-            (Reach::Answers, Some((count, false))) => (count.to_string(), Style::new()),
-            (reach, _) => (cell(reach, "?").to_string(), theme.dim()),
-        };
-        spans.push(Span::styled(format!("  {count:>4}"), style));
+        let pad = alert_width
+            - if count.is_empty() {
+                0
+            } else {
+                count.chars().count() + MARK_WIDTH
+            };
+        spans.push(Span::raw(format!("{state_gap}{}", " ".repeat(pad))));
+        if !count.is_empty() {
+            spans.extend(theme.marked(alert_word, count.clone()));
+        }
         let line = Line::from(spans);
         lines.push(if selected {
             highlighted(line, area.width, theme)
@@ -1237,17 +1317,18 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .map(|(index, alert)| {
             let (name, device) = (label(alert, "alertname"), label(alert, "device"));
             let base = alert_style(alert, theme);
-            let parts = if wide {
-                let state = alert.state_word();
-                let style = base.patch(tone(&state, theme));
-                vec![
-                    (format!("{name}  {device}  "), base),
-                    (state, style),
-                    (format!("  {}", time::age(&alert.starts_at, wall)), base),
-                ]
+            let state = alert.state_word();
+            let mut marked = marked_parts(theme, &state, state.clone())
+                .into_iter()
+                .map(|(text, style)| (text, base.patch(style)));
+            let mut parts: Vec<(String, Style)> = marked.next().into_iter().collect();
+            if wide {
+                parts.push((format!("{name}  {device}  "), base));
+                parts.extend(marked);
+                parts.push((format!("  {}", time::age(&alert.starts_at, wall)), base));
             } else {
-                vec![(format!("{device}  {name}"), base)]
-            };
+                parts.push((format!("{device}  {name}"), base));
+            }
             let line = fitted(parts, usize::from(area.width));
             if cursor == Cursor::Alert(index) {
                 highlighted(line, area.width, theme)
@@ -1281,6 +1362,7 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
         area.width >= WIDE,
         usize::from(area.width),
         model.theme(),
+        |_| None,
     )
     .spans;
     let count = format!(" {}", alerts_cell(model, &visible.len().to_string()));
@@ -1290,12 +1372,23 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
         .chain(views)
         .chain([Span::raw(" ")])
         .collect();
-    let bottom = format!(
-        " metrics {}  logs {}  alerts {} ",
-        answer_cell(model.reach(Service::Metrics), model.metrics_ok(), "ok"),
-        cell(model.reach(Service::Logs), "ok"),
-        alerts_cell(model, "ok")
-    );
+    let mut bottom = Vec::new();
+    for (label, word) in [
+        (
+            " metrics ",
+            answer_cell(model.reach(Service::Metrics), model.metrics_ok(), "ok"),
+        ),
+        (
+            "  logs ",
+            cell(model.reach(Service::Logs), "ok").to_string(),
+        ),
+        ("  alerts ", alerts_cell(model, "ok")),
+    ] {
+        bottom.push(Span::raw(label));
+        bottom.extend(model.theme().marked(&word, word.clone()));
+    }
+    bottom.push(Span::raw(" "));
+    let bottom = Line::from(bottom);
     let block = framed(model.theme(), focused)
         .title_top(Line::from(top))
         .title_bottom(bottom);
@@ -1489,7 +1582,7 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
         .collect();
     let titles = ["NAME", "DEVICE", "SEVERITY", "STATE", "SINCE"];
     let mut widths = widest(titles, &rows);
-    widths[3] = widths[3].max(STATE_WIDTH);
+    widths[3] = widths[3].max(marked_width(&rows, 3)).max(STATE_WIDTH);
     let fixed = 2 + widths[1..].iter().map(|width| width + 2).sum::<usize>();
     widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + 1));
     let at = model.selected_alert_row();
@@ -1499,7 +1592,7 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
             Cell::from(fit(&row[0], widths[0])),
             Cell::from(row[1].as_str()),
             Cell::from(row[2].as_str()),
-            Cell::from(row[3].as_str()).style(tone(&row[3], theme)),
+            marked_cell(theme, &row[3]),
             Cell::from(row[4].as_str()),
         ])
         .style(alert_style(&alerts[index], theme))
@@ -1620,25 +1713,29 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             ]
         })
         .collect();
-    let widths = widest(titles, &cells);
+    let mut widths = widest(titles, &cells);
+    for column in [2, 3, 5] {
+        widths[column] = widths[column].max(marked_width(&cells, column));
+    }
     let width = usize::from(area.width);
     let theme = model.theme();
     let line = |mark: &str, row: &[&str; 6], yellow: bool, states: bool| {
         let parts = std::iter::once((mark.to_string(), Style::new()))
-            .chain(columns.iter().map(|&column| {
+            .chain(columns.iter().flat_map(|&column| {
+                let marked = states && matches!(column, 2 | 3 | 5) && !row[column].is_empty();
+                let room = widths[column] - if marked { MARK_WIDTH } else { 0 };
                 let text = if column == 5 {
                     row[column].to_string()
                 } else {
-                    format!("{:<1$}  ", row[column], widths[column])
+                    format!("{:<1$}  ", row[column], room)
                 };
-                let style = if yellow {
-                    theme.warning()
-                } else if states && matches!(column, 2 | 3 | 5) {
-                    tone(row[column], theme)
+                if marked {
+                    marked_parts(theme, row[column], text)
+                } else if yellow {
+                    vec![(text, theme.warning())]
                 } else {
-                    Style::new()
-                };
-                (text, style)
+                    vec![(text, Style::new())]
+                }
             }))
             .collect();
         fitted(parts, width)
@@ -1724,16 +1821,11 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             ],
             "   ",
         ),
-        facts(
-            &[
-                format!(
-                    "maintenance {}",
-                    if device.maintenance { "yes" } else { "no" }
-                ),
-                format!("sot {}", model.sot()),
-                format!("seen {seen}"),
-            ],
-            "   ",
+        maintenance_line(
+            device.maintenance,
+            &[format!("sot {}", model.sot()), format!("seen {seen}")],
+            width,
+            theme,
         ),
         facts(
             &[
@@ -1746,17 +1838,15 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         ),
     ];
     for (session, state) in &states {
-        let mut parts = vec![
-            (
-                format!(
-                    " {:<9}  {:<12}  ",
-                    session.peer,
-                    session.afi_safi.as_deref().unwrap_or("—")
-                ),
-                plain,
+        let mut parts = vec![(
+            format!(
+                "{:<9}  {:<12}  ",
+                session.peer,
+                session.afi_safi.as_deref().unwrap_or("—")
             ),
-            (format!("{state:<6}"), tone(state, theme)),
-        ];
+            plain,
+        )];
+        parts.extend(marked_parts(theme, state, format!("{state:<6}")));
         let unmet = session.expected_state.as_deref().filter(|expected| {
             let wanted = if *expected == "established" {
                 "up"
@@ -1766,7 +1856,7 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             wanted != state && state != "?" && state != "—"
         });
         if let Some(expected) = unmet {
-            parts.push((format!("  ! expected {expected}"), theme.warning()));
+            parts.push((format!(" ! expected {expected}"), theme.warning()));
         }
         lines.push(fitted(parts, width));
     }
@@ -1796,6 +1886,24 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         None => facts(&[label("none")], ""),
     });
     lines
+}
+
+fn maintenance_line(on: bool, rest: &[String], width: usize, theme: Theme) -> Line<'static> {
+    let first = if on {
+        format!("{} maintenance", theme.glyph(state("maintenance").mark))
+    } else {
+        "maintenance no".to_string()
+    };
+    let pieces: Vec<&str> = std::iter::once(first.as_str())
+        .chain(rest.iter().map(String::as_str))
+        .collect();
+    let text = cut_whole(&pieces, "   ", width, Keep::Start);
+    if !on || !text.starts_with(&first) {
+        return Line::from(text);
+    }
+    let mut spans = theme.marked("maintenance", "maintenance");
+    spans.push(Span::raw(text[first.len()..].to_string()));
+    Line::from(spans)
 }
 
 fn kind_style(kind: devices::Kind, theme: Theme) -> Style {
@@ -1974,13 +2082,13 @@ fn log_row(nanoseconds: i64, device: Option<(&str, usize)>, text: &str, width: u
     )
 }
 
-fn sync_cell(agreement: Agreement, theme: Theme) -> (String, Style) {
+fn sync_cell(agreement: Agreement) -> (&'static str, String) {
     match agreement {
-        Agreement::Unknown => ("—".to_string(), theme.dim()),
-        Agreement::Failed => ("!".to_string(), theme.bad()),
-        Agreement::InSync => ("=".to_string(), Style::new()),
-        Agreement::Missing(count) if count >= 1000 => ("999+".to_string(), Style::new()),
-        Agreement::Missing(count) => (format!("+{count}"), Style::new()),
+        Agreement::Unknown => ("—", "—".to_string()),
+        Agreement::Failed => ("failed", "!".to_string()),
+        Agreement::InSync => ("in sync", "=".to_string()),
+        Agreement::Missing(count) if count >= 1000 => ("missing", "999+".to_string()),
+        Agreement::Missing(count) => ("missing", format!("+{count}")),
     }
 }
 
@@ -2170,17 +2278,15 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
                     model.sonda_address(index)
                 ))]
             } else {
-                let state = model.stack_state(index);
-                vec![
-                    Span::raw(format!(
-                        "{}{}  {}  {}  ",
-                        marker(selected),
-                        fit(&stack.name, name_width),
-                        fit(kind_text(stack.kind), kind_width),
-                        fit(path, path_width)
-                    )),
-                    Span::styled(state.text(), state_style(state, model.theme())),
-                ]
+                let mut spans = vec![Span::raw(format!(
+                    "{}{}  {}  {}  ",
+                    marker(selected),
+                    fit(&stack.name, name_width),
+                    fit(kind_text(stack.kind), kind_width),
+                    fit(path, path_width)
+                ))];
+                spans.extend(stack_marked(model.stack_state(index), model.theme()));
+                spans
             };
             let line = Line::from(spans);
             if selected {
@@ -2390,43 +2496,51 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             .unwrap_or(0)
             .max(4)
     };
-    let states: Vec<(&str, Style)> = rows
+    let states: Vec<&str> = rows
         .iter()
         .map(|row| match row.state.as_deref() {
-            _ if !model.nodes_ok() => ("?", tone("?", theme)),
-            None => ("—", tone("—", theme)),
-            Some("running") => ("running", tone("running", theme)),
-            Some(other) => (other, theme.bad()),
+            _ if !model.nodes_ok() => "?",
+            None => "—",
+            Some(state) => state,
         })
         .collect();
     let kind_width = width(rows.iter().map(|row| row.kind.as_str()).collect());
-    let state_width = width(
-        states
-            .iter()
-            .map(|state| state.0)
-            .chain(["STATE"])
-            .collect(),
-    );
+    let state_width = states
+        .iter()
+        .map(|state| state.chars().count() + MARK_WIDTH)
+        .max()
+        .unwrap_or(0)
+        .max("STATE".len());
     let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width;
     let name_width = width(rows.iter().map(|row| row.name.as_str()).collect())
         .min(usize::from(inner.width).saturating_sub(fixed));
-    let line = |mark: &str, name: &str, kind: &str, state: (&str, Style)| {
+    let line = |mark: &str, name: &str, kind: &str, state: Vec<(String, Style)>| {
         let mut parts = vec![(format!("{mark}{}  ", fit(name, name_width)), Style::new())];
         if wide {
             parts.push((format!("{}  ", fit(kind, kind_width)), Style::new()));
         }
-        parts.push((state.0.to_string(), state.1));
+        parts.extend(state);
         fitted(parts, usize::from(inner.width))
     };
     let room = table_room(inner);
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = model.node_row();
     let first = first_row(selected, room);
-    let header = line(" ", "NAME", "KIND", ("STATE", Style::new()));
+    let header = line(
+        " ",
+        "NAME",
+        "KIND",
+        vec![("STATE".to_string(), Style::new())],
+    );
     let mut lines = vec![header.style(theme.table_header())];
     for (index, (row, state)) in rows.iter().zip(states).enumerate().skip(first) {
         let here = on_tabs && index == selected;
-        let line = line(marker(here), &row.name, &row.kind, state);
+        let line = line(
+            marker(here),
+            &row.name,
+            &row.kind,
+            marked_parts(theme, state, state.to_string()),
+        );
         lines.push(if here {
             highlighted(line, inner.width, theme)
         } else {
@@ -3183,13 +3297,37 @@ pub(crate) mod tests {
             Agreement::Missing(1000),
             Agreement::Missing(123_456),
         ]
-        .map(|agreement| format!("  {:<4}", sync_cell(agreement, theme()).0));
+        .map(|agreement| format!("  {:<4}", sync_cell(agreement).1));
 
         assert_eq!(
             cells,
             ["  —   ", "  !   ", "  =   ", "  +1  ", "  +999", "  999+", "  999+"]
         );
-        assert_eq!(sync_cell(Agreement::Failed, theme()).1, theme().bad());
+        let (word, text) = sync_cell(Agreement::Failed);
+        assert_eq!(theme().marked(word, text)[1].style, theme().bad());
+    }
+
+    #[test]
+    fn a_tab_with_a_count_shows_it_after_its_title() {
+        let line = tab_line(
+            &[Tab::Overview, Tab::Interfaces, Tab::Timeline],
+            Tab::Interfaces,
+            true,
+            80,
+            theme(),
+            |tab| (tab == Tab::Interfaces).then_some(8),
+        );
+
+        assert_eq!(line.to_string(), "overview  INTERFACES 8  timeline");
+        let narrow = tab_line(
+            &[Tab::Overview, Tab::Interfaces, Tab::Timeline],
+            Tab::Interfaces,
+            true,
+            31,
+            theme(),
+            |tab| (tab == Tab::Interfaces).then_some(8),
+        );
+        assert_eq!(narrow.to_string(), "overview  INTERFACES  timeline");
     }
 
     fn theme() -> Theme {
@@ -3197,7 +3335,7 @@ pub(crate) mod tests {
     }
 
     fn tab_text(tabs: &[Tab], open: Tab) -> String {
-        tab_line(tabs, open, false, 35, theme())
+        tab_line(tabs, open, false, 35, theme(), |_| None)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -3446,7 +3584,7 @@ pub(crate) mod tests {
             filter: None,
             detail,
             tabs: &[(Tab::Overview, "topology")],
-            other: Some((" nodes ", "nobs-t-srl1", false)),
+            other: Some((" nodes ", "nobs-t-s", false)),
             fill: |_| {},
         };
         [
@@ -3463,7 +3601,7 @@ pub(crate) mod tests {
                     (Tab::Timeline, "link flap"),
                     (Tab::Logs, "link flap"),
                 ],
-                other: Some((" devices ", "BgpSessionNotUp", true)),
+                other: Some((" devices ", "BgpSession", true)),
                 fill: |_| {},
             },
             Bench {
@@ -3991,7 +4129,7 @@ pub(crate) mod tests {
             let screen = drawn(&mut model, width, height).join("\n");
 
             assert!(screen.contains(" services  0 of 1 running"), "{screen}");
-            assert!(screen.contains(">ch1  down 0/1"), "{screen}");
+            assert!(screen.contains(">ch1  ○ down 0/1"), "{screen}");
         }
     }
 
@@ -4028,7 +4166,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  down 0/22"));
+        assert!(row_with(&screen, "│>packt").contains(">packt  ○ down 0/22"));
         assert!(row_with(&screen, "╭ stacks").contains("╭ packt  22 services  "));
 
         let three = vec![row("a", "running"), row("b", "running"), row("c", "exited")];
@@ -4039,7 +4177,7 @@ pub(crate) mod tests {
         ));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  ?"));
+        assert!(row_with(&screen, "│>packt").contains(">packt  ● ?"));
         assert!(row_with(&screen, "╭ stacks").contains("╭ packt  ?  "));
     }
 
@@ -4049,7 +4187,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>nobs").contains("  down 0/22│"));
+        assert!(row_with(&screen, "│>nobs").contains("  ○ down 0/22│"));
     }
 
     #[test]
@@ -4062,7 +4200,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(13), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>packt").contains("…  down 0/13"));
+        assert!(row_with(&screen, "│>packt").contains("…  ○ down 0/13"));
     }
 
     #[test]
@@ -6117,12 +6255,12 @@ pub(crate) mod tests {
     fn the_nodes_and_interfaces_mark_shows_only_with_the_focus_on_their_pane() {
         let mut model = lab_bench(1);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(!screen.contains(">nobs-t-srl1"), "{screen}");
+        assert!(!screen.contains(">nobs-t-s"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         focus_tabs(&mut model);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(screen.contains(">nobs-t-srl1"), "{screen}");
+        assert!(screen.contains(">nobs-t-s"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         let mut model = devices_model(environment_located("infrahub"));

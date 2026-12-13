@@ -71,11 +71,18 @@ pub fn run(
     let mut screen = Screen::open(io::stdout(), raw_mode)?;
     let (mut model, pollers, updates) = started(start, runner);
     let variable = |name| std::env::var(name).ok();
-    model.set_theme(Theme::new(theme::depth(
-        variable("NO_COLOR").as_deref(),
-        variable("COLORTERM").as_deref(),
-        variable("TERM").as_deref(),
-    )));
+    model.set_theme(
+        Theme::new(theme::depth(
+            variable("NO_COLOR").as_deref(),
+            variable("COLORTERM").as_deref(),
+            variable("TERM").as_deref(),
+        ))
+        .with_ascii(!theme::utf8(
+            variable("LC_ALL").as_deref(),
+            variable("LC_CTYPE").as_deref(),
+            variable("LANG").as_deref(),
+        )),
+    );
     let mut actions = Actions::new(launcher, asker);
     let mut wires = Wires::new(terminals);
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))

@@ -1,7 +1,7 @@
  nobs  book-lab book lab  sot file                                                         13:42:07
  [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
-│overview  interfaces  config  timeline  logs  TERMINAL                                  3 lines up│
+│overview  interfaces 1  config  timeline 0  logs  TERMINAL                              3 lines up│
 │nobs-t-line 15                                                                                    │
 │nobs-t-line 16                                                                                    │
 │nobs-t-line 17                                                                                    │

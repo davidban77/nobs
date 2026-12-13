@@ -3,13 +3,13 @@ use std::time::Instant;
 use nobs_core::sonda::pretty;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
 use crate::screen::{
-    border_below, cut_words, first_row, fit, framed, rows_mark, table_room, whole_hints, widest,
-    wrapped, Keep,
+    border_below, cut_words, first_row, fit, framed, marked_cell, marked_width, rows_mark,
+    table_room, whole_hints, widest, wrapped, Keep,
 };
 use crate::theme::Theme;
 
@@ -158,6 +158,7 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
         })
         .collect();
     let mut widths = widest(TITLES, &cells);
+    widths[2] = widths[2].max(marked_width(&cells, 2));
     let room = usize::from(width).saturating_sub(2 + "> ".len());
     let mut kept = [true; 5];
     for leaving in [0, 4, 3, 2] {
@@ -175,8 +176,9 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
     widths[1] = widths[1].min(room);
     let rows = cells.into_iter().map(|row| {
         Row::new(columns.iter().map(|column| match column {
-            1 => fit(&row[1], widths[1]),
-            _ => row[*column].clone(),
+            1 => Cell::from(fit(&row[1], widths[1])),
+            2 => marked_cell(theme, &row[2]),
+            _ => Cell::from(row[*column].clone()),
         }))
     });
     let constraints = columns.iter().map(|column| {
@@ -486,8 +488,14 @@ mod tests {
                 ];
                 let row = table(&lines[top + 1 + index]);
                 let shown: Vec<&str> = row.trim_start_matches('>').split_whitespace().collect();
-                let expected: Vec<&str> =
-                    kept.iter().map(|column| cells[*column].as_str()).collect();
+                let mark = theme().glyph(crate::theme::state(state).mark);
+                let expected: Vec<&str> = kept
+                    .iter()
+                    .flat_map(|column| match column {
+                        2 => vec![mark, cells[2].as_str()],
+                        _ => vec![cells[*column].as_str()],
+                    })
+                    .collect();
                 assert_eq!(shown, expected, "{width}");
             }
             if width == 100 {

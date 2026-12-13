@@ -1,9 +1,9 @@
  nobs  hand-written lab  sot file                  13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
 ╭ nodes 2 ────────────╮╭ hand-written ─────────────────────╮
-│ NAME         STATE  ││OVERVIEW                           │
-│>nobs-t-srl1  running││ topology  containerlab/lab.clab.y…│
-│ nobs-t-srl2  running││ nodes     2 of 2 running          │
+│ NAME       STATE    ││OVERVIEW                           │
+│>nobs-t-s…  ● running││ topology  containerlab/lab.clab.y…│
+│ nobs-t-s…  ● running││ nodes     2 of 2 running          │
 │                     ││ last      containerlab …  exit 0  │
 │                     ││                                   │
 │                     ││                                   │

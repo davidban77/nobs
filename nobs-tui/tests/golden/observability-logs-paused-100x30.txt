@@ -25,6 +25,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-╰ metrics ok  logs ok  alerts ok ──────────────────────────────────────────────────────────────────╯
+╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
  f follow  j/k move  / filter  [ ] view  r refresh

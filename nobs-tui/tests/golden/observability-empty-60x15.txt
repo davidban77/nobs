@@ -10,6 +10,6 @@
 │                                                          │
 │                                                          │
 │                                                          │
-╰ metrics ok  logs ok  alerts ok ──────────────────────────╯
+╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
  [ ] view  r refresh
