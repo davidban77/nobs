@@ -37,6 +37,7 @@ pub mod run;
 pub mod screen;
 pub mod shell;
 mod terminal;
+pub mod theme;
 pub mod view;
 
 pub use aside::Asker;
