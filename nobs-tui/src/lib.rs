@@ -24,6 +24,7 @@ use aside::ask_aside;
 use poll::LabFiles;
 use run::Invocation;
 use shell::Model;
+use theme::Theme;
 
 pub mod actions;
 mod aside;
@@ -69,6 +70,12 @@ pub fn run(
     panic::set_hook(panic_hook(thread::current().id(), panic::take_hook()));
     let mut screen = Screen::open(io::stdout(), raw_mode)?;
     let (mut model, pollers, updates) = started(start, runner);
+    let variable = |name| std::env::var(name).ok();
+    model.set_theme(Theme::new(theme::depth(
+        variable("NO_COLOR").as_deref(),
+        variable("COLORTERM").as_deref(),
+        variable("TERM").as_deref(),
+    )));
     let mut actions = Actions::new(launcher, asker);
     let mut wires = Wires::new(terminals);
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))
@@ -2918,7 +2925,7 @@ mod tests {
         screen
             .chunks(60)
             .map(String::from_iter)
-            .skip_while(|row| !row.contains("╔ keys"))
+            .skip_while(|row| !row.contains("╭ keys"))
             .skip(1)
             .take_while(|row| !row.contains("PgUp PgDn"))
             .collect()
@@ -2948,7 +2955,7 @@ mod tests {
         let (pollers, updates) = launch(&scripted(Vec::new()), model);
         drawn_turn(model, size, keys, &pollers, &updates)
             .into_iter()
-            .map(|row| row.replace('║', " "))
+            .map(|row| row.replace('│', " "))
             .collect()
     }
 
@@ -3182,8 +3189,8 @@ mod tests {
         let screens = [before.join("\n"), after.join("\n")];
         assert_eq!(model.focus(), Focus::Lines);
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
-        assert!(!screens[0].contains("║ last"), "{}", screens[0]);
-        assert!(screens[1].contains("║ last"), "{}", screens[1]);
+        assert!(!screens[0].contains("  last "), "{}", screens[0]);
+        assert!(screens[1].contains("  last "), "{}", screens[1]);
     }
 
     #[test]
@@ -3197,7 +3204,7 @@ mod tests {
         let rows = quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab); 3]).join("\n");
 
         assert_eq!(model.focus(), Focus::Run);
-        assert!(rows.contains("╔ run  lab deploy"), "{rows}");
+        assert!(rows.contains("╭ run  lab deploy"), "{rows}");
     }
 
     #[test]
@@ -3263,8 +3270,8 @@ mod tests {
         let screen = format!("{}\n\n{}", rows.join("\n"), scrolled.join("\n"));
         assert_eq!(model.workbench(), Workbench::Lab);
         assert!(model.run_pane());
-        assert!(rows[2].contains("╔ keys"), "{screen}");
-        assert!(rows[13].contains('╚'), "{screen}");
+        assert!(rows[2].contains("╭ keys"), "{screen}");
+        assert!(rows[13].contains('╰'), "{screen}");
         assert_eq!(entries.len(), 17);
         for entry in &entries {
             assert!(
@@ -3273,7 +3280,7 @@ mod tests {
             );
         }
         assert!(rows.iter().any(|row| row.contains("j/k more")), "{screen}");
-        assert!(rows[13].contains("═ ↓2 ═╝"), "{screen}");
+        assert!(rows[13].contains("─ ↓2 ─╯"), "{screen}");
     }
 
     #[test]

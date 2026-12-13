@@ -1,6 +1,6 @@
  nobs  autocon5 workshop  sot infrahub                                                     13:42:07
  1 devices  [2 services]  3 observability                                            ? keys  q quit
-┌ stacks 3 ────────────────────┐┌ autocon5  7 services  refreshed 43s ago ─────────────────────────┐
+╭ stacks 3 ────────────────────╮╭ autocon5  7 services  refreshed 43s ago ─────────────────────────╮
 │>autocon5  up 7/7             ││OVERVIEW  logs  sonda                                             │
 │ packt     down 0/2           ││ SERVICE       STATE    HEALTH    PORT  AGE                       │
 │ demo      down 0/3           ││ grafana       running  ok        3000  41 seconds                │
@@ -17,14 +17,14 @@
 │                              ││                                                                  │
 │                              ││                                                                  │
 │                              ││                                                                  │
-└──────────────────────────────┘└──────────────────────────────────────────────────────────────────┘
-╔ run  autocon5 up  exit 0  41s ═════════════════════════════════════════════════════════ Esc fold ╗
-║$ nobs --dir /home/me/ws/autocon5 autocon5 up                                                     ║
-║ Step 01  done                                                                                    ║
-║                                                                                                  ║
-║                                                                                                  ║
-║                                                                                                  ║
-║                                                                                                  ║
-║                                                                                                  ║
-╚══════════════════════════════════════════════════════════════════════════════════════════════════╝
+╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
+│$ nobs --dir /home/me/ws/autocon5 autocon5 up                                                     │
+│ Step 01  done                                                                                    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  Tab focus  Esc fold
