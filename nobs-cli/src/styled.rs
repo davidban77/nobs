@@ -10,9 +10,14 @@ use nobs_core::preflight::{Check, Status};
 pub struct Paint {
     pub depth: Depth,
     pub ascii: bool,
+    pub width: usize,
 }
 
-pub fn paint(terminal: bool, variable: impl Fn(&str) -> Option<String>) -> Option<Paint> {
+pub fn paint(
+    terminal: bool,
+    columns: Option<u16>,
+    variable: impl Fn(&str) -> Option<String>,
+) -> Option<Paint> {
     if !terminal {
         return None;
     }
@@ -26,11 +31,28 @@ pub fn paint(terminal: bool, variable: impl Fn(&str) -> Option<String>) -> Optio
         variable("LC_CTYPE").as_deref(),
         variable("LANG").as_deref(),
     );
-    (depth != Depth::NoColor).then_some(Paint { depth, ascii })
+    let width = columns
+        .map(usize::from)
+        .filter(|width| *width > 0)
+        .or_else(|| {
+            let width: usize = variable("COLUMNS")?.trim().parse().ok()?;
+            (width > 0).then_some(width)
+        })
+        .unwrap_or(80);
+    (depth != Depth::NoColor).then_some(Paint {
+        depth,
+        ascii,
+        width,
+    })
 }
 
 pub fn stdout_paint() -> Option<Paint> {
-    paint(io::stdout().is_terminal(), |name| std::env::var(name).ok())
+    let terminal = io::stdout().is_terminal();
+    let columns = terminal
+        .then(|| crossterm::terminal::size().ok())
+        .flatten()
+        .map(|(columns, _)| columns);
+    paint(terminal, columns, |name| std::env::var(name).ok())
 }
 
 pub struct Frame<'a> {
@@ -91,7 +113,7 @@ pub fn checks(
     let frame = Frame {
         title,
         header: false,
-        states: &[],
+        states: &[0],
         closing,
     };
     boxed(paint, &frame, rows)
@@ -124,6 +146,29 @@ fn marked(paint: Paint, text: &str) -> Cell {
     }
 }
 
+fn cut(text: &str, width: usize, ellipsis: &str) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
+    format!("{kept}{ellipsis}")
+}
+
+fn fold(text: &str, width: usize, ellipsis: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        let word = cut(word, width, ellipsis);
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+                line.push(' ');
+                line.push_str(&word);
+            }
+            _ => lines.push(word),
+        }
+    }
+    lines
+}
+
 fn painted(start: &str, text: &str) -> String {
     if start.is_empty() || text.is_empty() {
         text.to_string()
@@ -134,7 +179,7 @@ fn painted(start: &str, text: &str) -> String {
 
 fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let widths: Vec<usize> = (0..columns)
+    let mut widths: Vec<usize> = (0..columns)
         .map(|column| {
             rows.iter()
                 .filter_map(|row| row.get(column))
@@ -143,8 +188,24 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
                 .unwrap_or(0)
         })
         .collect();
-    let title = frame.title.join(if paint.ascii { " - " } else { " · " });
-    let content = widths.iter().sum::<usize>() + 2 * columns.saturating_sub(1);
+    let room = paint.width.saturating_sub(4);
+    let gaps = 2 * columns.saturating_sub(1);
+    while widths.iter().sum::<usize>() + gaps > room {
+        let Some(widest) = (0..columns)
+            .filter(|column| !frame.states.contains(column) && widths[*column] > 1)
+            .max_by_key(|column| widths[*column])
+        else {
+            break;
+        };
+        widths[widest] -= 1;
+    }
+    let ellipsis = if paint.ascii { "~" } else { "…" };
+    let title = cut(
+        &frame.title.join(if paint.ascii { " - " } else { " · " }),
+        room.saturating_sub(2),
+        ellipsis,
+    );
+    let content = widths.iter().sum::<usize>() + gaps;
     let inner = content.max(title.chars().count() + 2);
     let (corners, across, side) = match paint.ascii {
         false => (["╭", "╮", "╰", "╯"], "─", "│"),
@@ -164,27 +225,36 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
         )),
     )];
     for (index, row) in rows.iter().enumerate() {
-        let mut used = 0;
-        let mut line = String::new();
-        for (column, cell) in row.iter().enumerate() {
-            if column > 0 {
-                line.push_str("  ");
-                used += 2;
+        let folded: Vec<Vec<String>> = row
+            .iter()
+            .enumerate()
+            .map(|(column, cell)| fold(&cell.text, widths[column], ellipsis))
+            .collect();
+        let height = folded.iter().map(Vec::len).max().unwrap_or(1);
+        for part in 0..height {
+            let mut used = 0;
+            let mut line = String::new();
+            for (column, cell) in row.iter().enumerate() {
+                if column > 0 {
+                    line.push_str("  ");
+                    used += 2;
+                }
+                let start = match frame.header && index == 0 {
+                    true => header_start.as_str(),
+                    false => cell.start.as_str(),
+                };
+                let text = folded[column].get(part).map_or("", String::as_str);
+                line.push_str(&painted(start, text));
+                line.push_str(&" ".repeat(widths[column] - text.chars().count()));
+                used += widths[column];
             }
-            let start = match frame.header && index == 0 {
-                true => header_start.as_str(),
-                false => cell.start.as_str(),
-            };
-            line.push_str(&painted(start, &cell.text));
-            line.push_str(&" ".repeat(widths[column] - cell.width()));
-            used += widths[column];
+            line.push_str(&" ".repeat(inner - used));
+            out.push(format!(
+                "{} {line} {}",
+                edge(side.to_string()),
+                edge(side.to_string())
+            ));
         }
-        line.push_str(&" ".repeat(inner - used));
-        out.push(format!(
-            "{} {line} {}",
-            edge(side.to_string()),
-            edge(side.to_string())
-        ));
     }
     out.push(edge(format!(
         "{}{}{}",
@@ -210,10 +280,26 @@ mod tests {
 
     use super::*;
 
-    const COLOUR: Option<Paint> = Some(Paint {
-        depth: Depth::Ansi16,
-        ascii: false,
-    });
+    const COLOUR: Option<Paint> = at(200);
+
+    const fn at(width: usize) -> Option<Paint> {
+        Some(Paint {
+            depth: Depth::Ansi16,
+            ascii: false,
+            width,
+        })
+    }
+
+    fn fits(styled: &str, width: usize) -> String {
+        let out = plain(styled);
+        let wider: Vec<&str> = out
+            .lines()
+            .filter(|line| line.starts_with(['╭', '│', '╰', '+', '|']))
+            .filter(|line| line.chars().count() > width)
+            .collect();
+        assert!(wider.is_empty(), "{out}");
+        out
+    }
 
     fn plain(styled: &str) -> String {
         let mut out = String::new();
@@ -249,17 +335,19 @@ mod tests {
     fn a_terminal_without_no_color_is_painted_at_the_depth_of_the_screen() {
         let env = [UTF8, ("COLORTERM", "truecolor")];
         assert_eq!(
-            paint(true, variables(&env)),
+            paint(true, None, variables(&env)),
             Some(Paint {
                 depth: Depth::TrueColor,
-                ascii: false
+                ascii: false,
+                width: 80
             })
         );
         assert_eq!(
-            paint(true, variables(&[UTF8, ("TERM", "xterm-256color")])),
+            paint(true, None, variables(&[UTF8, ("TERM", "xterm-256color")])),
             Some(Paint {
                 depth: Depth::Ansi256,
-                ascii: false
+                ascii: false,
+                width: 80
             })
         );
     }
@@ -267,32 +355,81 @@ mod tests {
     #[test]
     fn a_pipe_is_never_painted() {
         assert_eq!(
-            paint(false, variables(&[UTF8, ("COLORTERM", "truecolor")])),
+            paint(
+                false,
+                Some(100),
+                variables(&[UTF8, ("COLORTERM", "truecolor")])
+            ),
             None
         );
     }
 
     #[test]
     fn a_set_no_color_is_not_painted_and_an_empty_one_is() {
-        assert_eq!(paint(true, variables(&[UTF8, ("NO_COLOR", "1")])), None);
         assert_eq!(
-            paint(true, variables(&[UTF8, ("NO_COLOR", "")])),
-            Some(Paint {
-                depth: Depth::Ansi16,
-                ascii: false
-            })
+            paint(true, None, variables(&[UTF8, ("NO_COLOR", "1")])),
+            None
+        );
+        assert_eq!(
+            paint(true, None, variables(&[UTF8, ("NO_COLOR", "")])),
+            at(80)
         );
     }
 
     #[test]
     fn a_locale_that_is_not_utf8_is_painted_in_ascii() {
         assert_eq!(
-            paint(true, variables(&[("LANG", "C")])),
+            paint(true, None, variables(&[("LANG", "C")])),
             Some(Paint {
                 depth: Depth::Ansi16,
-                ascii: true
+                ascii: true,
+                width: 80
             })
         );
+    }
+
+    #[test]
+    fn the_width_is_the_terminal_then_columns_then_80() {
+        let columns = [UTF8, ("COLUMNS", "120")];
+        let width = |terminal, env| paint(true, terminal, variables(env)).map(|paint| paint.width);
+        assert_eq!(width(Some(100), &columns), Some(100));
+        assert_eq!(width(None, &columns), Some(120));
+        assert_eq!(width(Some(0), &columns), Some(120));
+        assert_eq!(width(None, &[UTF8, ("COLUMNS", "wide")]), Some(80));
+        assert_eq!(width(None, &[UTF8]), Some(80));
+    }
+
+    #[test]
+    fn a_table_at_40_columns_folds_or_shortens_the_widest_cells_and_never_the_state() {
+        let out = fits(&crate::status_table(&probes(), "packt", at(40)), 40);
+        assert_eq!(
+            out,
+            [
+                "╭─ packt · 3 services ─────────────────╮",
+                "│ Service  URL      State              │",
+                "│ grafana  http:/…  ● ok               │",
+                "│ logs     http:/…  ● down (no answer) │",
+                "│ (Loki)                               │",
+                "│ metrics  http:/…  ● ok               │",
+                "│ (Prome…                              │",
+                "╰──────────────────────────────────────╯",
+                "1 of 3 services is not up yet. Run nobs status again in a few seconds.",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_narrow_ascii_box_shortens_with_a_tilde() {
+        let ascii = Some(Paint {
+            depth: Depth::Ansi16,
+            ascii: true,
+            width: 27,
+        });
+        let out = fits(&table(ascii, frame(&["lab"], None), &lines()), 27);
+        assert!(out.is_ascii(), "{out}");
+        assert!(out.contains("* down (no answer)"), "{out}");
+        assert!(out.contains("gr~"), "{out}");
     }
 
     fn lines() -> Vec<[String; 2]> {
@@ -358,6 +495,7 @@ mod tests {
         let ascii = Some(Paint {
             depth: Depth::Ansi16,
             ascii: true,
+            width: 80,
         });
         let out = plain(&table(ascii, frame(&["lab", "2"], None), &lines()));
         assert!(out.is_ascii(), "{out}");
@@ -426,6 +564,7 @@ mod tests {
         let full = Some(Paint {
             depth: Depth::TrueColor,
             ascii: false,
+            width: 80,
         });
         let out = table(full, frame(&["lab"], None), &lines());
         assert!(out.starts_with("\x1b[38;2;69;71;90m╭─ \x1b[0m"), "{out:?}");
@@ -449,7 +588,7 @@ mod tests {
             probe(
                 Service::Logs,
                 "http://localhost:3001",
-                Probed::Down("no answer".to_string()),
+                Probed::Down("io: Connection refused (os error 61)".to_string()),
             ),
             probe(Service::Metrics, "http://localhost:9090", Probed::Ok),
         ]
@@ -472,6 +611,49 @@ mod tests {
             .join("\n")
         );
         assert!(out.contains("\x1b[31m● down (no answer)\x1b[0m"), "{out:?}");
+    }
+
+    #[test]
+    fn status_says_no_answer_in_the_box_and_keeps_the_raw_cause_in_the_plain_table() {
+        let refused = [
+            probe(
+                Service::Logs,
+                "http://localhost:3001",
+                Probed::Down("io: Connection refused (os error 61)".to_string()),
+            ),
+            probe(
+                Service::Metrics,
+                "http://localhost:9090",
+                Probed::Down("timeout: global".to_string()),
+            ),
+            probe(
+                Service::Alerts,
+                "http://nowhere:9093",
+                Probed::Down("host not found".to_string()),
+            ),
+            probe(
+                Service::Sot,
+                "http://localhost:8000",
+                Probed::Down("io: Connection reset by peer (os error 54)".to_string()),
+            ),
+        ];
+        let out = plain(&crate::status_table(&refused, "packt", COLOUR));
+        let rows: Vec<&str> = out.lines().skip(2).take(4).collect();
+        assert_eq!(
+            rows,
+            [
+                "│ logs (Loki)            http://localhost:3001  ● down (no answer)         │",
+                "│ metrics (Prometheus)   http://localhost:9090  ● down (no answer in time) │",
+                "│ alerts (Alertmanager)  http://nowhere:9093    ● down (host not found)    │",
+                "│ sot (Infrahub)         http://localhost:8000  ● down (cannot reach)      │",
+            ]
+        );
+        let plain_table = crate::status_table(&refused, "packt", None);
+        assert!(
+            plain_table.contains("down (io: Connection refused (os error 61))"),
+            "{plain_table}"
+        );
+        assert!(!plain_table.contains("no answer"), "{plain_table}");
     }
 
     #[test]
@@ -674,21 +856,54 @@ mod tests {
         assert_eq!(
             out,
             [
-                "╭─ environment · nobs-t-one ──────────────────────────────────────────────────────────────────────────────────╮",
-                "│ name           nobs-t-one                                                                                   │",
-                "│ title          Environment one                                                                              │",
-                "│ folder         /labs/../tests/fixtures/env-one                                                              │",
-                "│ file           nobs.toml                                                                                    │",
-                "│ sot            infrahub; schema infrahub/schema.yml                                                         │",
-                "│ devices        simulated (read and checked; used by a later part); network env-nobs-t-one                   │",
-                "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part) │",
-                "│ services       compose; file docker-compose.yml; project nobs-t-one                                         │",
-                "│ actions        read allow, write ask (read and checked; honoured by a later part)                           │",
-                "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight         │",
-                "╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+                "╭─ environment · nobs-t-one ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+                "│ name           nobs-t-one                                                                                                                      │",
+                "│ title          Environment one                                                                                                                 │",
+                "│ folder         /labs/../tests/fixtures/env-one                                                                                                 │",
+                "│ file           nobs.toml                                                                                                                       │",
+                "│ sot            infrahub; schema infrahub/schema.yml                                                                                            │",
+                "│ devices        simulated (read and checked; shown only, it does not change how nobs reaches devices); network env-nobs-t-one                   │",
+                "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL) │",
+                "│ services       compose; file docker-compose.yml; project nobs-t-one                                                                            │",
+                "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)                                 │",
+                "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight                                            │",
+                "╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
             ]
             .join("\n")
         );
+    }
+
+    #[test]
+    fn environment_show_at_100_columns_is_a_clean_box_no_wider_than_the_terminal() {
+        let dir = Path::new("../tests/fixtures/env-one");
+        let located = nobs_core::locate::locate(dir, Some(dir)).unwrap();
+        let out = fits(
+            &crate::environment_table(&located, Path::new("/labs"), at(100)),
+            100,
+        );
+        assert_eq!(
+            out,
+            [
+                "╭─ environment · nobs-t-one ───────────────────────────────────────────────────────────────────────╮",
+                "│ name           nobs-t-one                                                                        │",
+                "│ title          Environment one                                                                   │",
+                "│ folder         /labs/../tests/fixtures/env-one                                                   │",
+                "│ file           nobs.toml                                                                         │",
+                "│ sot            infrahub; schema infrahub/schema.yml                                              │",
+                "│ devices        simulated (read and checked; shown only, it does not change how nobs reaches      │",
+                "│                devices); network env-nobs-t-one                                                  │",
+                "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses   │",
+                "│                come from METRICS_URL, LOGS_URL and ALERTS_URL)                                   │",
+                "│ services       compose; file docker-compose.yml; project nobs-t-one                              │",
+                "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse  │",
+                "│                because of it)                                                                    │",
+                "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset,        │",
+                "│                preflight                                                                         │",
+                "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+        assert_eq!(out.lines().next().unwrap().chars().count(), 100);
     }
 
     #[test]

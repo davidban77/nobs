@@ -2919,10 +2919,6 @@ impl Model {
         })
     }
 
-    pub(crate) fn urls(&self) -> &Urls {
-        &self.urls
-    }
-
     pub(crate) fn sot_backend(&self) -> Option<&Backend> {
         let chosen = self
             .environment()

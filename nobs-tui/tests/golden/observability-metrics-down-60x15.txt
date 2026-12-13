@@ -1,5 +1,5 @@
  nobs   autocon5   1   2   3 obs                m○— l○— a○—
- metrics localhost:9090 …                    ? keys  q quit
+ metrics Prometheus · logs Loki …            ? keys  q quit
 ╭ alerts —  logs  METRICS ─────────────────────────────────╮
 │the stack is down                                         │
 │                                                          │

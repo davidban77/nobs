@@ -488,10 +488,10 @@ title          Environment one
 folder         {}
 file           nobs.toml
 sot            infrahub; schema infrahub/schema.yml
-devices        simulated (read and checked; used by a later part); network env-nobs-t-one
-observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part)
+devices        simulated (read and checked; shown only, it does not change how nobs reaches devices); network env-nobs-t-one
+observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 services       compose; file docker-compose.yml; project nobs-t-one
-actions        read allow, write ask (read and checked; honoured by a later part)
+actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
 ",
             folder.display()
@@ -511,10 +511,10 @@ title          book-lab
 folder         {}
 file           none; found as a book lab
 sot            file; path containerlab/lab_vars.yml
-devices        ssh (default; used by a later part); topology containerlab/lab.yml; network network-observability
-observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+devices        ssh (default; shown only, it does not change how nobs reaches devices); topology containerlab/lab.yml; network network-observability
+observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; honoured by a later part)
+actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
 ",
             folder.display()
@@ -534,10 +534,10 @@ title          project-two-node
 folder         {}
 file           none; found as a project
 sot            file; path nobs_project.yml
-devices        ssh (default; used by a later part)
-observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+devices        ssh (default; shown only, it does not change how nobs reaches devices)
+observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; honoured by a later part)
+actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
 ",
             folder.display()
@@ -565,10 +565,10 @@ title          show-topology
 folder         {}
 file           none; found as a topology
 sot            file; path containerlab/lab.clab.yml
-devices        ssh (default; used by a later part); topology containerlab/lab.clab.yml
-observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+devices        ssh (default; shown only, it does not change how nobs reaches devices); topology containerlab/lab.clab.yml
+observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; honoured by a later part)
+actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
 ",
             folder.display()
@@ -610,13 +610,13 @@ fn environment_show_with_external_services_denies_writes_and_shows_versions() {
         "{shown}"
     );
     assert!(
-        shown.contains("\nobservability  metrics prometheus 3 (shown only), logs loki, alerts alertmanager (read and checked; found by a later part)\n"),
+        shown.contains("\nobservability  metrics prometheus 3 (shown only), logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)\n"),
         "{shown}"
     );
     assert!(shown.contains("\nservices       external\n"), "{shown}");
     assert!(
         shown.contains(
-            "\nactions        read allow, write deny (read and checked; honoured by a later part)\n"
+            "\nactions        read allow, write deny (read and checked; shown only, nobs does not ask or refuse because of it)\n"
         ),
         "{shown}"
     );

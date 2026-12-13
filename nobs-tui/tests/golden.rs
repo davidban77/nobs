@@ -2105,31 +2105,64 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
         .collect()
 }
 
+fn tools_named_off_the_dim_line(frame: &str) -> Vec<String> {
+    frame
+        .lines()
+        .enumerate()
+        .filter(|(row, _)| *row != 1)
+        .flat_map(|(_, line)| {
+            tools_not_named_as_real_things(line)
+                .into_iter()
+                .map(move |tool| format!("{tool}: {line}"))
+        })
+        .collect()
+}
+
 #[test]
 fn no_frame_and_no_red_line_names_a_tool_except_as_the_name_of_a_real_thing() {
     let mut found = Vec::new();
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
-        for line in fs::read_to_string(&path).unwrap().lines() {
-            for tool in tools_not_named_as_real_things(line) {
-                found.push(format!("{} {tool}: {line}", path.display()));
-            }
+        for named in tools_named_off_the_dim_line(&fs::read_to_string(&path).unwrap()) {
+            found.push(format!("{} {named}", path.display()));
         }
     }
     for row in shown_rows() {
         for reach in STATES {
             for screen in places(row, reach) {
-                for line in screen.lines() {
-                    for tool in tools_not_named_as_real_things(line) {
-                        found.push(format!("{} {reach:?} {tool}: {line}", row.word));
-                    }
+                for named in tools_named_off_the_dim_line(&screen) {
+                    found.push(format!("{} {reach:?} {named}", row.word));
                 }
             }
         }
     }
 
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn a_tool_name_may_stand_on_the_dim_line_and_nowhere_else_in_a_frame() {
+    let named = " metrics Prometheus · logs Loki · alerts Alertmanager";
+    let header = " nobs   environment autocon5   3 obs";
+    let body = "│ BgpSessionNotUp  srl1    warning   ▲ firing │";
+
+    assert_eq!(
+        tools_named_off_the_dim_line(&[header, named, body].join("\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        tools_named_off_the_dim_line(&[header, body, named].join("\n")),
+        [
+            format!("prometheus: {named}"),
+            format!("loki: {named}"),
+            format!("alertmanager: {named}"),
+        ]
+    );
+    assert_eq!(
+        tools_named_off_the_dim_line(&[named, header, body].join("\n")).len(),
+        3
+    );
 }
 
 #[test]

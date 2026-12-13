@@ -714,29 +714,22 @@ fn behind(model: &Model) -> Vec<String> {
             pieces
         }
         Workbench::Observability => {
-            let urls = model.urls();
             let observability = environment.map(|environment| &environment.observability);
             [
-                (
-                    "metrics",
-                    &urls.prometheus,
-                    observability.map(|o| &o.metrics),
-                ),
-                ("logs", &urls.loki, observability.map(|o| &o.logs)),
-                (
-                    "alerts",
-                    &urls.alertmanager,
-                    observability.map(|o| &o.alerts),
-                ),
+                ("metrics", observability.map(|o| &o.metrics)),
+                ("logs", observability.map(|o| &o.logs)),
+                ("alerts", observability.map(|o| &o.alerts)),
             ]
             .into_iter()
-            .map(|(label, url, system)| {
-                let address = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
-                let mut shown = format!("{label} {}", address.trim_end_matches('/'));
-                if let Some(version) = system.and_then(|system| system.version.as_ref()) {
-                    shown = format!("{shown} {version}");
+            .map(|(label, system)| match system {
+                Some(system) => {
+                    let mut shown = format!("{label} {}", capitalised(&system.backend));
+                    if let Some(version) = &system.version {
+                        shown = format!("{shown} {version}");
+                    }
+                    shown
                 }
-                shown
+                None => label.to_string(),
             })
             .collect()
         }
@@ -4686,8 +4679,7 @@ pub(crate) mod tests {
             [
                 "source of truth · Infrahub 1.11 · 2 devices".to_string(),
                 format!("services · external · {up} of {up} up"),
-                "metrics localhost:9090 2.53 · logs localhost:3001 3.1 · alerts localhost:9093 0.27"
-                    .to_string(),
+                "metrics Prometheus 2.53 · logs Loki 3.1 · alerts Alertmanager 0.27".to_string(),
             ]
         );
         let mut plain = plain;
@@ -4696,7 +4688,7 @@ pub(crate) mod tests {
             [
                 "source of truth · file lab_vars.yml · 2 devices".to_string(),
                 format!("services · compose · {up} of {up} up"),
-                "metrics localhost:9090 · logs localhost:3001 · alerts localhost:9093".to_string(),
+                "metrics Prometheus · logs Loki · alerts Alertmanager".to_string(),
             ]
         );
         plain.apply(Update::Services(0, defined(&[]), Ok(Vec::new())));
@@ -4740,7 +4732,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             rows[1],
-            " metrics localhost:9090 …                    ? keys  q quit"
+            " metrics Prometheus · logs Loki …            ? keys  q quit"
         );
     }
 

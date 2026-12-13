@@ -2002,6 +2002,7 @@ fn environment_table(located: &Located, here: &Path, paint: Option<Paint>) -> St
         "default"
     };
     let observability = &environment.observability;
+    let setting = |service| status::row(service).setting.unwrap_or_default();
     let rows = [
         ("name", environment.name.clone()),
         ("title", environment.title.clone()),
@@ -2012,17 +2013,20 @@ fn environment_table(located: &Located, here: &Path, paint: Option<Paint>) -> St
         (
             "observability",
             format!(
-                "metrics {}, logs {}, alerts {} ({note}; found by a later part)",
+                "metrics {}, logs {}, alerts {} ({note}; addresses come from {}, {} and {})",
                 system_row(&observability.metrics),
                 system_row(&observability.logs),
-                system_row(&observability.alerts)
+                system_row(&observability.alerts),
+                setting(Service::Metrics),
+                setting(Service::Logs),
+                setting(Service::Alerts)
             ),
         ),
         ("services", services_row(&environment.services.host)),
         (
             "actions",
             format!(
-                "read {}, write {} ({note}; honoured by a later part)",
+                "read {}, write {} ({note}; shown only, nobs does not ask or refuse because of it)",
                 allow_word(environment.actions.read),
                 allow_word(environment.actions.write)
             ),
@@ -2089,7 +2093,9 @@ fn devices_row(located: &Located, devices: &Devices, note: &str) -> String {
         Reach::Simulated => "simulated",
         Reach::Ssh => "ssh",
     };
-    let mut parts = vec![format!("{reach} ({note}; used by a later part)")];
+    let mut parts = vec![format!(
+        "{reach} ({note}; shown only, it does not change how nobs reaches devices)"
+    )];
     let topology = located.topology();
     if topology.is_file() || devices.topology.is_some() {
         let shown = topology.strip_prefix(&located.dir).unwrap_or(&topology);
@@ -6326,7 +6332,10 @@ fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
         [
             status::row(probe.target.service).label(),
             probe.target.base.clone(),
-            state_text(&probe.state),
+            match (&probe.state, paint) {
+                (State::Down(reason), Some(_)) => format!("down ({})", plain_reason(reason)),
+                (state, _) => state_text(state),
+            },
         ]
     }));
     let not_up = probes
@@ -6444,6 +6453,19 @@ fn state_text(state: &State) -> String {
         State::Ok => "ok".to_string(),
         State::Http(code) => format!("http {code}"),
         State::Down(reason) => format!("down ({reason})"),
+    }
+}
+
+fn plain_reason(reason: &str) -> &'static str {
+    let reason = reason.to_lowercase();
+    if reason.contains("connection refused") || reason.contains("connection failed") {
+        "no answer"
+    } else if reason.starts_with("timeout") {
+        "no answer in time"
+    } else if reason.contains("host not found") {
+        "host not found"
+    } else {
+        "cannot reach"
     }
 }
 
