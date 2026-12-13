@@ -136,7 +136,7 @@ const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
     ("Esc", "close/clear/back", &[]),
     ("?", "close", &[]),
 ];
-const KEYS_HINT: [&str; 2] = ["? keys", "q quit"];
+const KEYS_HINT: [&str; 2] = ["? help", "q quit"];
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
 const COUNT_WIDTH: usize = 11;
@@ -3091,11 +3091,23 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             .map(Line::from)
             .collect();
     }
-    vec![whole_hints(
-        &key_hints(model, width >= usize::from(WIDE)),
-        width,
-        theme,
-    )]
+    let mut hints = key_hints(model, width >= usize::from(WIDE));
+    let wide = |hints: &[String]| {
+        hints
+            .iter()
+            .map(|hint| hint.chars().count() + 2)
+            .sum::<usize>()
+    };
+    while wide(&hints) > width + 1 {
+        let Some(last) = hints
+            .iter()
+            .rposition(|hint| !["a actions", "? help"].contains(&hint.as_str()))
+        else {
+            break;
+        };
+        hints.remove(last);
+    }
+    vec![whole_hints(&hints, width, theme)]
 }
 
 fn key_hints(model: &Model, wide: bool) -> Vec<String> {
@@ -3134,7 +3146,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
 
 const BOTTOM_HINTS: usize = 6;
 
-fn help_now(model: &Model) -> Vec<String> {
+fn help_now(model: &Model, rows: usize) -> Vec<String> {
     let hints = place_hints(model, true);
     let key = |hint: &String| hint.split(' ').next().unwrap_or_default().to_string();
     let rest = |start: &str| {
@@ -3177,9 +3189,9 @@ fn help_now(model: &Model) -> Vec<String> {
     }
     if !acts.is_empty() {
         lines.push("act".to_string());
-        let room = HELP_NOW_LINES - lines.len();
+        let room = rows.min(HELP_NOW_LINES).saturating_sub(lines.len());
         if acts.len() > room {
-            acts.truncate(room - 1);
+            acts.truncate(room.saturating_sub(1));
             acts.push("a all actions".to_string());
         }
         lines.extend(acts.iter().map(|item| format!("  {item}")));
@@ -3192,7 +3204,7 @@ const HELP_NOW_LINES: usize = 15;
 #[cfg(test)]
 pub(crate) fn help_text(model: &Model) -> Vec<String> {
     if !model.help_all() {
-        return help_now(model);
+        return help_now(model, HELP_NOW_LINES);
     }
     help_entries(model)
         .into_iter()
@@ -3267,10 +3279,9 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
         (Workbench::Services, Focus::Tabs, Tab::Sonda) => owned([
             (true, "Enter details"),
             (model.tab_line_shown(), "Tab next tab"),
-            (model.tab_line_shown(), "[ ] tab"),
-            esc(model, "Esc back"),
         ])
         .chain(actions)
+        .chain(owned(sonda_hints(model)))
         .collect(),
         (Workbench::Devices, Focus::List, _) => owned([
             (true, "Tab next tab"),
@@ -3343,11 +3354,13 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
             .chain(actions)
             .chain([terminal_hint(model)])
             .collect(),
-        (Workbench::Services, Focus::Lines, _) => {
-            owned(tab_hints(model, model.sonda().details_can_scroll()))
-                .chain(actions)
-                .collect()
-        }
+        (Workbench::Services, Focus::Lines, _) => owned([
+            (model.tab_line_shown(), "Tab next tab"),
+            (model.sonda().details_can_scroll(), "j/k move"),
+        ])
+        .chain(actions)
+        .chain(owned(sonda_hints(model)))
+        .collect(),
     };
     hints
         .into_iter()
@@ -3372,6 +3385,14 @@ fn terminal_hint(model: &Model) -> (bool, String) {
         model.can_type_in_terminal(),
         format!("{} terminal", SHELL.key),
     )
+}
+
+fn sonda_hints(model: &Model) -> [(bool, &'static str); 3] {
+    [
+        (true, "n load"),
+        (model.sonda().selected().is_some(), "d delete"),
+        (true, "r refresh"),
+    ]
 }
 
 fn tab_hints(model: &Model, steps: bool) -> [(bool, &'static str); 4] {
@@ -3686,7 +3707,7 @@ pub(crate) fn help_overflow(model: &Model, area: Rect) -> usize {
 fn help(frame: &mut Frame, area: Rect, model: &Model) {
     let name = model.workbench().title(true);
     if !model.help_all() {
-        let lines = help_now(model);
+        let lines = help_now(model, usize::from(area.height.saturating_sub(2)));
         let longest = lines.iter().map(|line| line.chars().count()).max();
         let width = u16::try_from(longest.unwrap_or(0) + 4)
             .unwrap_or(u16::MAX)
@@ -4577,7 +4598,7 @@ pub(crate) mod tests {
     #[test]
     fn the_switcher_row_ends_with_its_keys_and_quit_hint_at_every_width() {
         for Walked { label, rows, .. } in walk() {
-            assert!(rows[1].ends_with("? keys  q quit"), "{label}\n{}", rows[1]);
+            assert!(rows[1].ends_with("? help  q quit"), "{label}\n{}", rows[1]);
         }
     }
 
@@ -5076,7 +5097,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             rows[1],
-            " nobs-t-folder › observability › alerts  ·  metrics Prometheus · logs Loki …  ? keys  q quit"
+            " nobs-t-folder › observability › alerts  ·  metrics Prometheus · logs Loki …  ? help  q quit"
         );
     }
 
@@ -5182,7 +5203,7 @@ pub(crate) mod tests {
             "{}",
             wide[1]
         );
-        assert!(wide[1].ends_with("? keys  q quit"), "{}", wide[1]);
+        assert!(wide[1].ends_with("? help  q quit"), "{}", wide[1]);
 
         model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
         let ascii = drawn(&mut model, 100, 30);
@@ -5204,7 +5225,7 @@ pub(crate) mod tests {
             narrow[1]
         );
         assert!(!narrow[1].contains('·'), "{}", narrow[1]);
-        assert!(narrow[1].ends_with("? keys  q quit"), "{}", narrow[1]);
+        assert!(narrow[1].ends_with("? help  q quit"), "{}", narrow[1]);
 
         let mut model = popup_of(timeline_of(3));
         let narrow = drawn(&mut model, 60, 15);
@@ -5213,7 +5234,7 @@ pub(crate) mod tests {
             "{}",
             narrow[1]
         );
-        assert!(narrow[1].ends_with("? keys  q quit"), "{}", narrow[1]);
+        assert!(narrow[1].ends_with("? help  q quit"), "{}", narrow[1]);
     }
 
     fn opens_mark(rows: &[String], name: &str) -> bool {
@@ -5340,7 +5361,7 @@ pub(crate) mod tests {
     fn sonda_scenario_rows_end_with_the_open_mark_and_the_header_has_none() {
         assert_marks(
             sonda_of_three(),
-            &["n00", "n01", "n02", "NAM"],
+            &["n00", "n01", "n02", "NAME"],
             &[true, true, true, false],
         );
     }
@@ -6619,11 +6640,18 @@ pub(crate) mod tests {
                 let mut model = build(100);
                 looped(&mut model, area);
                 let before = frame(&mut model);
+                let kept = drawn_buffer(&mut model, 100, 30);
+                model.keep_frame(kept);
 
                 assert_eq!(handle(&mut model, pressed(key)), [], "{index} {key:?}");
                 looped(&mut model, area);
                 assert_eq!(seen(&model), (true, 0), "{index} {key:?}");
-                assert_eq!(frame(&mut model), before, "{index} {key:?}");
+                let after = frame(&mut model);
+                let above = |frame: &str| -> Vec<String> {
+                    frame.lines().rev().skip(1).map(String::from).collect()
+                };
+                assert_eq!(above(&after), above(&before), "{index} {key:?}");
+                assert!(model.notice().is_some(), "{index} {key:?}");
             }
             if word == "paused" {
                 for key in [KeyCode::Char(away), away_page] {
@@ -7365,7 +7393,7 @@ pub(crate) mod tests {
             if sonda.focus() == Focus::Lines {
                 assert_eq!(
                     key_line(&sonda, 60),
-                    [" Tab next tab  [ ] tab  Esc back  a actions  ? help"]
+                    [" Tab next tab  n load  d delete  a actions  ? help"]
                 );
             }
             for code in step {

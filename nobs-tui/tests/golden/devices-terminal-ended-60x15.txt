@@ -1,5 +1,5 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
- … devices › nobs-t-srl1 › terminal          ? keys  q quit
+ … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │‹ timeline  logs  TERMINAL         closed: the shell ended│
 │A:nobs-t-x@nobs-t-srl1# show version                      │

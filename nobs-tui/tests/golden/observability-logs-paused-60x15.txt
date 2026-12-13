@@ -1,5 +1,5 @@
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
- autocon5 › observability › logs             ? keys  q quit
+ autocon5 › observability › logs             ? help  q quit
 ╭ alerts 2  LOGS  metrics ─────────────────────────────────╮
 │ all devices   6 lines                             paused │
 │  13:42:05  srl2  interface ethernet-1/1: oper-state up  ›│
@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  f follow  j/k move  a actions
+ Tab next view  [ ] view  f follow  a actions  ? help

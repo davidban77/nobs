@@ -365,7 +365,8 @@ fn loop_turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
         model.tick(Instant::now(), SystemTime::now(), (size.width, size.height));
         let area = Rect::new(0, 0, size.width, size.height);
         send(measure(model, area), actions, wires, pollers);
-        terminal.draw(|frame| draw(frame, model)).map_err(failed)?;
+        let drawn = terminal.draw(|frame| draw(frame, model)).map_err(failed)?;
+        model.keep_frame(drawn.buffer.clone());
         if let Some(key) = next_key(pace(model).1)? {
             send(handle(model, key), actions, wires, pollers);
             send(model.ask_changes(), actions, wires, pollers);

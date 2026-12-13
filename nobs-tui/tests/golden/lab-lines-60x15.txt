@@ -1,5 +1,5 @@
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
- book-lab › lab › ch1 › overview             ? keys  q quit
+ book-lab › lab › ch1 › overview             ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │
 │ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │

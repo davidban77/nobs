@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5              ? keys  q quit
+ autocon5 › services › autocon5              ? help  q quit
             ╭ keys  services workbench ────────╮
             │move                              │
             │  Tab next tab                    │
@@ -10,6 +10,6 @@
             │  / filter                        │
             │  r refresh                       │
             │  u up                            │
-            │  d down                          │
+            │  a all actions                   │
             ╰──────────────────────────────────╯
  ? all keys  Esc close

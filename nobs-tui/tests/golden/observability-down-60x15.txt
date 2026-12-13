@@ -1,5 +1,5 @@
  nobs   autocon5   1   2   3 obs                m○— l○— a○—
- autocon5 › observability › alerts           ? keys  q quit
+ autocon5 › observability › alerts           ? help  q quit
 ╭ ALERTS —  logs  metrics ─────────────────────────────────╮
 │the stack is down                                         │
 │                                                          │

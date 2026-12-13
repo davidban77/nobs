@@ -1,5 +1,5 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
- … devices › srl1 › timeline › entry         ? keys  q quit
+ … devices › srl1 › timeline › entry         ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││overview  ifaces  TIMELINE  logs   │
 │>  srl1 ● warn  ▲ 1 ›││                                   │

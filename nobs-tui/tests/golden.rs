@@ -973,7 +973,7 @@ fn sonda_table_at_60(names: &[&str]) -> Vec<String> {
 fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_name() {
     let short = sonda_table_at_60(&["cpu", "mem"]);
     assert!(
-        short[0].contains("NAM") && short[0].contains("STATE"),
+        short[0].contains("NAME") && short[0].contains("STATE"),
         "{short:?}"
     );
     assert!(
@@ -981,18 +981,18 @@ fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_n
         "{short:?}"
     );
 
-    let middle = sonda_table_at_60(&["interface-flap", "cpu"]);
+    let middle = sonda_table_at_60(&["interface-flapping", "cpu"]);
     assert!(
         middle[0].contains("NAME") && !middle[0].contains("STATE"),
         "{middle:?}"
     );
     assert!(
-        middle[1].contains("interface-fl…") && !middle[1].contains("running"),
+        middle[1].contains("interface-fla…") && !middle[1].contains("running"),
         "{middle:?}"
     );
 
     let long = sonda_table_at_60(&["a-scenario-name-longer-than-the-table"]);
-    assert_eq!(long[1].trim_end(), "> a-scenario-n… ›", "{long:?}");
+    assert_eq!(long[1].trim_end(), "> a-scenario-na… ›", "{long:?}");
 }
 
 #[test]
@@ -1844,6 +1844,9 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
     let after = |keys: &[KeyCode]| {
         let mut model = without_a_compose_file();
         for key in keys {
+            let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            let drawn = terminal.draw(|frame| draw(frame, &model)).unwrap();
+            model.keep_frame(drawn.buffer.clone());
             press(&mut model, *key);
         }
         assert_eq!(model.focus(), Focus::Tabs);
@@ -1857,7 +1860,18 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
     assert!(shown.contains("no services in this lab"), "{shown}");
     assert!(!shown.contains("OVERVIEW"), "{shown}");
     assert!(!shown.contains("[ ] tab"), "{shown}");
-    assert_eq!([&stepped, &back], [&focused, &focused]);
+    let above = |screen: &[String]| screen[..screen.len() - 1].to_vec();
+    assert_eq!(
+        [above(&stepped), above(&back)],
+        [above(&focused), above(&focused)]
+    );
+    for screen in [&stepped, &back] {
+        let bottom = screen.last().unwrap();
+        assert!(
+            bottom.contains("[ ] change the tab where there are tabs"),
+            "{bottom}"
+        );
+    }
 }
 
 const STATES: [Reach; 5] = [
@@ -2787,11 +2801,15 @@ fn a_narrow_key_line_ends_in_a_whole_hint() {
         let narrow = lines(&render(build(), 60, 15)).pop().unwrap();
 
         assert!(!narrow.contains('…'), "{narrow}");
+        let mut wide_hints = wide.trim().split("  ");
         assert!(
-            wide.strip_prefix(narrow.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with("  ")),
+            narrow
+                .trim()
+                .split("  ")
+                .all(|hint| wide_hints.any(|whole| whole == hint)),
             "{narrow}\n{wide}"
         );
+        assert!(narrow.trim_end().ends_with("? help"), "{narrow}");
     }
 }
 
@@ -3766,7 +3784,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         (
             "sonda lines",
             || after(sonda_model(), &[Enter]),
-            At([(43, 5), (69, 5)]),
+            At([(44, 5), (69, 5)]),
         ),
         (
             "sonda without rows",

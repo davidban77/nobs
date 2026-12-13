@@ -1,5 +1,5 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
- book-lab › devices › nobs-t-srl2            ? keys  q quit
+ book-lab › devices › nobs-t-srl2            ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
 │ t nob… ○ —     ○ — ›││kind —   site lab   role edge      │
@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  Enter open  j/k move  / filter  a actions
+ Tab next tab  Enter open  j/k move  a actions  ? help

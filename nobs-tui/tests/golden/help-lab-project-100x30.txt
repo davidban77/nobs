@@ -1,5 +1,5 @@
  nobs   lab project-two-node   1 devices   2 services   3 lab   4 obs          m○— l○— a○— 13:42:07
- project-two-node › lab  ·  topology · containerlab/lab.clab.yml                     ? keys  q quit
+ project-two-node › lab  ·  topology · containerlab/lab.clab.yml                     ? help  q quit
 
 
 

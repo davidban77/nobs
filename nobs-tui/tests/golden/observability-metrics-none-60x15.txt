@@ -1,5 +1,5 @@
  nobs   nobs-t-project   1   2   3 obs          m○— l○— a○—
- nobs-t-project › observability › metrics    ? keys  q quit
+ nobs-t-project › observability › metrics    ? help  q quit
 ╭ alerts —  logs  METRICS ─────────────────────────────────╮
 │no metrics in this lab                                    │
 │                                                          │

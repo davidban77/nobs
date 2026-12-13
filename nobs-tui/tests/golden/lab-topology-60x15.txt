@@ -1,5 +1,5 @@
  nobs   hand-written   1   2   3 lab   4        m○— l○— a○—
- hand-written › lab › nobs-t-srl1            ? keys  q quit
+ hand-written › lab › nobs-t-srl1            ? help  q quit
 ╭ nodes 2 ────────────╮╭ hand-written ─────────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │
 │>nobs-t-s…  ● running││ topology  containerlab/lab.clab.y…│

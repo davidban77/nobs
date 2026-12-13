@@ -1,5 +1,5 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
- book-lab › devices › nobs-t-srl1 › logs     ? keys  q quit
+ book-lab › devices › nobs-t-srl1 › logs     ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││‹ ifaces  config  timeline  LOGS › │
 │>  nob… ○ —     ○ — ›││no logs in this lab                │
@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- [ ] tab  Esc back to list  / filter  g fetch  a actions
+ [ ] tab  Esc back to list  / filter  a actions  ? help

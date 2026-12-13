@@ -1,5 +1,5 @@
  nobs   nobs-t-project   1   2 services   3     m○— l○— a○—
- … services › project-two-node               ? keys  q quit
+ … services › project-two-node               ? help  q quit
 ╭ stacks 1 ───────────╮╭ project-two-node  refreshed 2s ago╮
 │no services in this …││                                   │
 │                     ││ NAME STATE HLTH PORT              │

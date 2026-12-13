@@ -79,7 +79,7 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 | Part | Where | What it shows |
 |---|---|---|
 | header | the first line | the ` nobs ` mark; the environment block, which holds the kind word (`environment` for a folder with a `nobs.toml`, `book lab` or `lab`) and the name of the folder; the workbenches as tabs, each with its key: `1 devices`, `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, with the open workbench filled; on the observability tab, `▲` and the number of firing alerts, when at least one alert fires; at the right end, the three health marks and the clock, in UTC (world time, not your local time); in the chooser, `no lab here` and the clock; on the stack `sonda only`, `sonda only` and the server address |
-| dim line | the second line | in dim text, the trail, which says where you are, for example `autocon5 › devices › srl1`; then what is behind the open workbench (see below); `? keys  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
+| dim line | the second line | in dim text, the trail, which says where you are, for example `autocon5 › devices › srl1`; then what is behind the open workbench (see below); `? help  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
 | run line | the line above the last | `run  none` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end; when the run pane is open, the pane takes the place of the run line, and `o` moves the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
 | key line | the last line | at most six keys that work now, ending with `a actions  ? help` (see [Moving around](#moving-around)); for a moment after a key that does nothing here, a line that says why; while you type a filter, `filter: <text>  Enter keep  Esc clear`; the question or the note of an action |
@@ -88,7 +88,7 @@ For example, the first two lines of the devices workbench at 100 columns:
 
 ```
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
- autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? keys  q quit
+ autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? help  q quit
 ```
 
 The three health marks say whether the screen gets an answer from the metrics service (`m`), the logs service (`l`) and the alerts service (`a`). A good one is only its mark, `●`. Any other one shows its mark and its word: `○?` when the service did not answer, and `○—` when the lab has no such service, its stack is down, or nobs does not know yet whether the stack is up. On a wide screen the labels are whole words, for example `metrics ● logs ○ ? alerts ○ —`. The marks are explained in [Colours](#colours).
@@ -117,7 +117,7 @@ The same environment at 60 columns:
 
 ```
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
- autocon5 › devices › srl1                   ? keys  q quit
+ autocon5 › devices › srl1                   ? help  q quit
 ```
 
 Here the trail fills the dim line, so the pieces after it leave.
@@ -144,17 +144,24 @@ One set of keys moves you on every workbench:
 
 A row that ends with `›` opens something when you go in on it. On a row without `›`, going in changes nothing. In the lab workbench, the chapter rows have `›` and the node rows do not.
 
-The key line shows at most six keys that work now. The keys that go in, go out and change the tab come first, then the keys of the place. The last two are always `a actions  ? help`. While the run pane has the focus, only `? help` is added, because `a` does nothing there. While you type in the terminal tab, neither is added, because those keys go to the device. When the line is too short, whole keys leave from its end. The devices workbench at 100 columns:
+The key line shows at most six keys that work now. The keys that go in, go out and change the tab come first, then the keys of the place. The line ends with `a actions  ? help`. While the run pane has the focus, it ends with only `? help`, because `a` does nothing there. While you type in the terminal tab, neither is added, because those keys go to the device. When the line is too short, the keys of the place leave, one whole key at a time, starting from the last one, until the line fits; `a actions  ? help` stay. The devices workbench at 100 columns, then at 60 columns:
 
 ```
  Tab next tab  Enter open  j/k move  / filter  a actions  ? help
 ```
 
-A key that does nothing in this place says so on the key line, until you press the next key. Some examples:
+```
+ Tab next tab  Enter open  j/k move  a actions  ? help
+```
+
+A key that nobs knows but that does nothing in this place says so on the key line, and says where it works, until you press the next key. Some examples:
 
 | Key line | When |
 |---|---|
 | `nothing to open here` | you go in on a row that opens nothing |
+| `[ ] change the tab where there are tabs` | you press `[` or `]` where there are no tabs, for example in the lab workbench |
+| `/ filters the stacks, the devices, the alerts or a log` | you press `/` where there is no list to filter |
+| `already at the end of this list or text` | you move past the first or the last row |
 | `already at the top` | you go out where there is nothing to go back to |
 | `no tabs here` | you press `Tab` where there are no tabs |
 | `u works on a stack` | you press the key of an action whose thing is in another place |
@@ -162,7 +169,7 @@ A key that does nothing in this place says so on the key line, until you press t
 | `u up needs an environment with a nobs.toml` | the stack is not an environment |
 | `g fetch: Esc back to the list first` | you press an action key while the run pane has the focus |
 
-`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, and `read` or `write`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row is an action that cannot run now, and the dim line under it says why. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In this example, on the devices workbench at 100 columns, neither action can run:
+`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, and `read` or `write`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row is an action that cannot run now, and the dim line under it says why. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In the sonda tab, the menu lists the keys of the tab: `n load scenario` and `d delete scenario` (`write`) and `r refresh` (`read`). In this example, on the devices workbench at 100 columns, neither action can run:
 
 ```
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
@@ -174,7 +181,7 @@ A key that does nothing in this place says so on the key line, until you press t
 │ ╰──────────────────────────────────────────────────────╯-unicast  ● up                           │
 ```
 
-The first `?` shows only the keys that work now, in three groups: `move` (the keys that move and go out), `open` (the key that goes in, and what it opens) and `act` (filters, refresh and actions). It has at most 15 lines. When the actions do not fit, the last line is `a all actions`. The second `?` shows every key of the workbench, with notes. `?` or `Esc` closes it. The first `?` on the devices list of a book lab:
+The first `?` shows only the keys that work now, in three groups: `move` (the keys that move and go out), `open` (the key that goes in, and what it opens) and `act` (filters, refresh and actions). It has at most 15 lines, and fewer when the screen is too low for its box. When the actions do not fit, the last line is `a all actions`. The second `?` shows every key of the workbench, with notes. `?` or `Esc` closes it. The first `?` on the devices list of a book lab:
 
 ```
 ╭ keys  devices workbench ─────────╮
@@ -215,7 +222,7 @@ At 60 by 15 the workbench looks like this:
 
 ```
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
- autocon5 › devices › srl1                   ? keys  q quit
+ autocon5 › devices › srl1                   ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  timeline  logs   │
 │>  srl1 ● warn  ▲ 1 ›││kind —   site lab   role edge      │
@@ -228,7 +235,7 @@ At 60 by 15 the workbench looks like this:
 │▲ srl1  BgpSession… ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  Enter open  j/k move  / filter  a actions
+ Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 
 The left side is the list of devices, titled `devices <n>`, with the alerts box under it. `>` marks the selected device, and the right side shows that device. A row that ends with `›` opens something when you go in on it (see [Moving around](#moving-around)). These are the columns of the list:
@@ -365,7 +372,7 @@ The sonda tab shows the scenarios of a running `sonda-server` (see [Sonda](#sond
 | right panel | the details of the selected scenario (`details` in the keys of `?`): what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
 | bottom line | the keys of the tab, empty while the focus is on the stack list, and without `j/k select` while the focus is on the right panel; or the open question, `load: <path>` or `delete <name>? y/n`; or, for three seconds, the answer to a load or a delete |
 
-A state is shown as the server sends it, for example `running`, `paused` or `finished`. When the table is too narrow for all columns, whole columns leave in this order: `ID`, then `DEGRADED`, then `ELAPSED`, then `STATE`. `STATE` leaves only when the longest name does not fit beside it. `NAME` never leaves; a name too long for the table ends in `…`. For example, inside a stack the table shows `NAME`, `STATE`, `ELAPSED` and `DEGRADED` at 100 columns; at 60 columns it shows `NAME` and `STATE` for short names such as `cpu`, and only `NAME` for a name such as `interface-flap`.
+A state is shown as the server sends it, for example `running`, `paused` or `finished`. When the table is too narrow for all columns, whole columns leave in this order: `ID`, then `DEGRADED`, then `ELAPSED`, then `STATE`. `STATE` leaves only when the longest name does not fit beside it. `NAME` never leaves, and its column is at least as wide as its title; a name too long for the table ends in `…`. For example, inside a stack the table shows `NAME`, `STATE` and `ELAPSED` at 100 columns; at 60 columns it shows `NAME` and `STATE` for short names such as `cpu`, and only `NAME` for a name such as `interface-flapping`.
 
 `→`, `l` or `Enter` on a scenario moves the focus from the tabs to the right panel. `←`, `h` or `Esc` moves it back: from the right panel to the tabs, then to the stack list. With the focus on the right panel, `j`, `k` and the arrow keys move the text of the panel by one line, and do not select another scenario. These keys work when the focus is on the tabs or on the right panel:
 
@@ -376,6 +383,12 @@ A state is shown as the server sends it, for example `running`, `paused` or `fin
 | `r` | ask the server for the list now |
 | `n` | ask for the path of a scenario file: type it, then press `Enter` to load it or `Esc` to cancel; `Backspace` removes the last character |
 | `d` | ask `delete <name>? y/n` about the selected scenario: `y` deletes it, any other key cancels |
+
+The key line, the first `?` (in the group `act`) and the action menu name `n`, `d` and `r`. `Enter` on a row of the menu does what the key does. With the focus on the tabs, at 60 columns:
+
+```
+ Enter details  Tab next tab  n load  a actions  ? help
+```
 
 While a question is open (the path after `n`, or the delete question after `d`), the keys answer the question: `Esc` closes it, and `q` does not close the screen (in the path, `q` is typed like any other letter; in the delete question, any key but `y` cancels). Outside a question, `q` closes the screen and `Esc` goes out, as above.
 
@@ -393,7 +406,7 @@ In a book lab, at 60 by 15, it looks like this:
 
 ```
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
- book-lab › lab › ch1  ·  topology …         ? keys  q quit
+ book-lab › lab › ch1  ·  topology …         ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │
 │ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │
@@ -467,7 +480,7 @@ A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourse
 
 ```
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
- project-two-node › lab  ·  topology …       ? keys  q quit
+ project-two-node › lab  ·  topology …       ? help  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME  STATE         ││OVERVIEW                           │
 │                     ││ topology  containerlab/lab.clab.y…│
@@ -524,7 +537,7 @@ At 60 by 15 it looks like this:
 
 ```
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
- autocon5 › observability › alerts           ? keys  q quit
+ autocon5 › observability › alerts           ? help  q quit
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE    │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
@@ -537,7 +550,7 @@ At 60 by 15 it looks like this:
 │started 13:41:46   severity warning                       │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  Enter open the device  j/k move
+ Tab next view  [ ] view  a actions  ? help
 ```
 
 The top border names the three views, `alerts`, `logs` and `metrics`, with the open view in capital letters; after `alerts` it says how many alerts the table shows, for example `ALERTS 2  logs  metrics`. The bottom border says where the metrics, the logs and the alerts stand, for example `metrics ● ok  logs ● ok  alerts ● ok`; each is `● ok`, `○ —` or `○ ?`. The alerts table has five columns:
@@ -784,7 +797,7 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
 
 ```
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5              ? keys  q quit
+ autocon5 › services › autocon5              ? help  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
 │>autoc…  ● up 7/7   ›││OVERVIEW  logs  sonda              │
 │ packt   ● down 0/2 ›││ NAME   STATE     HLTH       PORT  │
@@ -797,7 +810,7 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
 │                     ││ sonda  ● running ● ok       8085 ›│
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  Enter open  j/k move  / filter  a actions
+ Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 
 ## Commands

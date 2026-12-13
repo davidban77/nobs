@@ -1,5 +1,5 @@
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
- project-two-node › lab  ·  topology …       ? keys  q quit
+ project-two-node › lab  ·  topology …       ? help  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME  STATE         ││OVERVIEW                           │
 │                     ││ topology  containerlab/lab.clab.y…│

@@ -1,5 +1,5 @@
  nobs   autocon5   1   2   3 obs ▲1               m○? l● a●
- autocon5 › observability › metrics          ? keys  q quit
+ autocon5 › observability › metrics          ? help  q quit
  metrics: refused  2s ago
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
 │  DEVICE  INTERFACES   BGP SESSIONS                       │
@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ○ ?  logs ● ok  alerts ● ok ─────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  Enter open the device  j/k move
+ Tab next view  [ ] view  a actions  ? help

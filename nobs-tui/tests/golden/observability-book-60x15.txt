@@ -1,5 +1,5 @@
  nobs   book-lab   1   2   3   4 obs ▲1          m○— l○— a●
- book-lab › observability › alerts           ? keys  q quit
+ book-lab › observability › alerts           ? help  q quit
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME         DEVICE       SEVERITY  STATE       SINCE   │
 │> BgpSession…  nobs-t-srl1  warning   ▲ firing    21s   › │
@@ -12,4 +12,4 @@
 │started 13:41:46   severity warning                       │
 ╰ metrics ○ —  logs ○ —  alerts ● ok ──────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  Enter open the device  j/k move
+ Tab next view  [ ] view  a actions  ? help

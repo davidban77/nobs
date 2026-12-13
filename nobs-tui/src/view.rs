@@ -72,6 +72,9 @@ pub fn draw_in(
     );
 }
 
+// The borders, the selection mark, NAME, a running STATE and the open mark.
+const TABLE_LEAST: u16 = 20;
+
 fn panes(area: Rect) -> [Rect; 4] {
     let [top, middle, bottom] = Layout::vertical([
         Constraint::Length(1),
@@ -81,6 +84,11 @@ fn panes(area: Rect) -> [Rect; 4] {
     .areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(middle);
+    if left.width >= TABLE_LEAST {
+        return [top, left, right, bottom];
+    }
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(TABLE_LEAST), Constraint::Min(0)]).areas(middle);
     [top, left, right, bottom]
 }
 
@@ -171,7 +179,10 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
     for leaving in [0, 4, 3, 2] {
         let used = (0..TITLES.len())
             .filter(|column| kept[*column])
-            .map(|column| if column == 1 { longest_name } else { widths[column] } + 1)
+            .map(|column| {
+                let name = longest_name.max(TITLES[1].len());
+                (if column == 1 { name } else { widths[column] }) + 1
+            })
             .sum::<usize>()
             .saturating_sub(1)
             + OPENS_WIDTH;

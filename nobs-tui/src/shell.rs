@@ -841,6 +841,7 @@ pub struct Model {
     question: Option<Question>,
     asked: Option<Asked>,
     notice: Option<String>,
+    key_frame: Option<ratatui::buffer::Buffer>,
     failed: Vec<Target>,
     configs: BTreeMap<String, Config>,
     fetch_errors: BTreeMap<String, String>,
@@ -985,6 +986,7 @@ impl Model {
             question: None,
             asked: None,
             notice: None,
+            key_frame: None,
             failed: Vec::new(),
             configs: BTreeMap::new(),
             fetch_errors: BTreeMap::new(),
@@ -1018,6 +1020,7 @@ impl Model {
         self.wall = wall;
         self.clock = clock(wall);
         self.size = size;
+        self.key_frame = None;
     }
 
     pub(crate) fn set_shown(&mut self, rows: usize) {
@@ -1033,6 +1036,7 @@ impl Model {
     }
 
     pub fn apply(&mut self, update: Update) -> Vec<Command> {
+        self.key_frame = None;
         if self
             .answer_of(&update)
             .is_some_and(|service| !self.asking().contains(&service))
@@ -2321,6 +2325,9 @@ impl Model {
     }
 
     pub(crate) fn menu_rows(&self) -> Vec<(Action, Option<String>)> {
+        if self.sonda_place() {
+            return SONDA_ACTIONS.map(|action| (action, None)).into();
+        }
         let shell = (!self.chooser && self.workbench == SHELL.workbench).then_some(SHELL);
         ACTIONS
             .into_iter()
@@ -3373,6 +3380,12 @@ impl Model {
         }
     }
 
+    fn open_help(&mut self) {
+        self.help = true;
+        self.help_all = false;
+        self.help_scroll = 0;
+    }
+
     fn chooser_key(&mut self, code: KeyCode) -> Vec<Command> {
         match code {
             KeyCode::Char('j') | KeyCode::Down => {
@@ -3380,11 +3393,7 @@ impl Model {
             }
             KeyCode::Char('k') | KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Char('a' | ' ') => self.menu = Some(0),
-            KeyCode::Char('?') => {
-                self.help = true;
-                self.help_all = false;
-                self.help_scroll = 0;
-            }
+            KeyCode::Char('?') => self.open_help(),
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let index = self.selected;
                 let Some(stack) = self.stacks.get(index) else {
@@ -3473,9 +3482,7 @@ impl Model {
             logs.filter.type_key(key.code);
             return Vec::new();
         }
-        let sonda_keys = self.workbench == Workbench::Services
-            && matches!(self.focus, Focus::Tabs | Focus::Lines)
-            && self.tab == Tab::Sonda;
+        let sonda_keys = self.sonda_place();
         if self.prompting() && key.code != KeyCode::Esc {
             return self.sonda_key(key);
         }
@@ -3496,11 +3503,7 @@ impl Model {
             };
         }
         match key.code {
-            KeyCode::Char('?') => {
-                self.help = true;
-                self.help_all = false;
-                self.help_scroll = 0;
-            }
+            KeyCode::Char('?') => self.open_help(),
             KeyCode::Char('x') => self.dismiss_error(),
             KeyCode::Char('a' | ' ') if self.focus != Focus::Run => self.menu = Some(0),
             KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
@@ -3645,21 +3648,30 @@ impl Model {
     }
 
     pub(crate) fn can_go_out(&self) -> bool {
-        if self.chooser {
-            return false;
-        }
-        let services = self.workbench == Workbench::Services
-            && (self.tab == Tab::Logs
-                || self.focus == Focus::Lines
-                || (self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None));
-        let popup = self.workbench == Workbench::Devices && self.popup.is_some();
+        !self.chooser && self.way_out().is_some()
+    }
+
+    fn way_out(&self) -> Option<Out> {
+        let services = self.workbench == Workbench::Services;
         let out = match self.workbench {
             Workbench::Lab => self
                 .lab_pane_beside(false)
                 .unwrap_or_else(|| self.first_focus()),
             _ => self.first_focus(),
         };
-        self.run_pane() || services || popup || out != self.focus
+        if self.run_pane() {
+            Some(Out::Fold)
+        } else if services && self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None {
+            Some(Out::Prompt)
+        } else if services && self.tab == Tab::Logs {
+            Some(Out::Logs)
+        } else if services && self.focus == Focus::Lines {
+            Some(Out::Focus(Focus::Tabs))
+        } else if self.workbench == Workbench::Devices && self.popup.is_some() {
+            Some(Out::Popup)
+        } else {
+            (out != self.focus).then_some(Out::Focus(out))
+        }
     }
 
     pub(crate) fn lab_goes_in(&self) -> bool {
@@ -3669,38 +3681,20 @@ impl Model {
     }
 
     fn escape(&mut self) -> Vec<Command> {
-        if self.run_pane() {
-            self.fold_pane();
-            return Vec::new();
-        }
-        if self.workbench == Workbench::Services {
-            if self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None {
-                return self.sonda_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        match self.way_out() {
+            Some(Out::Fold) => self.fold_pane(),
+            Some(Out::Prompt) => {
+                return self.sonda_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
             }
-            if self.tab == Tab::Logs {
+            Some(Out::Logs) => {
                 self.logs = None;
                 self.tab = Tab::Overview;
                 self.focus = Focus::List;
                 return vec![Command::CloseLogs];
             }
-            if self.focus == Focus::Lines {
-                self.focus = Focus::Tabs;
-                return Vec::new();
-            }
-        }
-        if self.workbench == Workbench::Devices && self.popup.is_some() {
-            self.popup = None;
-            return Vec::new();
-        }
-        let was = self.focus;
-        self.focus = match self.workbench {
-            Workbench::Lab => self
-                .lab_pane_beside(false)
-                .unwrap_or_else(|| self.first_focus()),
-            _ => self.first_focus(),
-        };
-        if self.focus == was {
-            self.notice = Some("already at the top".to_string());
+            Some(Out::Popup) => self.popup = None,
+            Some(Out::Focus(focus)) => self.focus = focus,
+            None => self.notice = Some("already at the top".to_string()),
         }
         Vec::new()
     }
@@ -4281,12 +4275,161 @@ impl Model {
 }
 
 pub fn handle(model: &mut Model, key: KeyEvent) -> Vec<Command> {
-    let mut commands = take_key(model, key);
+    let mut commands = take_key_or_say_where(model, key);
     commands.extend(model.step_aside());
     model.keep_alert();
     model.keep_marked_device();
     model.keep_mark();
     commands
+}
+
+enum Out {
+    Fold,
+    Prompt,
+    Logs,
+    Popup,
+    Focus(Focus),
+}
+
+pub(crate) const KNOWN_KEYS: [KeyCode; 41] = [
+    KeyCode::Char('j'),
+    KeyCode::Char('k'),
+    KeyCode::Up,
+    KeyCode::Down,
+    KeyCode::PageUp,
+    KeyCode::PageDown,
+    KeyCode::Right,
+    KeyCode::Char('l'),
+    KeyCode::Enter,
+    KeyCode::Left,
+    KeyCode::Char('h'),
+    KeyCode::Esc,
+    KeyCode::Tab,
+    KeyCode::BackTab,
+    KeyCode::Char('['),
+    KeyCode::Char(']'),
+    KeyCode::Char('/'),
+    KeyCode::Char('f'),
+    KeyCode::Char('n'),
+    KeyCode::Char('N'),
+    KeyCode::Char('v'),
+    KeyCode::Char('-'),
+    KeyCode::Char('+'),
+    KeyCode::Char('x'),
+    KeyCode::Char('c'),
+    KeyCode::Char('y'),
+    KeyCode::Char('t'),
+    KeyCode::Char('r'),
+    KeyCode::Char('o'),
+    KeyCode::Char('a'),
+    KeyCode::Char(' '),
+    KeyCode::Char('?'),
+    KeyCode::Char('1'),
+    KeyCode::Char('2'),
+    KeyCode::Char('3'),
+    KeyCode::Char('4'),
+    KeyCode::Char('5'),
+    KeyCode::Char('6'),
+    KeyCode::Char('7'),
+    KeyCode::Char('8'),
+    KeyCode::Char('9'),
+];
+
+pub(crate) const SONDA_ACTIONS: [Action; 3] = [
+    sonda_action('n', "load scenario", true),
+    sonda_action('d', "delete scenario", true),
+    sonda_action('r', "refresh", false),
+];
+
+const fn sonda_action(key: char, hint: &'static str, writes: bool) -> Action {
+    Action {
+        key,
+        workbench: Workbench::Services,
+        row: Row::Stack,
+        words: &[],
+        hint,
+        ask: Ask::No,
+        sudo: false,
+        hands_back: HandsBack::Nothing,
+        login: false,
+        writes,
+    }
+}
+
+impl Model {
+    fn sonda_place(&self) -> bool {
+        self.workbench == Workbench::Services
+            && matches!(self.focus, Focus::Tabs | Focus::Lines)
+            && self.tab == Tab::Sonda
+    }
+
+    fn watches(&self, code: KeyCode) -> bool {
+        let action = ACTIONS
+            .iter()
+            .any(|action| KeyCode::Char(action.key) == code);
+        (KNOWN_KEYS.contains(&code) || action) && !self.typing() && !self.prompting()
+    }
+
+    pub fn keep_frame(&mut self, frame: ratatui::buffer::Buffer) {
+        self.key_frame = Some(frame);
+    }
+
+    fn drawn_now(&self, area: ratatui::layout::Rect) -> ratatui::buffer::Buffer {
+        let backend = ratatui::backend::TestBackend::new(area.width, area.height);
+        let mut terminal = ratatui::Terminal::new(backend).expect("a test backend opens");
+        terminal
+            .draw(|frame| crate::screen::draw(frame, self))
+            .expect("a test backend draws");
+        terminal.backend().buffer().clone()
+    }
+
+    fn works_where(&self, code: KeyCode) -> String {
+        let KeyCode::Char(typed) = code else {
+            return match code {
+                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                    "already at the end of this list or text".to_string()
+                }
+                KeyCode::Tab | KeyCode::BackTab => {
+                    "Tab and Shift-Tab change the tab where there are tabs".to_string()
+                }
+                KeyCode::Right | KeyCode::Enter => "nothing to open here".to_string(),
+                _ => "already at the top".to_string(),
+            };
+        };
+        let text = match typed {
+            'j' | 'k' => "already at the end of this list or text",
+            'l' => "nothing to open here",
+            'h' => "already at the top",
+            '[' | ']' => "[ ] change the tab where there are tabs",
+            '/' => "/ filters the stacks, the devices, the alerts or a log",
+            'f' => "f pauses or follows a log or the run pane",
+            'n' | 'N' => "n N find differences in the Config tab; n loads in Sonda",
+            'v' => "v switches the view of the Config tab",
+            '-' | '+' => "- + change the time window of the timeline tab",
+            'x' => "x closes the red error line when one shows",
+            'c' => "c closes a terminal session in the terminal tab",
+            'y' => "y answers a question",
+            'd' if self.sonda_place() => "d deletes the selected scenario; none is selected",
+            '1'..='9' => {
+                let count = self.workbenches().len();
+                let open = workbench_place(code)
+                    .is_some_and(|place| self.workbenches().get(place) == Some(&self.workbench));
+                return if open && !self.chooser {
+                    format!("{typed} opens this workbench; it is open")
+                } else {
+                    format!("the workbenches are 1 to {count}")
+                };
+            }
+            _ => {
+                return ACTIONS
+                    .iter()
+                    .chain([&SHELL])
+                    .find(|action| action.key == typed)
+                    .map_or_else(|| format!("{typed} does nothing here"), works_on)
+            }
+        };
+        text.to_string()
+    }
 }
 
 fn works_on(action: &Action) -> String {
@@ -4371,6 +4514,27 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
         return model.chooser_key(key.code);
     }
     model.workbench_key(key)
+}
+
+fn take_key_or_say_where(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+    let watched = key.kind == KeyEventKind::Press
+        && (key.modifiers - KeyModifiers::SHIFT).is_empty()
+        && !model.help
+        && model.menu.is_none()
+        && model.question.is_none()
+        && !model.in_session()
+        && !model.too_small()
+        && model.watches(key.code);
+    let before = model.key_frame.take().filter(|_| watched);
+    let shown = model.notice.clone();
+    let commands = take_key(model, key);
+    let silent = commands.is_empty() && model.notice.is_none() && model.question.is_none();
+    if let Some(before) = before.filter(|_| silent) {
+        model.notice = shown;
+        let same = model.drawn_now(before.area) == before;
+        model.notice = same.then(|| model.works_where(key.code));
+    }
+    commands
 }
 
 fn row_press(code: KeyCode) -> Option<KeyEvent> {
@@ -5067,11 +5231,15 @@ pub(crate) mod tests {
         for ignored in ['n', '/', 'f', '[', ']', 'u', 'd', 'm'] {
             assert_eq!(ch(&mut model, ignored), [], "{ignored}");
         }
+        kept_frame(&mut model);
         assert_eq!(ch(&mut model, 'v'), []);
         assert_eq!(snapshot(&model), before);
         assert_eq!(model.selected_chapter(), Some(0));
         assert_eq!(model.question(), None);
-        assert_eq!(model.notice(), None);
+        assert_eq!(
+            model.notice(),
+            Some("v switches the view of the Config tab")
+        );
         assert_eq!(ch(&mut model, 'r'), [Command::Refresh]);
         ch(&mut model, 'o');
         assert!(model.run_pane());
@@ -10254,6 +10422,91 @@ pub(crate) mod tests {
         }
     }
 
+    fn frame_at(model: &Model, width: u16, height: u16) -> Vec<String> {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| crate::screen::draw(frame, model))
+            .unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        (0..height)
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn the_short_help_drawn_at_60_by_15_ends_with_a_all_actions_when_the_act_group_does_not_fit() {
+        let mut model = nodes_model(&fixture("book-lab"));
+        ch(&mut model, '?');
+
+        let rows = frame_at(&model, 60, 15);
+
+        let screen = rows.join("\n");
+        let inside: Vec<&String> = rows
+            .iter()
+            .skip_while(|row| !row.contains("╭ keys"))
+            .take_while(|row| !row.contains('╰'))
+            .collect();
+        assert!(rows.iter().any(|row| row.contains('╰')), "{screen}");
+        let last = inside.last().unwrap();
+        assert!(last.contains("a all actions"), "{screen}");
+    }
+
+    #[test]
+    fn the_sonda_keys_are_in_the_key_line_the_short_help_and_the_action_menu() {
+        let mut model = sonda_tab();
+        model.apply(Update::Sonda(data::Update {
+            at: Instant::now(),
+            list: Ok(TWO.to_string()),
+            selected: None,
+        }));
+        let line = crate::screen::key_line(&model, 100).concat();
+        assert!(line.contains("n load"), "{line}");
+        ch(&mut model, '?');
+        let help = crate::screen::help_text(&model);
+        for hint in ["n load", "d delete", "r refresh"] {
+            assert!(help.contains(&format!("  {hint}")), "{help:?}");
+        }
+        code(&mut model, KeyCode::Esc);
+
+        let rows: Vec<(char, bool)> = menu_keys(&model).iter().map(|row| (row.0, row.1)).collect();
+        assert_eq!(rows, [('n', true), ('d', true), ('r', false)]);
+
+        ch(&mut model, 'a');
+        code(&mut model, KeyCode::Enter);
+        assert_eq!(model.sonda().prompt(), &Prompt::Path(String::new()));
+    }
+
+    #[test]
+    fn every_known_key_in_every_place_changes_something_or_says_where_it_works() {
+        let keys: Vec<KeyCode> = KNOWN_KEYS
+            .iter()
+            .copied()
+            .chain(ACTIONS.iter().map(|action| KeyCode::Char(action.key)))
+            .collect();
+        let places = || {
+            let mut places = every_place();
+            let mut run = lab_devices_model();
+            ch(&mut run, 'o');
+            places.push(("run pane", run));
+            places
+        };
+        for (index, (place, _)) in places().into_iter().enumerate() {
+            for pressed in &keys {
+                let (_, mut model) = places().swap_remove(index);
+                let before = kept_frame(&mut model);
+
+                let commands = code(&mut model, *pressed);
+
+                let acted = !commands.is_empty() || frame(&model) != before;
+                assert!(
+                    acted || model.notice().is_some(),
+                    "{place}: {pressed:?} is silent"
+                );
+            }
+        }
+    }
+
     #[test]
     fn an_action_key_in_the_focused_run_pane_says_why_it_does_not_run() {
         let cases = [
@@ -10296,11 +10549,16 @@ pub(crate) mod tests {
     #[test]
     fn the_bottom_line_holds_at_most_six_hints_and_ends_with_a_actions_and_question_mark_help() {
         for (place, model) in every_place() {
-            let line = crate::screen::key_line(&model, 200).join("");
-            let hints: Vec<&str> = line.trim().split("  ").collect();
+            for width in [60, 100] {
+                let line = crate::screen::key_line(&model, width).join("");
+                let hints: Vec<&str> = line.trim().split("  ").collect();
 
-            assert!(hints.len() <= 6, "{place}: {line}");
-            assert!(hints.ends_with(&["a actions", "? help"]), "{place}: {line}");
+                assert!(hints.len() <= 6, "{place} {width}: {line}");
+                assert!(
+                    hints.ends_with(&["a actions", "? help"]),
+                    "{place} {width}: {line}"
+                );
+            }
         }
     }
 
@@ -12245,7 +12503,7 @@ pub(crate) mod tests {
         let mut model = on_intended(Ok(&WANTED));
         assert!(line(&model, 100).starts_with(" v running  / filter"));
         fetched(&mut model, &ON_DEVICE, "13:46:00");
-        assert!(line(&model, 60).starts_with(" v running  n N difference  a actions"));
+        assert_eq!(line(&model, 60), " v running  a actions  ? help");
         assert!(
             line(&model, 100).starts_with(" v running  n N next/previous difference  a actions")
         );
@@ -12412,6 +12670,18 @@ pub(crate) mod tests {
     }
 
     const USER_STEP: &str = " user for the devices:   Enter next  Esc cancel";
+
+    fn kept_frame(model: &mut Model) -> String {
+        let shown = frame(model);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        let drawn = terminal
+            .draw(|frame| crate::screen::draw(frame, model))
+            .unwrap();
+        let buffer = drawn.buffer.clone();
+        model.keep_frame(buffer);
+        shown
+    }
 
     fn frame(model: &Model) -> String {
         let backend = ratatui::backend::TestBackend::new(100, 30);
@@ -13121,6 +13391,7 @@ pub(crate) mod tests {
                 .chain("/[]l-+".chars().map(KeyCode::Char).chain([KeyCode::Enter]));
             for typed in keys {
                 let before = snapshot(&model);
+                kept_frame(&mut model);
 
                 assert_eq!(code(&mut model, typed), [], "{workbench:?} {typed:?}");
 
@@ -13131,9 +13402,6 @@ pub(crate) mod tests {
                 match typed {
                     KeyCode::Enter | KeyCode::Char('l') => {
                         assert_eq!(model.notice(), Some("nothing to open here"), "{typed:?}");
-                    }
-                    KeyCode::Char('/' | '[' | ']' | '-' | '+') => {
-                        assert_eq!(model.notice(), None, "{workbench:?} {typed:?}");
                     }
                     _ => assert!(model.notice().is_some(), "{workbench:?} {typed:?}"),
                 }

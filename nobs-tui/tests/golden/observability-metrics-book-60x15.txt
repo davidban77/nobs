@@ -1,5 +1,5 @@
  nobs   book-lab   1   2   3   4 obs ▲1           m● l○— a●
- book-lab › observability › metrics          ? keys  q quit
+ book-lab › observability › metrics          ? help  q quit
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
 │  DEVICE       INTERFACES   BGP SESSIONS                  │
 │> nobs-t-srl1  1 of 1 up    1 of 1 up                    ›│
@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ● ok  logs ○ —  alerts ● ok ─────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  Enter open the device  j/k move
+ Tab next view  [ ] view  a actions  ? help

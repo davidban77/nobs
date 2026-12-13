@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5              ? keys  q quit
+ autocon5 › services › autocon5              ? help  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
 │>autoc…  ● up 7/7   ›││OVERVIEW  logs  sonda              │
 │ packt   ● down 0/2 ›││ NAME   STATE     HLTH       PORT  │
@@ -12,4 +12,4 @@
 │                     ││ sonda  ● running ● ok       8085 ›│
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  autocon5 up  running 2s                        o open
- Tab next tab  Enter open  j/k move  / filter  a actions
+ Tab next tab  Enter open  j/k move  a actions  ? help

@@ -1,5 +1,5 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
- book-lab › devices › nobs-t-srl1 › config  ·  source of truth …                     ? keys  q quit
+ book-lab › devices › nobs-t-srl1 › config  ·  source of truth …                     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME       KIND  HLTH   SYNC   ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
 │>  nobs-t-s…  —     ○ —    ○ —     ○ — ›││no template for kind nokia_srlinux: expected templates/…│

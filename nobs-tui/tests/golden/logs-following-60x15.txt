@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- … services › autocon5 › loki › logs         ? keys  q quit
+ … services › autocon5 › loki › logs         ? help  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
 │>autoc…  ● up 7/7   ›││overview  LOGS  sonda     following│
 │ packt   ● down 0/2 ›││level=warn ts=13:41:58 msg="ingest…│
@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- [ ] tab  Esc back to list  f pause  / filter  a actions
+ [ ] tab  Esc back to list  f pause  a actions  ? help
