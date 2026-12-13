@@ -1867,13 +1867,13 @@ mod tests {
         let book = fixture("book-lab").to_string_lossy().into_owned();
         let workshop = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
-            (workshop(), 'u', vec!["--dir", "/ws", "ws", "up"]),
-            (workshop(), 'd', vec!["--dir", "/ws", "ws", "down"]),
+            (workshop(), 'u', vec!["--environment", "/ws", "ws", "up"]),
+            (workshop(), 'd', vec!["--environment", "/ws", "ws", "down"]),
             (
                 devices_model(),
                 'm',
                 vec![
-                    "--dir",
+                    "--environment",
                     &one,
                     "nobs-t-one",
                     "maintenance",
@@ -1886,7 +1886,7 @@ mod tests {
                 lab_model(),
                 'D',
                 vec![
-                    "--dir",
+                    "--environment",
                     &book,
                     "lab",
                     "deploy",
@@ -1899,7 +1899,7 @@ mod tests {
                 lab_model(),
                 'X',
                 vec![
-                    "--dir",
+                    "--environment",
                     &book,
                     "lab",
                     "destroy",
@@ -1950,7 +1950,13 @@ mod tests {
 
         press(&mut model, &mut actions, &[ch('X'), ch('y')]).unwrap_err();
 
-        let words = ["--dir", &dir, "containerlab", "destroy", "--sudo-no-prompt"];
+        let words = [
+            "--environment",
+            &dir,
+            "containerlab",
+            "destroy",
+            "--sudo-no-prompt",
+        ];
         assert_eq!(launcher.calls(), [(PathBuf::from("nobs"), args(&words))]);
     }
 
@@ -2108,10 +2114,13 @@ mod tests {
             Some(&Call::Open {
                 id: 1,
                 program: PathBuf::from("nobs"),
-                args: [OsString::from("--dir"), book.clone().into_os_string()]
-                    .into_iter()
-                    .chain(args(&["device", "shell", "srl1"]))
-                    .collect(),
+                args: [
+                    OsString::from("--environment"),
+                    book.clone().into_os_string()
+                ]
+                .into_iter()
+                .chain(args(&["device", "shell", "srl1"]))
+                .collect(),
                 dir: book,
                 size: (13, 78),
                 login: Login {
@@ -2307,7 +2316,7 @@ mod tests {
                 press(&mut model, &mut actions, &[]).unwrap_err();
             }
 
-            let words = ["--dir", &book, "device", "check", "--save", &save];
+            let words = ["--environment", &book, "device", "check", "--save", &save];
             assert_eq!(launcher.calls(), [(PathBuf::from("nobs"), args(&words))]);
             assert_eq!(run_state(&model), RunState::Ended(end));
             assert!(!folder.exists(), "{end:?}");

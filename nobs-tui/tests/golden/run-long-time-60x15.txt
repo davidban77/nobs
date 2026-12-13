@@ -9,7 +9,7 @@
 │ ch2  down 0/1       ││ last      lab deploy …  exit 0    │
 ╰─────────────────────╯╰───────────────────────────────────╯
 ╭ run  lab deploy …  exit 0  120s ─────────────── Esc fold ╮
-│$ nobs --dir /home/me/book-lab lab deploy --sudo-no-prompt│
-│-s ch1                                                    │
+│$ nobs --environment /home/me/book-lab lab deploy         │
+│--sudo-no-prompt -s ch1                                   │
 ╰──────────────────────────────────────────────────────────╯
  Tab focus  j/k move  D deploy  X destroy  P purge

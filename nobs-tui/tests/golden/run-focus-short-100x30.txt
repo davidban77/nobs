@@ -19,7 +19,7 @@
 │                              ││                                                                  │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
 ╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
-│$ nobs --dir /home/me/ws/autocon5 autocon5 up                                                     │
+│$ nobs --environment /home/me/ws/autocon5 autocon5 up                                             │
 │ Step 01  done                                                                                    │
 │                                                                                                  │
 │                                                                                                  │

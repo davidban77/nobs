@@ -91,7 +91,7 @@ fn run(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

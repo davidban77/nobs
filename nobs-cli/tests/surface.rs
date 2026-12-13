@@ -149,7 +149,7 @@ fn the_device_check_help_gives_its_about_and_the_save_flag_words() {
     let check = help(&["device", "check"]);
     assert!(
         check.contains(
-            "--save <FOLDER>  Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist"
+            "--save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist"
         ),
         "{check}"
     );
@@ -159,7 +159,7 @@ fn the_device_check_help_gives_its_about_and_the_save_flag_words() {
 fn the_docker_and_up_help_pages_show_the_negated_flags() {
     let ps = help(&["docker", "ps"]);
     assert!(
-        ps.contains("--no-verbose       Let Docker Compose print as usual; this is the default"),
+        ps.contains("--no-verbose          Let Docker Compose print as usual; this is the default"),
         "{ps}"
     );
 
@@ -167,7 +167,7 @@ fn the_docker_and_up_help_pages_show_the_negated_flags() {
         env!("CARGO_MANIFEST_DIR"),
         "/../tests/fixtures/workshop-one"
     );
-    let up = help(&["--dir", workshop, "up"]);
+    let up = help(&["--environment", workshop, "up"]);
     assert!(
         up.contains("--no-build  Start without rebuilding the images; this is the default"),
         "{up}"
@@ -223,7 +223,7 @@ fn the_root_help_says_how_to_reach_the_commands_of_a_workshop_with_and_without_o
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
             .arg("--help")
             .current_dir(&folder)
-            .env_remove("NOBS_DIR")
+            .env_remove("NOBS_ENVIRONMENT")
             .output()
             .unwrap();
         let help = String::from_utf8(output.stdout).unwrap();

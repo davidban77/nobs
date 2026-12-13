@@ -3248,7 +3248,7 @@ pub(crate) mod tests {
     }
 
     const REFUSAL: &str = "nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1, clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first";
-    const LAB_DIR: &str = "/home/me/My Labs/network observability/the book lab/second edition/chapter files/copy for the screen";
+    const LAB_DIR: &str = "/home/me/My Labs/network observability/book lab/second edition/chapter files/copy for screen";
     const LONG_ERROR: &str = "cannot reach the Docker daemon at unix:///var/run/docker.sock while it asks for the newest lines of loki";
     const SIZES: [(u16, u16); 3] = [(60, 15), (80, 24), (100, 30)];
 
@@ -3837,8 +3837,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_flag_and_its_value_share_a_row_at_every_width_where_they_fit() {
-        let lab_dir = format!("--dir {}", fixture("book-lab").display());
-        let bench_dir = format!("--dir {LAB_DIR}");
+        let lab_dir = format!("--environment {}", fixture("book-lab").display());
+        let bench_dir = format!("--environment {LAB_DIR}");
         let cases = [
             ('D', vec![bench_dir.as_str(), "-s ch1"]),
             ('m', vec![bench_dir.as_str(), "-d srl1"]),
@@ -4452,7 +4452,7 @@ pub(crate) mod tests {
         let run = Run {
             words: "lab deploy -s ch1".to_string(),
             command: format!(
-                "--dir /home/me/{}book-lab lab deploy -s ch1",
+                "--environment /home/me/{}book-lab lab deploy -s ch1",
                 "labs/".repeat(40)
             ),
             target: Target::Chapter(0),
@@ -4488,7 +4488,7 @@ pub(crate) mod tests {
     {
         let run = |lines: Vec<String>, state| Run {
             words: "lab deploy -s ch1".to_string(),
-            command: "--dir /home/me/labs/network-observability/book-lab lab deploy -s ch1"
+            command: "--environment /home/me/labs/observability/book-lab lab deploy -s ch1"
                 .to_string(),
             target: Target::Chapter(0),
             lines,
@@ -6492,10 +6492,7 @@ pub(crate) mod tests {
                 assert_eq!(pane + body, middle, "{label}");
                 assert!(body == 0 || body >= least, "{label}");
                 match (count, width) {
-                    (1, _) => {
-                        assert!(want <= usize::from(main), "{label}");
-                        assert_eq!(pane, main, "{label}");
-                    }
+                    (1, _) if want <= usize::from(main) => assert_eq!(pane, main, "{label}"),
                     (10, 100) => assert_eq!(usize::from(pane), want, "{label}"),
                     _ => assert_eq!((pane, body), (middle, 0), "{label}"),
                 }

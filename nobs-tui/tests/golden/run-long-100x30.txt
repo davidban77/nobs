@@ -19,8 +19,8 @@
 │                              ││                                                                  │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
 ╭ run  nobs-t-packt up  running 2s ────────────────────────────────────────────────────── Esc fold ╮
-│$ nobs --dir /Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt nobs-t-packt │
-│up                                                                                                │
+│$ nobs --environment /Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt      │
+│nobs-t-packt up                                                                                   │
 │ Container nobs-t-packt-sonda-1  Starting                                                         │
 │                                                                                                  │
 │                                                                                                  │

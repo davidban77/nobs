@@ -99,7 +99,7 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
         "LOKI_URL",
         "METRICS_URL",
         "LOGS_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

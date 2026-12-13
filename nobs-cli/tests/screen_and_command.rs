@@ -57,10 +57,13 @@ fn an_action_ends_on_the_screen_with_the_exit_code_and_last_line_of_its_command(
         .iter()
         .find(|action| action.words == ["project", "render"])
         .unwrap();
-    let args: Vec<OsString> = [OsString::from("--dir"), here.0.clone().into_os_string()]
-        .into_iter()
-        .chain(render.words.iter().map(OsString::from))
-        .collect();
+    let args: Vec<OsString> = [
+        OsString::from("--environment"),
+        here.0.clone().into_os_string(),
+    ]
+    .into_iter()
+    .chain(render.words.iter().map(OsString::from))
+    .collect();
 
     let command = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(&args)

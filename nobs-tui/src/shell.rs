@@ -7597,11 +7597,11 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, typed), []);
             assert_eq!(
                 model.question().unwrap().text(),
-                format!("run nobs --dir{NO_BREAK}{ws} nobs-t-packt {word}? y/n")
+                format!("run nobs --environment{NO_BREAK}{ws} nobs-t-packt {word}? y/n")
             );
             assert_eq!(
                 ch(&mut model, 'y'),
-                [nobs(&["--dir", ws, "nobs-t-packt", word])]
+                [nobs(&["--environment", ws, "nobs-t-packt", word])]
             );
             assert!(model.run_pane());
             assert_eq!(model.question(), None);
@@ -7615,7 +7615,7 @@ pub(crate) mod tests {
         assert_eq!(
             ch(&mut model, 'y'),
             [nobs(&[
-                "--dir",
+                "--environment",
                 &one,
                 "nobs-t-one",
                 "maintenance",
@@ -7632,7 +7632,7 @@ pub(crate) mod tests {
             assert_eq!(
                 ch(&mut model, 'y'),
                 [nobs(&[
-                    "--dir",
+                    "--environment",
                     &lab,
                     "lab",
                     word,
@@ -7651,7 +7651,13 @@ pub(crate) mod tests {
         ch(&mut model, 'P');
         assert_eq!(
             ch(&mut model, 'y'),
-            [nobs(&["--dir", &lab, "lab", "purge", "--sudo-no-prompt"])]
+            [nobs(&[
+                "--environment",
+                &lab,
+                "lab",
+                "purge",
+                "--sudo-no-prompt"
+            ])]
         );
     }
 
@@ -7704,7 +7710,7 @@ pub(crate) mod tests {
         assert_eq!(
             model.question().unwrap().text(),
             format!(
-                "run nobs --dir{NO_BREAK}{} nobs-t-one maintenance -d{NO_BREAK}srl1 --clear? y/n",
+                "run nobs --environment{NO_BREAK}{} nobs-t-one maintenance -d{NO_BREAK}srl1 --clear? y/n",
                 fixture("workshop-one").display()
             )
         );
@@ -8273,10 +8279,13 @@ pub(crate) mod tests {
                 } else {
                     "runs"
                 };
-                let args = [OsString::from("--dir"), dir.clone().into_os_string()]
-                    .into_iter()
-                    .chain(words.iter().map(OsString::from))
-                    .collect::<Vec<_>>();
+                let args = [
+                    OsString::from("--environment"),
+                    dir.clone().into_os_string(),
+                ]
+                .into_iter()
+                .chain(words.iter().map(OsString::from))
+                .collect::<Vec<_>>();
                 (way, args)
             });
 
@@ -9057,7 +9066,7 @@ pub(crate) mod tests {
         )));
         let lab = book_dir();
         let deploy = nobs(&[
-            "--dir",
+            "--environment",
             &lab,
             "lab",
             "deploy",
@@ -9542,7 +9551,7 @@ pub(crate) mod tests {
         assert_eq!(
             commands,
             [
-                nobs(&["--dir", &lab, "device", "fetch", "nobs-t-srl1"]),
+                nobs(&["--environment", &lab, "device", "fetch", "nobs-t-srl1"]),
                 Command::OpenTab(Tab::Config)
             ]
         );
@@ -9553,7 +9562,7 @@ pub(crate) mod tests {
         assert_eq!(
             ch(&mut model, 'g'),
             [
-                nobs(&["--dir", &lab, "device", "fetch", "nobs-t-srl2"]),
+                nobs(&["--environment", &lab, "device", "fetch", "nobs-t-srl2"]),
                 Command::OpenTab(Tab::Config)
             ]
         );
@@ -9568,7 +9577,7 @@ pub(crate) mod tests {
         assert_eq!(
             ch(&mut model, 'g'),
             [
-                nobs(&["--dir", &lab, "device", "fetch", "nobs-t-srl1"]),
+                nobs(&["--environment", &lab, "device", "fetch", "nobs-t-srl1"]),
                 Command::OpenTab(Tab::Config)
             ]
         );
@@ -10400,7 +10409,14 @@ pub(crate) mod tests {
             let commands = ch(&mut model, 'G');
             assert_eq!(
                 commands,
-                [nobs(&["--dir", &lab, "device", "check", "--save", &save])]
+                [nobs(&[
+                    "--environment",
+                    &lab,
+                    "device",
+                    "check",
+                    "--save",
+                    &save
+                ])]
             );
             assert_eq!(model.run().unwrap().words, "device check");
             let ended = model.apply(Update::ActionEnded(end));
@@ -10429,7 +10445,7 @@ pub(crate) mod tests {
     fn push_args(device: &str) -> Vec<OsString> {
         let save = check_folder().to_string_lossy().into_owned();
         os(&[
-            "--dir",
+            "--environment",
             &book_dir(),
             "device",
             "push",
@@ -10611,7 +10627,7 @@ pub(crate) mod tests {
         Command::Run {
             program: PathBuf::from("/bin/nobs"),
             args: os(&[
-                "--dir",
+                "--environment",
                 &book_dir(),
                 "device",
                 "flap",
@@ -11318,7 +11334,7 @@ pub(crate) mod tests {
         assert_eq!(
             commands,
             [nobs(&[
-                "--dir",
+                "--environment",
                 &lab,
                 "device",
                 "run",
@@ -11417,7 +11433,7 @@ pub(crate) mod tests {
         vec![
             Command::Run {
                 program: PathBuf::from("/bin/nobs"),
-                args: os(&["--dir", lab, "device", "fetch", "nobs-t-srl1"]),
+                args: os(&["--environment", lab, "device", "fetch", "nobs-t-srl1"]),
                 login,
             },
             Command::OpenTab(Tab::Config),
@@ -11427,7 +11443,14 @@ pub(crate) mod tests {
     fn device_run(lab: &str, login: Login) -> Command {
         Command::Run {
             program: PathBuf::from("/bin/nobs"),
-            args: os(&["--dir", lab, "device", "run", "nobs-t-srl1", "show version"]),
+            args: os(&[
+                "--environment",
+                lab,
+                "device",
+                "run",
+                "nobs-t-srl1",
+                "show version",
+            ]),
             login,
         }
     }
@@ -12847,7 +12870,7 @@ pub(crate) mod tests {
         let commands = ch(&mut model, 't');
 
         let id = opened_id(&commands).unwrap();
-        let args: Vec<OsString> = ["--dir".into(), dir.clone().into_os_string()]
+        let args: Vec<OsString> = ["--environment".into(), dir.clone().into_os_string()]
             .into_iter()
             .chain(["device", "shell", SRL1].map(OsString::from))
             .collect();

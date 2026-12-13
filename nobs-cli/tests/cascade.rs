@@ -65,7 +65,7 @@ fn run_with(copy: &Copy, args: &[&str], variables: &[(&str, &str)]) -> Output {
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
         "SONDA_PROM_REMOTE_WRITE_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

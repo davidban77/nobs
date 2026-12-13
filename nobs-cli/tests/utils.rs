@@ -150,7 +150,11 @@ fn nobs(cwd: &Path, args: &[&str]) -> Output {
 fn nobs_env(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command.args(args).current_dir(cwd);
-    for name in ["NAUTOBOT_URL", "NAUTOBOT_SUPERUSER_API_TOKEN", "NOBS_DIR"] {
+    for name in [
+        "NAUTOBOT_URL",
+        "NAUTOBOT_SUPERUSER_API_TOKEN",
+        "NOBS_ENVIRONMENT",
+    ] {
         command.env_remove(name);
     }
     command.envs(env.iter().copied()).output().unwrap()
@@ -400,7 +404,7 @@ fn the_default_files_are_taken_from_the_located_folder_not_the_current_one() {
     let output = nobs(
         copy.root(),
         &[
-            "--dir",
+            "--environment",
             &copy.shown(),
             "utils",
             "load-nautobot",
@@ -434,7 +438,7 @@ fn a_relative_topology_and_vars_path_is_taken_from_the_located_folder() {
     let output = nobs(
         copy.root(),
         &[
-            "--dir",
+            "--environment",
             &copy.shown(),
             "utils",
             "load-nautobot",

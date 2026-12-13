@@ -369,7 +369,7 @@ fn the_dot_env_of_the_workshop_folder_reaches_docker_from_below_it() {
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -386,15 +386,15 @@ fn the_dot_env_of_the_workshop_folder_reaches_docker_from_below_it() {
 }
 
 #[test]
-fn nobs_dir_names_the_workshop_folder_from_a_bare_folder() {
-    let copy = workshop_copy("workshop-nobs-dir");
-    let bin = probe_docker("probe-docker-nobs-dir");
+fn nobs_environment_names_the_workshop_folder_from_a_bare_folder() {
+    let copy = workshop_copy("workshop-nobs-environment");
+    let bin = probe_docker("probe-docker-nobs-environment");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["nobs-t-one", "ps"])
         .current_dir(empty_folder())
         .env("PATH", path_with(&bin))
-        .env("NOBS_DIR", &copy)
+        .env("NOBS_ENVIRONMENT", &copy)
         .env_remove("NOBS_T_PROBE")
         .output()
         .unwrap();
@@ -420,7 +420,7 @@ fn the_dot_env_of_the_lab_folder_reaches_docker_compose_from_below_it() {
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -446,7 +446,7 @@ fn the_dot_env_of_a_workshop_found_below_the_current_folder_reaches_docker() {
         .current_dir(copy.parent().unwrap())
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -469,7 +469,7 @@ fn workshops_lists_the_workshop_below_the_current_folder() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .arg("workshops")
         .current_dir(&repo)
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -487,7 +487,7 @@ fn a_workshop_help_page_lists_ps() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["nobs-t-one", "--help"])
         .current_dir(fixture_path("workshop-one"))
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -538,7 +538,7 @@ fn a_bare_up_from_below_a_workshop_runs_compose_up_and_prints_the_seven_addresse
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -564,7 +564,7 @@ fn restart_with_no_service_prints_the_seven_labelled_addresses() {
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -582,7 +582,7 @@ fn a_failing_docker_makes_up_exit_with_its_code_and_print_no_address() {
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
         .env("NOBS_T_CODE", "3")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -625,7 +625,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
         .args(["nobs-t-one", "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -673,7 +673,7 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
         .args(["nobs-t-one", "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
@@ -710,7 +710,7 @@ fn nobs_in(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(args)
         .current_dir(dir)
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
 }
@@ -730,7 +730,7 @@ fn nobs_from_a_bare_folder(args: &[&str]) -> Output {
         .args(args)
         .current_dir(empty_folder())
         .env("PATH", empty_folder())
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
 }

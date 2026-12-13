@@ -1,9 +1,9 @@
 nobs
-nobs --dir
+nobs --environment -e
 nobs --help -h
 nobs --version -V
 nobs docker
-nobs docker --dir
+nobs docker --environment -e
 nobs docker --help -h
 nobs docker build
 nobs docker build --compose -c
@@ -12,7 +12,7 @@ nobs docker build --profile -p
 nobs docker build --verbose
 nobs docker build --no-verbose
 nobs docker build <services>
-nobs docker build --dir
+nobs docker build --environment -e
 nobs docker build --help -h
 nobs docker pull
 nobs docker pull --compose -c
@@ -21,7 +21,7 @@ nobs docker pull --profile -p
 nobs docker pull --verbose
 nobs docker pull --no-verbose
 nobs docker pull <services>
-nobs docker pull --dir
+nobs docker pull --environment -e
 nobs docker pull --help -h
 nobs docker exec
 nobs docker exec --compose -c
@@ -31,7 +31,7 @@ nobs docker exec --verbose
 nobs docker exec --no-verbose
 nobs docker exec <service>
 nobs docker exec <command>
-nobs docker exec --dir
+nobs docker exec --environment -e
 nobs docker exec --help -h
 nobs docker debug
 nobs docker debug --compose -c
@@ -40,7 +40,7 @@ nobs docker debug --profile -p
 nobs docker debug --verbose
 nobs docker debug --no-verbose
 nobs docker debug <services>
-nobs docker debug --dir
+nobs docker debug --environment -e
 nobs docker debug --help -h
 nobs docker start
 nobs docker start --compose -c
@@ -49,7 +49,7 @@ nobs docker start --profile -p
 nobs docker start --verbose
 nobs docker start --no-verbose
 nobs docker start <services>
-nobs docker start --dir
+nobs docker start --environment -e
 nobs docker start --help -h
 nobs docker stop
 nobs docker stop --compose -c
@@ -58,7 +58,7 @@ nobs docker stop --profile -p
 nobs docker stop --verbose
 nobs docker stop --no-verbose
 nobs docker stop <services>
-nobs docker stop --dir
+nobs docker stop --environment -e
 nobs docker stop --help -h
 nobs docker restart
 nobs docker restart --compose -c
@@ -67,7 +67,7 @@ nobs docker restart --profile -p
 nobs docker restart --verbose
 nobs docker restart --no-verbose
 nobs docker restart <services>
-nobs docker restart --dir
+nobs docker restart --environment -e
 nobs docker restart --help -h
 nobs docker logs
 nobs docker logs --compose -c
@@ -78,7 +78,7 @@ nobs docker logs --no-verbose
 nobs docker logs --follow -f
 nobs docker logs --tail -t
 nobs docker logs <services>
-nobs docker logs --dir
+nobs docker logs --environment -e
 nobs docker logs --help -h
 nobs docker ps
 nobs docker ps --compose -c
@@ -87,7 +87,7 @@ nobs docker ps --profile -p
 nobs docker ps --verbose
 nobs docker ps --no-verbose
 nobs docker ps <services>
-nobs docker ps --dir
+nobs docker ps --environment -e
 nobs docker ps --help -h
 nobs docker destroy
 nobs docker destroy --compose -c
@@ -97,7 +97,7 @@ nobs docker destroy --verbose
 nobs docker destroy --no-verbose
 nobs docker destroy --volumes
 nobs docker destroy <services>
-nobs docker destroy --dir
+nobs docker destroy --environment -e
 nobs docker destroy --help -h
 nobs docker rm
 nobs docker rm --compose -c
@@ -108,7 +108,7 @@ nobs docker rm --no-verbose
 nobs docker rm --volumes
 nobs docker rm --force
 nobs docker rm <services>
-nobs docker rm --dir
+nobs docker rm --environment -e
 nobs docker rm --help -h
 nobs docker update
 nobs docker update --compose -c
@@ -118,7 +118,7 @@ nobs docker update --verbose
 nobs docker update --no-verbose
 nobs docker update --volumes
 nobs docker update <services>
-nobs docker update --dir
+nobs docker update --environment -e
 nobs docker update --help -h
 nobs docker network
 nobs docker network <action>
@@ -132,7 +132,7 @@ nobs docker network <action> value rm
 nobs docker network --name -n
 nobs docker network --driver
 nobs docker network --subnet
-nobs docker network --dir
+nobs docker network --environment -e
 nobs docker network --help -h
 nobs docker help
 nobs docker help build
@@ -150,28 +150,28 @@ nobs docker help update
 nobs docker help network
 nobs docker help help
 nobs containerlab
-nobs containerlab --dir
+nobs containerlab --environment -e
 nobs containerlab --help -h
 nobs containerlab deploy
 nobs containerlab deploy <topology>
 nobs containerlab deploy --sudo
 nobs containerlab deploy --no-sudo
 nobs containerlab deploy --sudo-no-prompt
-nobs containerlab deploy --dir
+nobs containerlab deploy --environment -e
 nobs containerlab deploy --help -h
 nobs containerlab destroy
 nobs containerlab destroy <topology>
 nobs containerlab destroy --sudo
 nobs containerlab destroy --no-sudo
 nobs containerlab destroy --sudo-no-prompt
-nobs containerlab destroy --dir
+nobs containerlab destroy --environment -e
 nobs containerlab destroy --help -h
 nobs containerlab inspect
 nobs containerlab inspect <topology>
 nobs containerlab inspect --sudo
 nobs containerlab inspect --no-sudo
 nobs containerlab inspect --sudo-no-prompt
-nobs containerlab inspect --dir
+nobs containerlab inspect --environment -e
 nobs containerlab inspect --help -h
 nobs containerlab help
 nobs containerlab help deploy
@@ -179,7 +179,7 @@ nobs containerlab help destroy
 nobs containerlab help inspect
 nobs containerlab help help
 nobs lab
-nobs lab --dir
+nobs lab --environment -e
 nobs lab --help -h
 nobs lab deploy
 nobs lab deploy --scenario -s
@@ -190,7 +190,7 @@ nobs lab deploy --sudo-no-prompt
 nobs lab deploy --network-name
 nobs lab deploy --subnet
 nobs lab deploy --wait
-nobs lab deploy --dir
+nobs lab deploy --environment -e
 nobs lab deploy --help -h
 nobs lab destroy
 nobs lab destroy --scenario -s
@@ -198,14 +198,14 @@ nobs lab destroy --topology
 nobs lab destroy --sudo
 nobs lab destroy --no-sudo
 nobs lab destroy --sudo-no-prompt
-nobs lab destroy --dir
+nobs lab destroy --environment -e
 nobs lab destroy --help -h
 nobs lab purge
 nobs lab purge --topology
 nobs lab purge --sudo
 nobs lab purge --no-sudo
 nobs lab purge --sudo-no-prompt
-nobs lab purge --dir
+nobs lab purge --environment -e
 nobs lab purge --help -h
 nobs lab show
 nobs lab show --scenario -s
@@ -213,7 +213,7 @@ nobs lab show --topology
 nobs lab show --sudo
 nobs lab show --no-sudo
 nobs lab show --sudo-no-prompt
-nobs lab show --dir
+nobs lab show --environment -e
 nobs lab show --help -h
 nobs lab prepare
 nobs lab prepare --scenario -s
@@ -224,19 +224,19 @@ nobs lab prepare --sudo-no-prompt
 nobs lab prepare --network-name
 nobs lab prepare --subnet
 nobs lab prepare --wait
-nobs lab prepare --dir
+nobs lab prepare --environment -e
 nobs lab prepare --help -h
 nobs lab update
 nobs lab update <services>
 nobs lab update --scenario -s
 nobs lab update --wait
-nobs lab update --dir
+nobs lab update --environment -e
 nobs lab update --help -h
 nobs lab rebuild
 nobs lab rebuild <services>
 nobs lab rebuild --scenario -s
 nobs lab rebuild --wait
-nobs lab rebuild --dir
+nobs lab rebuild --environment -e
 nobs lab rebuild --help -h
 nobs lab help
 nobs lab help deploy
@@ -248,19 +248,19 @@ nobs lab help update
 nobs lab help rebuild
 nobs lab help help
 nobs utils
-nobs utils --dir
+nobs utils --environment -e
 nobs utils --help -h
 nobs utils load-nautobot
 nobs utils load-nautobot --nautobot-url
 nobs utils load-nautobot --nautobot-token
 nobs utils load-nautobot --topology
 nobs utils load-nautobot --extra-topology-vars
-nobs utils load-nautobot --dir
+nobs utils load-nautobot --environment -e
 nobs utils load-nautobot --help -h
 nobs utils delete-nautobot
 nobs utils delete-nautobot --nautobot-url
 nobs utils delete-nautobot --nautobot-token
-nobs utils delete-nautobot --dir
+nobs utils delete-nautobot --environment -e
 nobs utils delete-nautobot --help -h
 nobs utils help
 nobs utils help load-nautobot
@@ -270,49 +270,49 @@ nobs project
 nobs project --project
 nobs project --sudo
 nobs project --no-sudo
-nobs project --dir
+nobs project --environment -e
 nobs project --help -h
 nobs project render
 nobs project render --check
-nobs project render --dir
+nobs project render --environment -e
 nobs project render --help -h
 nobs project deploy
 nobs project deploy --sudo-no-prompt
-nobs project deploy --dir
+nobs project deploy --environment -e
 nobs project deploy --help -h
 nobs project help
 nobs project help render
 nobs project help deploy
 nobs project help help
 nobs device
-nobs device --dir
+nobs device --environment -e
 nobs device --help -h
 nobs device fetch
 nobs device fetch <name>
-nobs device fetch --dir
+nobs device fetch --environment -e
 nobs device fetch --help -h
 nobs device run
 nobs device run <name>
 nobs device run <command>
-nobs device run --dir
+nobs device run --environment -e
 nobs device run --help -h
 nobs device shell
 nobs device shell <name>
-nobs device shell --dir
+nobs device shell --environment -e
 nobs device shell --help -h
 nobs device render
 nobs device render <name>
-nobs device render --dir
+nobs device render --environment -e
 nobs device render --help -h
 nobs device push
 nobs device push <name>
 nobs device push --yes
 nobs device push --save
-nobs device push --dir
+nobs device push --environment -e
 nobs device push --help -h
 nobs device check
 nobs device check --save
-nobs device check --dir
+nobs device check --environment -e
 nobs device check --help -h
 nobs device flap
 nobs device flap <name>
@@ -320,7 +320,7 @@ nobs device flap <interface>
 nobs device flap --yes
 nobs device flap --delay
 nobs device flap --count
-nobs device flap --dir
+nobs device flap --environment -e
 nobs device flap --help -h
 nobs device help
 nobs device help fetch
@@ -334,62 +334,62 @@ nobs device help help
 nobs sonda
 nobs sonda --server
 nobs sonda --api-key
-nobs sonda --dir
+nobs sonda --environment -e
 nobs sonda --help -h
 nobs sonda health
 nobs sonda health --server
 nobs sonda health --api-key
-nobs sonda health --dir
+nobs sonda health --environment -e
 nobs sonda health --help -h
 nobs sonda ready
 nobs sonda ready --server
 nobs sonda ready --api-key
-nobs sonda ready --dir
+nobs sonda ready --environment -e
 nobs sonda ready --help -h
 nobs sonda list
 nobs sonda list --server
 nobs sonda list --api-key
-nobs sonda list --dir
+nobs sonda list --environment -e
 nobs sonda list --help -h
 nobs sonda show
 nobs sonda show <id>
 nobs sonda show --server
 nobs sonda show --api-key
-nobs sonda show --dir
+nobs sonda show --environment -e
 nobs sonda show --help -h
 nobs sonda stats
 nobs sonda stats <id>
 nobs sonda stats --server
 nobs sonda stats --api-key
-nobs sonda stats --dir
+nobs sonda stats --environment -e
 nobs sonda stats --help -h
 nobs sonda delete
 nobs sonda delete <id>
 nobs sonda delete --server
 nobs sonda delete --api-key
-nobs sonda delete --dir
+nobs sonda delete --environment -e
 nobs sonda delete --help -h
 nobs sonda load
 nobs sonda load <file>
 nobs sonda load --server
 nobs sonda load --api-key
-nobs sonda load --dir
+nobs sonda load --environment -e
 nobs sonda load --help -h
 nobs sonda event
 nobs sonda event <file>
 nobs sonda event --server
 nobs sonda event --api-key
-nobs sonda event --dir
+nobs sonda event --environment -e
 nobs sonda event --help -h
 nobs sonda metrics
 nobs sonda metrics --server
 nobs sonda metrics --api-key
-nobs sonda metrics --dir
+nobs sonda metrics --environment -e
 nobs sonda metrics --help -h
 nobs sonda version
 nobs sonda version --server
 nobs sonda version --api-key
-nobs sonda version --dir
+nobs sonda version --environment -e
 nobs sonda version --help -h
 nobs sonda help
 nobs sonda help health
@@ -406,16 +406,16 @@ nobs sonda help help
 nobs tui
 nobs tui --server
 nobs tui --api-key
-nobs tui --dir
+nobs tui --environment -e
 nobs tui --help -h
 nobs workshops
-nobs workshops --dir
+nobs workshops --environment -e
 nobs workshops --help -h
 nobs setup
-nobs setup --dir
+nobs setup --environment -e
 nobs setup --help -h
 nobs preflight
-nobs preflight --dir
+nobs preflight --environment -e
 nobs preflight --help -h
 nobs help
 nobs help docker

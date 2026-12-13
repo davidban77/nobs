@@ -271,7 +271,7 @@ fn run_with(copy: &Copy, args: &[&str], variables: &[(&str, &str)]) -> Output {
         "WEBHOOK_URL",
         "INFRAHUB_ADDRESS",
         "INFRAHUB_API_TOKEN",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }
@@ -312,7 +312,7 @@ fn help(command: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["nobs-t-one", command, "--help"])
         .current_dir(fixture())
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
@@ -1911,7 +1911,7 @@ fn try_it_run_with_input(copy: &Copy, args: &[&str], input: &str) -> Output {
         "WEBHOOK_URL",
         "INFRAHUB_ADDRESS",
         "INFRAHUB_API_TOKEN",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

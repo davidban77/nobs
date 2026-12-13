@@ -8,7 +8,7 @@
 │>ch1  up 1/1         ││ services  1 of 1 running          │
 ╰──────────────── ↓1 ─╯╰────────────────────────────── ↓1 ─╯
 ╭ run  lab destroy --sudo-no-prompt …  not run ── Esc fold ╮
-│$ nobs --dir /home/me/book-lab lab destroy                │
+│$ nobs --environment /home/me/book-lab lab destroy        │
 │--sudo-no-prompt -s ch1                                   │
 │nobs: lab destroy: sudo got no password; nothing ran      │
 ╰──────────────────────────────────────────────────────────╯

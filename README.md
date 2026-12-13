@@ -55,7 +55,7 @@ Five words are used in this part:
 
 ### Starting the screen
 
-Plain `nobs` looks for a lab folder the way every command does: from the folder you are in, upward, or in the folder that `--dir PATH` or the variable `NOBS_DIR` names (see [Where nobs runs from](#where-nobs-runs-from)). When it finds a lab folder, it opens the screen on that lab. When it finds none, it opens the chooser.
+Plain `nobs` looks for a lab folder the way every command does: from the folder you are in, upward, or in the folder that `--environment PATH` or the variable `NOBS_ENVIRONMENT` names (see [Where nobs runs from](#where-nobs-runs-from)). When it finds a lab folder, it opens the screen on that lab. When it finds none, it opens the chooser.
 
 The chooser is a list with one row per workshop nobs can find, in the same places as `nobs workshops`, and one last row, `sonda only`.
 
@@ -67,9 +67,9 @@ The chooser is a list with one row per workshop nobs can find, in the same place
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
 
-`nobs tui` opens the same screen on the lab it finds, with `--dir` and `NOBS_DIR` as for plain `nobs`. When it finds no lab, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
+`nobs tui` opens the same screen on the lab it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no lab, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
 
-When nobs cannot read a `nobs.toml` file, or `--dir` or `NOBS_DIR` names a folder that is not a lab or workshop, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
+When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab or workshop, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
 
 The screen reads the `.env` file of each stack itself, and asks each stack's Sonda at the address of that stack. A stack has a Sonda address when `--server`, the variable `SONDA_SERVER_URL` in the shell, or that stack's own `.env` file sets it. The stack `sonda only` always has Sonda.
 
@@ -399,10 +399,10 @@ The `files` line counts the same files that `nobs project render --check` names 
 
 | Key | What it does | In a folder with `nobs_project.yml` | In a lab with a topology file and no `nobs_project.yml` |
 |---|---|---|---|
-| `D` | deploy the nodes | `nobs --dir <lab folder> project deploy --sudo-no-prompt`, which writes the files first | `nobs --dir <lab folder> containerlab deploy --sudo-no-prompt` |
-| `X` | destroy the nodes | `nobs --dir <lab folder> containerlab destroy --sudo-no-prompt` | the same |
-| `R` | write the files only | `nobs --dir <lab folder> project render` | nothing; the key line and `?` do not name it |
-| `S` | show the nodes | `nobs --dir <lab folder> containerlab inspect --sudo-no-prompt` | the same |
+| `D` | deploy the nodes | `nobs --environment <lab folder> project deploy --sudo-no-prompt`, which writes the files first | `nobs --environment <lab folder> containerlab deploy --sudo-no-prompt` |
+| `X` | destroy the nodes | `nobs --environment <lab folder> containerlab destroy --sudo-no-prompt` | the same |
+| `R` | write the files only | `nobs --environment <lab folder> project render` | nothing; the key line and `?` do not name it |
+| `S` | show the nodes | `nobs --environment <lab folder> containerlab inspect --sudo-no-prompt` | the same |
 
 `D` and `X` ask `y/n` first. `R` and `S` run at once (see [Actions](#actions)). `D`, `X` and `S` act on the same topology file, the one the `topology` line names. The keys act on the nodes only. The services of the lab's compose file stay in the services workbench. When `sudo` needs a password, the screen steps aside as described above, and its lines name the whole command, for example `nobs: containerlab destroy runs containerlab with sudo;`.
 
@@ -475,30 +475,30 @@ An action is a nobs command that the screen runs for you. This table lists every
 
 | Key | Where it works | Command it runs | When you press the key |
 |---|---|---|---|
-| `u` | the services workbench, on a workshop stack, with the focus on the stack list or on the overview or logs tab | `nobs --dir <workshop folder> <workshop> up` | asks `y/n` |
-| `d` | the same as `u` | `nobs --dir <workshop folder> <workshop> down` | asks `y/n` |
-| `X` | the same as `u` | `nobs --dir <workshop folder> <workshop> destroy` | asks `y/n` and says `It removes the stack's volumes.` |
-| `R` | the same as `u` | `nobs --dir <workshop folder> <workshop> reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
-| `p` | the same as `u` | `nobs --dir <workshop folder> <workshop> preflight` | asks `y/n` and says `It flaps srl1, leaves it in maintenance and can take 13 minutes.` |
-| `s` | the same as `u` | `nobs --dir <workshop folder> <workshop> status` | runs at once |
-| `m` | the devices workbench of a workshop, with a device selected | `nobs --dir <workshop folder> <workshop> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `y/n` |
-| `g` | the devices workbench, in a lab with containerlab nodes, with a device selected | `nobs --dir <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
-| `s` | the same as `g` | `nobs --dir <lab folder> device run <device> "<command>"` | asks on the key line for a missing login, then for the command; `Enter` runs it, `Esc` cancels |
-| `G` | the devices workbench, in a lab with containerlab nodes | `nobs --dir <lab folder> device check` | asks for a missing login, then runs; fills the `SYNC` column and the Config tab of every device that answered |
-| `P` | the same as `g`, when the device has an intended configuration, the text of `nobs device render` | `nobs --dir <lab folder> device push --yes <device>` | asks `push the intended configuration to <device>? <n> lines, <k> missing; it changes the running configuration of the device. y/n`, with `, state not known` in place of `, <k> missing` when the last fetch failed, and neither when no fetch is known; after `y`, asks for a missing login, then runs; sends the intended configuration in one commit, then fetches the device again and fills its `SYNC` cell and Config tab |
-| `F` | the Interfaces tab of the devices workbench, in a lab with containerlab nodes, with an interface selected, when the device's kind has a driver (see [Device](#device)) | `nobs --dir <lab folder> device flap --yes <device> <interface>` | on an interface nobs refuses, such as `mgmt0` on SR Linux, shows the line of `nobs device flap` at once, for example `nobs: flap <device>: mgmt0 is the management interface`, and asks nothing, asks for no login and sends nothing; on any other interface, asks `flap <interface> of <device>? It goes down for 5 seconds, 1 time; the device brings it back. y/n`; after `y`, asks for a missing login, then runs with the default delay and count |
-| `D` | the lab workbench, with a chapter selected | `nobs --dir <lab folder> lab deploy --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It takes the other chapters' services down.` |
-| `X` | the same as `D` | `nobs --dir <lab folder> lab destroy --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It removes the chapter's volumes, every node and the other chapters' services.` |
-| `P` | the lab workbench; it acts on the whole lab, so it needs no chapter | `nobs --dir <lab folder> lab purge --sudo-no-prompt` | asks `y/n` and says `It takes every scenario down and removes their volumes.` |
-| `R` | the same as `D` | `nobs --dir <lab folder> lab prepare --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It takes every scenario down first.` |
-| `U` | the same as `D`; it acts on every service of the chapter | `nobs --dir <lab folder> lab update -s <chapter>` | asks `y/n` and says `It recreates every service of the chapter and its unnamed volumes, and takes the other chapters' services down.` |
-| `B` | the same as `U` | `nobs --dir <lab folder> lab rebuild -s <chapter>` | asks `y/n` and says `It takes the other chapters' services down.` |
-| `S` | the same as `D` | `nobs --dir <lab folder> lab show --sudo-no-prompt -s <chapter>` | runs at once |
-| `D` | the lab workbench of a folder with `nobs_project.yml` | `nobs --dir <lab folder> project deploy --sudo-no-prompt` | asks `y/n` and says `It writes the files under containerlab/ first.` |
-| `D` | the lab workbench of a lab with a topology file and no `nobs_project.yml` | `nobs --dir <lab folder> containerlab deploy --sudo-no-prompt` | asks `y/n` |
-| `X` | the lab workbench of a folder with `nobs_project.yml` or of a lab with a topology file | `nobs --dir <lab folder> containerlab destroy --sudo-no-prompt` | asks `y/n` and says `It removes every node of the lab.` |
-| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --dir <lab folder> project render` | runs at once |
-| `S` | the same as this `X` | `nobs --dir <lab folder> containerlab inspect --sudo-no-prompt` | runs at once |
+| `u` | the services workbench, on a workshop stack, with the focus on the stack list or on the overview or logs tab | `nobs --environment <workshop folder> <workshop> up` | asks `y/n` |
+| `d` | the same as `u` | `nobs --environment <workshop folder> <workshop> down` | asks `y/n` |
+| `X` | the same as `u` | `nobs --environment <workshop folder> <workshop> destroy` | asks `y/n` and says `It removes the stack's volumes.` |
+| `R` | the same as `u` | `nobs --environment <workshop folder> <workshop> reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
+| `p` | the same as `u` | `nobs --environment <workshop folder> <workshop> preflight` | asks `y/n` and says `It flaps srl1, leaves it in maintenance and can take 13 minutes.` |
+| `s` | the same as `u` | `nobs --environment <workshop folder> <workshop> status` | runs at once |
+| `m` | the devices workbench of a workshop, with a device selected | `nobs --environment <workshop folder> <workshop> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `y/n` |
+| `g` | the devices workbench, in a lab with containerlab nodes, with a device selected | `nobs --environment <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
+| `s` | the same as `g` | `nobs --environment <lab folder> device run <device> "<command>"` | asks on the key line for a missing login, then for the command; `Enter` runs it, `Esc` cancels |
+| `G` | the devices workbench, in a lab with containerlab nodes | `nobs --environment <lab folder> device check` | asks for a missing login, then runs; fills the `SYNC` column and the Config tab of every device that answered |
+| `P` | the same as `g`, when the device has an intended configuration, the text of `nobs device render` | `nobs --environment <lab folder> device push --yes <device>` | asks `push the intended configuration to <device>? <n> lines, <k> missing; it changes the running configuration of the device. y/n`, with `, state not known` in place of `, <k> missing` when the last fetch failed, and neither when no fetch is known; after `y`, asks for a missing login, then runs; sends the intended configuration in one commit, then fetches the device again and fills its `SYNC` cell and Config tab |
+| `F` | the Interfaces tab of the devices workbench, in a lab with containerlab nodes, with an interface selected, when the device's kind has a driver (see [Device](#device)) | `nobs --environment <lab folder> device flap --yes <device> <interface>` | on an interface nobs refuses, such as `mgmt0` on SR Linux, shows the line of `nobs device flap` at once, for example `nobs: flap <device>: mgmt0 is the management interface`, and asks nothing, asks for no login and sends nothing; on any other interface, asks `flap <interface> of <device>? It goes down for 5 seconds, 1 time; the device brings it back. y/n`; after `y`, asks for a missing login, then runs with the default delay and count |
+| `D` | the lab workbench, with a chapter selected | `nobs --environment <lab folder> lab deploy --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It takes the other chapters' services down.` |
+| `X` | the same as `D` | `nobs --environment <lab folder> lab destroy --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It removes the chapter's volumes, every node and the other chapters' services.` |
+| `P` | the lab workbench; it acts on the whole lab, so it needs no chapter | `nobs --environment <lab folder> lab purge --sudo-no-prompt` | asks `y/n` and says `It takes every scenario down and removes their volumes.` |
+| `R` | the same as `D` | `nobs --environment <lab folder> lab prepare --sudo-no-prompt -s <chapter>` | asks `y/n` and says `It takes every scenario down first.` |
+| `U` | the same as `D`; it acts on every service of the chapter | `nobs --environment <lab folder> lab update -s <chapter>` | asks `y/n` and says `It recreates every service of the chapter and its unnamed volumes, and takes the other chapters' services down.` |
+| `B` | the same as `U` | `nobs --environment <lab folder> lab rebuild -s <chapter>` | asks `y/n` and says `It takes the other chapters' services down.` |
+| `S` | the same as `D` | `nobs --environment <lab folder> lab show --sudo-no-prompt -s <chapter>` | runs at once |
+| `D` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project deploy --sudo-no-prompt` | asks `y/n` and says `It writes the files under containerlab/ first.` |
+| `D` | the lab workbench of a lab with a topology file and no `nobs_project.yml` | `nobs --environment <lab folder> containerlab deploy --sudo-no-prompt` | asks `y/n` |
+| `X` | the lab workbench of a folder with `nobs_project.yml` or of a lab with a topology file | `nobs --environment <lab folder> containerlab destroy --sudo-no-prompt` | asks `y/n` and says `It removes every node of the lab.` |
+| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project render` | runs at once |
+| `S` | the same as this `X` | `nobs --environment <lab folder> containerlab inspect --sudo-no-prompt` | runs at once |
 
 In the questions of `P` and `R`, a scenario is a chapter of the book lab, not a Sonda scenario (see [The lab workbench](#the-lab-workbench)).
 
@@ -507,16 +507,16 @@ The screen runs the same nobs program you started, as a separate program, with t
 An action that changes something runs only after you say yes. The key line first shows the whole command as a question, for example:
 
 ```
-run nobs --dir /home/me/ws/packt packt up? y/n
+run nobs --environment /home/me/ws/packt packt up? y/n
 ```
 
 When the action does more than its name says, the question adds one sentence about it, for example:
 
 ```
-run nobs --dir /home/me/ws/packt packt destroy? It removes the stack's volumes. y/n
+run nobs --environment /home/me/ws/packt packt destroy? It removes the stack's volumes. y/n
 ```
 
-Only `y` runs it. Any other key runs nothing, and the line says `not run:` and the command without its `--dir` folder, for example `not run: packt up`.
+Only `y` runs it. Any other key runs nothing, and the line says `not run:` and the command without its `--environment` folder, for example `not run: packt up`.
 
 `s` of the services workbench, `g` and `S` only read, so they ask no `y/n` question. `R` in a folder with `nobs_project.yml` only writes the files that `nobs project render` writes, and asks no question either. They start at once, and their output shows in the run pane. `g` and `G` first ask for a missing device login (see [Device](#device)). `s` of the devices workbench asks for a missing login and then for a command on the key line.
 
@@ -528,7 +528,7 @@ Some keys refuse:
 
 In the sonda tab, with the focus on the tabs or on the right panel, `d` does not take the stack down. It asks to delete the selected scenario (see [The Sonda tab](#the-sonda-tab)).
 
-When the action starts, the run pane opens by itself, without the focus; `Tab` moves the focus to it while it is open as a box, to read the whole output. The title of the pane shows the command without its `--dir` folder, and its state: `running 12s` while it runs, then the end and how long it took:
+When the action starts, the run pane opens by itself, without the focus; `Tab` moves the focus to it while it is open as a box, to read the whole output. The title of the pane shows the command without its `--environment` folder, and its state: `running 12s` while it runs, then the end and how long it took:
 
 | End | Colour | Meaning |
 |---|---|---|
@@ -537,13 +537,13 @@ When the action starts, the run pane opens by itself, without the focus; `Tab` m
 | `stopped` | yellow | you stopped it with Ctrl-C |
 | `not stopped` | red | you stopped it, but a program it started still runs (see below) |
 
-The pane starts with the command line, `$ nobs --dir <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `Tab` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane the action keys do nothing. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens and folds the pane, and `Esc` folds it and gives the focus back to the list. The pane never takes the focus by itself. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
+The pane starts with the command line, `$ nobs --environment <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `Tab` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane the action keys do nothing. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens and folds the pane, and `Esc` folds it and gives the focus back to the list. The pane never takes the focus by itself. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
 
 An action that worked, at 100 columns:
 
 ```
 ╭ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ╮
-│$ nobs --dir /home/me/ws/packt packt up                                                           │
+│$ nobs --environment /home/me/ws/packt packt up                                                   │
 │metrics (Prometheus)   http://localhost:9090                                                      │
 │logs (Loki)            http://localhost:3001                                                      │
 │alerts (Alertmanager)  http://localhost:9093                                                      │
@@ -557,7 +557,7 @@ An action that failed:
 
 ```
 ╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  0s ─────────────────────────────────── Esc fold ╮
-│$ nobs --dir /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                                 │
+│$ nobs --environment /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                         │
 │nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1,                    │
 │clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -655,7 +655,7 @@ The screen needs a terminal of at least 60 columns and 15 rows. A smaller termin
 | plain `nobs` without a terminal | 2, after the help on stderr |
 | `nobs tui` without a terminal | 1, after `nobs: the screen needs a terminal` |
 | the terminal fails while the screen is open | 1, after `nobs: the screen failed: <error>`; nobs gives the terminal back first |
-| nobs cannot read a `nobs.toml` file or the `.env` file of a lab, or `--dir` or `NOBS_DIR` names no lab | 1, after `nobs: <reason>`, before the screen opens |
+| nobs cannot read a `nobs.toml` file or the `.env` file of a lab, or `--environment` or `NOBS_ENVIRONMENT` names no lab | 1, after `nobs: <reason>`, before the screen opens |
 
 ### A capture
 
@@ -750,7 +750,7 @@ nobs knows five kinds of lab folder:
 
 nobs takes the nearest `nobs.toml` upward, else the nearest book lab, else the nearest `nobs_project.yml`, else the nearest `docker-compose.yml`, else the nearest `containerlab/lab.clab.yaml` or `containerlab/lab.clab.yml`. A lab with only a topology is a labcli lab without a compose file. Upward means the current folder first, then its parent folder, then the parent of that, up to the top. nobs looks for one kind at a time, so a `nobs.toml` higher up wins over a `docker-compose.yml` lower down. For example, inside `chapters/ch1` of the book lab, the `docker-compose.yml` of that chapter does not make the chapter folder a labcli lab: nobs finds the book lab above it.
 
-To name the lab folder yourself, give `--dir PATH`, or set the variable `NOBS_DIR` in the shell. `--dir` wins over `NOBS_DIR`, and an empty `NOBS_DIR` counts as not set. `nobs docker`, `nobs containerlab`, `nobs lab`, `nobs project` and `nobs device` then use that folder only. `nobs workshops` and `nobs <workshop>` also look in other places, and still stop on a `nobs.toml` they cannot read above the current folder (see [Workshops](#workshops)). nobs reads `NOBS_DIR` from the shell only, not from a `.env` file. `--dir` goes before a workshop name: `nobs --dir PATH nobs-t-one ps` works; a workshop name before `--dir` is a usage error.
+To name the lab folder yourself, give `--environment PATH`, or set the variable `NOBS_ENVIRONMENT` in the shell. `-e PATH` is the short form of `--environment PATH`. `--environment` wins over `NOBS_ENVIRONMENT`, and an empty `NOBS_ENVIRONMENT` counts as not set. `nobs docker`, `nobs containerlab`, `nobs lab`, `nobs project` and `nobs device` then use that folder only. `nobs workshops` and `nobs <workshop>` also look in other places, and still stop on a `nobs.toml` they cannot read above the current folder (see [Workshops](#workshops)). nobs reads `NOBS_ENVIRONMENT` from the shell only, not from a `.env` file. `--environment` goes before a workshop name: `nobs --environment PATH nobs-t-one ps` works; a workshop name before `--environment` is a usage error.
 
 These commands need a lab folder:
 
@@ -761,7 +761,7 @@ These commands need a lab folder:
 - `nobs device ...`, which needs a lab with containerlab nodes, not a workshop (see [Device](#device));
 - `nobs <workshop> ...` (see [Workshops](#workshops)).
 
-These commands do not need a lab folder. They work from any folder and ignore `--dir` and `NOBS_DIR`: `nobs docker network`, `nobs sonda`, a `nobs docker` command given `--compose FILE`, and a `nobs containerlab` command given a `TOPOLOGY` file. `nobs workshops` does not need a lab folder either, but it uses `--dir` and `NOBS_DIR` when they are set (see [Workshops](#workshops)). `nobs tui` and plain `nobs` do the same: they use `--dir` and `NOBS_DIR` when they are set (see [The screen](#the-screen)).
+These commands do not need a lab folder. They work from any folder and ignore `--environment` and `NOBS_ENVIRONMENT`: `nobs docker network`, `nobs sonda`, a `nobs docker` command given `--compose FILE`, and a `nobs containerlab` command given a `TOPOLOGY` file. `nobs workshops` does not need a lab folder either, but it uses `--environment` and `NOBS_ENVIRONMENT` when they are set (see [Workshops](#workshops)). `nobs tui` and plain `nobs` do the same: they use `--environment` and `NOBS_ENVIRONMENT` when they are set (see [The screen](#the-screen)).
 
 In the lab folder, `nobs docker` uses `docker-compose.yml`, and with `--scenario NAME` it uses `chapters/NAME/docker-compose.yml`. `nobs containerlab` uses `containerlab/lab.yml` in the book lab. In a project, it uses `containerlab/lab.clab.yml`, the file `nobs project render` writes (see [Project](#project)). In a workshop or another labcli lab, it uses `containerlab/lab.clab.yaml`, else `containerlab/lab.clab.yml`. Docker Compose groups the containers of one stack under a project name. For a workshop, nobs gives Docker Compose the project name from the workshop's `nobs.toml`. For the book lab, nobs gives it the project name `netobs`, as netobs does, so every `nobs docker` command in the book lab passes `--project-name netobs`, unless a `nobs.toml` of the book lab sets `project`.
 
@@ -769,7 +769,7 @@ A labcli lab may also hold a `nobs.toml` with `kind = "lab"`. In it, `compose` a
 
 A `nobs.toml` with `kind = "lab"` in the book lab folder, next to `chapters/` and `containerlab/lab.yml`, keeps the folder a book lab and overrides its defaults: `topology`, `project` and `network` (the network `nobs lab deploy` and `nobs lab prepare` create). The `lab` commands do not use `compose`, because each scenario has its own `docker-compose.yml`. Which folder nobs takes is still decided by the walk above, so a `nobs.toml` in a parent folder wins over a book lab lower down.
 
-When nobs finds no lab folder, it prints `nobs: no lab or workshop found from here` and exits with 1. When `--dir` or `NOBS_DIR` names a folder that is none of the five kinds, it prints `nobs: no lab or workshop at PATH` and exits with 1. When nobs cannot read a `nobs.toml` file it meets on the way, it prints the file and what is wrong (the setting, or the line), and exits with 1. In each case nobs runs nothing.
+When nobs finds no lab folder, it prints `nobs: no lab or workshop found from here` and exits with 1. When `--environment` or `NOBS_ENVIRONMENT` names a folder that is none of the five kinds, it prints `nobs: no lab or workshop at PATH` and exits with 1. When nobs cannot read a `nobs.toml` file it meets on the way, it prints the file and what is wrong (the setting, or the line), and exits with 1. In each case nobs runs nothing.
 
 A command that needs a lab folder reads the `.env` file (and the `.setup.env` file, when there is one) of the lab folder. A command that does not need one reads them from the current folder. This is a change from labcli and netobs, which always read the current folder.
 
@@ -780,7 +780,7 @@ A workshop is a lab folder whose `nobs.toml` file has `kind = "workshop"`.
 `nobs workshops` lists the workshops nobs can find, one per line: the name, the title and the folder, with two spaces between them, sorted by name. nobs looks in these places:
 
 - the workshop that holds the current folder;
-- the workshop that `--dir` or `NOBS_DIR` names;
+- the workshop that `--environment` or `NOBS_ENVIRONMENT` names;
 - each folder directly under the current folder;
 - each folder under the `workshops/` folder of the current folder.
 
@@ -788,8 +788,8 @@ A workshop is a lab folder whose `nobs.toml` file has `kind = "workshop"`.
 |---|---|---|
 | no workshop | prints nothing | 0 |
 | a `nobs.toml` it cannot read, in a folder below the current folder | skips that folder | 0 |
-| a `nobs.toml` it cannot read, upward or in the folder `--dir` or `NOBS_DIR` names | prints the file and what is wrong | 1 |
-| `--dir` or `NOBS_DIR` names a folder that is not a lab or workshop | prints `nobs: no lab or workshop at PATH` | 1 |
+| a `nobs.toml` it cannot read, upward or in the folder `--environment` or `NOBS_ENVIRONMENT` names | prints the file and what is wrong | 1 |
+| `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab or workshop | prints `nobs: no lab or workshop at PATH` | 1 |
 
 For example, from a folder that holds `workshops/nobs-t-two/nobs.toml`:
 
@@ -800,7 +800,7 @@ nobs-t-two  Workshop two  /home/me/repo/workshops/nobs-t-two
 
 When the first word after `nobs` is not one of its commands, nobs takes it as a workshop name. It finds the workshop in the same places as `nobs workshops`, reads the `.env` file of the workshop folder, and runs the workshop command. When it finds no workshop with that name and you are inside a workshop, it takes the word as a command of that workshop instead.
 
-So inside a workshop folder, or below it, you can leave the workshop name out. For example, from `/home/me/repo/workshops/nobs-t-one/sub`, `nobs up` does the same as `nobs nobs-t-one up`. This also works when `--dir` or `NOBS_DIR` names the workshop folder.
+So inside a workshop folder, or below it, you can leave the workshop name out. For example, from `/home/me/repo/workshops/nobs-t-one/sub`, `nobs up` does the same as `nobs nobs-t-one up`. This also works when `--environment` or `NOBS_ENVIRONMENT` names the workshop folder.
 
 The commands of nobs itself (`docker`, `containerlab`, `lab`, `sonda`, `tui`, `workshops`, `setup`, `preflight` and `help`) keep their meaning in every folder. So inside a workshop, `nobs setup` is still the setup of every workshop (see [Setup and preflight](#setup-and-preflight)), not `nobs <workshop> setup`.
 
@@ -2074,7 +2074,7 @@ The lab has two parts. The first part is a containerlab topology, the file `cont
 
 Run the commands inside the Linux machine `clab`, with the Linux binary, in the way the `containerlab` commands run (see [Commands](#commands)). For example: `orb -m clab <path> lab deploy -s ch1`, where `<path>` is the full path of `target/aarch64-unknown-linux-musl/release/nobs`. nobs runs containerlab without `sudo` unless you give `--sudo` or set `LAB_SUDO` to true. This differs from `nobs containerlab`, which runs with `sudo` unless you give `--no-sudo`. With `--sudo`, nobs tells sudo to keep the `${NAME}` variables of the topology file, as `nobs containerlab` does.
 
-Each command runs its steps one after another. nobs builds the path of each file from the path of the lab folder. When nobs finds the lab folder itself, this is a full path; when you give `--dir` or `NOBS_DIR` as a relative path, it is relative too. In the lists below, `<topology>` is that path of the topology file, and the compose file is shown from the lab folder to keep the lines short.
+Each command runs its steps one after another. nobs builds the path of each file from the path of the lab folder. When nobs finds the lab folder itself, this is a full path; when you give `--environment` or `NOBS_ENVIRONMENT` as a relative path, it is relative too. In the lists below, `<topology>` is that path of the topology file, and the compose file is shown from the lab folder to keep the lines short.
 
 `nobs lab deploy -s <scenario>` runs these steps:
 
@@ -2142,7 +2142,7 @@ nobs takes each setting from the first source that has it: the flag, then the va
 | `--wait SECONDS` | none | none | `300` | `deploy`, `prepare`, `update`, `rebuild` |
 | none | none | `project` | `netobs` | all seven (the project name) |
 
-A blank flag or variable, one that is empty or holds only spaces, counts as not set. nobs reads the variables from the shell and from the `.env` file of the lab folder. The shell wins over `.env`. `--dir` and `NOBS_DIR` work as in [Where nobs runs from](#where-nobs-runs-from).
+A blank flag or variable, one that is empty or holds only spaces, counts as not set. nobs reads the variables from the shell and from the `.env` file of the lab folder. The shell wins over `.env`. `--environment` and `NOBS_ENVIRONMENT` work as in [Where nobs runs from](#where-nobs-runs-from).
 
 - `purge` takes only `--sudo`, `--no-sudo`, `--sudo-no-prompt` and `--topology`.
 - `update` and `rebuild` take only `-s`, `--scenario`, `--wait` and the service names.
@@ -2248,7 +2248,7 @@ nobs checks at once and then every 5 seconds, until `--wait` seconds have passed
 
 ### The lines nobs prints
 
-The lines below go to standard output. `<topology>` is the path nobs gave to containerlab. When nobs finds the lab folder itself, this is a full path; when you give `--dir` or `NOBS_DIR` as a relative path, it is relative too. The success lines appear only when every step before them passed.
+The lines below go to standard output. `<topology>` is the path nobs gave to containerlab. When nobs finds the lab folder itself, this is a full path; when you give `--environment` or `NOBS_ENVIRONMENT` as a relative path, it is relative too. The success lines appear only when every step before them passed.
 
 | Line | When it appears | Success line |
 |---|---|---|
@@ -2348,7 +2348,7 @@ Other cases, for `prepare`, `update`, `rebuild` and the image check:
 This `deploy` of the scenario `ch1` of the test lab in `tests/fixtures/book-lab` creates the network, because it does not exist yet. Docker, containerlab and Docker Compose print their own output between the lines of nobs, and the `...` marks it. `<lab>` is the full path of the lab folder, and `<seconds>` varies.
 
 ```
-$ orb -m clab <path> --dir <lab> lab deploy -s ch1 --sudo --network-name nobs-t-net --subnet 203.0.113.0/24
+$ orb -m clab <path> --environment <lab> lab deploy -s ch1 --sudo --network-name nobs-t-net --subnet 203.0.113.0/24
 lab deploy: creating network nobs-t-net (203.0.113.0/24)
 ...
 lab deploy: deploying topology <lab>/containerlab/lab.yml
@@ -2363,7 +2363,7 @@ lab deployed: scenario ch1
 Then `destroy` takes the stack down and destroys the topology. containerlab removes the network `nobs-t-net` in this step, because it is the management network of that topology. Then nobs looks for the network named by `LAB_NETWORK_NAME`, else by the `network` setting of `nobs.toml`, else `network-observability`, because `destroy` takes no `--network-name`. The test lab has no `nobs.toml`, so without `LAB_NETWORK_NAME` nobs looks for `network-observability`. When that network does not exist, nobs prints nothing more:
 
 ```
-$ orb -m clab <path> --dir <lab> lab destroy -s ch1 --sudo
+$ orb -m clab <path> --environment <lab> lab destroy -s ch1 --sudo
 lab destroy: stopping ch1 (project netobs)
 ...
 lab destroy: destroying topology <lab>/containerlab/lab.yml
@@ -2380,11 +2380,11 @@ Nautobot is a source of truth: a web service that stores the devices, interfaces
 | `nobs utils load-nautobot` | reads the topology file and the lab variables file, then creates the objects that are missing in Nautobot and updates the ones that exist, so you can run it again |
 | `nobs utils delete-nautobot` | empties what `load-nautobot` creates in Nautobot: every device in the location `lab`, every prefix and address in the namespace `lab-default`, then the other objects that the load writes, such as the location, the role and the statuses (see [What delete-nautobot removes](#what-delete-nautobot-removes)) |
 
-Both commands run in the book lab folder. nobs finds the folder as it does for `nobs lab` (see [Where nobs runs from](#where-nobs-runs-from)), and `--dir` or `NOBS_DIR` sets it. In a workshop folder or a labcli lab, the commands stop with the refusal line shown under [Errors](#errors-of-utils).
+Both commands run in the book lab folder. nobs finds the folder as it does for `nobs lab` (see [Where nobs runs from](#where-nobs-runs-from)), and `--environment` or `NOBS_ENVIRONMENT` sets it. In a workshop folder or a labcli lab, the commands stop with the refusal line shown under [Errors](#errors-of-utils).
 
 | Command | Flag | What it does |
 |---|---|---|
-| both | `--dir PATH` | gives the lab folder to use instead of the one nobs finds |
+| both | `--environment PATH` | gives the lab folder to use instead of the one nobs finds |
 | both | `--nautobot-url URL` | gives the address of Nautobot |
 | both | `--nautobot-token TOKEN` | gives the token: the secret key that lets nobs use Nautobot |
 | `load-nautobot` | `--topology FILE` | gives the topology file; the default is the `topology` setting of `nobs.toml`, else `containerlab/lab.yml` |
@@ -2523,7 +2523,7 @@ The `...` marks progress lines that this page leaves out.
 The first load creates every object:
 
 ```
-$ nobs --dir <lab> utils load-nautobot --nautobot-url http://localhost:18080 --topology containerlab/lab-nautobot.yml
+$ nobs --environment <lab> utils load-nautobot --nautobot-url http://localhost:18080 --topology containerlab/lab-nautobot.yml
 role network_device created
 manufacturer Arista created
 device type Arista cEOS created
@@ -2555,7 +2555,7 @@ Done: 27 objects across 13 types. Open Nautobot at http://localhost:18080.
 The second load is the same command. Every line says `updated` instead of `created`, and the table shows that nothing is created again:
 
 ```
-$ nobs --dir <lab> utils load-nautobot --nautobot-url http://localhost:18080 --topology containerlab/lab-nautobot.yml
+$ nobs --environment <lab> utils load-nautobot --nautobot-url http://localhost:18080 --topology containerlab/lab-nautobot.yml
 role network_device updated
 ...
 Object type              Created  Updated  Total
@@ -2578,7 +2578,7 @@ Done: 27 objects across 13 types. Open Nautobot at http://localhost:18080.
 Then `delete-nautobot` removes 23 objects. The 4 interfaces are not in this count, because Nautobot removes them with their devices:
 
 ```
-$ nobs --dir <lab> utils delete-nautobot --nautobot-url http://localhost:18080
+$ nobs --environment <lab> utils delete-nautobot --nautobot-url http://localhost:18080
 ip address to interface: 4 deleted
 ip address: 4 deleted
 device: 2 deleted
@@ -2611,11 +2611,11 @@ A project file is one YAML file, `nobs_project.yml`, that you write by hand. YAM
 | `nobs project render` | writes the topology, `lab_vars.yml` and one startup configuration for each node under `containerlab/` of the lab folder |
 | `nobs project deploy` | writes the same files, then deploys the topology it just wrote with containerlab |
 
-Both commands run in a lab folder. nobs finds the folder as for the other commands (see [Where nobs runs from](#where-nobs-runs-from)), and `--dir` or `NOBS_DIR` sets it. nobs reads the `.env` file of the lab folder first. `--project` does not make a folder a lab folder: the folder must still be one of the five kinds in [Where nobs runs from](#where-nobs-runs-from).
+Both commands run in a lab folder. nobs finds the folder as for the other commands (see [Where nobs runs from](#where-nobs-runs-from)), and `--environment` or `NOBS_ENVIRONMENT` sets it. nobs reads the `.env` file of the lab folder first. `--project` does not make a folder a lab folder: the folder must still be one of the five kinds in [Where nobs runs from](#where-nobs-runs-from).
 
 | Command | Flag | What it does |
 |---|---|---|
-| both | `--dir PATH` | gives the lab folder to use instead of the one nobs finds |
+| both | `--environment PATH` | gives the lab folder to use instead of the one nobs finds |
 | both | `--project PATH` | gives the project file to read (default: `nobs_project.yml` in the lab folder); a relative path starts at the lab folder |
 | `deploy` | `--sudo` | runs containerlab with sudo; this is on by default |
 | `deploy` | `--no-sudo` | runs containerlab without sudo; sudo is on by default |
@@ -2841,7 +2841,7 @@ Each error ends the command with exit 1. nobs prints the line on standard error.
 | `nobs: project: templates/<file>: <error from the template engine>` | a template is not valid, or names a variable the data lacks |
 | `nobs: project: cannot write <path>: <error>` | nobs cannot write a file; `<path>` is relative to the lab folder |
 | `nobs: project deploy: sudo needs a password and cannot ask for it here; run sudo -v in this terminal, then try again` | `deploy` with `--sudo-no-prompt`, and `sudo` cannot run without a password; nobs writes no file |
-| `nobs: no lab or workshop at <path>` | `--dir` or `NOBS_DIR` names a folder that is not a lab folder |
+| `nobs: no lab or workshop at <path>` | `--environment` or `NOBS_ENVIRONMENT` names a folder that is not a lab folder |
 | `nobs: no lab or workshop found from here` | nobs finds no lab folder from the current folder |
 | `nobs: cannot run <program>: <error>` | `deploy` cannot start `<program>`: `sudo`, or `containerlab` with `--no-sudo` |
 
@@ -2873,7 +2873,7 @@ The `...` marks output that this page leaves out.
 `render` writes the four files:
 
 ```
-$ nobs --dir <lab> project render
+$ nobs --environment <lab> project render
 wrote containerlab/lab.clab.yml
 wrote containerlab/lab_vars.yml
 wrote containerlab/configs/nobs-t-srl1.cfg
@@ -2883,7 +2883,7 @@ wrote containerlab/configs/nobs-t-srl2.cfg
 `render --check` prints nothing and exits with 0, because every file is as `render` would write it:
 
 ```
-$ nobs --dir <lab> project render --check
+$ nobs --environment <lab> project render --check
 $ echo $?
 0
 ```
@@ -2891,7 +2891,7 @@ $ echo $?
 Change one line of `<lab>/containerlab/lab_vars.yml` by hand. Then `render --check` names the file and exits with 1:
 
 ```
-$ nobs --dir <lab> project render --check
+$ nobs --environment <lab> project render --check
 would write containerlab/lab_vars.yml
 $ echo $?
 1
@@ -2900,7 +2900,7 @@ $ echo $?
 `deploy` writes the four files again, then runs containerlab, which prints its own output. Run it inside `clab` with the Linux binary (see [Commands](#commands)):
 
 ```
-$ nobs --dir <lab> project deploy
+$ nobs --environment <lab> project deploy
 wrote containerlab/lab.clab.yml
 wrote containerlab/lab_vars.yml
 wrote containerlab/configs/nobs-t-srl1.cfg

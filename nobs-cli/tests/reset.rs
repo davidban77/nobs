@@ -138,7 +138,7 @@ fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
         "SONDA_LOKI_SINK_URL",
         "LOKI_URL",
         "LOGS_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
         "FAKE_DOCKER_EXIT",
         "FAKE_DOCKER_RESTART_EXIT",
     ] {
@@ -846,7 +846,7 @@ fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["nobs-t-one", "reset", "--help"])
         .current_dir(fixture())
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 

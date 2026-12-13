@@ -17,7 +17,7 @@ fn plain_nobs_without_a_terminal_prints_the_help_on_stderr_and_exits_2() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .current_dir(&copy)
         .env("PATH", path_with(&docker))
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -32,17 +32,17 @@ fn plain_nobs_without_a_terminal_prints_the_help_on_stderr_and_exits_2() {
 }
 
 #[test]
-fn plain_nobs_with_dir_and_without_a_terminal_prints_the_help_and_exits_2() {
+fn plain_nobs_with_environment_and_without_a_terminal_prints_the_help_and_exits_2() {
     let copy = workshop_copy("tui-dir");
     let docker = recording_docker("tui-dir-docker");
     let elsewhere = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .arg("--dir")
+        .arg("--environment")
         .arg(&copy)
         .current_dir(elsewhere)
         .env("PATH", path_with(&docker))
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .stdin(Stdio::null())
         .output()
         .unwrap();

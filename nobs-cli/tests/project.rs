@@ -71,13 +71,13 @@ fn nobs(args: &[&str], cwd: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(args)
         .current_dir(cwd)
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
 }
 
 fn nobs_in(copy: &Copy, args: &[&str]) -> Output {
-    let mut all = vec!["--dir", copy.shown()];
+    let mut all = vec!["--environment", copy.shown()];
     all.extend_from_slice(args);
     nobs(&all, copy.dir())
 }
@@ -135,7 +135,7 @@ impl Runner for Recording {
 }
 
 fn deploy_cli(copy: &Copy, flags: &[&str]) -> Cli {
-    let mut args = vec!["nobs", "--dir", copy.shown(), "project"];
+    let mut args = vec!["nobs", "--environment", copy.shown(), "project"];
     args.extend_from_slice(flags);
     args.push("deploy");
     Cli::try_parse_from(args).unwrap()
@@ -389,7 +389,7 @@ fn password_bin(name: &str) -> Copy {
 }
 
 fn nobs_on_path(copy: &Copy, bin: &Copy, args: &[&str]) -> Output {
-    let mut all = vec!["--dir", copy.shown()];
+    let mut all = vec!["--environment", copy.shown()];
     all.extend_from_slice(args);
     Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(all)
@@ -506,8 +506,14 @@ fn in_a_project_folder_deploy_destroy_and_inspect_name_the_rendered_topology() {
     named.push(topology(&runner));
     for command in ["deploy", "destroy", "inspect"] {
         let runner = FakeRunner::returning(0);
-        let cli =
-            Cli::try_parse_from(["nobs", "--dir", copy.shown(), "containerlab", command]).unwrap();
+        let cli = Cli::try_parse_from([
+            "nobs",
+            "--environment",
+            copy.shown(),
+            "containerlab",
+            command,
+        ])
+        .unwrap();
         assert_eq!(run(cli, &runner), 0, "{command}");
         named.push(topology(&runner));
     }
@@ -530,7 +536,7 @@ fn the_sudo_no_prompt_flag_of_containerlab_and_project_deploy_says_what_it_does(
         let help = stdout(&output);
         assert!(
             help.contains(
-                "--sudo-no-prompt  Fail instead of asking for a password when sudo needs one"
+                "--sudo-no-prompt      Fail instead of asking for a password when sudo needs one"
             ),
             "{command:?}\n{help}"
         );

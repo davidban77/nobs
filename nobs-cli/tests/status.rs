@@ -73,7 +73,7 @@ fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
         .env_remove("LOGS_URL")
         .env_remove("ALERTS_URL")
         .env_remove("INFRAHUB_ADDRESS")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .current_dir(copy.dir());
     for (name, value) in envs {
         command.env(name, value);

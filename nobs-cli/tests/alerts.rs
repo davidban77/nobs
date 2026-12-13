@@ -46,7 +46,7 @@ fn nobs(copy: &Copy, args: &[&str]) -> Output {
         .args(args)
         .env_remove("ALERTMANAGER_URL")
         .env_remove("ALERTS_URL")
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .current_dir(copy.dir())
         .output()
         .unwrap()

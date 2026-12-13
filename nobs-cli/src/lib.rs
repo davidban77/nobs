@@ -110,12 +110,13 @@ const HOSTS: [&str; 5] = [
 )]
 pub struct Cli {
     #[arg(
+        short,
         long,
         global = true,
         value_name = "PATH",
-        help = "Lab or workshop folder to use instead of the one nobs finds; NOBS_DIR sets it too"
+        help = "Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too"
     )]
-    pub dir: Option<PathBuf>,
+    pub environment: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -1659,8 +1660,8 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             .collect();
         remove_blank_variables(&names);
     }
-    let given = cli.dir.or_else(|| {
-        std::env::var_os("NOBS_DIR")
+    let given = cli.environment.or_else(|| {
+        std::env::var_os("NOBS_ENVIRONMENT")
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
     });

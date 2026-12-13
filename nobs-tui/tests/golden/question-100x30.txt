@@ -27,4 +27,4 @@
 │                              ││                                                                  │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- run nobs --dir /home/me/ws/packt packt up? y/n
+ run nobs --environment /home/me/ws/packt packt up? y/n

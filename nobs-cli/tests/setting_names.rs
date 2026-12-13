@@ -96,7 +96,7 @@ fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
         "GRAFANA_URL",
         "SONDA_SERVER_URL",
         "WEBHOOK_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

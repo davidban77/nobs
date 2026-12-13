@@ -13,7 +13,10 @@ use nobs_core::device::{self, Error};
 
 fn nobs(here: &Path, args: &[&str], user: Option<&str>, password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.args(args).current_dir(here).env_remove("NOBS_DIR");
+    command
+        .args(args)
+        .current_dir(here)
+        .env_remove("NOBS_ENVIRONMENT");
     for (name, value) in [
         ("NETWORK_AGENT_USER", user),
         ("NETWORK_AGENT_PASSWORD", password),
@@ -48,7 +51,7 @@ fn four(name: &str) -> [Vec<&str>; 4] {
 }
 
 fn in_dir<'a>(dir: &'a Path, args: &[&'a str]) -> Vec<&'a str> {
-    let mut line = vec!["--dir", dir.to_str().unwrap()];
+    let mut line = vec!["--environment", dir.to_str().unwrap()];
     line.extend(args);
     line
 }

@@ -57,7 +57,7 @@ pub fn path_with(dir: &Path) -> OsString {
 }
 
 pub fn enter(dir: &Path) -> PathBuf {
-    std::env::remove_var("NOBS_DIR");
+    std::env::remove_var("NOBS_ENVIRONMENT");
     std::env::set_current_dir(dir).unwrap();
     std::env::current_dir().unwrap()
 }

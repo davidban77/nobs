@@ -459,7 +459,7 @@ pub(crate) fn pieces(
     };
     let save = (action.hands_back == HandsBack::Folder).then(|| pair(SAVE, check_folder()));
     Some(
-        [pair("--dir", dir)]
+        [pair("--environment", dir)]
             .into_iter()
             .chain(args)
             .chain(save)

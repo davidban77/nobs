@@ -92,7 +92,7 @@ fn preflight(copy: &Copy, args: &[&str]) -> Command {
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }

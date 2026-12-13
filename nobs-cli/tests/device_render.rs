@@ -66,7 +66,7 @@ fn nobs(here: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(args)
         .current_dir(here)
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
 }
@@ -74,7 +74,13 @@ fn nobs(here: &Path, args: &[&str]) -> Output {
 fn render(dir: &Path, name: &str) -> Output {
     nobs(
         dir,
-        &["--dir", dir.to_str().unwrap(), "device", "render", name],
+        &[
+            "--environment",
+            dir.to_str().unwrap(),
+            "device",
+            "render",
+            name,
+        ],
     )
 }
 
@@ -83,7 +89,12 @@ fn each_node_prints_the_startup_config_project_render_wrote_and_the_folder_stays
     let lab = Lab::project("equal");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
 
@@ -109,7 +120,12 @@ fn an_edit_of_lab_vars_after_project_render_reaches_the_next_render() {
     let lab = Lab::project("edit");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
     let vars = lab.0.join("containerlab/lab_vars.yml");
@@ -217,7 +233,12 @@ fn a_name_the_data_lacks_names_the_device_the_template_and_the_name() {
     let lab = Lab::project("missing-name");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
     let template = lab.0.join("templates/srl.j2");

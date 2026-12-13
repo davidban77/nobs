@@ -33,7 +33,10 @@ impl Lab {
 
 fn nobs(here: &Path, args: &[&str], password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.args(args).current_dir(here).env_remove("NOBS_DIR");
+    command
+        .args(args)
+        .current_dir(here)
+        .env_remove("NOBS_ENVIRONMENT");
     match password {
         Some(password) => command
             .env("NETWORK_AGENT_USER", "admin")
@@ -46,7 +49,7 @@ fn nobs(here: &Path, args: &[&str], password: Option<&str>) -> Output {
 }
 
 fn push(dir: &Path, args: &[&str], password: Option<&str>) -> Output {
-    let mut line = vec!["--dir", dir.to_str().unwrap(), "device", "push"];
+    let mut line = vec!["--environment", dir.to_str().unwrap(), "device", "push"];
     line.extend(args);
     nobs(dir, &line, password)
 }
@@ -167,8 +170,8 @@ fn the_push_help_gives_its_row_its_arguments_and_the_save_words_of_check() {
     for words in [
         "Usage: nobs device push [OPTIONS] <NAME>",
         "  <NAME>  Node name in the lab's topology file",
-        "      --yes            Push without asking",
-        "      --save <FOLDER>  Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
+        "      --yes                 Push without asking",
+        "      --save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
     ] {
         assert!(push.contains(words), "{push}");
     }
