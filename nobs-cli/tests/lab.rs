@@ -1252,7 +1252,7 @@ fn a_workshop_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
     let lab = Lab::new("wrong-kind");
 
     for (folder, kind) in [
-        ("workshop-one", "an environment with a nobs.toml"),
+        ("env-one", "an environment with a nobs.toml"),
         ("labcli-example", "a labcli lab"),
     ] {
         let dir = fixture(folder);
@@ -2082,7 +2082,7 @@ fn rebuild_passes_the_names_to_compose_unchecked_and_names_the_failing_step() {
 #[test]
 fn prepare_update_and_rebuild_are_refused_in_a_workshop_folder() {
     let lab = Lab::new("new-commands-workshop");
-    let dir = fixture("workshop-one");
+    let dir = fixture("env-one");
 
     for command in ["prepare", "update", "rebuild"] {
         let run = lab.run_from(&dir, &["lab", command, "-s", "ch1"], &[]);

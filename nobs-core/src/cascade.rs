@@ -454,7 +454,7 @@ mod tests {
     use super::*;
     use crate::lab_vars;
 
-    const LAB: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
+    const LAB: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
     const INTERFACE_SRL1: &str =
         include_str!("../../tests/fixtures/scenario-bodies/flap-interface-srl1-eth1-1.json");
     const BGP_SRL1: &str =

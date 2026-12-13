@@ -15,7 +15,7 @@ use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use stub::Stub;
 
 const PREFIX: &str = "nobs-t-one-cascade-";
-const TITLE: &str = "Workshop one";
+const TITLE: &str = "Environment one";
 const LOKI: &str = "http://loki:3001";
 const PROMETHEUS: &str = "http://prometheus:9090/api/v1/write";
 

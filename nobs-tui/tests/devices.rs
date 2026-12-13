@@ -25,7 +25,7 @@ use stub::Stub;
 
 const WORKSHOP_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one/lab_vars.yml"
+    "/../tests/fixtures/env-one/lab_vars.yml"
 );
 const BOOK_LAB: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

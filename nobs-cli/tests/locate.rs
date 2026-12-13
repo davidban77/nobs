@@ -68,7 +68,7 @@ fn inspect(file: &Path) -> Vec<OsString> {
 
 #[test]
 fn ps_from_below_an_environment_folder_runs_with_its_project() {
-    let here = enter(&fixture_path("workshop-one/sub"));
+    let here = enter(&fixture_path("env-one/sub"));
     let file = here.parent().unwrap().join("docker-compose.yml");
 
     let (code, runner) = nobs(&["ps"]);
@@ -90,8 +90,8 @@ fn ps_from_below_an_environment_folder_runs_with_its_project() {
 
 #[test]
 fn an_environment_named_below_the_current_folder_has_its_missing_compose_file_named() {
-    let here = enter(&fixture_path("workshops-repo"));
-    let two = here.join("workshops/nobs-t-two");
+    let here = enter(&fixture_path("environments-repo"));
+    let two = here.join("environments/nobs-t-two");
     let file = two.join("docker-compose.yml");
     let named = ["-e", two.to_str().unwrap(), "ps"];
 
@@ -110,7 +110,7 @@ fn an_environment_named_below_the_current_folder_has_its_missing_compose_file_na
 
 #[test]
 fn a_workshop_name_as_the_first_word_is_a_usage_error_with_exit_2() {
-    enter(&fixture_path("workshops-repo"));
+    enter(&fixture_path("environments-repo"));
 
     for name in ["nobs-t-none", "nobs-t-two"] {
         assert!(Cli::try_parse_from(["nobs", name, "ps"]).is_err(), "{name}");
@@ -273,7 +273,7 @@ fn docker_in_a_lab_with_a_project_override_passes_the_project_name() {
 
 #[test]
 fn docker_in_a_workshop_folder_passes_the_workshop_project_name() {
-    let here = enter(&fixture_path("workshop-one"));
+    let here = enter(&fixture_path("env-one"));
 
     let (code, runner) = nobs(&["docker", "ps"]);
 
@@ -358,7 +358,7 @@ fn environment_list_from_a_bare_folder_prints_nothing() {
 fn environment_names_the_workshop_folder_from_a_bare_folder() {
     let bare = Bare::new("dir-workshop");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
 
     let (code, runner) = nobs(&["--environment", workshop.to_str().unwrap(), "ps"]);
 
@@ -396,7 +396,7 @@ fn environment_naming_a_bare_folder_exits_1_and_names_it() {
 fn short_e_names_the_environment_folder_like_environment() {
     let bare = Bare::new("short-e");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
     let named = workshop.to_str().unwrap();
 
     let (code, runner) = nobs(&["-e", named, "docker", "ps"]);
@@ -419,7 +419,7 @@ fn short_e_names_the_environment_folder_like_environment() {
 fn the_old_dir_flag_is_refused_with_exit_2() {
     let bare = Bare::new("old-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
 
     let output = binary(&["--dir", workshop.to_str().unwrap(), "docker", "ps"]);
 
@@ -430,7 +430,7 @@ fn the_old_dir_flag_is_refused_with_exit_2() {
 
 #[test]
 fn an_empty_nobs_environment_counts_as_not_set() {
-    let here = enter(&fixture_path("workshop-one/sub"));
+    let here = enter(&fixture_path("env-one/sub"));
 
     let output = binary_with(
         &["environment", "list"],
@@ -441,7 +441,7 @@ fn an_empty_nobs_environment_counts_as_not_set() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         format!(
-            "nobs-t-one  Workshop one  {}\n",
+            "nobs-t-one  Environment one  {}\n",
             here.parent().unwrap().display()
         )
     );
@@ -451,7 +451,7 @@ fn an_empty_nobs_environment_counts_as_not_set() {
 fn the_old_nobs_dir_variable_is_ignored() {
     let bare = Bare::new("old-nobs-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
 
     let output = binary_with(&["environment", "list"], &[("NOBS_DIR", &workshop)]);
 
@@ -481,7 +481,7 @@ fn a_missing_scenario_compose_file_in_a_book_lab_exits_1_and_names_it() {
 fn environment_list_with_environment_lists_the_named_environment_from_a_bare_folder() {
     let bare = Bare::new("environment-list-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
 
     let output = binary(&[
         "--environment",
@@ -493,7 +493,7 @@ fn environment_list_with_environment_lists_the_named_environment_from_a_bare_fol
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("nobs-t-one  Workshop one  {}\n", workshop.display())
+        format!("nobs-t-one  Environment one  {}\n", workshop.display())
     );
 }
 
@@ -519,7 +519,7 @@ fn environment_list_finds_a_folder_with_a_new_nobs_toml_and_names_it_after_the_f
 
 #[test]
 fn environment_list_from_inside_an_environment_lists_it_once() {
-    let here = enter(&fixture_path("workshop-one/sub"));
+    let here = enter(&fixture_path("env-one/sub"));
 
     let output = binary(&["environment", "list"]);
 
@@ -527,7 +527,7 @@ fn environment_list_from_inside_an_environment_lists_it_once() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         format!(
-            "nobs-t-one  Workshop one  {}\n",
+            "nobs-t-one  Environment one  {}\n",
             here.parent().unwrap().display()
         )
     );
@@ -602,7 +602,7 @@ fn a_bad_nobs_toml_found_upward_stops_environment_commands_even_with_environment
     fs::create_dir_all(bare.0.join("sub")).unwrap();
     let here = enter(&bare.0.join("sub"));
     let file = here.parent().unwrap().join("nobs.toml");
-    let good = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let good = fs::canonicalize(fixture_path("env-one")).unwrap();
     let good = good.to_str().unwrap();
 
     for args in [

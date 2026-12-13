@@ -159,10 +159,7 @@ fn the_docker_and_up_help_pages_show_the_negated_flags() {
         "{ps}"
     );
 
-    let workshop = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../tests/fixtures/workshop-one"
-    );
+    let workshop = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
     let up = help(&["--environment", workshop, "up"]);
     assert!(
         up.contains(
@@ -259,7 +256,7 @@ fn no_help_page_of_a_plain_command_says_workshop() {
 fn the_root_help_ends_with_the_options_and_names_workshop_only_in_its_group_line() {
     let bare = Path::new(env!("CARGO_TARGET_TMPDIR")).join("root-help-bare");
     std::fs::create_dir_all(&bare).unwrap();
-    let workshop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    let workshop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
     for folder in [bare, workshop] {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))

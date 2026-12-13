@@ -117,7 +117,7 @@ fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
         "nobs: no environment found from here",
     );
 
-    let workshop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    let workshop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
     assert_fails_with(
         &push(&workshop, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
         &format!(

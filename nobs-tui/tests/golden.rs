@@ -34,13 +34,10 @@ use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 const CLOCK_SECONDS: u64 = 1_794_231_727;
-const WORKSHOP_DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one"
-);
+const WORKSHOP_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
 const WORKSHOP_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one/lab_vars.yml"
+    "/../tests/fixtures/env-one/lab_vars.yml"
 );
 const BOOK_LAB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/book-lab");
 const LAB_DIR: &str = "/home/me/book-lab";

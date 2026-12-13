@@ -463,9 +463,115 @@ fn the_dot_env_of_an_environment_named_below_the_current_folder_reaches_docker()
     );
 }
 
+fn environment_show_in(dir: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .args(["environment", "show"])
+        .current_dir(dir)
+        .env_remove("NOBS_ENVIRONMENT")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn environment_show_prints_every_block_of_env_one() {
+    let folder = std::fs::canonicalize(fixture_path("env-one")).unwrap();
+    assert_eq!(
+        environment_show_in(&folder.join("sub")),
+        format!(
+            "\
+name           nobs-t-one
+title          Environment one
+folder         {}
+file           nobs.toml
+sot            infrahub; schema infrahub/schema.yml
+devices        simulated (read and checked; used by a later part); network env-nobs-t-one
+observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part)
+services       compose; file docker-compose.yml; project nobs-t-one
+actions        read allow, write ask (read and checked; honoured by a later part)
+extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
+",
+            folder.display()
+        )
+    );
+}
+
+#[test]
+fn environment_show_in_the_book_lab_names_its_lab_vars_file() {
+    let folder = std::fs::canonicalize(fixture_path("book-lab")).unwrap();
+    assert_eq!(
+        environment_show_in(&folder),
+        format!(
+            "\
+name           book-lab
+title          book-lab
+folder         {}
+file           none; found as a book lab
+sot            file; path containerlab/lab_vars.yml
+devices        ssh (read and checked; used by a later part)
+observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part)
+services       compose; file docker-compose.yml
+actions        read allow, write ask (read and checked; honoured by a later part)
+extras         none
+",
+            folder.display()
+        )
+    );
+}
+
+#[test]
+fn environment_show_in_a_compose_lab_without_a_data_file_says_how_to_add_one() {
+    let folder = std::fs::canonicalize(fixture_path("one-service")).unwrap();
+    let shown = environment_show_in(&folder);
+    assert!(
+        shown.contains("\nfile           none; found as a compose lab\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(
+            "\nsot            none: add containerlab/lab_vars.yml or a nobs.toml with a [sot] block\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn environment_show_with_external_services_denies_writes_and_shows_versions() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("show-external");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("nobs.toml"),
+        "[sot]\nbackend = \"infrahub\"\nversion = \"1.11\"\n[observability]\nmetrics = { backend = \"prometheus\", version = \"3\" }\n[services]\nhost = \"external\"\n",
+    )
+    .unwrap();
+    let shown = environment_show_in(&dir);
+    assert!(shown.contains("\nfile           nobs.toml\n"), "{shown}");
+    assert!(
+        shown.contains("\nsot            infrahub 1.11 (shown only)\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("\nobservability  metrics prometheus 3 (shown only), logs loki, alerts alertmanager (read and checked; found by a later part)\n"),
+        "{shown}"
+    );
+    assert!(shown.contains("\nservices       external\n"), "{shown}");
+    assert!(
+        shown.contains(
+            "\nactions        read allow, write deny (read and checked; honoured by a later part)\n"
+        ),
+        "{shown}"
+    );
+    assert!(shown.ends_with("\nextras         none\n"), "{shown}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn environment_list_lists_the_environment_below_the_current_folder() {
-    let repo = fixture_path("workshops-repo");
+    let repo = fixture_path("environments-repo");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["environment", "list"])
@@ -476,10 +582,10 @@ fn environment_list_lists_the_environment_below_the_current_folder() {
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
-    let folder = std::fs::canonicalize(repo.join("workshops/nobs-t-two")).unwrap();
+    let folder = std::fs::canonicalize(repo.join("environments/nobs-t-two")).unwrap();
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("nobs-t-two  Workshop two  {}\n", folder.display())
+        format!("nobs-t-two  Environment two  {}\n", folder.display())
     );
 }
 
@@ -487,7 +593,7 @@ fn environment_list_lists_the_environment_below_the_current_folder() {
 fn the_help_page_in_an_environment_lists_ps() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .arg("--help")
-        .current_dir(fixture_path("workshop-one"))
+        .current_dir(fixture_path("env-one"))
         .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
@@ -574,12 +680,12 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
-        fixture_path("workshops-repo/workshops/nobs-t-two/nobs.toml"),
+        fixture_path("environments-repo/environments/nobs-t-two/nobs.toml"),
         two.join("nobs.toml"),
     )
     .unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_path("workshop-one").join(file), one.join(file)).unwrap();
+        std::fs::copy(fixture_path("env-one").join(file), one.join(file)).unwrap();
     }
     let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("guard-docker");
     std::fs::create_dir_all(&bin).unwrap();
@@ -608,7 +714,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert_eq!(
         stderr_of(&output),
         format!(
-            "nobs: containers of the Workshop two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            "nobs: containers of the Environment two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
             std::fs::canonicalize(&two).unwrap().display()
         )
     );
@@ -627,7 +733,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert_eq!(
         stderr_of(&output),
         format!(
-            "nobs: containers of the Workshop two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            "nobs: containers of the Environment two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
             std::fs::canonicalize(&two).unwrap().display()
         )
     );
@@ -645,12 +751,12 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
-        fixture_path("workshops-repo/workshops/nobs-t-two/nobs.toml"),
+        fixture_path("environments-repo/environments/nobs-t-two/nobs.toml"),
         two.join("nobs.toml"),
     )
     .unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_path("workshop-one").join(file), one.join(file)).unwrap();
+        std::fs::copy(fixture_path("env-one").join(file), one.join(file)).unwrap();
     }
     let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("guard-docker-fails");
     std::fs::create_dir_all(&bin).unwrap();
@@ -814,7 +920,7 @@ fn workshop_copy(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(copy.join("sub")).unwrap();
     for file in ["nobs.toml", "docker-compose.yml"] {
-        std::fs::copy(fixture_path("workshop-one").join(file), copy.join(file)).unwrap();
+        std::fs::copy(fixture_path("env-one").join(file), copy.join(file)).unwrap();
     }
     std::fs::write(copy.join(".env"), "NOBS_T_PROBE=from-env\n").unwrap();
     copy

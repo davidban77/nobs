@@ -688,7 +688,7 @@ mod tests {
 
     fn composed(env: &[(&str, &str)]) -> Stack {
         Stack {
-            compose: fixture("workshop-one/docker-compose.yml"),
+            compose: fixture("env-one/docker-compose.yml"),
             ..stack(env)
         }
     }
@@ -1525,7 +1525,7 @@ mod tests {
         ]);
         let model = Model::new(start(vec![composed(&[CLOSED])], false));
         let (pollers, updates) = launch(&runner, &model);
-        let compose = fixture("workshop-one/docker-compose.yml");
+        let compose = fixture("env-one/docker-compose.yml");
         let compose = compose.to_str().unwrap();
 
         let rows = services(&updates).unwrap();
@@ -1821,7 +1821,7 @@ mod tests {
     }
 
     fn devices_model() -> Model {
-        devices_in("workshop-one")
+        devices_in("env-one")
     }
 
     fn devices_in(folder: &str) -> Model {
@@ -1863,7 +1863,7 @@ mod tests {
 
     #[test]
     fn y_after_an_action_key_starts_the_command_the_model_built() {
-        let one = fixture("workshop-one").to_string_lossy().into_owned();
+        let one = fixture("env-one").to_string_lossy().into_owned();
         let book = fixture("book-lab").to_string_lossy().into_owned();
         let environment = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
@@ -2885,7 +2885,7 @@ mod tests {
             matches!(update, Update::Services(1, ..)).then_some(())
         });
 
-        let compose = fixture("workshop-one/docker-compose.yml");
+        let compose = fixture("env-one/docker-compose.yml");
         let project_and_file = [
             "compose",
             "--project-name",

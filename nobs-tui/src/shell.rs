@@ -5509,7 +5509,7 @@ pub(crate) mod tests {
     fn the_book_lab_gives_one_stack_per_chapter_then_the_environments() {
         let dir = fixture("book-lab");
         let located = locate(&dir, Some(&dir)).unwrap();
-        let one = fixture("workshop-one");
+        let one = fixture("env-one");
 
         let stacks = stacks(
             Some(&located),
@@ -5535,7 +5535,7 @@ pub(crate) mod tests {
 
     #[test]
     fn environments_become_environment_stacks_in_the_given_order() {
-        let one = fixture("workshop-one");
+        let one = fixture("env-one");
         let bare = fixture("book-lab");
 
         let stacks = stacks(
@@ -5562,7 +5562,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_environment_located_lab_still_lists_the_environments() {
-        let one = fixture("workshop-one");
+        let one = fixture("env-one");
         let located = locate(&one, Some(&one)).unwrap();
 
         let stacks = stacks(
@@ -5657,7 +5657,7 @@ pub(crate) mod tests {
     #[test]
     fn an_unreadable_env_of_the_located_environment_is_an_error() {
         let copy = Scratch::new("bad-environment-env", "=x\n");
-        let one = fixture("workshop-one");
+        let one = fixture("env-one");
         for file in ["nobs.toml", "docker-compose.yml"] {
             fs::copy(one.join(file), copy.0.join(file)).unwrap();
         }
@@ -6157,8 +6157,8 @@ pub(crate) mod tests {
     #[test]
     fn the_header_names_the_lab_its_kind_and_the_source_of_truth() {
         let mut ws = stack("autocon5", &[("INFRAHUB_ADDRESS", "http://i:8000")]);
-        ws.path = fixture("workshop-one");
-        let dir = fixture("workshop-one");
+        ws.path = fixture("env-one");
+        let dir = fixture("env-one");
         let located = locate(&dir, Some(&dir)).unwrap();
         let model = Model::new(Start {
             nodes: located.nodes(),
@@ -6170,7 +6170,7 @@ pub(crate) mod tests {
         assert_eq!(model.header(), "nobs  nobs-t-one environment  sot infrahub");
 
         let mut own = stack("one", &[("INFRAHUB_ADDRESS", "http://i:8000")]);
-        own.path = fixture("workshop-one");
+        own.path = fixture("env-one");
         let mut model = Model::new(Start {
             nodes: locate(&dir, Some(&dir)).unwrap().nodes(),
             topology: Some(locate(&dir, Some(&dir)).unwrap().topology()),
@@ -6212,7 +6212,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_located_labs_own_stack_is_selected_at_the_start() {
-        let one = fixture("workshop-one");
+        let one = fixture("env-one");
         let mut second = stack("two", &[]);
         second.path = one.clone();
         let model = Model::new(Start {
@@ -6234,7 +6234,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn environment_source() -> Arc<dyn SourceOfTruth> {
-        lab_vars_source("workshop-one/lab_vars.yml")
+        lab_vars_source("env-one/lab_vars.yml")
     }
 
     #[test]
@@ -6248,7 +6248,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn environment_located(backend: &str) -> Located {
-        let dir = fixture("workshop-one");
+        let dir = fixture("env-one");
         let mut located = locate(&dir, Some(&dir)).unwrap();
         if let (Kind::Environment(environment), "file") = (&mut located.kind, backend) {
             environment.sot.backend = Backend::File {
@@ -7670,7 +7670,7 @@ pub(crate) mod tests {
             );
         }
 
-        let one = fixture("workshop-one").to_string_lossy().into_owned();
+        let one = fixture("env-one").to_string_lossy().into_owned();
         let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'm');
         assert_eq!(
@@ -7767,7 +7767,7 @@ pub(crate) mod tests {
             model.question().unwrap().text(),
             format!(
                 "run nobs --environment{NO_BREAK}{} maintenance -d{NO_BREAK}srl1 --clear? y/n",
-                fixture("workshop-one").display()
+                fixture("env-one").display()
             )
         );
         code(&mut model, KeyCode::Esc);
@@ -8239,7 +8239,7 @@ pub(crate) mod tests {
             (yaml.0.clone(), Some(Nodes::Project)),
             (alone.0.clone(), Some(Nodes::Topology)),
             (fixture("one-service"), None),
-            (fixture("workshop-one"), None),
+            (fixture("env-one"), None),
         ];
 
         for (dir, nodes) in cases {

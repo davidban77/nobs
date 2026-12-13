@@ -7,7 +7,7 @@ SMOKE_SLEEP=${SMOKE_SLEEP:-5}
 SMOKE_ALERT=${SMOKE_ALERT:-BgpSessionNotUp}
 
 say() {
-    printf 'smoke: %s: %s\n' "$WS" "$1"
+    printf 'smoke: %s: %s\n' "$NAME" "$1"
 }
 
 join_lines() {
@@ -27,7 +27,7 @@ read_settings() {
     PROJECT=""
     FIXED=""
     NETWORKS=""
-    if cd "$ROOT/workshops/$WS" 2>/dev/null; then
+    if cd "$DIR" 2>/dev/null; then
         PROJECT=$(grep -m 1 '^project = "' nobs.toml 2>/dev/null | sed 's/^project = "\([^"]*\)".*$/\1/')
         FIXED=$(sed -n 's/^[[:space:]]*container_name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
         NETWORKS=$(sed -n '/^networks:/,/^[^[:space:]#]/s/^[[:space:]][[:space:]]*name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
@@ -222,9 +222,13 @@ on_signal() {
     exit 1
 }
 
-smoke_workshop() {
+smoke_environment() {
     local failed=0
-    WS=$1
+    NAME=$1
+    case $NAME in
+        /*) DIR=$NAME ;;
+        *) DIR=$START/$NAME ;;
+    esac
     SECONDS=0
     if read_settings && guards; then
         trap destroy_stack EXIT
@@ -251,32 +255,24 @@ smoke_workshop() {
 }
 
 if [ $# -lt 1 ]; then
-    echo "smoke: usage: scripts/smoke.sh ROOT [WORKSHOP ...]"
+    echo "smoke: usage: scripts/smoke.sh FOLDER [FOLDER ...]"
     exit 2
 fi
-ROOT=$1
-shift
-case $ROOT in
-    /*) ;;
-    *) ROOT=$(pwd)/$ROOT ;;
-esac
+START=$(pwd)
 case $NOBS in
     /*) ;;
-    */*) NOBS=$(pwd)/$NOBS ;;
+    */*) NOBS=$START/$NOBS ;;
 esac
-if [ $# -eq 0 ]; then
-    set -- autocon5 packt
-fi
 
 total=0
 passed=0
-for workshop in "$@"; do
+for folder in "$@"; do
     total=$((total + 1))
-    if smoke_workshop "$workshop"; then
+    if smoke_environment "$folder"; then
         passed=$((passed + 1))
     fi
 done
-printf 'smoke: %s of %s workshops ok\n' "$passed" "$total"
+printf 'smoke: %s of %s environments ok\n' "$passed" "$total"
 if [ "$passed" -ne "$total" ]; then
     exit 1
 fi

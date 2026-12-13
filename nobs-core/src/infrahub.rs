@@ -554,26 +554,28 @@ pub fn read_schema(text: &str) -> Result<Value, String> {
     serde_saphyr::from_str(text).map_err(|error| error.to_string())
 }
 
-pub fn annotation(device: &str, state: bool, sink: &str) -> String {
+pub fn annotation(device: &str, state: bool, sink: &str, source: &str) -> String {
     let flag = if state { "True" } else { "False" };
     let message = quoted(&format!(
         "Configured from CLI: {device}.maintenance = {flag}"
     ));
     let device = quoted(device);
     let sink = quoted(sink.trim_end_matches('/'));
+    let source = quoted(source);
     format!(
-        r#"{{"signal_type": "logs", "labels": {{"device": {device}, "source": "workshop-trigger", "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": {message}, "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": {sink}}}}}"#
+        r#"{{"signal_type": "logs", "labels": {{"device": {device}, "source": {source}, "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": {message}, "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": {sink}}}}}"#
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::environment::Extras;
     use crate::http::stub::{Stub, CLOSED_URL};
     use crate::lab_vars;
 
     const TOKEN: &str = "nobs-t-token";
-    const LAB: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
+    const LAB: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
     const FOUND_KINDS: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"},{"namespace":"Workshop","name":"BgpSession"},{"namespace":"Core","name":"Account"}]}"#;
     const WITHOUT_SESSIONS: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"}]}"#;
 
@@ -1153,7 +1155,7 @@ mod tests {
             "signal_type": "logs",
             "labels": {
                 "device": "srl1",
-                "source": "workshop-trigger",
+                "source": Extras::TRIGGER_SOURCE,
                 "event": "config-push",
                 "level": "info"
             },
@@ -1169,20 +1171,30 @@ mod tests {
 
     #[test]
     fn annotation_is_the_body_the_python_sends() {
-        let text = annotation("srl1", true, "http://loki:3001");
+        let text = annotation("srl1", true, "http://loki:3001", Extras::TRIGGER_SOURCE);
         assert_eq!(
             serde_json::from_str::<Value>(&text).unwrap(),
             python_body("True")
         );
         assert_eq!(
             text,
-            r#"{"signal_type": "logs", "labels": {"device": "srl1", "source": "workshop-trigger", "event": "config-push", "level": "info"}, "log": {"severity": "info", "message": "Configured from CLI: srl1.maintenance = True", "fields": {}}, "encoder": {"type": "json_lines"}, "sink": {"type": "loki", "url": "http://loki:3001"}}"#
+            format!(
+                r#"{{"signal_type": "logs", "labels": {{"device": "srl1", "source": "{}", "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": "Configured from CLI: srl1.maintenance = True", "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": "http://loki:3001"}}}}"#,
+                Extras::TRIGGER_SOURCE
+            )
         );
     }
 
     #[test]
+    fn annotation_carries_the_given_source() {
+        let text = annotation("srl1", true, "http://loki:3001", "environment-trigger");
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["labels"]["source"], "environment-trigger");
+    }
+
+    #[test]
     fn annotation_for_false_says_false() {
-        let text = annotation("srl1", false, "http://loki:3001");
+        let text = annotation("srl1", false, "http://loki:3001", Extras::TRIGGER_SOURCE);
         assert_eq!(
             serde_json::from_str::<Value>(&text).unwrap(),
             python_body("False")
@@ -1192,13 +1204,18 @@ mod tests {
 
     #[test]
     fn annotation_drops_the_trailing_slash_of_the_sink() {
-        let text = annotation("srl1", true, "http://loki:3001/");
+        let text = annotation("srl1", true, "http://loki:3001/", Extras::TRIGGER_SOURCE);
         assert!(text.ends_with(r#""url": "http://loki:3001"}}"#), "{text}");
     }
 
     #[test]
     fn annotation_writes_every_non_ascii_character_as_utf16_escapes_like_python() {
-        let text = annotation("é😀\u{7f}", true, "http://loki:3001");
+        let text = annotation(
+            "é😀\u{7f}",
+            true,
+            "http://loki:3001",
+            Extras::TRIGGER_SOURCE,
+        );
 
         assert!(text.is_ascii(), "{text}");
         let escaped: String = [0xe9_u16, 0xd83d, 0xde00, 0x7f]
@@ -1221,7 +1238,7 @@ mod tests {
 
     #[test]
     fn annotation_escapes_the_device_name_wherever_it_appears() {
-        let text = annotation("a\"b", true, "http://loki:3001");
+        let text = annotation("a\"b", true, "http://loki:3001", Extras::TRIGGER_SOURCE);
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["labels"]["device"], "a\"b");
         assert_eq!(

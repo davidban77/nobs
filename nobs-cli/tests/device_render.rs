@@ -281,7 +281,7 @@ fn a_project_not_yet_rendered_gives_the_topology_line() {
 
 #[test]
 fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
-    let workshop = fixture_path("workshop-one");
+    let workshop = fixture_path("env-one");
     assert_fails_with(
         &render(&workshop, "nobs-t-srl1"),
         &format!(

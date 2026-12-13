@@ -1,17 +1,17 @@
-name = "nobs-t-one"
-title = "Workshop one"
+name = "nobs-t-two"
+title = "Environment two"
 
 [sot]
 backend = "infrahub"
 schema = "infrahub/schema.yml"
 
 [devices]
-network = "workshop-nobs-t-one"
+network = "env-nobs-t-two"
 
 [services]
-project = "nobs-t-one"
+project = "nobs-t-two"
 
 [workshop]
-workflow_label = "nobs_t_one_quarantine_bgp"
+workflow_label = "nobs_t_two_quarantine_bgp"
 evidence_query = "{device=\"srl1\"}"
 silence_hints = ["Workshop", "workshop"]

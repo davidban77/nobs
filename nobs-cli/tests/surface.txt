@@ -672,8 +672,12 @@ nobs environment --help -h
 nobs environment list
 nobs environment list --environment -e
 nobs environment list --help -h
+nobs environment show
+nobs environment show --environment -e
+nobs environment show --help -h
 nobs environment help
 nobs environment help list
+nobs environment help show
 nobs environment help help
 nobs setup
 nobs setup --environment -e
@@ -763,6 +767,7 @@ nobs help workshop reset
 nobs help workshop preflight
 nobs help environment
 nobs help environment list
+nobs help environment show
 nobs help setup
 nobs help preflight
 nobs help help

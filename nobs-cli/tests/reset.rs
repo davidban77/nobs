@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use nobs_core::environment::Extras;
 use nobs_core::infrahub::annotation;
 
 #[path = "../../tests/support/stub.rs"]
@@ -280,8 +281,8 @@ fn a_clean_lab_prints_four_lines_calls_docker_once_and_exits_0() {
     assert_eq!(
         events,
         [
-            annotation("srl1", false, SINK),
-            annotation("srl2", false, SINK)
+            annotation("srl1", false, SINK, Extras::TRIGGER_SOURCE),
+            annotation("srl2", false, SINK, Extras::TRIGGER_SOURCE)
         ]
     );
     for request in stubs.sonda.requests() {

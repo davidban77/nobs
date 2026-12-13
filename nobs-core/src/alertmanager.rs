@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn parse_silences_reads_the_fields_and_gives_matchers_as_pairs() {
         let body = r#"[
-            {"id":"0a1b2c3d-4e5f","status":{"state":"active"},"startsAt":"2026-11-06T10:00:00.000Z","endsAt":"2026-11-06T12:00:00.000Z","matchers":[{"name":"alertname","value":"BgpSessionNotUp","isRegex":false},{"name":"device","value":"srl1"}],"createdBy":"alice","comment":"Workshop test silence"},
+            {"id":"0a1b2c3d-4e5f","status":{"state":"active"},"startsAt":"2026-11-06T10:00:00.000Z","endsAt":"2026-11-06T12:00:00.000Z","matchers":[{"name":"alertname","value":"BgpSessionNotUp","isRegex":false},{"name":"device","value":"srl1"}],"createdBy":"alice","comment":"Lab test silence"},
             {}
         ]"#;
         assert_eq!(
@@ -346,7 +346,7 @@ mod tests {
                     ends_at: "2026-11-06T12:00:00.000Z".to_string(),
                     matchers: pairs(&[("alertname", "BgpSessionNotUp"), ("device", "srl1")]),
                     created_by: "alice".to_string(),
-                    comment: "Workshop test silence".to_string(),
+                    comment: "Lab test silence".to_string(),
                 },
                 Silence {
                     id: String::new(),

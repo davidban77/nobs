@@ -75,7 +75,7 @@ fn outside_a_lab_the_device_commands_exit_1_with_the_locate_line() {
 
 #[test]
 fn in_an_environment_without_a_topology_the_device_commands_exit_1_with_the_environment_line() {
-    let workshop = fixture_path("workshop-one");
+    let workshop = fixture_path("env-one");
     for args in four("nobs-t-srl1") {
         assert_fails_with(
             &with_credentials(&workshop, &in_dir(&workshop, &args)),

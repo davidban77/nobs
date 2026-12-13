@@ -50,17 +50,17 @@ impl Drop for Bare {
 fn workshop_copy(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
     let dir = scratch.0.join("nobs-t-one");
-    copy_tree(&fixture_path("workshop-one"), &dir);
+    copy_tree(&fixture_path("env-one"), &dir);
     (scratch, dir)
 }
 
 fn repo_copy(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
     let repo = scratch.0.join("repo");
-    copy_tree(&fixture_path("workshops-repo"), &repo);
+    copy_tree(&fixture_path("environments-repo"), &repo);
     copy_tree(
-        &fixture_path("workshop-one"),
-        &repo.join("workshops/nobs-t-one"),
+        &fixture_path("env-one"),
+        &repo.join("environments/nobs-t-one"),
     );
     (scratch, repo)
 }
@@ -237,7 +237,7 @@ fn up_copies_the_example_and_makes_its_one_call() {
     assert!(runner.outputs().is_empty());
     assert_eq!(
         fs::read(dir.join(".env")).unwrap(),
-        fs::read(fixture_path("workshop-one/.env.example")).unwrap()
+        fs::read(fixture_path("env-one/.env.example")).unwrap()
     );
 }
 
@@ -258,7 +258,7 @@ fn up_with_an_example_that_cannot_be_copied_exits_1_without_a_call() {
 fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
     let (_scratch, repo) = repo_copy("guard-stops");
     enter(&repo);
-    let named = repo.join("workshops/nobs-t-one");
+    let named = repo.join("environments/nobs-t-one");
     let named = named.to_str().unwrap();
     let asked = Call {
         program: "docker".to_string(),
@@ -290,7 +290,7 @@ fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
         assert!(runner.calls().is_empty(), "{command:?}");
         assert_eq!(runner.outputs(), vec![asked.clone()], "{command:?}");
         assert!(
-            !repo.join("workshops/nobs-t-one/.env").exists(),
+            !repo.join("environments/nobs-t-one/.env").exists(),
             "{command:?}"
         );
     }
@@ -300,7 +300,7 @@ fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
 fn a_guard_question_docker_answers_with_an_error_code_counts_as_no_containers() {
     let (_scratch, repo) = repo_copy("guard-code");
     enter(&repo);
-    let named = repo.join("workshops/nobs-t-one");
+    let named = repo.join("environments/nobs-t-one");
 
     let (code, runner) = nobs_with(
         FakeRunner::returning(3),
@@ -313,7 +313,7 @@ fn a_guard_question_docker_answers_with_an_error_code_counts_as_no_containers() 
     assert_eq!(
         calls[0].args,
         compose(
-            &repo.join("workshops/nobs-t-one/docker-compose.yml"),
+            &repo.join("environments/nobs-t-one/docker-compose.yml"),
             &["up", "-d"]
         )
     );
@@ -323,7 +323,7 @@ fn a_guard_question_docker_answers_with_an_error_code_counts_as_no_containers() 
 fn a_docker_that_cannot_start_for_the_guard_stops_up_with_exit_1() {
     let (_scratch, repo) = repo_copy("guard-cannot-run");
     enter(&repo);
-    let named = repo.join("workshops/nobs-t-one");
+    let named = repo.join("environments/nobs-t-one");
 
     let (code, runner) = nobs_with(
         FakeRunner::failing(),
@@ -338,7 +338,7 @@ fn a_docker_that_cannot_start_for_the_guard_stops_up_with_exit_1() {
 fn down_does_not_ask_about_foreign_stacks() {
     let (_scratch, repo) = repo_copy("guard-down");
     enter(&repo);
-    let named = repo.join("workshops/nobs-t-one");
+    let named = repo.join("environments/nobs-t-one");
 
     let (code, runner) = nobs_with(
         FakeRunner::answering("sonda-server\n"),
@@ -351,7 +351,7 @@ fn down_does_not_ask_about_foreign_stacks() {
     assert_eq!(
         calls[0].args,
         compose(
-            &repo.join("workshops/nobs-t-one/docker-compose.yml"),
+            &repo.join("environments/nobs-t-one/docker-compose.yml"),
             &["down"]
         )
     );

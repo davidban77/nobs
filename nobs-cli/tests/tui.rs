@@ -101,7 +101,7 @@ fn workshop_copy(name: &str) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(&copy).unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
     for file in ["nobs.toml", "docker-compose.yml"] {
         std::fs::copy(fixture.join(file), copy.join(file)).unwrap();
     }

@@ -17,7 +17,7 @@ use nobs_core::device::{
     self, Credentials, Flap, Flapped, NotBack, Pushed, Terminal, Transport, Turn,
 };
 use nobs_core::env::{load_env, read_env};
-use nobs_core::environment::{Backend, Extras};
+use nobs_core::environment::{Allow, Backend, Devices, Extras, Host, Reach, Sot, System};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
@@ -28,7 +28,7 @@ use nobs_core::intended::{self, intended, Failure};
 use nobs_core::lab::{self, TopologyNode, WaitError};
 use nobs_core::lab_vars;
 use nobs_core::layers;
-use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located};
+use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located, Nodes, FILE};
 use nobs_core::loki::{self, Loki};
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
 use nobs_core::prefect::{FlowRun, Prefect};
@@ -41,11 +41,11 @@ use nobs_core::sonda::{
     build_info, check_runnable, pretty, scenario_rows, Reply, ScenarioRow, Sonda,
 };
 use nobs_core::sot::{self, Device, Maintenance, Session, SourceOfTruth};
+use nobs_core::stack::{bootstrap, foreign_containers, Bootstrap};
 use nobs_core::status::{self, probe_all, Probe, Service, State, Urls, SERVICES};
 use nobs_core::time;
 use nobs_core::try_it;
 use nobs_core::webhook;
-use nobs_core::workshop::{bootstrap, foreign_containers, Bootstrap};
 use nobs_ssh::Ssh;
 
 const SERVICES_HELP: &str = "Services to act on; all of them when none is given";
@@ -209,6 +209,8 @@ pub enum Command {
 pub enum EnvironmentCommand {
     #[command(about = "List the environments nobs can find")]
     List,
+    #[command(about = "Print the blocks of this environment and what nobs does with each")]
+    Show,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1747,6 +1749,9 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         Command::Environment {
             command: EnvironmentCommand::List,
         } => return with_env(Path::new("."), || list_environments(given)),
+        Command::Environment {
+            command: EnvironmentCommand::Show,
+        } => return in_environment("environment show", false, true, given, show_environment),
         Command::Setup => {
             return with_env(Path::new("."), || {
                 in_current_folder(|here| run_setup(runner, here, given, &HOSTS, &mut io::stdout()))
@@ -1964,6 +1969,130 @@ fn list_environments(given: Option<&Path>) -> i32 {
             1
         }
     })
+}
+
+fn show_environment(located: &Located, here: &Path) -> i32 {
+    let environment = located.environment();
+    let file = match located.kind {
+        Kind::Environment(_) | Kind::BookLab(Some(_)) => FILE.to_string(),
+        _ => format!("none; found as {}", found_as(located)),
+    };
+    let observability = &environment.observability;
+    let rows = [
+        ("name", environment.name.clone()),
+        ("title", environment.title.clone()),
+        ("folder", here.join(&located.dir).display().to_string()),
+        ("file", file),
+        ("sot", sot_row(&environment.sot)),
+        ("devices", devices_row(&environment.devices)),
+        (
+            "observability",
+            format!(
+                "metrics {}, logs {}, alerts {} (read and checked; found by a later part)",
+                system_row(&observability.metrics),
+                system_row(&observability.logs),
+                system_row(&observability.alerts)
+            ),
+        ),
+        ("services", services_row(&environment.services.host)),
+        (
+            "actions",
+            format!(
+                "read {}, write {} (read and checked; honoured by a later part)",
+                allow_word(environment.actions.read),
+                allow_word(environment.actions.write)
+            ),
+        ),
+        (
+            "extras",
+            match environment.workshop {
+                Some(_) => "[workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight".to_string(),
+                None => "none".to_string(),
+            },
+        ),
+    ]
+    .map(|(key, value)| [key.to_string(), value]);
+    println!("{}", pad_lines(&rows));
+    0
+}
+
+fn found_as(located: &Located) -> &'static str {
+    match located.kind {
+        Kind::BookLab(_) => "a book lab",
+        _ if located.nodes() == Some(Nodes::Project) => "a project",
+        _ if located.compose(None).is_file() => "a compose lab",
+        _ => "a topology",
+    }
+}
+
+fn shown(backend: &str, version: &Option<String>) -> String {
+    match version {
+        Some(version) => format!("{backend} {version} (shown only)"),
+        None => backend.to_string(),
+    }
+}
+
+fn sot_row(sot: &Sot) -> String {
+    let mut parts = Vec::new();
+    match &sot.backend {
+        Backend::Infrahub { load_from, schema } => {
+            parts.push(shown("infrahub", &sot.version));
+            if let Some(schema) = schema {
+                parts.push(format!("schema {}", schema.display()));
+            }
+            if let Some(load_from) = load_from {
+                parts.push(format!("load_from {}", load_from.display()));
+            }
+        }
+        Backend::File { path } => {
+            parts.push(shown("file", &sot.version));
+            parts.push(format!("path {}", path.display()));
+        }
+        Backend::NoFile => parts.push(
+            "none: add containerlab/lab_vars.yml or a nobs.toml with a [sot] block".to_string(),
+        ),
+    }
+    parts.join("; ")
+}
+
+fn devices_row(devices: &Devices) -> String {
+    let reach = match devices.reach {
+        Reach::Simulated => "simulated",
+        Reach::Ssh => "ssh",
+    };
+    let mut parts = vec![format!("{reach} (read and checked; used by a later part)")];
+    if let Some(topology) = &devices.topology {
+        parts.push(format!("topology {}", topology.display()));
+    }
+    if let Some(network) = &devices.network {
+        parts.push(format!("network {network}"));
+    }
+    parts.join("; ")
+}
+
+fn system_row(system: &System) -> String {
+    shown(&system.backend, &system.version)
+}
+
+fn services_row(host: &Host) -> String {
+    match host {
+        Host::Compose { file, project } => {
+            let mut row = format!("compose; file {}", file.display());
+            if let Some(project) = project {
+                row.push_str(&format!("; project {project}"));
+            }
+            row
+        }
+        Host::External => "external".to_string(),
+    }
+}
+
+fn allow_word(allow: Allow) -> &'static str {
+    match allow {
+        Allow::Allow => "allow",
+        Allow::Ask => "ask",
+        Allow::Deny => "deny",
+    }
 }
 
 fn check_lines(checks: &[Check]) -> Vec<String> {
@@ -4296,6 +4425,7 @@ fn clear_or_set_maintenance(
     source: &dyn SourceOfTruth,
     sonda: &Sonda,
     sink: &str,
+    trigger: &str,
     device: &str,
     state: bool,
     say: &mut dyn FnMut(String),
@@ -4307,7 +4437,7 @@ fn clear_or_set_maintenance(
         "{device}.maintenance: {} → {state}",
         saved.previous
     ));
-    let body = annotation(device, state, sink);
+    let body = annotation(device, state, sink, trigger);
     let posted = match sonda.event(body.as_bytes()) {
         Ok(reply) if reply.status >= 400 => {
             Err(format!("sonda answered {}: {}", reply.status, reply.body))
@@ -4331,7 +4461,8 @@ fn run_maintenance(flags: MaintenanceFlags, located: &Located) -> i32 {
     let (server, sink) = event_addresses(|name| std::env::var(name).ok());
     let key = given(std::env::var("SONDA_API_KEY").ok());
     let sonda = Sonda::new(server).api_key(key);
-    update_maintenance(&*source, &sonda, &sink, &flags.device, state)
+    let trigger = located.environment().trigger_source();
+    update_maintenance(&*source, &sonda, &sink, trigger, &flags.device, state)
 }
 
 fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
@@ -4374,12 +4505,15 @@ fn update_maintenance(
     source: &dyn SourceOfTruth,
     sonda: &Sonda,
     sink: &str,
+    trigger: &str,
     device: &str,
     state: bool,
 ) -> i32 {
-    if let Err(error) = clear_or_set_maintenance(source, sonda, sink, device, state, &mut |line| {
-        println!("{line}")
-    }) {
+    if let Err(error) =
+        clear_or_set_maintenance(source, sonda, sink, trigger, device, state, &mut |line| {
+            println!("{line}")
+        })
+    {
         eprintln!("nobs: {error}");
         return 1;
     }
@@ -5511,7 +5645,15 @@ fn clear_workshop_maintenance(
 ) {
     let mut cleared = Vec::new();
     for device in cascade::DEVICES {
-        let result = clear_or_set_maintenance(source, sonda, sink, device, false, &mut |_| {});
+        let result = clear_or_set_maintenance(
+            source,
+            sonda,
+            sink,
+            Extras::TRIGGER_SOURCE,
+            device,
+            false,
+            &mut |_| {},
+        );
         match result {
             Ok(_) => cleared.push(device),
             Err(error) => warnings.add(format!("maintenance --clear failed for {device}: {error}")),
@@ -5590,7 +5732,16 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
                     located,
                 )
             },
-            maintenance: || update_maintenance(&infrahub, &sonda, &sink, PREFLIGHT_DEVICE, true),
+            maintenance: || {
+                update_maintenance(
+                    &infrahub,
+                    &sonda,
+                    &sink,
+                    Extras::TRIGGER_SOURCE,
+                    PREFLIGHT_DEVICE,
+                    true,
+                )
+            },
         },
         layers::Timing {
             clock: SystemTime::now,
@@ -6282,14 +6433,14 @@ mod tests {
         ])
     }
 
-    fn two_workshops(name: &str) -> Scratch {
+    fn two_environments(name: &str) -> Scratch {
         let scratch = Scratch::new(name);
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
         for (folder, source) in [
-            ("one", "workshop-one"),
-            ("two", "workshops-repo/workshops/nobs-t-two"),
+            ("one", "env-one"),
+            ("two", "environments-repo/environments/nobs-t-two"),
         ] {
-            let dir = scratch.0.join("workshops").join(folder);
+            let dir = scratch.0.join("environments").join(folder);
             fs::create_dir_all(&dir).unwrap();
             fs::copy(
                 fixtures.join(source).join("nobs.toml"),
@@ -6933,15 +7084,15 @@ mod tests {
     }
 
     #[test]
-    fn setup_creates_the_env_file_of_every_workshop_after_a_passing_preflight() {
-        let scratch = two_workshops("setup-passes");
+    fn setup_creates_the_env_file_of_every_environment_after_a_passing_preflight() {
+        let scratch = two_environments("setup-passes");
         let host = closed_host();
 
         let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut Vec::new());
 
         assert_eq!(code, 0);
         for folder in ["one", "two"] {
-            let env = scratch.0.join("workshops").join(folder).join(".env");
+            let env = scratch.0.join("environments").join(folder).join(".env");
             assert_eq!(
                 fs::read_to_string(&env).unwrap(),
                 format!("FROM={folder}\n"),
@@ -6952,9 +7103,9 @@ mod tests {
 
     #[test]
     fn setup_inside_an_environment_creates_the_env_file_of_that_environment_alone() {
-        let scratch = two_workshops("setup-inside");
+        let scratch = two_environments("setup-inside");
         let host = closed_host();
-        let one = scratch.0.join("workshops/one");
+        let one = scratch.0.join("environments/one");
 
         for (here, given) in [
             (one.join("sub"), None),
@@ -6967,15 +7118,15 @@ mod tests {
 
             assert_eq!(code, 0, "{}", here.display());
             assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
-            assert!(!scratch.0.join("workshops/two/.env").exists());
+            assert!(!scratch.0.join("environments/two/.env").exists());
         }
     }
 
     #[test]
     fn setup_copies_the_example_once_and_then_keeps_the_env_file() {
-        let scratch = two_workshops("setup-once");
+        let scratch = two_environments("setup-once");
         let host = closed_host();
-        let one = scratch.0.join("workshops/one");
+        let one = scratch.0.join("environments/one");
 
         let mut first = Vec::new();
         assert_eq!(run_setup(&passing(), &one, None, &[&host], &mut first), 0);
@@ -6996,7 +7147,7 @@ mod tests {
 
     #[test]
     fn setup_creates_nothing_after_a_failed_preflight() {
-        let scratch = two_workshops("setup-fails");
+        let scratch = two_environments("setup-fails");
         let host = closed_host();
 
         let code = run_setup(
@@ -7009,7 +7160,7 @@ mod tests {
 
         assert_eq!(code, 1);
         for folder in ["one", "two"] {
-            let env = scratch.0.join("workshops").join(folder).join(".env");
+            let env = scratch.0.join("environments").join(folder).join(".env");
             assert!(!env.exists(), "{folder}");
         }
     }
@@ -7022,8 +7173,8 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_folder_starts_the_screen_on_that_workshop() {
-        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    fn an_environment_folder_starts_the_screen_on_that_environment() {
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
         let start = screen_start(&here, None, flags(None), false).unwrap();
 
@@ -7086,18 +7237,23 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_dir_naming_the_second_workshop_selects_that_workshop() {
-        let scratch = two_workshops("screen-relative");
+    fn a_relative_dir_naming_the_second_environment_selects_that_environment() {
+        let scratch = two_environments("screen-relative");
         fs::write(
-            scratch.0.join("workshops/two/.env"),
+            scratch.0.join("environments/two/.env"),
             "INFRAHUB_ADDRESS=http://x\n",
         )
         .unwrap();
         let _cwd = Cwd::enter(&scratch.0);
         let here = std::env::current_dir().unwrap();
 
-        let start =
-            screen_start(&here, Some(Path::new("workshops/two")), flags(None), false).unwrap();
+        let start = screen_start(
+            &here,
+            Some(Path::new("environments/two")),
+            flags(None),
+            false,
+        )
+        .unwrap();
 
         let model = nobs_tui::Shell::new(start);
         assert_eq!(model.selected_stack(), 1);
@@ -7109,10 +7265,9 @@ mod tests {
         );
     }
 
-    fn workshop_scratch(name: &str, file_source: bool, env: Option<&str>) -> Scratch {
+    fn environment_scratch(name: &str, file_source: bool, env: Option<&str>) -> Scratch {
         let scratch = Scratch::new(name);
-        let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
         let mut settings = fs::read_to_string(fixture.join("nobs.toml")).unwrap();
         if file_source {
             settings = settings.replace(
@@ -7130,13 +7285,13 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_starts_on_the_devices_workbench_and_the_book_lab_on_the_lab_one() {
-        let workshop = workshop_scratch(
-            "screen-home-workshop",
+    fn an_environment_starts_on_the_devices_workbench_and_the_book_lab_on_the_lab_one() {
+        let infrahub = environment_scratch(
+            "screen-home-infrahub",
             false,
             Some("INFRAHUB_API_TOKEN=nobs-t-token\nINFRAHUB_ADDRESS=http://127.0.0.1:1\n"),
         );
-        let start = screen_start_with(&workshop.0, None, flags(None), false, &|_| None).unwrap();
+        let start = screen_start_with(&infrahub.0, None, flags(None), false, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source.is_some());
         assert!(start.source_error.is_none());
@@ -7161,7 +7316,7 @@ mod tests {
         let header = nobs_tui::Shell::new(start).header();
         assert!(header.ends_with("sot file"), "{header}");
 
-        let file = workshop_scratch("screen-home-file", true, None);
+        let file = environment_scratch("screen-home-file", true, None);
         let start = screen_start_with(&file.0, None, flags(None), false, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source_error.is_none());
@@ -7284,7 +7439,7 @@ mod tests {
         ];
 
         for (name, shell, env, setup) in cases {
-            let lab = workshop_scratch(&format!("screen-names-{name}"), true, Some(&env));
+            let lab = environment_scratch(&format!("screen-names-{name}"), true, Some(&env));
             if let Some(setup) = setup {
                 fs::write(lab.0.join(".setup.env"), setup).unwrap();
             }
@@ -7466,15 +7621,15 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_gives_the_screen_no_lab_files_and_so_no_intended_poller() {
-        let workshop = workshop_scratch("screen-intended-workshop", true, None);
+    fn an_environment_file_gives_the_screen_no_lab_files_and_so_no_intended_poller() {
+        let with_file = environment_scratch("screen-intended-file", true, None);
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let files = |dir: &Path| {
             let start = screen_start_with(dir, None, flags(None), false, &|_| None).unwrap();
             nobs_tui::poll::LabFiles::of(&start).is_some()
         };
 
-        assert!(!files(&workshop.0));
+        assert!(!files(&with_file.0));
         assert!(files(&book));
     }
 
@@ -7620,8 +7775,8 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_without_a_token_opens_with_the_source_error_and_no_source() {
-        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    fn an_environment_without_a_token_opens_with_the_source_error_and_no_source() {
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
         let start = screen_start_with(&here, None, flags(None), false, &|_| None).unwrap();
 
@@ -7921,7 +8076,7 @@ mod tests {
         }
 
         set_credentials();
-        let workshop = workshop_scratch("device-shell-workshop", false, None);
+        let folder = environment_scratch("device-shell-environment", false, None);
         for command in [
             DeviceCommand::Run {
                 name: "nobs-t-srl1".to_string(),
@@ -7931,7 +8086,7 @@ mod tests {
         ] {
             let transport = FakeTransport::answering(Ok(answer(0, "", "")));
 
-            let code = run_device(command, Some(&workshop.0), &transport, || {
+            let code = run_device(command, Some(&folder.0), &transport, || {
                 Some(fake_terminal())
             });
 

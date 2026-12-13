@@ -49,7 +49,7 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
 }
 
 fn workshop_model() -> Shell {
-    let dir = fixture_path("workshop-one");
+    let dir = fixture_path("env-one");
     let located = locate(&dir, Some(&dir)).unwrap();
     let Kind::Environment(environment) = &located.kind else {
         panic!("{} is not an environment", dir.display());

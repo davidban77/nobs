@@ -117,6 +117,17 @@ impl Environment {
             .and_then(|extras| extras.workflow_label.clone())
             .unwrap_or_else(|| format!("{}_quarantine_bgp", self.name))
     }
+
+    pub fn trigger_source(&self) -> &'static str {
+        match self.workshop {
+            Some(_) => Extras::TRIGGER_SOURCE,
+            None => "environment-trigger",
+        }
+    }
+}
+
+impl Extras {
+    pub const TRIGGER_SOURCE: &'static str = "workshop-trigger";
 }
 
 #[derive(Deserialize)]
@@ -618,7 +629,7 @@ silence_hints = ["Workshop"]
     #[test]
     fn kind_is_refused() {
         assert_eq!(
-            error(&format!("kind = \"workshop\"\n{SMALL}")),
+            error(&format!("kind = \"lab\"\n{SMALL}")),
             "kind: no longer used; nobs.toml now describes an environment"
         );
     }
@@ -822,6 +833,15 @@ silence_hints = ["Workshop"]
         let with = environment(FULL);
         assert_eq!(with.cascade_prefix(), "packt-cascade-");
         assert_eq!(with.workflow_label(), "packt_quarantine_bgp");
+    }
+
+    #[test]
+    fn the_trigger_source_is_the_workshop_one_only_with_the_block() {
+        assert_eq!(environment(SMALL).trigger_source(), "environment-trigger");
+        assert_eq!(
+            environment(&format!("{SMALL}{EXTRAS}")).trigger_source(),
+            "workshop-trigger"
+        );
     }
 
     #[test]

@@ -496,7 +496,7 @@ fn a_file_that_cannot_be_read_exits_1_and_sends_nothing() {
 #[test]
 fn a_workshop_folder_is_refused_by_both_commands() {
     let stub = nautobot();
-    let workshop = fixture_path("workshop-one").canonicalize().unwrap();
+    let workshop = fixture_path("env-one").canonicalize().unwrap();
 
     for name in COMMANDS {
         let output = nobs(

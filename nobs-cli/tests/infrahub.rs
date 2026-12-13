@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use nobs_core::environment::Extras;
 use nobs_core::infrahub::{annotation, read_schema};
 
 #[path = "../../tests/support/stub.rs"]
@@ -927,7 +928,7 @@ fn a_blank_sonda_sink_in_the_shell_lets_the_dot_env_sink_through() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", true, "http://sink:3100").as_bytes()
+        annotation("srl1", true, "http://sink:3100", Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 
@@ -945,7 +946,25 @@ fn a_blank_sonda_key_or_sink_in_the_dot_env_file_counts_as_not_given() {
     assert_eq!(event.header("authorization"), None);
     assert_eq!(
         event.body,
-        annotation("srl1", true, DEFAULT_SINK).as_bytes()
+        annotation("srl1", true, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
+    );
+}
+
+#[test]
+fn maintenance_in_an_environment_without_the_workshop_block_posts_the_environment_source() {
+    let stub = infrahub(&maintenance_answers("WorkshopDevice", false));
+    let events = sonda();
+    let copy = Copy::with_sonda("maintenance-no-block", &stub, &events);
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    let block = toml.find("[workshop]").unwrap();
+    copy.write("nobs.toml", &toml[..block]);
+
+    let output = nobs(&copy, &["maintenance", "-d", "srl1"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        only_event(&events).body,
+        annotation("srl1", true, DEFAULT_SINK, "environment-trigger").as_bytes()
     );
 }
 
@@ -984,7 +1003,7 @@ fn maintenance_sets_the_flag_prints_the_change_and_posts_the_annotation_to_sonda
     every_request_carries(&stub, TOKEN);
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", true, DEFAULT_SINK).as_bytes()
+        annotation("srl1", true, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 
@@ -1008,7 +1027,7 @@ fn maintenance_clear_sets_false_and_says_the_next_alert_is_evaluated_normally() 
     );
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", false, DEFAULT_SINK).as_bytes()
+        annotation("srl1", false, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 

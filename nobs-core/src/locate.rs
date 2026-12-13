@@ -253,11 +253,8 @@ pub fn find_environments(start: &Path) -> Vec<(String, String, PathBuf)> {
             ));
         }
     }
-    for parent in [start.to_path_buf(), start.join("workshops")] {
-        let Ok(entries) = fs::read_dir(&parent) else {
-            continue;
-        };
-        for dir in entries.flatten().map(|entry| entry.path()) {
+    for child in entries(start) {
+        for dir in entries(&child).into_iter().chain([child]) {
             if let Ok(environment) = read_environment_file(&dir.join(FILE)) {
                 found.push((environment.name, environment.title, dir));
             }
@@ -265,6 +262,12 @@ pub fn find_environments(start: &Path) -> Vec<(String, String, PathBuf)> {
     }
     found.sort();
     found
+}
+
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -316,14 +319,14 @@ mod tests {
             .join(relative)
     }
 
-    fn workshop_text() -> String {
-        fs::read_to_string(fixture("workshop-one/nobs.toml")).unwrap()
+    fn environment_text() -> String {
+        fs::read_to_string(fixture("env-one/nobs.toml")).unwrap()
     }
 
     #[test]
     fn an_environment_is_found_from_two_levels_below_it() {
         let scratch = Scratch::new("two-below");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         let start = scratch.dir("ws/a/b");
         let located = locate(&start, None).unwrap();
         assert_eq!(located.dir, scratch.0.join("ws"));
@@ -402,7 +405,7 @@ mod tests {
     fn a_nobs_toml_beats_a_book_lab_in_a_parent() {
         let scratch = Scratch::new("beats-book");
         let book = scratch.book_lab("book");
-        scratch.file("book/inner/nobs.toml", &workshop_text());
+        scratch.file("book/inner/nobs.toml", &environment_text());
         let located = locate(&book.join("inner"), None).unwrap();
         assert_eq!(located.dir, book.join("inner"));
         assert!(matches!(located.kind, Kind::Environment(_)), "{located:?}");
@@ -420,7 +423,7 @@ mod tests {
     #[test]
     fn a_given_matching_folder_wins_over_the_walk() {
         let scratch = Scratch::new("given");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         let lab = scratch.dir("lab");
         scratch.file("lab/docker-compose.yml", "");
         let located = locate(&scratch.dir("ws/a"), Some(&lab)).unwrap();
@@ -431,7 +434,7 @@ mod tests {
     #[test]
     fn a_given_bare_folder_is_an_error_naming_it() {
         let scratch = Scratch::new("given-bare");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         let bare = scratch.dir("ws/bare");
         let error = locate(&bare, Some(&bare)).unwrap_err();
         assert_eq!(error, LocateError::NotAt(bare.clone()));
@@ -478,7 +481,7 @@ mod tests {
     fn project_is_the_services_project_netobs_for_a_book_lab_and_none_for_a_plain_lab() {
         let scratch = Scratch::new("project");
         let ws = scratch.dir("ws");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         assert_eq!(locate(&ws, None).unwrap().project(), Some("nobs-t-one"));
         scratch.file("plain/nobs.toml", FILE_SOT);
         assert_eq!(
@@ -560,25 +563,25 @@ mod tests {
     }
 
     #[test]
-    fn find_environments_from_the_workshops_repo_holds_nobs_t_two_once() {
+    fn find_environments_from_the_environments_repo_holds_nobs_t_two_once() {
         assert_eq!(
-            find_environments(&fixture("workshops-repo")),
+            find_environments(&fixture("environments-repo")),
             [(
                 "nobs-t-two".to_string(),
-                "Workshop two".to_string(),
-                fixture("workshops-repo/workshops/nobs-t-two")
+                "Environment two".to_string(),
+                fixture("environments-repo/environments/nobs-t-two")
             )]
         );
     }
 
     #[test]
-    fn find_environments_from_inside_workshop_one_holds_the_located_environment() {
+    fn find_environments_from_inside_env_one_holds_the_located_environment() {
         assert_eq!(
-            find_environments(&fixture("workshop-one/sub")),
+            find_environments(&fixture("env-one/sub")),
             [(
                 "nobs-t-one".to_string(),
-                "Workshop one".to_string(),
-                fixture("workshop-one")
+                "Environment one".to_string(),
+                fixture("env-one")
             )]
         );
     }
@@ -592,11 +595,11 @@ mod tests {
     #[test]
     fn the_fixtures_hold_their_blocks_and_names() {
         let text = |relative: &str| fs::read_to_string(fixture(relative)).unwrap();
-        let one = text("workshop-one/nobs.toml");
+        let one = text("env-one/nobs.toml");
         assert!(one.contains("backend = \"infrahub\"\n"), "{one}");
         assert!(one.contains("name = \"nobs-t-one\"\n"), "{one}");
         assert!(one.contains("project = \"nobs-t-one\"\n"), "{one}");
-        let two = text("workshops-repo/workshops/nobs-t-two/nobs.toml");
+        let two = text("environments-repo/environments/nobs-t-two/nobs.toml");
         assert!(two.contains("backend = \"infrahub\"\n"), "{two}");
         assert!(two.contains("name = \"nobs-t-two\"\n"), "{two}");
         assert!(two.contains("project = \"nobs-t-two\"\n"), "{two}");
@@ -619,10 +622,10 @@ mod tests {
     fn nodes_say_what_makes_the_nodes_of_each_kind_of_folder() {
         let scratch = Scratch::new("nodes");
         let book = scratch.book_lab("book");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         scratch.file("ws/containerlab/lab.clab.yml", "");
-        scratch.file("ws-bare/nobs.toml", &workshop_text());
-        scratch.file("ws-project/nobs.toml", &workshop_text());
+        scratch.file("ws-bare/nobs.toml", &environment_text());
+        scratch.file("ws-project/nobs.toml", &environment_text());
         scratch.file("ws-project/nobs_project.yml", "");
         scratch.file("project/nobs_project.yml", "");
         scratch.file("project-compose/nobs_project.yml", "");
@@ -684,7 +687,7 @@ mod tests {
     #[test]
     fn a_containerlab_file_changes_no_folder_found_by_the_four_markers_before_it() {
         let scratch = Scratch::new("topology-last");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         scratch.file("settings/nobs.toml", FILE_SOT);
         let book = scratch.book_lab("book");
         scratch.file("project/nobs_project.yml", "");
@@ -747,7 +750,7 @@ mod tests {
     #[test]
     fn a_nobs_toml_gives_its_own_environment_also_next_to_a_book_layout() {
         let scratch = Scratch::new("written");
-        scratch.file("ws/nobs.toml", &workshop_text());
+        scratch.file("ws/nobs.toml", &environment_text());
         let book = scratch.book_lab("book");
         scratch.file("book/nobs.toml", FILE_SOT);
         for (folder, name, backend) in [
@@ -771,19 +774,20 @@ mod tests {
     }
 
     #[test]
-    fn find_environments_skips_an_old_and_a_bad_nobs_toml() {
+    fn find_environments_looks_two_levels_down_and_skips_an_old_and_a_bad_nobs_toml() {
         let scratch = Scratch::new("find-bad");
-        scratch.file("old/nobs.toml", &format!("kind = \"workshop\"\n{FILE_SOT}"));
+        scratch.file("old/nobs.toml", &format!("kind = \"lab\"\n{FILE_SOT}"));
+        scratch.file("a/b/deep/nobs.toml", &environment_text());
         scratch.file("bad/nobs.toml", "name = \"bad\"\n");
-        scratch.file("workshops/good/nobs.toml", &workshop_text());
+        scratch.file("group/good/nobs.toml", &environment_text());
         scratch.file("plain/nobs.toml", FILE_SOT);
         assert_eq!(
             find_environments(&scratch.0),
             [
                 (
                     "nobs-t-one".to_string(),
-                    "Workshop one".to_string(),
-                    scratch.0.join("workshops/good")
+                    "Environment one".to_string(),
+                    scratch.0.join("group/good")
                 ),
                 (
                     "plain".to_string(),

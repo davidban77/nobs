@@ -10,7 +10,7 @@ use clap::Parser;
 use nobs_cli::Cli;
 
 pub fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one")
 }
 
 pub fn fixture_path(relative: &str) -> PathBuf {

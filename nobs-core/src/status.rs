@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_urls_are_the_workshop_addresses() {
+    fn the_default_urls_are_the_environment_addresses() {
         assert_eq!(
             Urls::defaults(),
             Urls {

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::environment::Extras;
 use crate::http::Reply;
 use crate::loki::Loki;
 use crate::prometheus::Prometheus;
@@ -26,8 +27,6 @@ const INTERFACE_QUERY: &str = r#"count(interface_oper_state{intf_role="peer", pi
 const UPDOWN_QUERY: &str = r#"{vendor_facility_process="UPDOWN"}"#;
 const FLAP_QUERY: &str =
     r#"{device="srl1", vendor_facility_process="UPDOWN"} |~ "Interface .* changed state""#;
-const CONFIG_PUSH_QUERY: &str =
-    r#"{device="srl1", source="workshop-trigger", event="config-push"}"#;
 
 const DEVICES: [&str; 2] = ["srl1", "srl2"];
 const NO_TEMPLATE: &str = "(no template)";
@@ -276,7 +275,10 @@ where
     waits.push(event_wait(
         "Device Config Push annotation source has lines",
         ">= 1 line",
-        CONFIG_PUSH_QUERY,
+        &format!(
+            r#"{{device="srl1", source="{}", event="config-push"}}"#,
+            Extras::TRIGGER_SOURCE
+        ),
         1,
         "config-push lines",
     ));
@@ -983,7 +985,7 @@ mod tests {
                 "/loki/api/v1/series?match%5B%5D=%7Bvendor_facility_process%3D%22UPDOWN%22%7D&start=1793960100000000000&end=1793960400000000000",
                 "/loki/api/v1/query_range?query=%7Bvendor_facility_process%3D%22UPDOWN%22%7D&start=1793960100000000000&end=1793960400000000000&limit=200&direction=BACKWARD",
                 "/loki/api/v1/query_range?query=%7Bdevice%3D%22srl1%22%2C%20vendor_facility_process%3D%22UPDOWN%22%7D%20%7C~%20%22Interface%20.*%20changed%20state%22&start=1793960100000000000&end=1793960400000000000&limit=200&direction=BACKWARD",
-                "/loki/api/v1/query_range?query=%7Bdevice%3D%22srl1%22%2C%20source%3D%22workshop-trigger%22%2C%20event%3D%22config-push%22%7D&start=1793960100000000000&end=1793960400000000000&limit=200&direction=BACKWARD",
+                format!("/loki/api/v1/query_range?query=%7Bdevice%3D%22srl1%22%2C%20source%3D%22{}%22%2C%20event%3D%22config-push%22%7D&start=1793960100000000000&end=1793960400000000000&limit=200&direction=BACKWARD", Extras::TRIGGER_SOURCE).as_str(),
             ]
         );
     }
@@ -1120,8 +1122,7 @@ mod tests {
     }
 
     fn fixture_folder() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/fixtures/workshop-one/grafana/dashboards")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one/grafana/dashboards")
     }
 
     const OK_REPLY: &str =
@@ -1224,7 +1225,7 @@ mod tests {
         let run = run_layer_b(&dashboards(&fixture_folder()).unwrap(), fixture_answer);
 
         assert_eq!(run.dashboards.len(), 1);
-        assert_eq!(run.dashboards[0].dashboard, "Workshop One");
+        assert_eq!(run.dashboards[0].dashboard, "Environment One");
         assert_eq!(run.dashboards[0].file, "one.json");
         let panels = &run.dashboards[0].panels;
         let seen: Vec<(i64, &str, &str)> = panels
@@ -1289,7 +1290,7 @@ mod tests {
             run.lines,
             [
                 "",
-                "=== Workshop One (one.json) — 5 panels ===",
+                "=== Environment One (one.json) — 5 panels ===",
                 "  [OK  ] panel #1 timeseries     device=srl1         'BGP sessions'                           → prometheus:1 frames, 3 rows",
                 "  [OK  ] panel #1 timeseries     device=srl2         'BGP sessions'                           → prometheus:1 frames, 3 rows",
                 "  [OK  ] panel #2 logs           device=(no template) 'Interface events'                       → loki:1 frames, 3 rows",
@@ -1494,7 +1495,7 @@ mod tests {
                 }
             };
         let dashboards = [Dashboard {
-            dashboard: "Workshop One".to_string(),
+            dashboard: "Environment One".to_string(),
             file: "one.json".to_string(),
             panels: vec![
                 panel(
@@ -1527,7 +1528,7 @@ mod tests {
              \n\
              ## Layer B — per-panel /api/ds/query\n\
              \n\
-             ### Workshop One (one.json)\n\
+             ### Environment One (one.json)\n\
              \n\
              | panel | type | device | status | summary |\n\
              |---|---|---|---|---|\n\
