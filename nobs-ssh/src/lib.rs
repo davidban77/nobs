@@ -313,7 +313,7 @@ fn library(error: russh::Error, host: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::net::{SocketAddr, TcpListener, TcpStream};
+    use std::net::{SocketAddr, TcpListener};
     use std::os::unix::net::UnixStream;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Mutex};
@@ -547,16 +547,12 @@ mod tests {
     // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
     const CLOSED_PORT: u16 = 1;
 
-    fn free_port() -> u16 {
-        TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-
+    // The server serves on the listener that chose the port, so the port is never free.
     fn device() -> u16 {
-        let port = free_port();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let (serving, ready) = mpsc::channel();
         thread::spawn(move || {
             let config = Arc::new(server::Config {
                 keys: vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()],
@@ -567,12 +563,14 @@ mod tests {
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(Devices.run_on_address(config, ("127.0.0.1", port)))
+                .block_on(async move {
+                    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                    serving.send(()).unwrap();
+                    Devices.run_on_socket(config, &listener).await
+                })
                 .unwrap();
         });
-        while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            thread::sleep(Duration::from_millis(10));
-        }
+        ready.recv().unwrap();
         port
     }
 
