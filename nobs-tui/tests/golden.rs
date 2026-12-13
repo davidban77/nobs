@@ -1963,7 +1963,7 @@ fn places(row: &status::Row, reach: Reach) -> Vec<String> {
 }
 
 fn panes_of(line: &str) -> Vec<&str> {
-    line.split(['│', '│']).collect()
+    line.split('│').collect()
 }
 
 fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
@@ -2081,8 +2081,8 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
         .filter(|(at, tool)| {
             let (before, after) = (&lower[..*at], &lower[at + tool.len()..]);
             let after = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-            let service_row = before.trim_end_matches([' ', '>']).ends_with(['│', '│'])
-                && after.starts_with("  ");
+            let service_row =
+                before.trim_end_matches([' ', '>']).ends_with('│') && after.starts_with("  ");
             let followed = after.starts_with("  following") || after.starts_with("  paused");
             let log_line = before.contains("msg=\"");
             !(service_row || followed || log_line)

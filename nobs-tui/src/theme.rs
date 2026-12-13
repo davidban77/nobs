@@ -140,7 +140,7 @@ impl Theme {
         self.fg(&BAD)
     }
 
-    pub fn surface(self) -> Option<Color> {
+    fn surface(self) -> Option<Color> {
         self.color(&SURFACE)
     }
 

@@ -1934,7 +1934,7 @@ fn timeline_popup(
             entry.kind.name(),
             devices::clock_of(entry.nanoseconds)
         ))
-        .title_top(Line::from(" Esc close ").right_aligned());
+        .title_top(title_hint("Esc close", model.theme()));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     let lines = popup_lines(entry, inner.width);
@@ -2241,7 +2241,7 @@ fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = Line::from(format!(" {FOLD} ")).right_aligned();
+    let hint = title_hint(FOLD, model.theme());
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 2);
     let mut title = run_title(model, before_hint);
     title.push(Span::raw(" "));
@@ -2934,6 +2934,13 @@ fn hints_line(hints: &[&str], theme: Theme) -> Line<'static> {
     Line::from(spans)
 }
 
+fn title_hint(hint: &str, theme: Theme) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(hint_spans(hint, theme));
+    spans.push(Span::raw(" "));
+    Line::from(spans).right_aligned()
+}
+
 fn entry_line(
     label: &str,
     text: &str,
@@ -3143,7 +3150,7 @@ fn help_column(entries: &[(String, &str)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -3260,14 +3267,15 @@ mod tests {
         filter: Option<&'static str>,
         detail: &'static str,
         tabs: &'static [(Tab, &'static str)],
-        other: Option<(&'static str, &'static str, BorderType)>,
+        other: Option<(&'static str, &'static str, bool)>,
         fill: fn(&mut Model),
     }
 
     struct Walked {
         label: String,
         selected: &'static str,
-        shown: Vec<(&'static str, &'static str, BorderType)>,
+        shown: Vec<(&'static str, &'static str, bool)>,
+        buffer: Buffer,
         model: Model,
         width: u16,
         height: u16,
@@ -3439,7 +3447,7 @@ mod tests {
             filter: None,
             detail,
             tabs: &[(Tab::Overview, "topology")],
-            other: Some((" nodes ", "nobs-t-srl1", BorderType::Rounded)),
+            other: Some((" nodes ", "nobs-t-srl1", false)),
             fill: |_| {},
         };
         [
@@ -3456,7 +3464,7 @@ mod tests {
                     (Tab::Timeline, "link flap"),
                     (Tab::Logs, "link flap"),
                 ],
-                other: Some((" devices ", "BgpSessionNotUp", BorderType::Rounded)),
+                other: Some((" devices ", "BgpSessionNotUp", true)),
                 fill: |_| {},
             },
             Bench {
@@ -3552,14 +3560,16 @@ mod tests {
                             }
                             for pane in [false, true] {
                                 let mut model = staged(&bench, tab, error, keys, pane);
-                                let rows = drawn(&mut model, width, height);
+                                let buffer = drawn_buffer(&mut model, width, height);
+                                let rows = rows_of(&buffer);
                                 walked.push(Walked {
                                     label: format!(
                                         "{} {tab:?} {width}x{height} error {error} {keys:?} pane {pane}",
                                         bench.selected
                                     ),
                                     selected: bench.selected,
-                                    shown: [(bench.detail, row, BorderType::Rounded)].into_iter().chain(bench.other).collect(),
+                                    shown: [(bench.detail, row, false)].into_iter().chain(bench.other).collect(),
+                                    buffer,
                                     model,
                                     width,
                                     height,
@@ -3574,22 +3584,28 @@ mod tests {
         walked
     }
 
-    fn boxed(rows: &[String], title: &str, border: BorderType) -> Vec<String> {
-        let set = border.to_border_set();
-        let corner = |symbol: &str| symbol.chars().next();
-        let grid: Vec<Vec<char>> = rows.iter().map(|row| row.chars().collect()).collect();
-        let top: Vec<char> = format!("{}{title}", set.top_left).chars().collect();
+    fn boxed(buffer: &Buffer, title: &str, focused: bool) -> Vec<String> {
+        let corners = focused_cells(buffer, "╭");
+        let grid: Vec<Vec<char>> = rows_of(buffer)
+            .iter()
+            .map(|row| row.chars().collect())
+            .collect();
+        let top: Vec<char> = format!("╭{title}").chars().collect();
         for (y, row) in grid.iter().enumerate() {
             let Some(left) = row.windows(top.len()).position(|seen| seen == top) else {
                 continue;
             };
+            let at = (u16::try_from(left).unwrap(), u16::try_from(y).unwrap());
+            if corners.contains(&at) != focused {
+                continue;
+            }
             let right = row[left..]
                 .iter()
-                .position(|cell| Some(*cell) == corner(set.top_right))
+                .position(|cell| *cell == '╮')
                 .map_or(row.len(), |at| left + at);
             return grid[y + 1..]
                 .iter()
-                .take_while(|row| row.get(left).copied() != corner(set.bottom_left))
+                .take_while(|row| row.get(left).copied() != Some('╰'))
                 .map(|row| {
                     let end = right.min(row.len());
                     row.get(left + 1..end).unwrap_or_default().iter().collect()
@@ -3649,6 +3665,7 @@ mod tests {
                 label,
                 selected,
                 shown,
+                buffer,
                 model,
                 width,
                 height,
@@ -3675,8 +3692,8 @@ mod tests {
                 rows.iter().any(|row| row.contains(selected)),
                 "{label}\n{screen}"
             );
-            for (title, row, border) in shown {
-                let inside = boxed(rows, title, *border);
+            for (title, row, focused) in shown {
+                let inside = boxed(buffer, title, *focused);
                 assert!(
                     inside.iter().any(|line| line.contains(row)),
                     "{label}: {row} in{title}\n{screen}"
@@ -3702,17 +3719,17 @@ mod tests {
             press(&mut model, '/');
             filter.chars().for_each(|typed| press(&mut model, typed));
 
-            let rows = drawn(&mut model, 60, 15);
+            let buffer = drawn_buffer(&mut model, 60, 15);
 
-            let screen = rows.join("\n");
-            let marked: Vec<String> = boxed(&rows, list, BorderType::Rounded)
+            let screen = rows_of(&buffer).join("\n");
+            let marked: Vec<String> = boxed(&buffer, list, true)
                 .into_iter()
                 .filter(|row| row.starts_with('>'))
                 .collect();
             assert_eq!(marked.len(), 1, "{screen}");
             assert!(marked[0].contains(name), "{screen}");
             assert!(
-                !boxed(&rows, &format!(" {name} "), BorderType::Rounded).is_empty(),
+                !boxed(&buffer, &format!(" {name} "), false).is_empty(),
                 "{screen}"
             );
         }
@@ -3725,16 +3742,8 @@ mod tests {
         for tab in [Tab::Overview, Tab::Timeline] {
             let mut model = devices_bench();
             open_tab(&mut model, tab);
-            wide.extend(boxed(
-                &drawn(&mut model, 100, 30),
-                " srl1 ",
-                BorderType::Rounded,
-            ));
-            narrow.extend(boxed(
-                &drawn(&mut model, 60, 15),
-                " srl1 ",
-                BorderType::Rounded,
-            ));
+            wide.extend(boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false));
+            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false));
         }
         let mut cut = 0;
         for start in ["kind ", "maintenance ", "bgp sessions", "last "] {
@@ -5796,7 +5805,7 @@ mod tests {
             .collect()
     }
 
-    fn one_double(buffer: &Buffer, title: &str) -> bool {
+    pub(crate) fn one_double(buffer: &Buffer, title: &str) -> bool {
         matches!(&doubles(buffer)[..], [shown] if shown.starts_with(title))
     }
 
@@ -5825,11 +5834,10 @@ mod tests {
 
     #[test]
     fn with_no_colour_no_cell_of_a_drawn_screen_has_a_colour() {
-        for mut model in [themed(Depth::NoColor), {
-            let mut help = themed(Depth::NoColor);
-            press(&mut help, '?');
-            help
-        }] {
+        let mut help = services_bench();
+        press(&mut help, '?');
+        for mut model in [services_bench(), help, devices_bench(), lab_bench(2)] {
+            model.set_theme(Theme::new(Depth::NoColor));
             for (width, height) in [(60, 15), (100, 30)] {
                 let buffer = drawn_buffer(&mut model, width, height);
                 let coloured: Vec<_> = buffer
@@ -5872,7 +5880,24 @@ mod tests {
             assert_ne!(row, tab, "{depth:?}");
             assert_ne!(row, bench, "{depth:?}");
             assert_ne!(tab, bench, "{depth:?}");
+            let theme = Theme::new(depth);
+            for (cell, style) in [
+                (row, theme.selected_row()),
+                (tab, theme.open_tab()),
+                (bench, theme.open_workbench()),
+                (cell_style(&buffer, "SERVICE"), theme.table_header()),
+                (cell_style(&buffer, "stacks 12"), theme.focused_title()),
+            ] {
+                assert!(shows(cell, style), "{depth:?} {cell:?} {style:?}");
+            }
         }
+    }
+
+    fn shows(cell: Style, style: Style) -> bool {
+        style.fg.is_none_or(|fg| cell.fg == Some(fg))
+            && style.bg.is_none_or(|bg| cell.bg == Some(bg))
+            && cell.add_modifier.contains(style.add_modifier)
+            && !cell.add_modifier.intersects(style.sub_modifier)
     }
 
     #[test]
@@ -6192,7 +6217,7 @@ mod tests {
                     );
                 }
             }
-            let rows = painted(LEFT_NARROW, 1, |frame| {
+            let buffer = painted_on(LEFT_NARROW, 1, |frame| {
                 separator_line(
                     frame,
                     frame.area(),
@@ -6201,7 +6226,13 @@ mod tests {
                     border,
                 );
             });
-            assert_eq!(rows[0], whole);
+            assert_eq!(rows_of(&buffer)[0], whole);
+            for x in [0, LEFT_NARROW - 1] {
+                assert_eq!(buffer[(x, 0)].fg, border.fg.unwrap_or(Color::Reset));
+                assert!(buffer[(x, 0)].modifier.contains(border.add_modifier));
+            }
+            assert_eq!(buffer[(2, 0)].fg, Color::Reset);
+            assert!(!buffer[(2, 0)].modifier.contains(border.add_modifier));
         }
     }
 

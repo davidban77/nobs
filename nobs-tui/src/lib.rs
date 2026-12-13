@@ -2954,9 +2954,6 @@ mod tests {
     fn help_turn(model: &mut Model, size: (u16, u16), keys: &[KeyEvent]) -> Vec<String> {
         let (pollers, updates) = launch(&scripted(Vec::new()), model);
         drawn_turn(model, size, keys, &pollers, &updates)
-            .into_iter()
-            .map(|row| row.replace('│', " "))
-            .collect()
     }
 
     fn quiet_turn(model: &mut Model, size: (u16, u16), keys: &[KeyEvent]) -> Vec<String> {
@@ -3191,6 +3188,13 @@ mod tests {
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
         assert!(!screens[0].contains("  last "), "{}", screens[0]);
         assert!(screens[1].contains("  last "), "{}", screens[1]);
+        assert!(focus_drawn_on(&model, "ch1"), "{}", screens[1]);
+    }
+
+    fn focus_drawn_on(model: &Model, title: &str) -> bool {
+        let mut terminal = terminal(60, 15);
+        terminal.draw(|frame| draw(frame, model)).unwrap();
+        screen::tests::one_double(terminal.backend().buffer(), title)
     }
 
     #[test]
@@ -3205,6 +3209,7 @@ mod tests {
 
         assert_eq!(model.focus(), Focus::Run);
         assert!(rows.contains("╭ run  lab deploy"), "{rows}");
+        assert!(focus_drawn_on(&model, "run  lab deploy"), "{rows}");
     }
 
     #[test]
