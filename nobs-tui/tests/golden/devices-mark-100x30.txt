@@ -4,10 +4,10 @@
 │   NAME       KIND  HLTH   SYNC   ALRT  ││OVERVIEW  interfaces  config  timeline  logs  terminal  │
 │ t nobs-t-s…  —     ○ —    ○ —     ○ — ›││kind —   site lab   role edge                           │
 │>  nobs-t-s…  —     ○ —    ○ —     ○ — ›││maintenance no   sot file   seen 2s ago                 │
-│                                        ││bgp sessions  1 intended  0 established  1 other        │
-│                                        ││192.0.2.0  ipv4-unicast  ○ —                            │
 │                                        ││no metrics in this lab                                  │
 │                                        ││alerts   —                                              │
+│                                        ││                                                        │
+│                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

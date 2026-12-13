@@ -464,10 +464,15 @@ fn the_dot_env_of_an_environment_named_below_the_current_folder_reaches_docker()
 }
 
 fn environment_show_in(dir: &Path) -> String {
+    environment_show_with(dir, stub::CLOSED_URL)
+}
+
+fn environment_show_with(dir: &Path, metrics: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
         .args(["environment", "show"])
         .current_dir(dir)
         .env_remove("NOBS_ENVIRONMENT")
+        .env("METRICS_URL", metrics)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -490,6 +495,7 @@ file           nobs.toml
 sot            infrahub; schema infrahub/schema.yml
 devices        simulated (read and checked; shown only, it does not change how nobs reaches devices); network env-nobs-t-one
 observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          metrics not reached
 services       compose; file docker-compose.yml; project nobs-t-one
 actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
@@ -497,6 +503,28 @@ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-i
             folder.display()
         )
     );
+}
+
+#[test]
+fn environment_show_lists_the_kinds_of_data_the_metrics_have() {
+    let folder = std::fs::canonicalize(fixture_path("env-one")).unwrap();
+    let series = |metric: &str| {
+        format!(r#"{{"metric":{{"__name__":"{metric}","device":"srl1"}},"value":[1,"1"]}}"#)
+    };
+    let answer = |result: &str| {
+        format!(r#"{{"status":"success","data":{{"resultType":"vector","result":[{result}]}}}}"#)
+    };
+    let both = answer(&[series("interface_oper_state"), series("bgp_oper_state")].join(","));
+    let interfaces = answer(&series("interface_admin_state"));
+    let shown = |body: &str| {
+        let stub = Stub::start(&[("GET", "/api/v1/query*", 200, body)]);
+        environment_show_with(&folder, stub.url())
+    };
+
+    assert!(shown(&both).contains("\nfound          interfaces, BGP sessions\n"));
+    assert!(shown(&interfaces).contains("\nfound          interfaces\n"));
+    assert!(shown(&answer("")).contains("\nfound          nothing yet\n"));
+    assert!(environment_show_in(&folder).contains("\nfound          metrics not reached\n"));
 }
 
 #[test]
@@ -513,6 +541,7 @@ file           none; found as a book lab
 sot            file; path containerlab/lab_vars.yml
 devices        ssh (default; shown only, it does not change how nobs reaches devices); topology containerlab/lab.yml; network network-observability
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          metrics not reached
 services       compose; file docker-compose.yml
 actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
@@ -536,6 +565,7 @@ file           none; found as a project
 sot            file; path nobs_project.yml
 devices        ssh (default; shown only, it does not change how nobs reaches devices)
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          metrics not reached
 services       compose; file docker-compose.yml
 actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
@@ -567,6 +597,7 @@ file           none; found as a topology
 sot            file; path containerlab/lab.clab.yml
 devices        ssh (default; shown only, it does not change how nobs reaches devices); topology containerlab/lab.clab.yml
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          metrics not reached
 services       compose; file docker-compose.yml
 actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none

@@ -596,7 +596,9 @@ mod tests {
     use crate::data::stub::Stub;
     use crate::pty::tests::{Call, FakeTerminals};
     use crate::run::tests::FakeLauncher;
-    use crate::shell::tests::{defined, every_service_up, finding, listing, SECRET, USER};
+    use crate::shell::tests::{
+        defined, every_service_up, finding, listing, peer_samples, SECRET, USER,
+    };
     use crate::shell::{Agreement, Login, RunState};
 
     // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
@@ -3104,6 +3106,7 @@ mod tests {
             with_sessions("srl1", sessions),
             with_sessions("srl2", sessions),
         ])));
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
         model
     }
 

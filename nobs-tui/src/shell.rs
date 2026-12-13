@@ -21,7 +21,7 @@ use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::loki::Line;
-use nobs_core::names::Names;
+use nobs_core::names::{self, Names};
 use nobs_core::prefect::FlowRun;
 use nobs_core::project::Rendered;
 use nobs_core::prometheus::Sample;
@@ -809,6 +809,7 @@ pub struct Model {
     cursor: Cursor,
     device_filter: TypedText,
     metrics: Option<Vec<Sample>>,
+    found: Vec<names::Kind>,
     alerts: Vec<Alert>,
     alerts_ok: bool,
     kept_alert: Option<BTreeMap<String, String>>,
@@ -954,6 +955,7 @@ impl Model {
             cursor: Cursor::Device(0),
             device_filter: TypedText::default(),
             metrics: None,
+            found: Vec::new(),
             alerts: Vec::new(),
             alerts_ok: false,
             kept_alert: None,
@@ -1294,6 +1296,12 @@ impl Model {
             }
             Update::Devices(Err(text)) => self.fail(error_source(status::Service::Sot), text),
             Update::Metrics(Ok(samples)) => {
+                let devices: Vec<&str> = self
+                    .devices
+                    .iter()
+                    .map(|device| device.name.as_str())
+                    .collect();
+                self.found = names::found(&self.names(), &samples, Some(&devices));
                 self.metrics = Some(samples);
                 self.clear_error(error_source(status::Service::Metrics));
             }
@@ -2558,6 +2566,7 @@ impl Model {
             &self.names(),
             &self.devices,
             self.metrics.as_deref(),
+            &self.found,
             self.alerts_ok.then_some(self.alerts.as_slice()),
         )
         .into_iter()
@@ -2591,6 +2600,10 @@ impl Model {
 
     pub fn alerts_ok(&self) -> bool {
         self.alerts_ok
+    }
+
+    pub fn found(&self) -> &[names::Kind] {
+        &self.found
     }
 
     pub(crate) fn metrics_ok(&self) -> bool {
@@ -2649,7 +2662,12 @@ impl Model {
         self.visible_metric_devices()
             .into_iter()
             .map(|index| {
-                devices::metrics_row(&names, &self.devices[index], self.metrics.as_deref())
+                devices::metrics_row(
+                    &names,
+                    &self.devices[index],
+                    self.metrics.as_deref(),
+                    &self.found,
+                )
             })
             .collect()
     }
@@ -6816,7 +6834,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn peer_samples(value: f64) -> Vec<Sample> {
+    pub(crate) fn peer_samples(value: f64) -> Vec<Sample> {
         ["10.1.2.2", "10.1.7.2", "10.1.99.2"]
             .into_iter()
             .map(|peer| Sample {
@@ -7171,6 +7189,21 @@ pub(crate) mod tests {
         assert_eq!(model.error().unwrap().0, "alerts");
         model.apply(Update::Alerts(Ok(Vec::new())));
         assert_eq!(model.error(), None);
+    }
+
+    #[test]
+    fn the_found_kinds_follow_each_metrics_answer_and_stay_after_an_error() {
+        let mut model = devices_model(environment_located("infrahub"));
+        assert!(model.found().is_empty());
+
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
+        assert_eq!(model.found(), [names::Kind::Bgp]);
+
+        model.apply(Update::Metrics(Err("cannot reach http://x".to_string())));
+        assert_eq!(model.found(), [names::Kind::Bgp]);
+
+        model.apply(Update::Metrics(Ok(Vec::new())));
+        assert!(model.found().is_empty());
     }
 
     #[test]

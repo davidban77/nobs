@@ -30,7 +30,7 @@ use nobs_core::lab_vars;
 use nobs_core::layers;
 use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located, Nodes, FILE};
 use nobs_core::loki::{self, Loki};
-use nobs_core::names::Names;
+use nobs_core::names::{self, Names};
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
 use nobs_core::prefect::{FlowRun, Prefect};
 use nobs_core::preflight::{preflight, Check, Status};
@@ -1983,14 +1983,41 @@ fn list_environments(given: Option<&Path>) -> i32 {
 }
 
 fn show_environment(located: &Located, here: &Path) -> i32 {
+    let process = |name: &str| std::env::var(name).ok();
+    let prometheus = Prometheus::new(status::address(Service::Metrics, &[], &[&process]));
+    let found = found_row(&prometheus, &located.environment().observability.names);
     println!(
         "{}",
-        environment_table(located, here, styled::stdout_paint())
+        environment_table(located, here, &found, styled::stdout_paint())
     );
     0
 }
 
-fn environment_table(located: &Located, here: &Path, paint: Option<Paint>) -> String {
+fn found_row(prometheus: &Prometheus, names: &Names) -> String {
+    let Ok(samples) = prometheus.samples(&names.selector()) else {
+        return "metrics not reached".to_string();
+    };
+    let interfaces = samples.iter().any(|sample| {
+        let metric = sample.labels.get("__name__");
+        metric == Some(&names.interface_state) || metric == Some(&names.interface_admin)
+    });
+    let titles: Vec<&str> = interfaces
+        .then_some("interfaces")
+        .into_iter()
+        .chain(
+            names::found(names, &samples, None)
+                .into_iter()
+                .map(names::Kind::title),
+        )
+        .collect();
+    if titles.is_empty() {
+        "nothing yet".to_string()
+    } else {
+        titles.join(", ")
+    }
+}
+
+fn environment_table(located: &Located, here: &Path, found: &str, paint: Option<Paint>) -> String {
     let environment = located.environment();
     let from_file = matches!(located.kind, Kind::Environment(_) | Kind::BookLab(Some(_)));
     let file = match from_file {
@@ -2023,6 +2050,7 @@ fn environment_table(located: &Located, here: &Path, paint: Option<Paint>) -> St
                 setting(Service::Alerts)
             ),
         ),
+        ("found", found.to_string()),
         ("services", services_row(&environment.services.host)),
         (
             "actions",
@@ -2450,7 +2478,9 @@ fn run_plain_command(
             })
         }
         PlainCommand::Status { flags } => run_status(flags, &located.environment().name),
-        PlainCommand::Alerts { flags } => run_alerts(flags),
+        PlainCommand::Alerts { flags } => {
+            run_alerts(flags, &located.environment().observability.names)
+        }
         PlainCommand::Silences { flags } => run_silences(flags),
         PlainCommand::Devices { flags } => run_devices(flags, located),
         PlainCommand::Maintenance { flags } => run_maintenance(flags, located),
@@ -4210,7 +4240,7 @@ fn now_seconds() -> i64 {
     seconds_of(SystemTime::now())
 }
 
-fn run_alerts(flags: AlertsFlags) -> i32 {
+fn run_alerts(flags: AlertsFlags, names: &Names) -> i32 {
     let filters: Result<BTreeMap<_, _>, _> =
         flags.label.iter().map(|text| label_filter(text)).collect();
     let filters = match filters {
@@ -4240,7 +4270,7 @@ fn run_alerts(flags: AlertsFlags) -> i32 {
                 .all(|(key, value)| alert.labels.get(key) == Some(value))
         })
         .collect();
-    let table = alerts_table(&kept, now_seconds(), styled::stdout_paint());
+    let table = alerts_table(&kept, names, now_seconds(), styled::stdout_paint());
     if kept.is_empty() {
         println!("{table}\nNo alerts match.");
     } else {
@@ -6384,10 +6414,10 @@ fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
     styled::table(paint, frame, &lines)
 }
 
-fn alerts_table(alerts: &[Alert], now: i64, paint: Option<Paint>) -> String {
+fn alerts_table(alerts: &[Alert], names: &Names, now: i64, paint: Option<Paint>) -> String {
     let header = ["Alertname", "Severity", "Device / target", "State", "Age"].map(String::from);
     let mut lines = vec![header];
-    lines.extend(alerts.iter().map(|alert| alert_row(alert, now)));
+    lines.extend(alerts.iter().map(|alert| alert_row(alert, names, now)));
     let firing = alerts
         .iter()
         .filter(|alert| alert.state_word() == "firing")
@@ -6406,11 +6436,11 @@ fn alerts_table(alerts: &[Alert], now: i64, paint: Option<Paint>) -> String {
     styled::table(paint, frame, &lines)
 }
 
-fn alert_row(alert: &Alert, now: i64) -> [String; 5] {
+fn alert_row(alert: &Alert, names: &Names, now: i64) -> [String; 5] {
     let label = |name: &str| alert.labels.get(name).map_or("", String::as_str);
     let or_dash = |text: &str| String::from(if text.is_empty() { DASH } else { text });
-    let device = or_dash(label("device"));
-    let target = match ["peer_address", "interface"]
+    let device = or_dash(label(&names.device));
+    let target = match [names.bgp.peer.as_str(), "interface"]
         .into_iter()
         .map(label)
         .find(|text| !text.is_empty())
@@ -7156,7 +7186,11 @@ mod tests {
     #[test]
     fn an_alert_row_follows_the_label_and_state_rules() {
         let row = |labels: &[(&str, &str)], state: &str, silenced, inhibited| {
-            alert_row(&alert(labels, state, silenced, inhibited), NOW)
+            alert_row(
+                &alert(labels, state, silenced, inhibited),
+                &Names::default(),
+                NOW,
+            )
         };
 
         assert_eq!(row(&[], "", false, false), ["—", "—", "—", "—", "42s"]);
@@ -7197,6 +7231,23 @@ mod tests {
             ["srl1", "suppressed"]
         );
         assert_eq!(row(&[], "ACTIVE", true, true)[3], "silenced");
+    }
+
+    #[test]
+    fn an_alert_row_reads_the_device_and_peer_labels_from_the_map() {
+        let mut names = Names {
+            device: "host".to_string(),
+            ..Names::default()
+        };
+        names.bgp.peer = "neighbor".to_string();
+        let renamed = alert(
+            &[("host", "srl1"), ("neighbor", "10.0.0.2"), ("device", "x")],
+            "active",
+            false,
+            false,
+        );
+
+        assert_eq!(alert_row(&renamed, &names, NOW)[2], "srl1 → 10.0.0.2");
     }
 
     #[test]

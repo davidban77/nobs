@@ -167,7 +167,12 @@ pub fn sessions_up(states: &[(Session, String)]) -> (usize, usize) {
     (established, states.len())
 }
 
-pub fn metrics_row(names: &Names, device: &Device, samples: Option<&[Sample]>) -> MetricsRow {
+pub fn metrics_row(
+    names: &Names,
+    device: &Device,
+    samples: Option<&[Sample]>,
+    found: &[names::Kind],
+) -> MetricsRow {
     let name = device.name.clone();
     let Some(samples) = samples else {
         return MetricsRow {
@@ -194,7 +199,11 @@ pub fn metrics_row(names: &Names, device: &Device, samples: Option<&[Sample]>) -
         &device.sessions,
         Some(samples),
     ));
-    let sessions = sessions_up(&session_states(names, device, Some(samples)));
+    let sessions = if found.contains(&names::Kind::Bgp) {
+        sessions_up(&session_states(names, device, Some(samples)))
+    } else {
+        (0, 0)
+    };
     MetricsRow {
         name,
         interfaces: count_text(interfaces),
@@ -255,6 +264,27 @@ pub fn health(
     }
 }
 
+fn interface_health(names: &Names, device: &Device, samples: Option<&[Sample]>) -> Health {
+    let rows = join(
+        names,
+        &device.name,
+        &device.interfaces,
+        &device.sessions,
+        samples,
+    );
+    if !rows.iter().any(|row| row.intent == "up") {
+        return Health::NoSessions;
+    }
+    if samples.is_none() {
+        return Health::Unknown;
+    }
+    match interfaces_up(&rows) {
+        (_, 0) => Health::Down,
+        (up, wanted) if up == wanted => Health::Ok,
+        _ => Health::Warn,
+    }
+}
+
 pub fn kind_short(kind: Option<&str>) -> String {
     match kind {
         None => DASH.to_string(),
@@ -270,6 +300,7 @@ pub fn list_rows(
     names: &Names,
     devices: &[Device],
     samples: Option<&[Sample]>,
+    found: &[names::Kind],
     alerts: Option<&[Alert]>,
 ) -> Vec<ListRow> {
     devices
@@ -277,14 +308,18 @@ pub fn list_rows(
         .map(|device| ListRow {
             name: device.name.clone(),
             kind: kind_short(device.kind.as_deref()),
-            health: health(
-                names,
-                &device.sessions,
-                samples
-                    .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
-                    .as_ref(),
-                samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
-            ),
+            health: if found.contains(&names::Kind::Bgp) {
+                health(
+                    names,
+                    &device.sessions,
+                    samples
+                        .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
+                        .as_ref(),
+                    samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
+                )
+            } else {
+                interface_health(names, device, samples)
+            },
             alerts: alerts.map(|alerts| alert_count(names, alerts, &device.name)),
             maintenance: device.maintenance,
         })
@@ -562,6 +597,7 @@ mod tests {
             &Names::default(),
             &device(interfaces, Vec::new()),
             Some(samples),
+            &[names::Kind::Bgp],
         )
     }
 
@@ -690,10 +726,18 @@ mod tests {
         );
         let samples = [peer("10.1.2.2", 1.0), peer("10.1.7.2", 3.0)];
 
-        let row = metrics_row(&Names::default(), &device, Some(&samples));
+        let row = metrics_row(
+            &Names::default(),
+            &device,
+            Some(&samples),
+            &[names::Kind::Bgp],
+        );
+        let without_bgp = metrics_row(&Names::default(), &device, Some(&samples), &[]);
 
         assert_eq!(row.sessions, "1 of 3 up");
         assert!(row.short, "{row:?}");
+        assert_eq!(without_bgp.sessions, "—");
+        assert!(!without_bgp.short, "{without_bgp:?}");
     }
 
     #[test]
@@ -718,6 +762,7 @@ mod tests {
                 vec![session("10.1.2.2")],
             ),
             None,
+            &[names::Kind::Bgp],
         );
 
         assert_eq!((row.interfaces.as_str(), row.sessions.as_str()), ("?", "?"));
@@ -763,15 +808,57 @@ mod tests {
             ),
         ];
 
-        let renamed = metrics_row(&names, &device, Some(&samples));
-        let workshop = metrics_row(&Names::default(), &device, Some(&samples));
-        let health =
-            list_rows(&names, std::slice::from_ref(&device), Some(&samples), None)[0].health;
+        let found = [names::Kind::Bgp];
+        let renamed = metrics_row(&names, &device, Some(&samples), &found);
+        let workshop = metrics_row(&Names::default(), &device, Some(&samples), &found);
+        let health = list_rows(
+            &names,
+            std::slice::from_ref(&device),
+            Some(&samples),
+            &found,
+            None,
+        )[0]
+        .health;
 
         assert_eq!(renamed.interfaces, "1 of 1 up");
         assert!(!renamed.no_data, "{renamed:?}");
         assert_eq!(health, Health::Ok);
         assert!(workshop.no_data, "{workshop:?}");
+    }
+
+    #[test]
+    fn without_a_found_kind_the_health_comes_from_the_interfaces_wanted_up() {
+        let wanted = vec![
+            interface("ethernet-1/1", Some("up")),
+            interface("ethernet-1/2", Some("up")),
+            interface("ethernet-1/3", Some("down")),
+        ];
+        let health = |interfaces: Vec<Interface>, samples: Option<&[Sample]>| {
+            let device = device(interfaces, vec![session("10.1.2.2")]);
+            list_rows(&Names::default(), &[device], samples, &[], None)[0].health
+        };
+        let both_up = [
+            oper(DEVICE, "ethernet-1/1", 1.0),
+            oper(DEVICE, "ethernet-1/2", 1.0),
+            oper(DEVICE, "ethernet-1/3", 2.0),
+        ];
+        let one_down = [
+            oper(DEVICE, "ethernet-1/1", 1.0),
+            oper(DEVICE, "ethernet-1/2", 2.0),
+        ];
+        let other_device = [oper("nobs-t-srl2", "ethernet-1/1", 1.0)];
+
+        assert_eq!(health(wanted.clone(), Some(&both_up)), Health::Ok);
+        assert_eq!(health(wanted.clone(), Some(&one_down)), Health::Warn);
+        assert_eq!(health(wanted.clone(), Some(&other_device)), Health::Down);
+        assert_eq!(health(wanted, None), Health::Unknown);
+        assert_eq!(
+            health(
+                vec![interface("ethernet-1/3", Some("down"))],
+                Some(&both_up)
+            ),
+            Health::NoSessions
+        );
     }
 
     #[test]

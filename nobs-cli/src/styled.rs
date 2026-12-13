@@ -721,7 +721,7 @@ mod tests {
             alert("BgpSessionNotUp", "critical", "srl1", "active", false),
             alert("InterfaceDown", "warning", "srl2", "suppressed", true),
         ];
-        let out = crate::alerts_table(&alerts, now, COLOUR);
+        let out = crate::alerts_table(&alerts, &nobs_core::names::Names::default(), now, COLOUR);
         assert_eq!(
             plain(&out),
             [
@@ -851,6 +851,7 @@ mod tests {
         let out = plain(&crate::environment_table(
             &located,
             Path::new("/labs"),
+            "interfaces, BGP sessions",
             COLOUR,
         ));
         assert_eq!(
@@ -864,6 +865,7 @@ mod tests {
                 "│ sot            infrahub; schema infrahub/schema.yml                                                                                            │",
                 "│ devices        simulated (read and checked; shown only, it does not change how nobs reaches devices); network env-nobs-t-one                   │",
                 "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL) │",
+                "│ found          interfaces, BGP sessions                                                                                                        │",
                 "│ services       compose; file docker-compose.yml; project nobs-t-one                                                                            │",
                 "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)                                 │",
                 "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight                                            │",
@@ -878,7 +880,7 @@ mod tests {
         let dir = Path::new("../tests/fixtures/env-one");
         let located = nobs_core::locate::locate(dir, Some(dir)).unwrap();
         let out = fits(
-            &crate::environment_table(&located, Path::new("/labs"), at(100)),
+            &crate::environment_table(&located, Path::new("/labs"), "nothing yet", at(100)),
             100,
         );
         assert_eq!(
@@ -894,6 +896,7 @@ mod tests {
                 "│                devices); network env-nobs-t-one                                                  │",
                 "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses   │",
                 "│                come from METRICS_URL, LOGS_URL and ALERTS_URL)                                   │",
+                "│ found          nothing yet                                                                       │",
                 "│ services       compose; file docker-compose.yml; project nobs-t-one                              │",
                 "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse  │",
                 "│                because of it)                                                                    │",

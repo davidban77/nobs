@@ -15,6 +15,7 @@ use nobs_core::alertmanager::Alert;
 use nobs_core::count::counted;
 use nobs_core::environment::{Backend, Host};
 use nobs_core::locate::{Located, Nodes};
+use nobs_core::names;
 use nobs_core::project::Rendered;
 use nobs_core::status::{row, Service};
 use nobs_core::time;
@@ -1735,18 +1736,36 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         return;
     }
     let rows = model.metrics_rows();
-    let cells: Vec<[&str; 3]> = rows
+    let cells: Vec<Vec<&str>> = rows
         .iter()
         .map(|row| {
-            [
-                row.name.as_str(),
-                cell(reach, &row.interfaces),
-                cell(reach, &row.sessions),
-            ]
+            [row.name.as_str(), cell(reach, &row.interfaces)]
+                .into_iter()
+                .chain(model.found().iter().map(|kind| match kind {
+                    names::Kind::Bgp => cell(reach, &row.sessions),
+                }))
+                .collect()
         })
         .collect();
-    let titles = ["DEVICE", "INTERFACES", "BGP SESSIONS"];
-    let mut widths = widest(titles, &cells);
+    let kinds: Vec<String> = model
+        .found()
+        .iter()
+        .map(|kind| kind.title().to_uppercase())
+        .collect();
+    let titles: Vec<&str> = ["DEVICE", "INTERFACES"]
+        .into_iter()
+        .chain(kinds.iter().map(String::as_str))
+        .collect();
+    let mut widths: Vec<usize> = titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            cells
+                .iter()
+                .map(|row| row[index].chars().count())
+                .fold(title.chars().count(), usize::max)
+        })
+        .collect();
     widths[1] = widths[1].max(COUNT_WIDTH);
     let body_rows = rows.iter().zip(&cells).map(|(row, cells)| {
         let style = if row.no_data {
@@ -1756,7 +1775,7 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         } else {
             Style::new()
         };
-        Row::new(*cells).style(style)
+        Row::new(cells.clone()).style(style)
     });
     let at = model.marked_metrics_row();
     let first = marked_table(frame, area, &titles, &widths, body_rows, at, theme);
@@ -2161,7 +2180,10 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             width,
             theme,
         ),
-        facts(
+    ];
+    let sessions_shown = model.found().contains(&names::Kind::Bgp) && !states.is_empty();
+    if sessions_shown {
+        lines.push(facts(
             &[
                 "bgp sessions".to_string(),
                 format!("{intended} intended"),
@@ -2169,9 +2191,9 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
                 format!("{} other", intended - established),
             ],
             "  ",
-        ),
-    ];
-    for (session, state) in &states {
+        ));
+    }
+    for (session, state) in states.iter().filter(|_| sessions_shown) {
         let mut parts = vec![(
             format!(
                 "{:<9}  {:<12}  ",
@@ -3810,7 +3832,8 @@ pub(crate) mod tests {
     use crate::data;
     use crate::shell::tests::{
         alert, book_model, defined, devices_model, environment_located, every_service_up, filtered,
-        fixture, lab_devices_model, listing, nodes_model, row, sonda_rows, sonda_tab, stack, start,
+        fixture, lab_devices_model, listing, nodes_model, peer_samples, row, sonda_rows, sonda_tab,
+        stack, start,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -3956,6 +3979,7 @@ pub(crate) mod tests {
         let mut lab = environment_located("infrahub");
         lab.dir = PathBuf::from(LAB_DIR);
         let mut model = devices_model(lab);
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
         model.apply(Update::DeviceLogs(
             "srl1".to_string(),
             Ok(vec![nobs_core::loki::Line {
@@ -6068,6 +6092,7 @@ pub(crate) mod tests {
             })
             .collect();
         model.apply(Update::Devices(Ok(list)));
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
         focus_tabs(&mut model);
         model
     }
@@ -6303,6 +6328,16 @@ pub(crate) mod tests {
             .collect();
         model.apply(every_service_up(0));
         model.apply(Update::Devices(Ok(devices)));
+        let samples = peer_samples(1.0)
+            .into_iter()
+            .map(|mut sample| {
+                sample
+                    .labels
+                    .insert("device".to_string(), "d01".to_string());
+                sample
+            })
+            .collect();
+        model.apply(Update::Metrics(Ok(samples)));
         model.apply(Update::Alerts(Ok(alerts)));
         model.apply(Update::DeviceLogs("d01".to_string(), Ok(lines)));
         model.apply(Update::Nodes(Ok(nodes)));

@@ -4,10 +4,10 @@
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
 │   nob… ○ —     ○ — ›││kind —   site lab   role edge      │
 │>  nob… ○ —     ○ — ›││maintenance no   sot file …        │
-│                     ││bgp sessions  1 intended …         │
-├ alerts — ───────────┤│192.0.2.0  ipv4-unicast  ○ —       │
-│no alerts in this lab││no metrics in this lab             │
-│                     ││alerts   —                         │
+│                     ││no metrics in this lab             │
+├ alerts — ───────────┤│alerts   —                         │
+│no alerts in this lab││                                   │
+│                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  push the intended configuration to nobs-t-srl2? 6 lines, 2

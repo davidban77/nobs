@@ -2064,7 +2064,8 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                     let health = cells_after(list, 1, "srl1").get(4).copied();
                     assert_eq!(health, Some(value(reach, "warn")), "{label}");
                     let bgp = cells_after(list, 3, "10.1.2.2").get(3).copied();
-                    assert_eq!(bgp, Some(value(reach, "up")), "{label}");
+                    let found = matches!(reach, Reach::Answers | Reach::NoAnswer);
+                    assert_eq!(bgp, found.then(|| value(reach, "up")), "{label}");
                     let interface = cells_after(&all, 3, "ethernet-1/1");
                     let states = (interface.get(3).copied(), interface.get(8).copied());
                     let up = Some(value(reach, "up"));
@@ -3310,6 +3311,59 @@ fn the_metrics_view_frames_are_pinned() {
         after(observability_none(), &[KeyCode::Char('[')])
     });
     pinned(metrics_book(), "observability-metrics-book", 60, 15);
+}
+
+fn without_bgp(samples: Vec<Sample>) -> Vec<Sample> {
+    samples
+        .into_iter()
+        .filter(|sample| sample.labels["__name__"] != "bgp_oper_state")
+        .collect()
+}
+
+#[test]
+fn the_metrics_view_draws_the_bgp_column_only_when_the_metrics_have_bgp() {
+    let mut without = observability_metrics();
+    without.apply(Update::Metrics(Ok(without_bgp(four_metrics()))));
+    let column = |screen: &[String]| screen.iter().any(|line| line.contains("BGP SESSIONS"));
+
+    let with = lines(&render(observability_metrics(), 100, 30));
+    let without = lines(&render(without, 100, 30));
+
+    assert!(column(&with), "{}", with.join("\n"));
+    assert!(!column(&without), "{}", without.join("\n"));
+    assert!(
+        without
+            .iter()
+            .any(|line| line.contains("DEVICE  INTERFACES")),
+        "{}",
+        without.join("\n")
+    );
+}
+
+#[test]
+fn the_overview_draws_the_bgp_sessions_only_when_found_and_in_the_source_of_truth() {
+    let overview = |sessions: bool, samples: Vec<Sample>| {
+        let source =
+            Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
+        let mut devices = source.devices().unwrap();
+        if !sessions {
+            devices[0].sessions.clear();
+        }
+        let mut model = model_with(false, false, Some(Arc::new(source)), None);
+        press(&mut model, KeyCode::Char('1'));
+        model.apply(Update::Devices(Ok(devices)));
+        model.apply(Update::Metrics(Ok(samples)));
+        lines(&render(model, 100, 30)).join("\n")
+    };
+    let section = |screen: &str| screen.contains("│bgp sessions") || screen.contains("10.1.99.2  ");
+
+    let found = overview(true, metrics());
+    let not_found = overview(true, without_bgp(metrics()));
+    let no_sessions = overview(false, metrics());
+
+    assert!(section(&found), "{found}");
+    assert!(!section(&not_found), "{not_found}");
+    assert!(!section(&no_sessions), "{no_sessions}");
 }
 
 #[test]

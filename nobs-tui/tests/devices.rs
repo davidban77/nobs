@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use nobs_core::alertmanager::Alert;
 use nobs_core::lab_vars;
 use nobs_core::loki::Line;
-use nobs_core::names::Names;
+use nobs_core::names::{self, Names};
 use nobs_core::prefect::FlowRun;
 use nobs_core::prometheus::Sample;
 use nobs_core::runner::{Output, Runner};
@@ -129,7 +129,13 @@ fn the_list_rows_follow_the_source_order_with_the_marker_and_the_dash_kind() {
     let source = fixed(BOOK_LAB);
     source.set_maintenance("nobs-t-srl1", true).unwrap();
 
-    let rows = list_rows(&names(), &source.devices().unwrap(), None, None);
+    let rows = list_rows(
+        &names(),
+        &source.devices().unwrap(),
+        None,
+        &[names::Kind::Bgp],
+        None,
+    );
 
     let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
