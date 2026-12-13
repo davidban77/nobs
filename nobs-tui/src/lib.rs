@@ -1482,7 +1482,7 @@ mod tests {
         let (pollers, updates) =
             Pollers::start(runner.clone(), polled, 0, target(), None, None, None);
 
-        for command in [KeyCode::Tab, KeyCode::Char('l')]
+        for command in [KeyCode::Enter, KeyCode::Char('l')]
             .into_iter()
             .flat_map(|code| handle(&mut model, key(code)))
         {
@@ -3108,16 +3108,16 @@ mod tests {
     #[test]
     fn the_overview_is_back_at_its_first_line_with_a_new_device_and_inside_when_lines_leave() {
         let mut model = overview_model(12);
-        let mut keys = vec![key(KeyCode::Tab)];
+        let mut keys = vec![key(KeyCode::Enter)];
         keys.extend([ch('j'); 5]);
         help_turn(&mut model, (60, 15), &keys);
         assert_eq!(model.overview_scroll(), 5);
-        help_turn(&mut model, (60, 15), &[key(KeyCode::Tab), ch('j')]);
+        help_turn(&mut model, (60, 15), &[key(KeyCode::Esc), ch('j')]);
         assert_eq!(model.selected_device().unwrap().name, "srl2");
         assert_eq!(model.overview_scroll(), 0);
 
         let mut model = overview_model(12);
-        let mut keys = vec![key(KeyCode::Tab)];
+        let mut keys = vec![key(KeyCode::Enter)];
         keys.extend([ch('j'); 20]);
         help_turn(&mut model, (60, 15), &keys);
         let limit = model.overview_scroll();
@@ -3158,7 +3158,7 @@ mod tests {
     #[test]
     fn the_box_opens_at_its_first_line_and_its_first_line_exists_when_the_room_changes() {
         let mut model = boxed_model();
-        let mut keys = vec![key(KeyCode::Tab), ch(']'), ch(']'), key(KeyCode::Enter)];
+        let mut keys = vec![key(KeyCode::Enter), ch(']'), ch(']'), key(KeyCode::Enter)];
         keys.extend([ch('j'); 5]);
         help_turn(&mut model, (60, 15), &keys);
         assert_eq!(model.tab(), shell::Tab::Timeline);
@@ -3219,14 +3219,14 @@ mod tests {
     }
 
     #[test]
-    fn tab_in_the_loop_reaches_the_run_pane_the_loop_measured() {
+    fn o_in_the_loop_reaches_the_run_pane_the_loop_measured() {
         let mut model = lab_model();
         handle(&mut model, ch('D'));
         handle(&mut model, ch('y'));
         model.apply(Update::ActionLine("nobs: lab deploy: refused".to_string()));
         model.apply(Update::ActionEnded(End::Exited(1)));
 
-        let rows = quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab); 3]).join("\n");
+        let rows = quiet_turn(&mut model, (60, 15), &[ch('o')]).join("\n");
 
         assert_eq!(model.focus(), Focus::Run);
         assert!(rows.contains("╭ run  lab deploy"), "{rows}");
@@ -3241,7 +3241,7 @@ mod tests {
         for index in 1..=30 {
             model.apply(Update::ActionLine(format!("step {index:02}")));
         }
-        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab); 3]);
+        quiet_turn(&mut model, (60, 15), &[ch('o')]);
         let (pollers, _polled) = launch(&scripted(Vec::new()), &model);
         let (sender, updates) = mpsc::channel();
         sender
@@ -3258,7 +3258,7 @@ mod tests {
     fn j_on_the_sonda_details_in_the_loop_moves_the_text_the_box_hid() {
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
         model.apply(every_service_up(0));
-        handle(&mut model, key(KeyCode::Tab));
+        handle(&mut model, key(KeyCode::Enter));
         handle(&mut model, ch('['));
         let fields: Vec<String> = (1..=30)
             .map(|index| format!(r#""f{index:02}":1"#))
@@ -3274,7 +3274,7 @@ mod tests {
         }));
         assert_eq!(model.tab(), Tab::Sonda);
 
-        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab), ch('j')]);
+        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Enter), ch('j')]);
 
         assert_eq!(model.focus(), Focus::Lines);
         assert_eq!(model.sonda().details_scroll(), 1);

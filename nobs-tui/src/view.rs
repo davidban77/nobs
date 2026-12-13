@@ -15,7 +15,7 @@ use crate::theme::Theme;
 
 const SELECT: &str = "j/k select";
 const DELETE: &str = "d delete";
-const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "l load", DELETE];
+const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "n load", DELETE];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
@@ -534,7 +534,7 @@ mod tests {
         let lines = screen(&model(now), now, 100, 30);
 
         assert!(
-            lines[29].starts_with("q quit  j/k select  r refresh  l load  d delete"),
+            lines[29].starts_with("q quit  j/k select  r refresh  n load  d delete"),
             "{}",
             lines[29]
         );
@@ -544,7 +544,7 @@ mod tests {
     fn the_bottom_line_holds_the_path_prompt_while_it_is_open() {
         let now = Instant::now();
         let mut model = model(now);
-        press(&mut model, KeyCode::Char('l'));
+        press(&mut model, KeyCode::Char('n'));
         for typed in "a.yaml".chars() {
             press(&mut model, KeyCode::Char(typed));
         }
@@ -576,7 +576,7 @@ mod tests {
 
         assert!(within[29].starts_with("loaded x1"), "{}", within[29]);
         assert!(
-            after[29].starts_with("q quit  j/k select  r refresh  l load  d delete"),
+            after[29].starts_with("q quit  j/k select  r refresh  n load  d delete"),
             "{}",
             after[29]
         );

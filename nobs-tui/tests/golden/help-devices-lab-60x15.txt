@@ -2,7 +2,7 @@
  source of truth …                           ? keys  q quit
   ╭ keys  devices workbench ─────────────────────────────╮
   │1 2 3 4  switch workbench  o       run pane           │
-  │Tab      focus list/tabs   ?       close              │
+  │Tab      next tab          ?       close              │
   │j k ↑ ↓  move              g       fetch              │
   │[ ]      other tab         s       run                │
   │t        type in terminal  G       check all          │

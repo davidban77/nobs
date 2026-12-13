@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ○ —  logs ○ —  alerts ○ — ───────────────────────╯
  run  none                                           o open
- j/k move  / filter  [ ] view  Enter open the device
+ Tab next view  j/k move  / filter  [ ] view

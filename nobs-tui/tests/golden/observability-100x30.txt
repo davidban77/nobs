@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- j/k move  / filter  [ ] view  Enter open the device  r refresh
+ Tab next view  j/k move  / filter  [ ] view  Enter open the device  r refresh

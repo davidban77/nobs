@@ -27,4 +27,4 @@
 │ Step 21  done                                                                                    │
 │ Step 22  done                                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────── ↓16 ─╯
- j/k scroll  f follow  Tab focus  Esc fold
+ j/k scroll  f follow  Esc fold

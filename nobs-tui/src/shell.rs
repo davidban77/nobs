@@ -199,7 +199,7 @@ impl Tab {
     }
 }
 
-fn step(tabs: &[Tab], tab: Tab, forward: bool) -> Tab {
+fn step<T: Copy + PartialEq>(tabs: &[T], tab: T, forward: bool) -> T {
     let at = tabs
         .iter()
         .position(|candidate| *candidate == tab)
@@ -3260,7 +3260,7 @@ impl Model {
                 self.selected = (self.selected + 1).min(self.stacks.len().saturating_sub(1));
             }
             KeyCode::Char('k') | KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Enter => {
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let index = self.selected;
                 let Some(stack) = self.stacks.get(index) else {
                     return Vec::new();
@@ -3371,24 +3371,15 @@ impl Model {
                 self.help_scroll = 0;
             }
             KeyCode::Char('x') => self.dismiss_error(),
-            KeyCode::Char('o') if self.run_pane => self.fold_pane(),
-            KeyCode::Char('o') => self.run_pane = true,
-            KeyCode::Tab if self.terminal_shown() => {
-                self.focus = if self.focus == Focus::Tabs && self.run_view.drawn {
-                    Focus::Run
-                } else {
-                    Focus::Tabs
-                };
+            KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
+            KeyCode::Char('o') => {
+                self.run_pane = true;
+                self.focus = Focus::Run;
             }
-            KeyCode::Tab => {
-                self.focus = match self.focus {
-                    Focus::List if self.workbench != Workbench::Observability => Focus::Tabs,
-                    Focus::Tabs if self.has_lines() => Focus::Lines,
-                    Focus::List | Focus::Tabs | Focus::Lines if self.run_view.drawn => Focus::Run,
-                    Focus::List | Focus::Tabs | Focus::Lines | Focus::Run => self.first_focus(),
-                };
-            }
-            KeyCode::Esc => return self.escape(key),
+            KeyCode::Tab => return self.next_tab(true),
+            KeyCode::BackTab => return self.next_tab(false),
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => return self.escape(),
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => return self.go_in(),
             KeyCode::Char('r') if !sonda_keys => return vec![Command::Refresh],
             KeyCode::Char('j' | 'k' | 'f') | KeyCode::Up | KeyCode::Down
                 if self.focus == Focus::Run =>
@@ -3402,16 +3393,72 @@ impl Model {
             {
                 return self.type_in_terminal()
             }
-            _ if self.focus == Focus::Run => {}
-            _ if self.workbench == Workbench::Services => return self.services_key(key),
-            _ if self.workbench == Workbench::Devices => return self.devices_key(key),
-            _ if self.workbench == Workbench::Lab => return self.lab_key(key.code),
-            _ if self.workbench == Workbench::Observability => {
-                return self.observability_key(key.code)
-            }
-            _ => {}
+            _ => return self.place_key(key),
         }
         Vec::new()
+    }
+
+    fn place_key(&mut self, key: KeyEvent) -> Vec<Command> {
+        match self.workbench {
+            _ if self.focus == Focus::Run => Vec::new(),
+            Workbench::Services => self.services_key(key),
+            Workbench::Devices => self.devices_key(key),
+            Workbench::Lab => self.lab_key(key.code),
+            Workbench::Observability => self.observability_key(key.code),
+        }
+    }
+
+    fn go_in(&mut self) -> Vec<Command> {
+        if self.workbench == Workbench::Lab {
+            if let Some(next) = self.lab_pane_beside(true) {
+                self.focus = next;
+            }
+            return Vec::new();
+        }
+        self.place_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    }
+
+    fn next_tab(&mut self, forward: bool) -> Vec<Command> {
+        let panes = self.lab_panes();
+        match self.workbench {
+            Workbench::Lab if self.focus == Focus::Run => {
+                self.focus = if forward {
+                    panes[0]
+                } else {
+                    panes[panes.len() - 1]
+                };
+                Vec::new()
+            }
+            Workbench::Lab => {
+                self.focus = step(&panes, self.focus, forward);
+                Vec::new()
+            }
+            Workbench::Devices if self.focus == Focus::List => {
+                let commands = self.open_device_tab(forward);
+                if self.terminal_shown() {
+                    self.focus = Focus::Tabs;
+                }
+                commands
+            }
+            _ => {
+                let bracket = if forward { ']' } else { '[' };
+                self.place_key(KeyEvent::new(KeyCode::Char(bracket), KeyModifiers::NONE))
+            }
+        }
+    }
+
+    fn lab_panes(&self) -> Vec<Focus> {
+        if self.has_chapters_box() {
+            vec![Focus::List, Focus::Tabs, Focus::Lines]
+        } else {
+            vec![Focus::Tabs, Focus::Lines]
+        }
+    }
+
+    fn lab_pane_beside(&self, inward: bool) -> Option<Focus> {
+        let panes = self.lab_panes();
+        let at = panes.iter().position(|pane| *pane == self.focus)?;
+        neighbour(&panes, at, inward)
     }
 
     fn switch(&mut self, workbench: Workbench) -> Vec<Command> {
@@ -3441,14 +3488,14 @@ impl Model {
         }
     }
 
-    fn escape(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn escape(&mut self) -> Vec<Command> {
         if self.run_pane() {
             self.fold_pane();
             return Vec::new();
         }
         if self.workbench == Workbench::Services {
             if self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None {
-                return self.sonda_key(key);
+                return self.sonda_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
             }
             if self.tab == Tab::Logs {
                 self.logs = None;
@@ -3456,12 +3503,21 @@ impl Model {
                 self.focus = Focus::List;
                 return vec![Command::CloseLogs];
             }
+            if self.focus == Focus::Lines {
+                self.focus = Focus::Tabs;
+                return Vec::new();
+            }
         }
         if self.workbench == Workbench::Devices && self.popup.is_some() {
             self.popup = None;
             return Vec::new();
         }
-        self.focus = self.first_focus();
+        self.focus = match self.workbench {
+            Workbench::Lab => self
+                .lab_pane_beside(false)
+                .unwrap_or_else(|| self.first_focus()),
+            _ => self.first_focus(),
+        };
         Vec::new()
     }
 
@@ -3523,6 +3579,10 @@ impl Model {
                 | Tab::Terminal,
             ) => self.overview_key(key.code),
             (Focus::Tabs, Tab::Logs) => self.logs_key(key.code),
+            (Focus::Tabs, Tab::Sonda) if key.code == KeyCode::Enter => {
+                self.focus = Focus::Lines;
+                Vec::new()
+            }
             (Focus::Tabs, Tab::Sonda) => self.sonda_key(key),
             (Focus::Run, _) => Vec::new(),
         }
@@ -3905,7 +3965,6 @@ impl Model {
             }
             KeyCode::Char('/') => self.filter.start(),
             KeyCode::Enter if self.stack_drawn().is_some() => self.focus = Focus::Tabs,
-            KeyCode::Char('l') if self.can_open_logs() => return self.open_logs(),
             _ => {}
         }
         Vec::new()
@@ -3938,7 +3997,7 @@ impl Model {
             KeyCode::Char('k') | KeyCode::Up if self.services_can_step() => {
                 self.service = self.service.saturating_sub(1);
             }
-            KeyCode::Enter | KeyCode::Char('l') if self.can_open_logs() => {
+            KeyCode::Enter if self.can_open_logs() => {
                 return self.open_logs();
             }
             _ => {}
@@ -4095,11 +4154,11 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if model.help {
         match key.code {
-            KeyCode::Char('?') | KeyCode::Esc => model.help = false,
-            KeyCode::Char('j') if model.help_can_scroll() => {
+            KeyCode::Char('?' | 'h') | KeyCode::Esc | KeyCode::Left => model.help = false,
+            KeyCode::Char('j') | KeyCode::Down if model.help_can_scroll() => {
                 model.help_scroll = (model.help_scroll + 1).min(model.help_overflow);
             }
-            KeyCode::Char('k') if model.help_can_scroll() => {
+            KeyCode::Char('k') | KeyCode::Up if model.help_can_scroll() => {
                 model.help_scroll = model.help_scroll.saturating_sub(1);
             }
             _ => {}
@@ -4533,7 +4592,7 @@ pub(crate) mod tests {
         ch(&mut typing, '/');
         states.push(("typing", typing));
         let mut prompt = sonda_tab();
-        ch(&mut prompt, 'l');
+        ch(&mut prompt, 'n');
         states.push(("sonda prompt", prompt));
         states
     }
@@ -4583,7 +4642,7 @@ pub(crate) mod tests {
         assert_eq!(shown(&model), ["quiet"]);
 
         let mut model = sonda_tab();
-        ch(&mut model, 'l');
+        ch(&mut model, 'n');
         assert_eq!(ch(&mut model, 'q'), []);
         assert!(!model.quit());
         assert_eq!(model.sonda().prompt(), &Prompt::Path("q".to_string()));
@@ -4657,9 +4716,9 @@ pub(crate) mod tests {
         assert_eq!(book.workbench(), Workbench::Lab);
 
         assert_eq!(model.focus(), Focus::List);
-        code(&mut model, KeyCode::Tab);
+        code(&mut model, KeyCode::Right);
         assert_eq!(model.focus(), Focus::Tabs);
-        code(&mut model, KeyCode::Tab);
+        code(&mut model, KeyCode::Left);
         assert_eq!(model.focus(), Focus::List);
 
         assert!(!model.run_pane());
@@ -4708,8 +4767,10 @@ pub(crate) mod tests {
         assert!(!model.typing());
         assert_eq!(model.visible_stacks(), [0]);
 
-        code(&mut model, KeyCode::Tab);
         ch(&mut model, 'o');
+        ch(&mut model, '3');
+        ch(&mut model, '2');
+        code(&mut model, KeyCode::Enter);
         code(&mut model, KeyCode::Esc);
         assert!(!model.run_pane());
         assert_eq!(model.focus(), Focus::Tabs);
@@ -4717,7 +4778,7 @@ pub(crate) mod tests {
         assert_eq!(model.focus(), Focus::List);
 
         let mut model = sonda_tab();
-        ch(&mut model, 'l');
+        ch(&mut model, 'n');
         assert_eq!(model.sonda().prompt(), &Prompt::Path(String::new()));
         assert_eq!(code(&mut model, KeyCode::Esc), []);
         assert_eq!(model.sonda().prompt(), &Prompt::None);
@@ -4740,7 +4801,7 @@ pub(crate) mod tests {
         assert_eq!(model.selected_stack(), 0);
         ch(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
-        for ignored in ['1', '2', '3', '?', 'o', 'r', 'x', 'l'] {
+        for ignored in ['1', '2', '3', '?', 'o', 'r', 'x', 'h'] {
             assert_eq!(ch(&mut model, ignored), [], "{ignored}");
         }
         assert_eq!(code(&mut model, KeyCode::Esc), []);
@@ -4800,10 +4861,10 @@ pub(crate) mod tests {
     fn the_lab_workbench_acts_on_its_own_keys_and_the_global_keys_only() {
         let mut model = book_model();
         let before = snapshot(&model);
-        for ignored in ['l', '/', 'f', '[', ']', 'u', 'd', 'm'] {
+        for ignored in ['n', '/', 'f', '[', ']', 'u', 'd', 'm'] {
             assert_eq!(ch(&mut model, ignored), [], "{ignored}");
         }
-        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(ch(&mut model, 'v'), []);
         assert_eq!(snapshot(&model), before);
         assert_eq!(model.selected_chapter(), Some(0));
         assert_eq!(model.question(), None);
@@ -5193,16 +5254,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tab_in_the_observability_workbench_reaches_the_run_pane_only_while_it_is_drawn() {
+    fn o_in_the_observability_workbench_keeps_the_focus_on_the_run_pane_only_while_it_is_drawn() {
         let mut model = observability_model(three_alerts());
 
         code(&mut model, KeyCode::Tab);
         assert_eq!(model.focus(), Focus::List);
         ch(&mut model, 'o');
+        model.set_run_view(None);
+        assert_eq!(model.focus(), Focus::List);
+        ch(&mut model, 'o');
         model.set_run_view(measured(0, 0));
-        code(&mut model, KeyCode::Tab);
         assert_eq!(model.focus(), Focus::Run);
-        code(&mut model, KeyCode::Tab);
+        ch(&mut model, 'o');
         assert_eq!(model.focus(), Focus::List);
     }
 
@@ -5258,9 +5321,10 @@ pub(crate) mod tests {
 
         assert_eq!(code(&mut model, KeyCode::Enter), []);
         assert_eq!(model.focus(), Focus::Tabs);
-        code(&mut model, KeyCode::Tab);
+        code(&mut model, KeyCode::Esc);
 
         with_services(&mut model, &["grafana"]);
+        ch(&mut model, 'l');
         assert_eq!(
             ch(&mut model, 'l'),
             [Command::OpenLogs {
@@ -5374,7 +5438,7 @@ pub(crate) mod tests {
             [Command::Sonda(data::Command::Delete("b2".to_string()))]
         );
 
-        ch(&mut model, 'l');
+        ch(&mut model, 'n');
         typed(&mut model, "a1x.ymlo");
         code(&mut model, KeyCode::Backspace);
         assert_eq!(model.sonda().prompt(), &Prompt::Path("a1x.yml".to_string()));
@@ -5896,8 +5960,10 @@ pub(crate) mod tests {
         with_services(&mut model, &["grafana"]);
         model.apply(Update::Health(0, vec![health("grafana", "ok")]));
         ch(&mut model, 'l');
+        ch(&mut model, 'l');
         assert_eq!(model.tab(), Tab::Logs);
-        code(&mut model, KeyCode::Tab);
+        ch(&mut model, 'o');
+        ch(&mut model, 'o');
 
         assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
 
@@ -5938,6 +6004,7 @@ pub(crate) mod tests {
         let mut model = opened(&["a"]);
         with_services(&mut model, &[service]);
         ch(&mut model, 'l');
+        ch(&mut model, 'l');
         model
     }
 
@@ -5950,6 +6017,7 @@ pub(crate) mod tests {
     fn l_on_a_service_opens_the_logs_and_timed_lines_are_appended_without_their_time() {
         let mut model = opened(&["a"]);
         with_services(&mut model, &["grafana"]);
+        ch(&mut model, 'l');
         assert_eq!(
             ch(&mut model, 'l'),
             [Command::OpenLogs {
@@ -6075,6 +6143,7 @@ pub(crate) mod tests {
     fn a_logs_answer_for_a_stack_not_selected_adds_no_line_and_removes_its_error() {
         let mut model = opened(&["a", "b"]);
         with_services(&mut model, &["grafana"]);
+        ch(&mut model, 'l');
         ch(&mut model, 'l');
         model.apply(Update::Logs(
             0,
@@ -7512,16 +7581,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tab_keeps_its_meaning_in_the_observability_workbench() {
+    fn o_keeps_its_meaning_in_the_logs_view_of_the_observability_workbench() {
         let mut model = logs_view();
 
-        code(&mut model, KeyCode::Tab);
+        ch(&mut model, 'o');
+        model.set_run_view(None);
         assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Logs));
         ch(&mut model, 'o');
         model.set_run_view(measured(0, 0));
-        code(&mut model, KeyCode::Tab);
         assert_eq!((model.focus(), model.tab()), (Focus::Run, Tab::Logs));
-        code(&mut model, KeyCode::Tab);
+        ch(&mut model, 'o');
         assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Logs));
     }
 
@@ -7656,7 +7725,7 @@ pub(crate) mod tests {
         assert_eq!(follow_lab(&model.ask_changes()), [false]);
 
         let mut sonda = opened(&["a"]);
-        code(&mut sonda, KeyCode::Tab);
+        code(&mut sonda, KeyCode::Enter);
         ch(&mut sonda, '[');
         assert_eq!(sonda.tab(), Tab::Sonda);
         ch(&mut sonda, '3');
@@ -7900,9 +7969,10 @@ pub(crate) mod tests {
             let kind = stack.kind;
             let mut model = Model::new(start(vec![stack]));
             code(&mut model, KeyCode::Enter);
-            code(&mut model, KeyCode::Tab);
+            code(&mut model, KeyCode::Enter);
             if model.focus() == Focus::Lines {
-                code(&mut model, KeyCode::Tab);
+                code(&mut model, KeyCode::Esc);
+                code(&mut model, KeyCode::Esc);
             }
 
             assert_eq!(ch(&mut model, 'u'), [], "{kind:?}");
@@ -8619,7 +8689,7 @@ pub(crate) mod tests {
             let line = key_line(&model, 200).concat();
             assert_eq!(line.matches(&hint).count(), 1, "{hint}: {line}");
             let steps: &[KeyCode] = match action.row {
-                Row::Stack => &[KeyCode::Tab, KeyCode::Char(']'), KeyCode::Char(']')],
+                Row::Stack => &[KeyCode::Enter, KeyCode::Char(']'), KeyCode::Char(']')],
                 Row::Device => &[
                     KeyCode::Char('j'),
                     KeyCode::Enter,
@@ -9007,8 +9077,8 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::Esc);
         assert_eq!(model.focus(), Focus::List);
 
-        ch(&mut model, '1');
-        code(&mut model, KeyCode::Tab);
+        ch(&mut model, '2');
+        code(&mut model, KeyCode::Enter);
         assert_eq!(model.focus(), Focus::Tabs);
         ch(&mut model, '3');
         assert_eq!(
@@ -9033,14 +9103,236 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tab_goes_from_the_stacks_to_the_scenarios_to_the_details_and_back() {
+    fn enter_goes_from_the_stacks_to_the_scenarios_to_the_details_and_esc_goes_back() {
         let mut model = sonda_tab();
         code(&mut model, KeyCode::Esc);
         assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Sonda));
 
-        let stops = [tabbed(&mut model), tabbed(&mut model), tabbed(&mut model)];
+        let stops = [KeyCode::Enter, KeyCode::Enter, KeyCode::Esc, KeyCode::Esc].map(|key| {
+            code(&mut model, key);
+            model.focus()
+        });
 
-        assert_eq!(stops, [Focus::Tabs, Focus::Lines, Focus::List]);
+        assert_eq!(stops, [Focus::Tabs, Focus::Lines, Focus::Tabs, Focus::List]);
+    }
+
+    const IN_KEYS: [KeyCode; 3] = [KeyCode::Right, KeyCode::Char('l'), KeyCode::Enter];
+    const OUT_KEYS: [KeyCode; 3] = [KeyCode::Left, KeyCode::Char('h'), KeyCode::Esc];
+
+    fn web_stack() -> Model {
+        let mut model = opened(&["a"]);
+        model.apply(listing(0, Ok(vec![row("web", "running")])));
+        model
+    }
+
+    fn on_alert_timeline() -> Model {
+        let mut model = devices_model(environment_located("infrahub"));
+        model.apply(srl1_alerts(1));
+        ch(&mut model, 'j');
+        ch(&mut model, 'j');
+        model
+    }
+
+    #[test]
+    fn right_l_and_enter_go_into_the_selected_thing_on_every_workbench_and_the_chooser() {
+        for inward in IN_KEYS {
+            let mut model = chooser(&["a", "b"]);
+            assert_eq!(
+                code(&mut model, inward),
+                [Command::SelectStack(0)],
+                "{inward:?}"
+            );
+            assert!(!model.chooser(), "{inward:?}");
+
+            let mut model = web_stack();
+            code(&mut model, inward);
+            assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
+            let opened = code(&mut model, inward);
+            assert_eq!(model.tab(), Tab::Logs, "{inward:?}");
+            assert!(
+                matches!(opened[..], [Command::OpenLogs { .. }]),
+                "{inward:?}"
+            );
+
+            let mut model = sonda_tab();
+            assert_eq!(model.focus(), Focus::Tabs);
+            code(&mut model, inward);
+            assert_eq!(model.focus(), Focus::Lines, "{inward:?}");
+            assert_eq!(model.sonda().prompt(), &Prompt::None, "{inward:?}");
+
+            let mut model = devices_model(environment_located("infrahub"));
+            code(&mut model, inward);
+            assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
+
+            let mut model = on_alert_timeline();
+            code(&mut model, inward);
+            assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Timeline));
+            code(&mut model, inward);
+            assert!(model.popup_entry().is_some(), "{inward:?}");
+
+            let mut model = book_model();
+            let stops = [inward, inward, inward].map(|key| {
+                code(&mut model, key);
+                model.focus()
+            });
+            assert_eq!(
+                stops,
+                [Focus::Tabs, Focus::Lines, Focus::Lines],
+                "{inward:?}"
+            );
+
+            let mut model = observability_model(three_alerts());
+            code(&mut model, inward);
+            assert_eq!(
+                (model.workbench(), model.tab()),
+                (Workbench::Devices, Tab::Timeline),
+                "{inward:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn left_h_and_esc_go_back_out_on_every_workbench_and_close_the_popup_the_pane_and_the_help() {
+        for outward in OUT_KEYS {
+            let mut model = web_stack();
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, KeyCode::Enter);
+            assert_eq!(
+                code(&mut model, outward),
+                [Command::CloseLogs],
+                "{outward:?}"
+            );
+            assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Overview));
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, outward);
+            assert_eq!(model.focus(), Focus::List, "{outward:?}");
+
+            let mut model = sonda_tab();
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, outward);
+            assert_eq!(model.focus(), Focus::Tabs, "{outward:?}");
+            code(&mut model, outward);
+            assert_eq!(model.focus(), Focus::List, "{outward:?}");
+
+            let mut model = devices_model(environment_located("infrahub"));
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, outward);
+            assert_eq!(model.focus(), Focus::List, "{outward:?}");
+
+            let mut model = on_alert_timeline();
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, outward);
+            assert!(model.popup_entry().is_none(), "{outward:?}");
+            assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Timeline));
+
+            let mut model = web_stack();
+            ch(&mut model, 'o');
+            code(&mut model, outward);
+            assert!(!model.run_pane(), "{outward:?}");
+
+            let mut model = book_model();
+            code(&mut model, KeyCode::Enter);
+            code(&mut model, KeyCode::Enter);
+            let stops = [outward, outward, outward].map(|key| {
+                code(&mut model, key);
+                model.focus()
+            });
+            assert_eq!(
+                stops,
+                [Focus::Tabs, Focus::List, Focus::List],
+                "{outward:?}"
+            );
+
+            let mut model = web_stack();
+            ch(&mut model, '?');
+            code(&mut model, outward);
+            assert!(!model.help(), "{outward:?}");
+        }
+    }
+
+    #[test]
+    fn tab_and_shift_tab_change_the_detail_tab_on_devices_services_and_observability() {
+        let mut model = devices_model(environment_located("infrahub"));
+        let tabs = model.device_tabs();
+        code(&mut model, KeyCode::Tab);
+        assert_eq!((model.focus(), model.tab()), (Focus::List, tabs[1]));
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!((model.focus(), model.tab()), (Focus::List, tabs[0]));
+        code(&mut model, KeyCode::Enter);
+        code(&mut model, KeyCode::Tab);
+        assert_eq!((model.focus(), model.tab()), (Focus::Tabs, tabs[1]));
+        code(&mut model, KeyCode::BackTab);
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!(model.tab(), tabs[tabs.len() - 1]);
+
+        let mut model = web_stack();
+        code(&mut model, KeyCode::Enter);
+        let opened = code(&mut model, KeyCode::Tab);
+        assert_eq!(model.tab(), Tab::Logs);
+        assert!(matches!(opened[..], [Command::OpenLogs { .. }]));
+        code(&mut model, KeyCode::Tab);
+        assert_eq!(model.tab(), Tab::Sonda);
+        code(&mut model, KeyCode::BackTab);
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
+
+        let mut model = observability_model(three_alerts());
+        code(&mut model, KeyCode::Tab);
+        assert_eq!(model.tab(), Tab::Logs);
+        code(&mut model, KeyCode::BackTab);
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!(model.tab(), Tab::Metrics);
+    }
+
+    #[test]
+    fn tab_and_shift_tab_cycle_the_lab_panes_both_ways() {
+        let mut model = book_model();
+        let forward = [tabbed(&mut model), tabbed(&mut model), tabbed(&mut model)];
+        let back = [KeyCode::BackTab; 3].map(|key| {
+            code(&mut model, key);
+            model.focus()
+        });
+
+        assert_eq!(forward, [Focus::Tabs, Focus::Lines, Focus::List]);
+        assert_eq!(back, [Focus::Lines, Focus::Tabs, Focus::List]);
+    }
+
+    #[test]
+    fn o_opens_and_focuses_the_run_pane_focuses_an_open_one_and_folds_a_focused_one() {
+        let mut model = web_stack();
+        ch(&mut model, 'o');
+        assert_eq!((model.run_pane(), model.focus()), (true, Focus::Run));
+        model.set_run_view(None);
+        assert_eq!((model.run_pane(), model.focus()), (true, Focus::List));
+        ch(&mut model, 'o');
+        assert_eq!((model.run_pane(), model.focus()), (true, Focus::Run));
+        ch(&mut model, 'o');
+        assert_eq!((model.run_pane(), model.focus()), (false, Focus::List));
+    }
+
+    #[test]
+    fn up_and_down_scroll_the_help_as_j_and_k_do() {
+        let mut model = web_stack();
+        ch(&mut model, '?');
+        model.set_help_overflow(3);
+        code(&mut model, KeyCode::Down);
+        code(&mut model, KeyCode::Down);
+        assert_eq!(model.help_scroll(), 2);
+        code(&mut model, KeyCode::Up);
+        assert_eq!(model.help_scroll(), 1);
+    }
+
+    #[test]
+    fn on_the_sonda_tab_n_asks_for_a_scenario_to_load_and_l_goes_into_the_details() {
+        let mut model = sonda_tab();
+        ch(&mut model, 'n');
+        assert_eq!(model.sonda().prompt(), &Prompt::Path(String::new()));
+
+        let mut model = sonda_tab();
+        ch(&mut model, 'l');
+        assert_eq!(model.sonda().prompt(), &Prompt::None);
+        assert_eq!(model.focus(), Focus::Lines);
     }
 
     #[test]
@@ -9075,7 +9367,8 @@ pub(crate) mod tests {
 
         let mut model = sonda_tab();
         sonda_rows(&mut model);
-        tabbed(&mut model);
+        code(&mut model, KeyCode::Enter);
+        assert_eq!(model.focus(), Focus::Lines);
         assert_eq!(ch(&mut model, 'j'), []);
         assert_eq!(code(&mut model, KeyCode::Down), []);
         assert_eq!(model.sonda().selected().unwrap().id, "a1");
@@ -9094,13 +9387,13 @@ pub(crate) mod tests {
 
         let mut model = sonda_tab();
         sonda_rows(&mut model);
-        tabbed(&mut model);
+        code(&mut model, KeyCode::Enter);
         assert_eq!(model.focus(), Focus::Lines);
         assert_eq!(
             ch(&mut model, 'r'),
             [Command::Sonda(data::Command::Refresh)]
         );
-        ch(&mut model, 'l');
+        ch(&mut model, 'n');
         ch(&mut model, 'j');
         assert_eq!(model.sonda().prompt(), &Prompt::Path("j".to_string()));
         code(&mut model, KeyCode::Esc);
@@ -9127,7 +9420,7 @@ pub(crate) mod tests {
         model.set_lab_overflow(1);
         assert_eq!(model.lab_scroll(), 1);
 
-        code(&mut model, KeyCode::Esc);
+        code(&mut model, KeyCode::Tab);
         ch(&mut model, 'j');
         assert_eq!((model.selected_chapter(), model.lab_scroll()), (Some(1), 0));
     }
@@ -9141,15 +9434,21 @@ pub(crate) mod tests {
         let mut logs = opened(&["a"]);
         with_services(&mut logs, &["grafana"]);
         ch(&mut logs, 'l');
+        ch(&mut logs, 'l');
         assert_eq!((logs.focus(), logs.tab()), (Focus::Tabs, Tab::Logs));
-        assert_eq!(tabbed(&mut logs), Focus::List);
+        code(&mut logs, KeyCode::Esc);
+        assert_eq!(logs.focus(), Focus::List);
         for model in [&mut devices, &mut overview] {
             assert_eq!(model.focus(), Focus::List);
-            assert_eq!([tabbed(model), tabbed(model)], [Focus::Tabs, Focus::List]);
+            let stops = [KeyCode::Enter, KeyCode::Esc].map(|key| {
+                code(model, key);
+                model.focus()
+            });
+            assert_eq!(stops, [Focus::Tabs, Focus::List]);
         }
 
         let mut model = sonda_tab();
-        tabbed(&mut model);
+        code(&mut model, KeyCode::Enter);
         ch(&mut model, ']');
         assert_eq!((model.tab(), model.focus()), (Tab::Overview, Focus::Tabs));
 
@@ -9163,7 +9462,7 @@ pub(crate) mod tests {
 
         let mut model = book_model();
         ch(&mut model, '2');
-        tabbed(&mut model);
+        code(&mut model, KeyCode::Enter);
         ch(&mut model, '[');
         assert_eq!(model.tab(), Tab::Sonda);
         ch(&mut model, '3');
@@ -12102,13 +12401,9 @@ pub(crate) mod tests {
         Some(RunMeasure { overflow, cut_rows })
     }
 
-    fn walk(model: &mut Model, steps: usize) -> Vec<Focus> {
-        (0..steps).map(|_| tabbed(model)).collect()
-    }
-
     fn to_run_pane(model: &mut Model) {
-        while model.focus() != Focus::Run {
-            tabbed(model);
+        if model.focus() != Focus::Run {
+            ch(model, 'o');
         }
     }
 
@@ -12142,37 +12437,32 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tab_stops_on_the_run_pane_only_while_it_is_drawn_after_the_stops_of_each_workbench() {
+    fn tab_never_stops_on_the_run_pane_and_o_keeps_the_focus_there_only_while_it_is_drawn() {
         let mut sonda = sonda_tab();
         code(&mut sonda, KeyCode::Esc);
-        let cases: [(Model, &[Focus]); 4] = [
-            (opened(&["a"]), &[Focus::Tabs, Focus::Run, Focus::List]),
-            (sonda, &[Focus::Tabs, Focus::Lines, Focus::Run, Focus::List]),
-            (
-                devices_model(environment_located("infrahub")),
-                &[Focus::Tabs, Focus::Run, Focus::List],
-            ),
-            (
-                book_model(),
-                &[Focus::Tabs, Focus::Lines, Focus::Run, Focus::List],
-            ),
+        let cases = [
+            opened(&["a"]),
+            sonda,
+            devices_model(environment_located("infrahub")),
+            book_model(),
         ];
-        for (mut model, stops) in cases {
+        for mut model in cases {
             let workbench = model.workbench();
-            let folded: Vec<Focus> = stops
-                .iter()
-                .copied()
-                .filter(|stop| *stop != Focus::Run)
-                .collect();
-            assert_eq!(walk(&mut model, folded.len()), folded, "{workbench:?}");
-
             ch(&mut model, 'o');
             model.set_run_view(measured(0, 0));
-            assert_eq!(walk(&mut model, stops.len()), stops, "{workbench:?}");
+            assert_eq!(model.focus(), Focus::Run, "{workbench:?}");
 
             model.set_run_view(None);
             assert!(model.run_pane());
-            assert_eq!(walk(&mut model, folded.len()), folded, "{workbench:?}");
+            assert_ne!(model.focus(), Focus::Run, "{workbench:?}");
+            model.set_run_view(measured(0, 0));
+            for _ in 0..4 {
+                code(&mut model, KeyCode::Tab);
+                assert_ne!(model.focus(), Focus::Run, "{workbench:?}");
+            }
+
+            ch(&mut model, 'o');
+            assert_eq!(model.focus(), Focus::Run, "{workbench:?}");
         }
     }
 
@@ -12271,7 +12561,8 @@ pub(crate) mod tests {
         assert!(model.run_view.cut.is_empty());
 
         model.apply(Update::ActionEnded(End::Exited(0)));
-        tabbed(&mut model);
+        ch(&mut model, '3');
+        ch(&mut model, '2');
         running(&mut model);
         assert_eq!(
             (
@@ -12534,6 +12825,7 @@ pub(crate) mod tests {
             let mut model = opened(&["a"]);
             with_services(&mut model, &["grafana"]);
             ch(&mut model, 'l');
+            ch(&mut model, 'l');
             model
         };
         let observed: fn() -> Model = || {
@@ -12548,7 +12840,7 @@ pub(crate) mod tests {
                 for tabs in 0..2 {
                     for turns in 0..7 {
                         let mut keys = vec![key(KeyCode::Char(digit))];
-                        keys.extend(std::iter::repeat_n(key(KeyCode::Tab), tabs));
+                        keys.extend(std::iter::repeat_n(key(KeyCode::Enter), tabs));
                         keys.extend(std::iter::repeat_n(key(KeyCode::Char(']')), turns));
                         keys.push(key(KeyCode::Char('/')));
                         if reach(build, &keys).typing() {
@@ -12582,7 +12874,7 @@ pub(crate) mod tests {
             ),
             (|| asking(None, None), vec![key(KeyCode::Char('g'))]),
             (|| opened(&["a"]), vec![key(KeyCode::Char('u'))]),
-            (sonda_tab, vec![key(KeyCode::Char('l'))]),
+            (sonda_tab, vec![key(KeyCode::Char('n'))]),
         ]);
 
         for (build, keys) in &contexts {
@@ -13157,7 +13449,6 @@ pub(crate) mod tests {
         }
         ch(&mut model, 't');
         leave(&mut model);
-        code(&mut model, KeyCode::Tab);
         assert_eq!((model.tab(), model.focus()), (Tab::Terminal, Focus::Tabs));
 
         let commands = code(&mut model, KeyCode::Esc);

@@ -12,4 +12,4 @@
 │slice-21-workshops/workshops/packt up                     │
 │ Container nobs-t-packt-sonda-1  Starting                 │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  / filter  r refresh  u up  d down  X destroy
+ Enter open  / filter  r refresh  u up  d down  X destroy

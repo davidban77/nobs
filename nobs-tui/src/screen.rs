@@ -56,10 +56,10 @@ const HELP_DEVICES_NOTE: (&str, &[Need]) = (
     &[Need::Service(Service::Alerts)],
 );
 const HELP_SONDA: (&str, &[Need]) = (
-    "sonda tab: Tab details  l load  d delete  r refresh",
+    "sonda tab: Enter details  n load  d delete  r refresh",
     &[Need::Service(Service::Sonda)],
 );
-const HELP_RUN: &str = "run pane, after Tab: j/k scroll  f follow  Esc fold";
+const HELP_RUN: &str = "run pane, after o: j/k scroll  f follow  Esc fold";
 const HELP_MARK: &str = "↑3 ↓13   3 rows hidden above, 13 below";
 const HELP_PAGE: &str = "PgUp PgDn  move a page where j and k move";
 const HELP_QUIT: [(&str, &str, &[Need]); 2] = [
@@ -67,13 +67,13 @@ const HELP_QUIT: [(&str, &str, &[Need]); 2] = [
     ("Ctrl-C", "stop a run, or quit", &[]),
 ];
 const HELP: [(&str, &str, &[Need]); 12] = [
-    ("Tab", "focus list/tabs", &[]),
+    ("Tab", "next tab", &[]),
     ("j k ↑ ↓", "move", &[]),
     ("[ ]", "other tab", &[]),
     ("Enter", "open the row", &[]),
     ("/", "filter", &[]),
     ("r", "refresh now", &[]),
-    ("l", "service logs", &[Need::ComposeServices]),
+    ("Enter", "service logs", &[Need::ComposeServices]),
     ("f", "follow/pause logs", &[Need::ComposeServices]),
     ("o", "run pane", &[]),
     ("x", "dismiss the error", &[]),
@@ -81,7 +81,7 @@ const HELP: [(&str, &str, &[Need]); 12] = [
     ("Esc", "close/clear/back", &[]),
 ];
 const HELP_DEVICES: [(&str, &str, &[Need]); 12] = [
-    ("Tab", "focus list/tabs", &[]),
+    ("Tab", "next tab", &[]),
     ("j k ↑ ↓", "move", &[]),
     ("[ ]", "other tab", &[]),
     (
@@ -124,7 +124,7 @@ const VIEWS: &[Need] = &[Need::AnyOf(&[
     Need::Service(Service::Metrics),
 ])];
 const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
-    ("Tab", "focus", &[]),
+    ("Tab", "next view", &[]),
     ("j k ↑ ↓", "move", VIEWS),
     ("[ ]", "other view", &[]),
     ("/", "filter", VIEWS),
@@ -2902,7 +2902,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
         (_, Focus::Run, _) => owned(vec![
             (model.run_can_scroll(), "j/k scroll"),
             (model.run_can_follow(), "f follow"),
-            (true, "Tab focus"),
+            (model.workbench() == Workbench::Lab, "Tab focus"),
             (true, FOLD),
         ])
         .collect(),
@@ -2917,10 +2917,9 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             owned(observability_hints(model)).chain(actions).collect()
         }
         (Workbench::Services, Focus::List, _) => owned(vec![
-            (true, "Tab focus"),
+            (model.stack_drawn().is_some(), "Enter open"),
             (model.stacks_can_step(), "j/k move"),
             (true, "/ filter"),
-            (model.can_open_logs(), "l logs"),
             (true, "r refresh"),
         ])
         .chain(actions)
@@ -2936,7 +2935,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             | Tab::Metrics
             | Tab::Terminal,
         ) => owned([
-            (true, "Tab focus"),
+            (model.tab_line_shown(), "Tab next tab"),
             (model.services_can_step(), "j/k move"),
             (model.tab_line_shown(), "[ ] tab"),
             (model.can_open_logs(), "Enter logs"),
@@ -2956,14 +2955,15 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             .collect()
         }
         (Workbench::Services, Focus::Tabs, Tab::Sonda) => owned([
-            (true, "Tab focus"),
+            (true, "Enter details"),
+            (model.tab_line_shown(), "Tab next tab"),
             (model.tab_line_shown(), "[ ] tab"),
             esc(model, "Esc back"),
         ])
         .chain(actions)
         .collect(),
         (Workbench::Devices, Focus::List, _) => owned([
-            (true, "Tab focus"),
+            (true, "Tab next tab"),
             (model.devices_can_step(), "j/k move"),
             (true, "/ filter"),
             (model.cursor_opens().is_some(), "Enter open"),
@@ -3066,7 +3066,7 @@ fn terminal_hint(model: &Model) -> (bool, String) {
 
 fn tab_hints(model: &Model, steps: bool) -> [(bool, &'static str); 4] {
     [
-        (true, "Tab focus"),
+        (model.tab_line_shown(), "Tab next tab"),
         (steps, "j/k move"),
         (model.tab_line_shown(), "[ ] tab"),
         esc(model, "Esc back"),
@@ -3111,7 +3111,7 @@ fn observability_hints(model: &Model) -> Vec<(bool, &'static str)> {
             (true, "r refresh"),
         ]
     };
-    [(model.run_drawn(), "Tab focus")]
+    [(true, "Tab next view")]
         .into_iter()
         .chain(offered)
         .collect()
@@ -3628,16 +3628,20 @@ pub(crate) mod tests {
     }
 
     fn open_tab(model: &mut Model, tab: Tab) {
-        let focus = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
         if model.tab() == tab {
             return;
         }
-        handle(model, focus);
-        while model.tab() != tab {
-            press(model, ']');
+        let services = model.workbench() == Workbench::Services;
+        if services {
+            handle(model, key(KeyCode::Enter));
         }
-        while model.focus() != Focus::List && tab != Tab::Terminal {
-            handle(model, focus);
+        while model.tab() != tab {
+            handle(model, key(KeyCode::Tab));
+        }
+        if services {
+            press(model, 'o');
+            press(model, 'o');
         }
     }
 
@@ -3797,7 +3801,7 @@ pub(crate) mod tests {
         }
         model.apply(Update::ActionEnded(End::Exited(0)));
         if !pane {
-            press(&mut model, 'o');
+            handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         }
         if error {
             model.apply(Update::Logs(
@@ -4880,7 +4884,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_observability_key_line_offers_enter_only_on_an_alert_of_a_device_of_the_lab_and_tab_only_beside_a_drawn_run_pane(
+    fn the_observability_key_line_offers_enter_only_on_an_alert_of_a_device_of_the_lab_and_gives_way_to_a_focused_run_pane(
     ) {
         let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(vec![
@@ -4903,15 +4907,15 @@ pub(crate) mod tests {
         }));
         let beside_the_run_pane = key_line(&model, 100);
 
-        assert_eq!(elsewhere, [" j/k move  / filter  [ ] view  r refresh"]);
+        assert_eq!(
+            elsewhere,
+            [" Tab next view  j/k move  / filter  [ ] view  r refresh"]
+        );
         assert_eq!(
             in_the_lab,
-            [" j/k move  / filter  [ ] view  Enter open the device  r refresh"]
+            [" Tab next view  j/k move  / filter  [ ] view  Enter open the device  r refresh"]
         );
-        assert_eq!(
-            beside_the_run_pane,
-            [" Tab focus  j/k move  / filter  [ ] view  Enter open the device  r refresh"]
-        );
+        assert_eq!(beside_the_run_pane, [" Esc fold"]);
     }
 
     #[test]
@@ -4941,15 +4945,15 @@ pub(crate) mod tests {
 
         assert_eq!(
             following,
-            [" f pause  j/k move  / filter  [ ] view  r refresh"]
+            [" Tab next view  f pause  j/k move  / filter  [ ] view  r refresh"]
         );
         assert_eq!(
             in_the_lab,
-            [" f follow  j/k move  / filter  Enter open the device  [ ] view  r refresh"]
+            [" Tab next view  f follow  j/k move  / filter  Enter open the device  [ ] view  r refresh"]
         );
         assert_eq!(
             elsewhere,
-            [" f follow  j/k move  / filter  [ ] view  r refresh"]
+            [" Tab next view  f follow  j/k move  / filter  [ ] view  r refresh"]
         );
     }
 
@@ -5155,7 +5159,14 @@ pub(crate) mod tests {
     }
 
     fn focus_tabs(model: &mut Model) {
-        handle(model, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let tab = model.tab();
+        handle(model, key(KeyCode::Enter));
+        if model.workbench() == Workbench::Devices {
+            while model.tab() != tab {
+                handle(model, key(KeyCode::Tab));
+            }
+        }
     }
 
     fn stacks_of(count: usize) -> Model {
@@ -5425,7 +5436,7 @@ pub(crate) mod tests {
                 Holder::Run,
                 || {
                     let mut model = answered(&numbered(40));
-                    tab_to_run(&mut model, 60, 15);
+                    focus_run(&mut model, 60, 15);
                     model
                 },
                 10,
@@ -5682,7 +5693,7 @@ pub(crate) mod tests {
                         for enter in [false, true] {
                             for help in [false, true] {
                                 let mut path = vec![row(digit)];
-                                path.extend(std::iter::repeat_n(pressed(KeyCode::Tab), tabs));
+                                path.extend(std::iter::repeat_n(pressed(KeyCode::Enter), tabs));
                                 path.extend(std::iter::repeat_n(row(']'), turns));
                                 path.extend(enter.then(|| pressed(KeyCode::Enter)));
                                 path.extend(help.then(|| row('?')));
@@ -5809,7 +5820,7 @@ pub(crate) mod tests {
             (
                 |count| {
                     let mut model = answered(&numbered(count as usize));
-                    tab_to_run(&mut model, 100, 30);
+                    focus_run(&mut model, 100, 30);
                     model
                 },
                 'k',
@@ -5942,6 +5953,7 @@ pub(crate) mod tests {
         let mut model = opened("a");
         model.apply(listing(0, Ok(vec![row("grafana", "running")])));
         press(&mut model, 'l');
+        press(&mut model, 'l');
         let lines = texts
             .iter()
             .map(|text| format!("2026-11-09T13:53:32Z {text}"))
@@ -6056,10 +6068,13 @@ pub(crate) mod tests {
         assert_eq!(lab.focus(), Focus::Tabs);
         assert_eq!(key_line(&lab, 100), [lab_line], "nodes");
 
-        let tab_line = " Tab focus  [ ] tab  Esc back  ";
+        let tab_line = " Tab next tab  [ ] tab  Esc back  ";
         for (tab, start) in [
             (Tab::Overview, tab_line),
-            (Tab::Interfaces, " Tab focus  j/k move  [ ] tab  Esc back  "),
+            (
+                Tab::Interfaces,
+                " Tab next tab  j/k move  [ ] tab  Esc back  ",
+            ),
             (
                 Tab::Timeline,
                 " Enter full text  - + window  [ ] tab  Esc back  ",
@@ -6484,10 +6499,10 @@ pub(crate) mod tests {
         let mut model = themed(Depth::TrueColor);
         let buffer = drawn_buffer(&mut model, 100, 30);
         let key_row = rows_of(&buffer).last().unwrap().clone();
-        assert!(key_row.starts_with(" Tab focus"), "{key_row}");
+        assert!(key_row.starts_with(" Enter open"), "{key_row}");
         let row = u16::try_from(rows_of(&buffer).len() - 1).unwrap();
         assert_eq!(buffer[(1, row)].style().fg, theme.key().fg);
-        assert_eq!(buffer[(5, row)].style().fg, theme.key_label().fg);
+        assert_eq!(buffer[(7, row)].style().fg, theme.key_label().fg);
     }
 
     #[test]
@@ -6570,7 +6585,8 @@ pub(crate) mod tests {
         let mut sonda = sonda_details(r#"{"state":"running"}"#, r#"{"name":"cpu"}"#);
         let mut seen = Vec::new();
         let mut screens = Vec::new();
-        for _ in 0..3 {
+        let steps: [&[KeyCode]; 3] = [&[KeyCode::Enter], &[KeyCode::Esc, KeyCode::Esc], &[]];
+        for step in steps {
             for width in [60, 100] {
                 let height = if width == 60 { 15 } else { 30 };
                 let buffer = drawn_buffer(&mut sonda, width, height);
@@ -6588,9 +6604,11 @@ pub(crate) mod tests {
                 seen.push((sonda.focus(), doubles(&buffer), scenarios, details, tab_row));
             }
             if sonda.focus() == Focus::Lines {
-                assert_eq!(key_line(&sonda, 60), [" Tab focus  [ ] tab  Esc back"]);
+                assert_eq!(key_line(&sonda, 60), [" Tab next tab  [ ] tab  Esc back"]);
             }
-            focus_tabs(&mut sonda);
+            for code in step {
+                handle(&mut sonda, KeyEvent::new(*code, KeyModifiers::NONE));
+            }
         }
 
         let row = |text: &str| Some(text.to_string());
@@ -6604,28 +6622,28 @@ pub(crate) mod tests {
                     untitled(),
                     true,
                     false,
-                    row("q quit  r refresh  l load")
+                    row("q quit  r refresh  n load")
                 ),
                 (
                     Focus::Tabs,
                     untitled(),
                     true,
                     false,
-                    row("q quit  r refresh  l load  d delete")
+                    row("q quit  r refresh  n load  d delete")
                 ),
                 (
                     Focus::Lines,
                     untitled(),
                     false,
                     true,
-                    row("q quit  r refresh  l load")
+                    row("q quit  r refresh  n load")
                 ),
                 (
                     Focus::Lines,
                     untitled(),
                     false,
                     true,
-                    row("q quit  r refresh  l load  d delete")
+                    row("q quit  r refresh  n load  d delete")
                 ),
                 (Focus::List, stacks(), false, false, None),
                 (Focus::List, stacks(), false, false, None),
@@ -6637,7 +6655,7 @@ pub(crate) mod tests {
         press(&mut sonda, '?');
         let help = drawn(&mut sonda, 60, 15).join("\n");
         assert!(
-            help.contains("│sonda tab: Tab details  l load  d delete  r refresh"),
+            help.contains("│sonda tab: Enter details  n load  d delete  r refresh"),
             "{help}"
         );
     }
@@ -6815,13 +6833,11 @@ pub(crate) mod tests {
         painted_on(width, height, |frame| draw(frame, model))
     }
 
-    fn tab_to_run(model: &mut Model, width: u16, height: u16) {
+    fn focus_run(model: &mut Model, width: u16, height: u16) {
         settled(model, width, height);
-        for _ in 0..4 {
-            if model.focus() == Focus::Run {
-                break;
-            }
-            handle(model, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        assert!(model.run_drawn(), "{width}x{height}");
+        if model.focus() != Focus::Run {
+            press(model, 'o');
         }
         assert_eq!(model.focus(), Focus::Run, "{width}x{height}");
     }
@@ -6872,7 +6888,7 @@ pub(crate) mod tests {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
                 let before = settled_buffer(&mut model, width, height);
-                tab_to_run(&mut model, width, height);
+                focus_run(&mut model, width, height);
                 let after = settled_buffer(&mut model, width, height);
 
                 assert!(
@@ -6894,7 +6910,7 @@ pub(crate) mod tests {
         for line in numbered(60) {
             model.apply(Update::ActionLine(line));
         }
-        tab_to_run(&mut model, 100, 30);
+        focus_run(&mut model, 100, 30);
         model.apply(Update::ActionLine("nobs-t-x newest".to_string()));
         model.run_rows(98, |_, _| vec![Line::raw("nobs-t-x wrapped once")]);
         let rows = settled(&mut model, 100, 30);
@@ -6921,7 +6937,7 @@ pub(crate) mod tests {
             for line in numbered(60) {
                 model.apply(Update::ActionLine(line));
             }
-            tab_to_run(&mut model, width, height);
+            focus_run(&mut model, width, height);
             settled(&mut model, width, height);
             let (_, [_, _, _, body, pane, _]) = regions(&model, Rect::new(0, 0, width, height));
             let cells = |paint: &dyn Fn(&mut Frame)| {
@@ -6997,7 +7013,7 @@ pub(crate) mod tests {
     #[test]
     fn the_marks_of_the_run_pane_count_the_rows_hidden_above_and_below() {
         let mut model = answered(&numbered(40));
-        tab_to_run(&mut model, 60, 15);
+        focus_run(&mut model, 60, 15);
         let following = settled_buffer(&mut model, 60, 15);
         let run = model.run().unwrap();
         let total = command_rows(run, 58).len() + 40;
@@ -7043,16 +7059,17 @@ pub(crate) mod tests {
                 let middle = main + main_body;
                 let want =
                     command_rows(model.run().unwrap(), usize::from(width - 2)).len() + count + 2;
-                tab_to_run(&mut model, width, height);
+                focus_run(&mut model, width, height);
                 let rows = settled(&mut model, width, height);
                 let (pane, body) = heights(&model, width, height);
-                handle(&mut model, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+                press(&mut model, '3');
+                press(&mut model, '1');
                 settled(&mut model, width, height);
                 let tabbed = heights(&model, width, height);
-                tab_to_run(&mut model, width, height);
+                focus_run(&mut model, width, height);
                 handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
                 settled(&mut model, width, height);
-                let folded = heights(&model, width, height).0;
+                let folded = (heights(&model, width, height).0, model.focus());
                 press(&mut model, 'o');
                 settled(&mut model, width, height);
                 let opened = heights(&model, width, height);
@@ -7073,8 +7090,8 @@ pub(crate) mod tests {
                     assert!(rows[2].starts_with('╭'), "{label}\n{}", rows.join("\n"));
                 }
                 assert_eq!(tabbed, (main, main_body), "{label}");
-                assert_eq!((folded, model.focus()), (1, Focus::List), "{label}");
-                assert_eq!(opened, (main, main_body), "{label}");
+                assert_eq!(folded, (1, Focus::List), "{label}");
+                assert_eq!(opened, (pane, body), "{label}");
             }
         }
     }
@@ -7082,7 +7099,7 @@ pub(crate) mod tests {
     #[test]
     fn a_run_pane_that_is_not_drawn_gives_the_focus_to_the_list_through_measure() {
         let mut model = answered(&numbered(2));
-        tab_to_run(&mut model, 100, 30);
+        focus_run(&mut model, 100, 30);
         settled(&mut model, 59, 15);
         let small = model.focus();
         settled(&mut model, 100, 30);
@@ -7118,7 +7135,7 @@ pub(crate) mod tests {
         let mut lines = numbered(20);
         lines.insert(10, long.clone());
         let mut model = answered(&lines);
-        tab_to_run(&mut model, 60, 15);
+        focus_run(&mut model, 60, 15);
         settled(&mut model, 60, 15);
         let run = model.run().unwrap();
         let mut expected: Vec<String> = command_rows(run, 58);
@@ -7155,7 +7172,7 @@ pub(crate) mod tests {
         let mut lines = vec![long.clone(); 3];
         lines.extend(numbered(1997));
         let mut model = running_with(&lines);
-        tab_to_run(&mut model, 60, 15);
+        focus_run(&mut model, 60, 15);
         settled(&mut model, 60, 15);
         for _ in 0..30 {
             press(&mut model, 'k');
@@ -7173,19 +7190,23 @@ pub(crate) mod tests {
 
     #[test]
     fn with_the_focus_in_the_run_pane_the_key_line_holds_its_keys_and_f_only_while_moved_up() {
-        let fits = " Tab focus  Esc fold";
-        let at_end = " j/k scroll  Tab focus  Esc fold";
-        let moved_up = " j/k scroll  f follow  Tab focus  Esc fold";
+        let at_end = " j/k scroll  Esc fold";
+        let moved_up = " j/k scroll  f follow  Esc fold";
         for bench in benches() {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
-                tab_to_run(&mut model, width, height);
+                let fits = if model.workbench() == Workbench::Lab {
+                    " Tab focus  Esc fold"
+                } else {
+                    " Esc fold"
+                };
+                focus_run(&mut model, width, height);
                 let rows = settled(&mut model, width, height);
                 assert_eq!(rows[rows.len() - 1], fits, "{}", rows.join("\n"));
             }
         }
         let mut model = answered(&numbered(40));
-        tab_to_run(&mut model, 60, 15);
+        focus_run(&mut model, 60, 15);
         let following = settled(&mut model, 60, 15);
         press(&mut model, 'k');
         let moved = settled(&mut model, 60, 15);
@@ -7207,7 +7228,7 @@ pub(crate) mod tests {
                 press(&mut model, '?');
                 let open = settled(&mut model, width, height);
                 press(&mut model, '?');
-                press(&mut model, 'o');
+                handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
                 settled(&mut model, width, height);
                 press(&mut model, '?');
                 let folded = settled(&mut model, width, height);
@@ -7435,7 +7456,7 @@ pub(crate) mod tests {
                 environment,
                 no_services,
             ),
-            (Services, "l  service logs", environment, no_services),
+            (Services, "Enter  service logs", environment, no_services),
             (Services, "f  follow/pause logs", environment, no_services),
             (Services, "u  up", environment, book_model),
             (Services, "d  down", environment, book_model),
@@ -7445,7 +7466,7 @@ pub(crate) mod tests {
             (Services, "s  status", environment, book_model),
             (
                 Services,
-                "sonda tab: Tab details  l load  d delete  r refresh",
+                "sonda tab: Enter details  n load  d delete  r refresh",
                 sonda_tab,
                 no_services,
             ),
@@ -7626,7 +7647,7 @@ pub(crate) mod tests {
 
     fn run_focused(lines: usize, up: bool) -> Model {
         let mut model = answered(&numbered(lines));
-        tab_to_run(&mut model, 100, 30);
+        focus_run(&mut model, 100, 30);
         settled(&mut model, 100, 30);
         if up {
             press(&mut model, 'k');
@@ -7802,7 +7823,7 @@ pub(crate) mod tests {
                 "devices list",
                 || device_list(1),
                 Next,
-                "Tab focus",
+                "Tab next tab",
                 true,
                 true,
             ),
@@ -7994,7 +8015,7 @@ pub(crate) mod tests {
                 "devices overview",
                 || sessions_of(1),
                 Next,
-                "Tab focus",
+                "Tab next tab",
                 true,
                 true,
             ),
@@ -8098,7 +8119,7 @@ pub(crate) mod tests {
                 "devices interfaces",
                 || interfaces_of(1),
                 Next,
-                "Tab focus",
+                "Tab next tab",
                 true,
                 true,
             ),
@@ -8637,9 +8658,9 @@ pub(crate) mod tests {
                 "observability logs, no run pane",
                 || lab_logs_of(2),
                 Next,
-                "Tab focus",
-                false,
-                false,
+                "Tab next view",
+                true,
+                true,
             ),
             pin(
                 "observability alerts, two alerts",
@@ -8771,9 +8792,9 @@ pub(crate) mod tests {
             ),
             pin(
                 "observability alerts, run pane open",
-                || moved(moved(alerts_of(1), '3', 1), 'o', 1),
+                || moved(moved(alerts_of(1), 'o', 1), '3', 1),
                 Next,
-                "Tab focus",
+                "Tab next view",
                 true,
                 true,
             ),
@@ -8857,7 +8878,7 @@ pub(crate) mod tests {
                 false,
                 false,
             ),
-            pin("sonda row", || sonda_of(1), Char('l'), "l load", true, true),
+            pin("sonda row", || sonda_of(1), Char('n'), "n load", true, true),
             pin(
                 "sonda row",
                 || sonda_of(1),
@@ -8938,7 +8959,14 @@ pub(crate) mod tests {
                     false,
                     false,
                 ),
-                pin("sonda details", long_details, Next, "Tab focus", true, true),
+                pin(
+                    "sonda details",
+                    long_details,
+                    Next,
+                    "Tab next tab",
+                    true,
+                    true,
+                ),
                 pin(
                     "sonda details",
                     long_details,
@@ -8985,8 +9013,8 @@ pub(crate) mod tests {
                     || run_focused(3, false),
                     Next,
                     "Tab focus",
-                    true,
-                    true,
+                    false,
+                    false,
                 ),
                 pin("run", || run_focused(3, false), Esc, "Esc fold", true, true),
                 pin(
@@ -9079,24 +9107,24 @@ pub(crate) mod tests {
                 pin(
                     "services list, a stack with services",
                     || stack_list(1, 1),
-                    Char('l'),
-                    "l logs",
+                    Enter,
+                    "Enter open",
                     true,
                     true,
                 ),
                 pin(
                     "services list, no services",
                     || stack_list(1, 0),
-                    Char('l'),
-                    "l logs",
-                    false,
-                    false,
+                    Enter,
+                    "Enter open",
+                    true,
+                    true,
                 ),
                 pin(
                     "services list, the filter hides the stack",
                     hidden_stack,
-                    Char('l'),
-                    "l logs",
+                    Enter,
+                    "Enter open",
                     false,
                     false,
                 ),
@@ -9105,8 +9133,8 @@ pub(crate) mod tests {
                     || stack_list(1, 1),
                     Next,
                     "Tab focus",
-                    true,
-                    true,
+                    false,
+                    false,
                 ),
                 pin(
                     "services list",
@@ -9168,7 +9196,7 @@ pub(crate) mod tests {
                     "services tabs",
                     || stack_tabs(1),
                     Next,
-                    "Tab focus",
+                    "Tab next tab",
                     true,
                     true,
                 ),
@@ -9321,7 +9349,15 @@ pub(crate) mod tests {
                     "services sonda",
                     || sonda_of(1),
                     Next,
-                    "Tab focus",
+                    "Tab next tab",
+                    true,
+                    true,
+                ),
+                pin(
+                    "services sonda",
+                    || sonda_of(1),
+                    Enter,
+                    "Enter details",
                     true,
                     true,
                 ),

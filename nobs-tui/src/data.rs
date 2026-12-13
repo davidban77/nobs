@@ -141,7 +141,7 @@ impl Model {
                 KeyCode::Char('j') | KeyCode::Down if self.can_step() => return self.step(1),
                 KeyCode::Char('k') | KeyCode::Up if self.can_step() => return self.step(-1),
                 KeyCode::Char('r') => return vec![Command::Refresh],
-                KeyCode::Char('l') => self.prompt = Prompt::Path(String::new()),
+                KeyCode::Char('n') => self.prompt = Prompt::Path(String::new()),
                 KeyCode::Char('d') => {
                     if let Some(row) = self.selected() {
                         self.prompt = Prompt::Delete(row.id.clone());
@@ -555,9 +555,9 @@ mod tests {
     }
 
     #[test]
-    fn l_then_typed_text_then_enter_gives_load_and_closes_the_prompt() {
+    fn n_then_typed_text_then_enter_gives_load_and_closes_the_prompt() {
         let mut model = model(&["a1"]);
-        model.handle(key(KeyCode::Char('l')));
+        model.handle(key(KeyCode::Char('n')));
         for typed in "q.yamlx".chars() {
             model.handle(key(KeyCode::Char(typed)));
         }
@@ -572,9 +572,9 @@ mod tests {
     }
 
     #[test]
-    fn l_then_esc_gives_nothing_and_closes_the_prompt() {
+    fn n_then_esc_gives_nothing_and_closes_the_prompt() {
         let mut model = model(&["a1"]);
-        model.handle(key(KeyCode::Char('l')));
+        model.handle(key(KeyCode::Char('n')));
         model.handle(key(KeyCode::Char('x')));
 
         assert_eq!(model.handle(key(KeyCode::Esc)), []);

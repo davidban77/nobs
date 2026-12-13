@@ -468,14 +468,20 @@ mod tests {
     use crate::shell::tests::{fixture, nodes_model, stack, start};
     use crate::shell::WORKBENCHES;
 
-    const GLOBAL_KEYS: [KeyCode; 7] = [
+    const GLOBAL_KEYS: [KeyCode; 13] = [
         KeyCode::Char('q'),
         KeyCode::Char('?'),
         KeyCode::Char('x'),
         KeyCode::Char('o'),
         KeyCode::Char('r'),
         KeyCode::Tab,
+        KeyCode::BackTab,
         KeyCode::Esc,
+        KeyCode::Left,
+        KeyCode::Char('h'),
+        KeyCode::Enter,
+        KeyCode::Right,
+        KeyCode::Char('l'),
     ];
 
     fn fixed_keys(workbench: Workbench) -> Vec<KeyCode> {
@@ -489,7 +495,7 @@ mod tests {
                 KeyCode::Down,
                 KeyCode::Char('/'),
                 KeyCode::Enter,
-                KeyCode::Char('l'),
+                KeyCode::Char('n'),
                 KeyCode::Char('f'),
             ],
             Workbench::Devices => &[

@@ -12,4 +12,4 @@
 │$ nobs --environment /home/me/ws/autocon5 up              │
 │ Step 01  done                                            │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  Esc fold
+ Esc fold

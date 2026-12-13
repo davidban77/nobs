@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- f follow  j/k move  / filter  [ ] view  r refresh
+ Tab next view  f follow  j/k move  / filter  [ ] view  r refresh

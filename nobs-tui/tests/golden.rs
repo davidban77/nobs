@@ -467,7 +467,7 @@ fn without_a_device() -> Shell {
 
 fn logs_model(paused: bool) -> Shell {
     let mut model = model(false, false);
-    press(&mut model, KeyCode::Tab);
+    press(&mut model, KeyCode::Enter);
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Enter);
@@ -481,7 +481,7 @@ fn logs_model(paused: bool) -> Shell {
 
 fn sonda_model() -> Shell {
     let mut model = model(false, false);
-    press(&mut model, KeyCode::Tab);
+    press(&mut model, KeyCode::Enter);
     press(&mut model, KeyCode::Char('['));
     let at = model.now();
     model.apply(Update::Sonda(data::Update {
@@ -702,11 +702,8 @@ fn settled(model: &mut Shell, width: u16, height: u16) {
 
 fn focused(mut model: Shell, width: u16, height: u16) -> Shell {
     settled(&mut model, width, height);
-    for _ in 0..4 {
-        if model.focus() == Focus::Run {
-            break;
-        }
-        press(&mut model, KeyCode::Tab);
+    if model.run_pane() && model.focus() != Focus::Run {
+        press(&mut model, KeyCode::Char('o'));
         settled(&mut model, width, height);
     }
     model
@@ -889,7 +886,7 @@ fn the_sonda_frame_is_pinned() {
 fn the_sonda_details_with_the_focus_frame_is_pinned() {
     golden("sonda-lines", || {
         let mut model = sonda_model();
-        press(&mut model, KeyCode::Tab);
+        press(&mut model, KeyCode::Enter);
         model
     });
 }
@@ -904,7 +901,7 @@ fn the_sonda_top_line_ends_at_a_whole_word_and_its_key_row_at_a_whole_hint_at_60
         rows[4]
     );
     assert!(
-        rows[11].ends_with("││q quit  r refresh  l load          │"),
+        rows[11].ends_with("││q quit  r refresh  n load          │"),
         "{}",
         rows[11]
     );
@@ -1039,7 +1036,7 @@ fn the_error_frame_is_pinned() {
     golden("error", || model(false, true));
 
     let mut last = model(false, true);
-    press(&mut last, KeyCode::Tab);
+    press(&mut last, KeyCode::Enter);
     for _ in 0..6 {
         press(&mut last, KeyCode::Char('j'));
     }
@@ -1839,9 +1836,9 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
         assert_eq!(model.focus(), Focus::Tabs);
         lines(&render(model, 100, 30))
     };
-    let focused = after(&[KeyCode::Tab]);
-    let stepped = after(&[KeyCode::Tab, KeyCode::Char(']')]);
-    let back = after(&[KeyCode::Tab, KeyCode::Char('[')]);
+    let focused = after(&[KeyCode::Enter]);
+    let stepped = after(&[KeyCode::Enter, KeyCode::Char(']')]);
+    let back = after(&[KeyCode::Enter, KeyCode::Char('[')]);
 
     let shown = focused.join("\n");
     assert!(shown.contains("no services in this lab"), "{shown}");
@@ -1967,7 +1964,7 @@ fn places(row: &status::Row, reach: Reach) -> Vec<String> {
     }
     for presses in 0..3 {
         let mut model = lab_where(row, reach);
-        press(&mut model, KeyCode::Tab);
+        press(&mut model, KeyCode::Enter);
         for _ in 0..presses {
             press(&mut model, KeyCode::Char(']'));
         }
@@ -2851,7 +2848,7 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
     let screen = lines(&render(book(), 100, 30));
     assert!(screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
-        screen[29].starts_with(" Tab focus  j/k move"),
+        screen[29].starts_with(" Tab next tab  j/k move"),
         "{}",
         screen[29]
     );
@@ -3720,7 +3717,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ),
         (
             "services overview tabs",
-            || after(model(false, false), &[Tab]),
+            || after(model(false, false), &[Enter]),
             Title(" autocon5 "),
         ),
         (
@@ -3730,7 +3727,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ),
         (
             "services logs list",
-            || after(logs_model(false), &[Tab]),
+            || after(logs_model(false), &[Char('o'), Char('o')]),
             Title(" stacks "),
         ),
         (
@@ -3741,7 +3738,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ("sonda tabs", sonda_model, At([(24, 5), (33, 5)])),
         (
             "sonda lines",
-            || after(sonda_model(), &[Tab]),
+            || after(sonda_model(), &[Enter]),
             At([(43, 5), (69, 5)]),
         ),
         (
@@ -3751,7 +3748,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ),
         (
             "sonda prompt",
-            || after(sonda_model(), &[Char('l')]),
+            || after(sonda_model(), &[Char('n')]),
             At([(24, 5), (33, 5)]),
         ),
         ("sonda only stack", sonda_only_stack, At([(24, 5), (33, 5)])),
@@ -3767,8 +3764,8 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ("devices logs tabs", || on_tab(3), Title(" srl1 ")),
         ("entry box", || after(on_tab(2), &[Enter]), Title(" alert ")),
         (
-            "entry box, then tab",
-            || after(on_tab(2), &[Enter, Tab]),
+            "entry box, then back out twice",
+            || after(on_tab(2), &[Enter, Esc, Esc]),
             Title(" devices 2 "),
         ),
         ("lab list", lab_model, Title(" chapters ")),
@@ -3795,7 +3792,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             Title(" keys "),
         ),
         ("error row", || model(false, true), Title(" stacks ")),
-        ("run pane open", || pressed('o'), Title(" stacks ")),
+        ("run pane opened by o", || pressed('o'), Title(" run ")),
         (
             "run pane folded",
             || ran(Some(End::Exited(0)), true),
