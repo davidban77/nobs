@@ -1,9 +1,9 @@
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  project-two-node › lab › nobs-t-srl1        ? keys  q quit
 ╭ nodes 2 ────────────╮╭ project-two-node ─────────────────╮
-│ NAME     STATE      ││OVERVIEW                           │
-│>nobs-t…  ● running ›││ topology  containerlab/lab.clab.y…│
-│ nobs-t…  ● running ›││ nodes     2 of 2 running          │
+│ NAME       STATE    ││OVERVIEW                           │
+│>nobs-t-s…  ● running││ topology  containerlab/lab.clab.y…│
+│ nobs-t-s…  ● running││ nodes     2 of 2 running          │
 │                     ││ files     as rendered             │
 │                     ││ last      project deploy …  exit 0│
 │                     ││                                   │

@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5 › logs       ? keys  q quit
+ … services › autocon5 › loki › logs         ? keys  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
 │>autoc…  ● up 7/7   ›││overview  LOGS  sonda  loki  paused│
 │ packt   ● down 0/2 ›││level=info msg="line 25"           │

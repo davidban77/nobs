@@ -5,11 +5,11 @@
   │Tab      next tab          Esc     close/clear/back   │
   │j k ↑ ↓  move              u       up                 │
   │[ ]      other tab         d       down               │
-  │Enter    open the row      X       destroy            │
+  │Enter    open row or logs  X       destroy            │
   │/        filter            R       reset              │
   │PgUp PgDn  move a page where j and k move             │
   │sonda tab: Enter details  n load  d delete  r refresh │
   │run pane, after o: j/k scroll  f follow  Esc fold     │
   │↑3 ↓13   3 rows hidden above, 13 below                │
-  ╰───────────────────────────────────────────────── ↓5 ─╯
+  ╰───────────────────────────────────────────────── ↓4 ─╯
  j/k more  ? close  Esc close

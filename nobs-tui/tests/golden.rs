@@ -2349,7 +2349,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t…  ● running ›│"), "{screen}");
+    assert!(screen.contains("nobs-t-s…  ● running│"), "{screen}");
     assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }

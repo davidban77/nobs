@@ -4,18 +4,18 @@
 
 
 
+
   ╭ keys  services workbench ────────────────────────────────────────────────────────────────────╮
   │1 2 3    switch workbench                      ?       close                                  │
   │Tab      next tab                              Esc     close/clear/back                       │
   │j k ↑ ↓  move                                  u       up                                     │
   │[ ]      other tab                             d       down                                   │
-  │Enter    open the row                          X       destroy                                │
+  │Enter    open row or logs                      X       destroy                                │
   │/        filter                                R       reset                                  │
   │r        refresh now                           p       preflight                              │
-  │Enter    service logs                          s       status                                 │
-  │f        follow/pause logs                     q       quit; asks in a run                    │
-  │o        run pane                              Ctrl-C  stop a run, or quit                    │
-  │x        dismiss the error                                                                    │
+  │f        follow/pause logs                     s       status                                 │
+  │o        run pane                              q       quit; asks in a run                    │
+  │x        dismiss the error                     Ctrl-C  stop a run, or quit                    │
   │                                                                                              │
   │PgUp PgDn  move a page where j and k move                                                     │
   │sonda tab: Enter details  n load  d delete  r refresh                                         │

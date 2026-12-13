@@ -70,10 +70,10 @@ const HELP: [(&str, &str, &[Need]); 12] = [
     ("Tab", "next tab", &[]),
     ("j k ↑ ↓", "move", &[]),
     ("[ ]", "other tab", &[]),
-    ("Enter", "open the row", &[]),
+    ("Enter", "open the row", &[Need::NoComposeServices]),
+    ("Enter", "open row or logs", &[Need::ComposeServices]),
     ("/", "filter", &[]),
     ("r", "refresh now", &[]),
-    ("Enter", "service logs", &[Need::ComposeServices]),
     ("f", "follow/pause logs", &[Need::ComposeServices]),
     ("o", "run pane", &[]),
     ("x", "dismiss the error", &[]),
@@ -738,6 +738,9 @@ fn trail(model: &Model) -> Vec<String> {
                     .map(|index| model.stacks()[index].name.clone()),
             );
             if inside {
+                if let Some((service, ..)) = model.logs() {
+                    path.push(service.to_string());
+                }
                 path.push(model.tab().title(true).to_string());
             }
             if focus == Focus::Lines {
@@ -2832,7 +2835,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .max()
         .unwrap_or(0)
         .max("STATE".len());
-    let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width + OPENS_WIDTH;
+    let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width;
     let name_width = width(rows.iter().map(|row| row.name.as_str()).collect())
         .min(usize::from(inner.width).saturating_sub(fixed));
     let line = |mark: &str, name: &str, kind: &str, state: Vec<(String, Style)>| {
@@ -2841,7 +2844,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             parts.push((format!("{}  ", fit(kind, kind_width)), Style::new()));
         }
         parts.extend(state);
-        fitted(parts, usize::from(inner.width).saturating_sub(OPENS_WIDTH))
+        fitted(parts, usize::from(inner.width))
     };
     let room = table_room(inner);
     let on_tabs = model.focus() == Focus::Tabs;
@@ -2869,8 +2872,6 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         });
     }
     frame.render_widget(Paragraph::new(lines), inner);
-    let opens = rows.iter().map(|_| true);
-    open_marks(frame, header_and_rows(inner)[1], first, opens, theme);
     rows_mark(frame, border_below(inner), first, room, rows.len());
 }
 
@@ -3905,7 +3906,7 @@ pub(crate) mod tests {
             filter: None,
             detail,
             tabs: &[(Tab::Overview, "topology")],
-            other: Some((" nodes ", "nobs-t", false)),
+            other: Some((" nodes ", "nobs-t-s", false)),
             fill: |_| {},
         };
         [
@@ -4606,7 +4607,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .clone()
         };
-        for mark in ["↓5", "↑1 ↓4", "↑2 ↓3"] {
+        for mark in ["↓4", "↑1 ↓3", "↑2 ↓2"] {
             model.set_help_overflow(help_overflow(&model, Rect::new(0, 0, 60, 15)));
             let rows = drawn(&mut model, 60, 15);
             let screen = rows.join("\n");
@@ -4934,7 +4935,11 @@ pub(crate) mod tests {
         key(&mut model, KeyCode::Enter);
         assert_eq!(trail_of(&model), format!("{start} › {stack} › overview"));
         key(&mut model, KeyCode::Tab);
-        assert_eq!(trail_of(&model), format!("{start} › {stack} › logs"));
+        let service = model.services()[0].name.clone();
+        assert_eq!(
+            trail_of(&model),
+            format!("{start} › {stack} › {service} › logs")
+        );
         press(&mut model, 'o');
         assert_eq!(trail_of(&model), format!("{start} › run"));
 
@@ -5176,12 +5181,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn lab_chapter_and_node_rows_end_with_the_open_mark_and_the_node_header_has_none() {
+    fn lab_chapter_rows_end_with_the_open_mark_and_node_rows_have_none() {
         assert_marks(lab_of_two(), &["ch1", "ch2"], &[true, true]);
         assert_marks(
             nodes_of_two(),
             &["n01", "n02", "KIND"],
-            &[true, true, false],
+            &[false, false, false],
         );
     }
 
@@ -5277,7 +5282,7 @@ pub(crate) mod tests {
                 let mut model = moved(build(), step, at);
                 let rows = drawn(&mut model, 100, 30);
                 let marked = opens_mark(&rows, name);
-                let before = place(&model);
+                let (before, path) = (place(&model), trail(&model));
                 key(&mut model, KeyCode::Right);
                 assert_eq!(
                     marked,
@@ -5285,6 +5290,10 @@ pub(crate) mod tests {
                     "{name}: {before}\n{}",
                     rows.join("\n")
                 );
+                if marked {
+                    let deeper = trail(&model);
+                    assert!(deeper.len() > path.len(), "{name}: {path:?} {deeper:?}");
+                }
             }
         }
     }
@@ -5710,7 +5719,12 @@ pub(crate) mod tests {
     fn focus_tabs(model: &mut Model) {
         let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
         let tab = model.tab();
-        handle(model, key(KeyCode::Enter));
+        let inward = if model.workbench() == Workbench::Lab {
+            KeyCode::Tab
+        } else {
+            KeyCode::Enter
+        };
+        handle(model, key(inward));
         if model.workbench() == Workbench::Devices {
             while model.tab() != tab {
                 handle(model, key(KeyCode::Tab));
@@ -6242,7 +6256,12 @@ pub(crate) mod tests {
                         for enter in [false, true] {
                             for help in [false, true] {
                                 let mut path = vec![row(digit)];
-                                path.extend(std::iter::repeat_n(pressed(KeyCode::Enter), tabs));
+                                let inward = if digit == '3' {
+                                    KeyCode::Tab
+                                } else {
+                                    KeyCode::Enter
+                                };
+                                path.extend(std::iter::repeat_n(pressed(inward), tabs));
                                 path.extend(std::iter::repeat_n(row(']'), turns));
                                 path.extend(enter.then(|| pressed(KeyCode::Enter)));
                                 path.extend(help.then(|| row('?')));
@@ -7254,12 +7273,12 @@ pub(crate) mod tests {
     fn the_nodes_and_interfaces_mark_shows_only_with_the_focus_on_their_pane() {
         let mut model = lab_bench(1);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(!screen.contains(">nobs-t"), "{screen}");
+        assert!(!screen.contains(">nobs-t-s"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         focus_tabs(&mut model);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(screen.contains(">nobs-t"), "{screen}");
+        assert!(screen.contains(">nobs-t-s"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         let mut model = devices_model(environment_located("infrahub"));
@@ -8005,7 +8024,12 @@ pub(crate) mod tests {
                 environment,
                 no_services,
             ),
-            (Services, "Enter  service logs", environment, no_services),
+            (
+                Services,
+                "Enter  open row or logs",
+                environment,
+                no_services,
+            ),
             (Services, "f  follow/pause logs", environment, no_services),
             (Services, "u  up", environment, book_model),
             (Services, "d  down", environment, book_model),
@@ -8059,6 +8083,13 @@ pub(crate) mod tests {
         }
         assert_eq!(wrong, Vec::<String>::new());
         assert!(shown(no_services(), Services).contains(&"Enter  open the row".to_string()));
+        for model in [environment(), no_services()] {
+            let enter_rows = shown(model, Services)
+                .iter()
+                .filter(|entry| entry.starts_with("Enter "))
+                .count();
+            assert_eq!(enter_rows, 1);
+        }
     }
 
     #[test]

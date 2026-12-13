@@ -310,6 +310,7 @@ pub(crate) enum Need {
     Service(status::Service),
     AnyOf(&'static [Need]),
     ComposeServices,
+    NoComposeServices,
     EnvironmentStack,
     InfrahubSource,
     Devices,
@@ -1105,6 +1106,7 @@ impl Model {
         match need {
             Need::Service(service) => self.reach_in(service, |_| true, |_| true) != Reach::NotInLab,
             Need::AnyOf(needs) => needs.iter().any(|need| self.holds(*need)),
+            Need::NoComposeServices => !self.holds(Need::ComposeServices),
             Need::ComposeServices => self
                 .stacks
                 .iter()
@@ -3418,6 +3420,9 @@ impl Model {
 
     fn go_in(&mut self) -> Vec<Command> {
         if self.workbench == Workbench::Lab {
+            if self.focus == Focus::Tabs {
+                return Vec::new();
+            }
             if let Some(next) = self.lab_pane_beside(true) {
                 self.focus = next;
             }
@@ -9191,11 +9196,7 @@ pub(crate) mod tests {
                 code(&mut model, key);
                 model.focus()
             });
-            assert_eq!(
-                stops,
-                [Focus::Tabs, Focus::Lines, Focus::Lines],
-                "{inward:?}"
-            );
+            assert_eq!(stops, [Focus::Tabs, Focus::Tabs, Focus::Tabs], "{inward:?}");
 
             let mut model = observability_model(three_alerts());
             code(&mut model, inward);
@@ -9248,8 +9249,8 @@ pub(crate) mod tests {
             assert!(!model.run_pane(), "{outward:?}");
 
             let mut model = book_model();
-            code(&mut model, KeyCode::Enter);
-            code(&mut model, KeyCode::Enter);
+            code(&mut model, KeyCode::Tab);
+            code(&mut model, KeyCode::Tab);
             let stops = [outward, outward, outward].map(|key| {
                 code(&mut model, key);
                 model.focus()
