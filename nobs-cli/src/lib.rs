@@ -175,7 +175,7 @@ pub enum Command {
         flags: SondaFlags,
     },
     #[command(flatten)]
-    Environment(EnvironmentCommand),
+    Plain(PlainCommand),
     #[command(
         about = "Fill the source of truth of the environment: load the data, or apply a schema"
     )]
@@ -190,10 +190,10 @@ pub enum Command {
         #[command(subcommand)]
         command: ExtraCommand,
     },
-    #[command(name = "environment", about = "The environments nobs can find")]
-    Environments {
+    #[command(about = "The environments nobs can find")]
+    Environment {
         #[command(subcommand)]
-        command: EnvironmentsCommand,
+        command: EnvironmentCommand,
     },
     #[command(
         about = "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
@@ -204,13 +204,13 @@ pub enum Command {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum EnvironmentsCommand {
+pub enum EnvironmentCommand {
     #[command(about = "List the environments nobs can find")]
     List,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum EnvironmentCommand {
+pub enum PlainCommand {
     #[command(about = "Start the environment in the background and print its addresses")]
     Up {
         #[arg(
@@ -1661,7 +1661,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
     }
     if matches!(
         cli.command,
-        Some(Command::Environment(_) | Command::Sot { .. } | Command::Workshop { .. })
+        Some(Command::Plain(_) | Command::Sot { .. } | Command::Workshop { .. })
     ) {
         let names: Vec<&str> = SERVICES
             .iter()
@@ -1711,12 +1711,12 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             return with_env(Path::new("."), || run_sonda(flags, command))
         }
         Command::Tui { flags } => return open_screen(given, flags, false),
-        Command::Environment(command) => {
+        Command::Plain(command) => {
             return in_environment(
                 command.word(),
                 command.needs_compose(),
                 given,
-                |located, here| run_environment_command(command, located, here, given, runner),
+                |located, here| run_plain_command(command, located, here, given, runner),
             )
         }
         Command::Sot { command } => {
@@ -1729,12 +1729,12 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 run_extra_command(command, located, runner)
             })
         }
-        Command::Environments {
-            command: EnvironmentsCommand::List,
+        Command::Environment {
+            command: EnvironmentCommand::List,
         } => return with_env(Path::new("."), || list_environments(given)),
         Command::Setup => {
             return with_env(Path::new("."), || {
-                in_current_folder(|here| run_setup(runner, here, given, &HOSTS))
+                in_current_folder(|here| run_setup(runner, here, given, &HOSTS, &mut io::stdout()))
             })
         }
         Command::Preflight => {
@@ -1985,12 +1985,18 @@ fn bootstrap_message(dir: &Path, outcome: Bootstrap) -> String {
     }
 }
 
-fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&str]) -> i32 {
+fn run_setup(
+    runner: &dyn Runner,
+    here: &Path,
+    given: Option<&Path>,
+    hosts: &[&str],
+    out: &mut dyn Write,
+) -> i32 {
     if !print_preflight(runner, here, hosts) {
         return 1;
     }
     match locate(here, given) {
-        Ok(located) => return bootstrap_and_say(&located.dir, true).unwrap_or(0),
+        Ok(located) => return bootstrap_and_say(&located.dir, true, out).unwrap_or(0),
         Err(LocateError::NotFound) => {}
         Err(error) => {
             eprintln!("nobs: {error}");
@@ -2006,7 +2012,9 @@ fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&s
     };
     for (name, _, dir) in environments {
         match bootstrap(&dir) {
-            Ok(outcome) => println!("{name}: {}", bootstrap_message(&dir, outcome)),
+            Ok(outcome) => {
+                let _ = writeln!(out, "{name}: {}", bootstrap_message(&dir, outcome));
+            }
             Err(error) => {
                 eprintln!("nobs: {error}");
                 return 1;
@@ -2016,11 +2024,11 @@ fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&s
     0
 }
 
-fn bootstrap_and_say(dir: &Path, say_kept: bool) -> Option<i32> {
+fn bootstrap_and_say(dir: &Path, say_kept: bool, out: &mut dyn Write) -> Option<i32> {
     match bootstrap(dir) {
         Ok(Bootstrap::Kept) if !say_kept => None,
         Ok(outcome) => {
-            println!("{}", bootstrap_message(dir, outcome));
+            let _ = writeln!(out, "{}", bootstrap_message(dir, outcome));
             None
         }
         Err(error) => {
@@ -2075,7 +2083,7 @@ fn print_urls() {
     );
 }
 
-impl EnvironmentCommand {
+impl PlainCommand {
     fn word(&self) -> &'static str {
         match self {
             Self::Up { .. } => "up",
@@ -2135,8 +2143,8 @@ impl ExtraCommand {
     }
 }
 
-fn run_environment_command(
-    command: EnvironmentCommand,
+fn run_plain_command(
+    command: PlainCommand,
     located: &Located,
     here: &Path,
     given: Option<&Path>,
@@ -2144,13 +2152,13 @@ fn run_environment_command(
 ) -> i32 {
     let stack = || compose_in(located, None);
     match command {
-        EnvironmentCommand::Up {
+        PlainCommand::Up {
             build, services, ..
         } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
-            if let Some(code) = bootstrap_and_say(&located.dir, false) {
+            if let Some(code) = bootstrap_and_say(&located.dir, false, &mut io::stdout()) {
                 return code;
             }
             let code = run_compose_file(stack(), runner, |compose| {
@@ -2161,13 +2169,13 @@ fn run_environment_command(
             }
             code
         }
-        EnvironmentCommand::Down => {
+        PlainCommand::Down => {
             run_compose_file(stack(), runner, |compose| vec![compose.down_args()])
         }
-        EnvironmentCommand::Destroy => run_compose_file(stack(), runner, |compose| {
+        PlainCommand::Destroy => run_compose_file(stack(), runner, |compose| {
             vec![compose.destroy_args(&[], true)]
         }),
-        EnvironmentCommand::Restart { services } => {
+        PlainCommand::Restart { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2184,10 +2192,10 @@ fn run_environment_command(
             }
             code
         }
-        EnvironmentCommand::Ps { services } => {
+        PlainCommand::Ps { services } => {
             run_compose_file(stack(), runner, |compose| vec![compose.ps_args(&services)])
         }
-        EnvironmentCommand::Logs {
+        PlainCommand::Logs {
             service,
             tail,
             follow,
@@ -2195,13 +2203,13 @@ fn run_environment_command(
         } => run_compose_file(stack(), runner, |compose| {
             vec![compose.logs_args(service.as_slice(), follow || !no_follow, Some(tail))]
         }),
-        EnvironmentCommand::Exec { service, command } => {
+        PlainCommand::Exec { service, command } => {
             let tty = std::io::stdin().is_terminal();
             run_compose_file(stack(), runner, |compose| {
                 vec![compose.exec_args(&service, &command, tty)]
             })
         }
-        EnvironmentCommand::Build { services } => {
+        PlainCommand::Build { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2212,14 +2220,14 @@ fn run_environment_command(
                 ]
             })
         }
-        EnvironmentCommand::Status { flags } => run_status(flags),
-        EnvironmentCommand::Alerts { flags } => run_alerts(flags),
-        EnvironmentCommand::Silences { flags } => run_silences(flags),
-        EnvironmentCommand::Devices { flags } => run_devices(flags, located),
-        EnvironmentCommand::Maintenance { flags } => run_maintenance(flags, located),
-        EnvironmentCommand::FlapInterface { flags } => run_flap_interface(flags, located),
-        EnvironmentCommand::Incident { flags } => run_incident(flags),
-        EnvironmentCommand::Scenarios { flags } => run_scenarios(flags),
+        PlainCommand::Status { flags } => run_status(flags),
+        PlainCommand::Alerts { flags } => run_alerts(flags),
+        PlainCommand::Silences { flags } => run_silences(flags),
+        PlainCommand::Devices { flags } => run_devices(flags, located),
+        PlainCommand::Maintenance { flags } => run_maintenance(flags, located),
+        PlainCommand::FlapInterface { flags } => run_flap_interface(flags, located),
+        PlainCommand::Incident { flags } => run_incident(flags),
+        PlainCommand::Scenarios { flags } => run_scenarios(flags),
     }
 }
 
@@ -6449,8 +6457,7 @@ mod tests {
             ["nobs", "status", "--prom-url", OLD, "--metrics-url", NEW],
         ] {
             let parsed = Cli::try_parse_from(line).unwrap();
-            let Some(Command::Environment(EnvironmentCommand::Status { flags })) = parsed.command
-            else {
+            let Some(Command::Plain(PlainCommand::Status { flags })) = parsed.command else {
                 panic!("{line:?} is not status");
             };
             assert_eq!(
@@ -6620,7 +6627,7 @@ mod tests {
             let mut line = vec!["nobs".to_string(), "up".into()];
             line.extend(flags);
             let build = match Cli::try_parse_from(&line).unwrap().command {
-                Some(Command::Environment(EnvironmentCommand::Up { build, .. })) => build,
+                Some(Command::Plain(PlainCommand::Up { build, .. })) => build,
                 other => panic!("{other:?}"),
             };
 
@@ -6867,7 +6874,7 @@ mod tests {
         let scratch = two_workshops("setup-passes");
         let host = closed_host();
 
-        let code = run_setup(&passing(), &scratch.0, None, &[&host]);
+        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut Vec::new());
 
         assert_eq!(code, 0);
         for folder in ["one", "two"] {
@@ -6893,7 +6900,7 @@ mod tests {
             fs::create_dir_all(&here).unwrap();
             let _ = fs::remove_file(one.join(".env"));
 
-            let code = run_setup(&passing(), &here, given, &[&host]);
+            let code = run_setup(&passing(), &here, given, &[&host], &mut Vec::new());
 
             assert_eq!(code, 0, "{}", here.display());
             assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
@@ -6907,18 +6914,20 @@ mod tests {
         let host = closed_host();
         let one = scratch.0.join("workshops/one");
 
-        assert_eq!(run_setup(&passing(), &one, None, &[&host]), 0);
+        let mut first = Vec::new();
+        assert_eq!(run_setup(&passing(), &one, None, &[&host], &mut first), 0);
         assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
         fs::write(one.join(".env"), "KEPT=yes\n").unwrap();
-        assert_eq!(run_setup(&passing(), &one, None, &[&host]), 0);
+        let mut second = Vec::new();
+        assert_eq!(run_setup(&passing(), &one, None, &[&host], &mut second), 0);
         assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "KEPT=yes\n");
         assert_eq!(
-            bootstrap_message(&one, Bootstrap::Copied),
-            format!("created {}/.env from .env.example", one.display())
+            String::from_utf8(first).unwrap(),
+            format!("created {}/.env from .env.example\n", one.display())
         );
         assert_eq!(
-            bootstrap_message(&one, Bootstrap::Kept),
-            format!("kept {}/.env", one.display())
+            String::from_utf8(second).unwrap(),
+            format!("kept {}/.env\n", one.display())
         );
     }
 
@@ -6927,7 +6936,13 @@ mod tests {
         let scratch = two_workshops("setup-fails");
         let host = closed_host();
 
-        let code = run_setup(&FakeRunner::failing(), &scratch.0, None, &[&host]);
+        let code = run_setup(
+            &FakeRunner::failing(),
+            &scratch.0,
+            None,
+            &[&host],
+            &mut Vec::new(),
+        );
 
         assert_eq!(code, 1);
         for folder in ["one", "two"] {

@@ -174,7 +174,7 @@ fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
             assert!(
                 matches!(
                     cli.command,
-                    Some(Command::Environment(_) | Command::Workshop { .. })
+                    Some(Command::Plain(_) | Command::Workshop { .. })
                 ),
                 "{} {args:?} is not a plain command of nobs",
                 action.key

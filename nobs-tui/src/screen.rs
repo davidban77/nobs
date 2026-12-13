@@ -6492,6 +6492,10 @@ pub(crate) mod tests {
                 assert_eq!(pane + body, middle, "{label}");
                 assert!(body == 0 || body >= least, "{label}");
                 match (count, width) {
+                    (1, 100) => {
+                        assert!(want <= usize::from(main), "{label}");
+                        assert_eq!(pane, main, "{label}");
+                    }
                     (1, _) if want <= usize::from(main) => assert_eq!(pane, main, "{label}"),
                     (10, 100) => assert_eq!(usize::from(pane), want, "{label}"),
                     _ => assert_eq!((pane, body), (middle, 0), "{label}"),

@@ -941,7 +941,7 @@ nobs waits at most 3 seconds for each service. The table has one header line and
 
 The status code is the number at the start of every HTTP reply. `<reason>` is the error text, and it differs between systems. For example, on macOS a port where nothing listens gives `down (io: Connection refused (os error 61))`.
 
-When every service is `ok`, nobs prints nothing more and exits with 0. Otherwise it prints one more line and exits with 1. That line names the workshop (the `name` setting in its `nobs.toml`), so you can copy the `logs` command from it. In this example the workshop is `nobs-t-one`, and Loki is not ready yet:
+When every service is `ok`, nobs prints nothing more and exits with 0. Otherwise it prints one more line and exits with 1. That line points to `nobs logs`, which shows the logs of the environment. In this example Loki is not ready yet:
 
 ```
 $ nobs status
@@ -1431,7 +1431,7 @@ You're awake. The dashboard is your only friend.
 | the fourth line | the `summary` annotation of the alert when it has one; otherwise `BGP peer <peer_address> not reaching Established` for `BgpSessionNotUp`, `interface <interface> flapping above threshold` for `PeerInterfaceFlapping`, and `alert <alertname> firing` for any other alert, where a missing label shows as `?` |
 | `firing for: <time>` | the time since the alert started, rounded: `<1 min`, `~<m> min` under an hour, `~<h>h<mm>m` from an hour, and `unknown` when nobs cannot read the start time |
 | `severity: <severity>` | the `severity` label, or `unknown` when it is missing |
-| the last two lines | the command that lists the alerts, with the `name` setting of the workshop, and the `guides/` folder of the workshop |
+| the last two lines | the command that lists the alerts, `nobs alerts`, and the `guides/` folder of the workshop |
 
 | Exit code | When |
 |---|---|
@@ -1961,7 +1961,7 @@ For each workshop, the script runs these steps in order. The first step that fai
 
 | Step | What the script does | Limit |
 |---|---|---|
-| `setup` | runs `nobs setup` | none of its own |
+| `setup` | runs `nobs setup`, which checks the machine first and then creates `.env` | none of its own |
 | `up` | runs `nobs up` | none of its own |
 | three readiness waits | asks `http://localhost:9090/-/ready`, then `http://localhost:3001/ready`, then `http://localhost:9093/-/ready` with `curl`, and passes when the address answers with a status below 400 | up to 60 tries, `SMOKE_SLEEP` seconds apart, then one last check; each `curl` waits up to 3 seconds |
 | the Infrahub HTTP listener | asks `http://localhost:8000/health`, and when that fails `http://localhost:8000/api/healthcheck`; passes when either answers with a status below 400 | the same tries |
