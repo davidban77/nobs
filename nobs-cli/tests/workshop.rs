@@ -85,11 +85,7 @@ fn compose(file: &Path, action: &[&str]) -> Vec<OsString> {
     list
 }
 
-#[test]
-fn every_workshop_command_makes_its_compose_calls() {
-    let (_scratch, dir) = workshop_copy("lists");
-    let here = enter(&dir);
-    let file = here.join("docker-compose.yml");
+fn compose_cases() -> Vec<(Vec<&'static str>, Vec<Vec<&'static str>>)> {
     let no_terminal: &[&str] = if std::io::stdin().is_terminal() {
         &[]
     } else {
@@ -97,7 +93,7 @@ fn every_workshop_command_makes_its_compose_calls() {
     };
     let exec_id = [&["exec"][..], no_terminal, &["grafana", "id"]].concat();
     let exec_sh = [&["exec"][..], no_terminal, &["grafana", "sh"]].concat();
-    let cases: Vec<(Vec<&str>, Vec<Vec<&str>>)> = vec![
+    vec![
         (vec!["up"], vec![vec!["up", "-d"]]),
         (vec!["up", "--build"], vec![vec!["up", "-d", "--build"]]),
         (vec!["up", "grafana"], vec![vec!["up", "-d", "grafana"]]),
@@ -131,9 +127,51 @@ fn every_workshop_command_makes_its_compose_calls() {
             vec!["build", "webhook"],
             vec![vec!["build", "webhook"], vec!["up", "-d", "webhook"]],
         ),
-    ];
+    ]
+}
 
-    for (args, expected) in cases {
+#[test]
+fn every_plain_stack_command_makes_its_compose_calls_from_here_and_with_environment() {
+    let (scratch, dir) = workshop_copy("plain-lists");
+    let here = enter(&dir);
+    let file = here.join("docker-compose.yml");
+    let named = here.to_string_lossy().into_owned();
+
+    for (args, expected) in compose_cases() {
+        let expected: Vec<Vec<OsString>> = expected
+            .iter()
+            .map(|action| compose(&file, action))
+            .collect();
+        for (folder, line) in [
+            (here.clone(), args.clone()),
+            (
+                scratch.0.clone(),
+                [&["-e", named.as_str()][..], &args].concat(),
+            ),
+        ] {
+            enter(&folder);
+
+            let (code, runner) = nobs(&line);
+
+            assert_eq!(code, 0, "{line:?}");
+            let calls = runner.calls();
+            assert!(
+                calls.iter().all(|call| call.program == "docker"),
+                "{line:?}"
+            );
+            let made: Vec<&[OsString]> = calls.iter().map(|call| call.args.as_slice()).collect();
+            assert_eq!(made, expected, "{line:?}");
+        }
+    }
+}
+
+#[test]
+fn every_workshop_command_makes_its_compose_calls() {
+    let (_scratch, dir) = workshop_copy("lists");
+    let here = enter(&dir);
+    let file = here.join("docker-compose.yml");
+
+    for (args, expected) in compose_cases() {
         let mut line = vec!["nobs-t-one"];
         line.extend(&args);
 
@@ -354,13 +392,13 @@ fn workshops_inside_a_workshop_is_still_the_root_command() {
 }
 
 #[test]
-fn a_bare_command_outside_a_workshop_exits_2_without_a_call() {
+fn a_bare_command_outside_an_environment_exits_1_without_a_call() {
     let bare = Bare::new("bare-outside");
     enter(&bare.0);
 
     let (code, runner) = nobs(&["up"]);
 
-    assert_eq!(code, 2);
+    assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
     assert!(runner.outputs().is_empty());
 }

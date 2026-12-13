@@ -408,6 +408,262 @@ nobs tui --server
 nobs tui --api-key
 nobs tui --environment -e
 nobs tui --help -h
+nobs up
+nobs up --build
+nobs up --no-build
+nobs up <services>
+nobs up --environment -e
+nobs up --help -h
+nobs down
+nobs down --environment -e
+nobs down --help -h
+nobs destroy
+nobs destroy --environment -e
+nobs destroy --help -h
+nobs restart
+nobs restart <services>
+nobs restart --environment -e
+nobs restart --help -h
+nobs ps
+nobs ps <services>
+nobs ps --environment -e
+nobs ps --help -h
+nobs logs
+nobs logs <service>
+nobs logs --tail
+nobs logs --follow -f
+nobs logs --no-follow
+nobs logs --environment -e
+nobs logs --help -h
+nobs exec
+nobs exec <service>
+nobs exec <command>
+nobs exec --environment -e
+nobs exec --help -h
+nobs build
+nobs build <services>
+nobs build --environment -e
+nobs build --help -h
+nobs status
+nobs status --metrics-url
+nobs status --prom-url hidden
+nobs status --logs-url
+nobs status --loki-url hidden
+nobs status --alerts-url
+nobs status --am-url hidden
+nobs status --alertmanager-url hidden
+nobs status --sot-url
+nobs status --infrahub-url hidden
+nobs status --address hidden
+nobs status --grafana-url
+nobs status --flows-url
+nobs status --prefect-url hidden
+nobs status --sonda-url
+nobs status --environment -e
+nobs status --help -h
+nobs alerts
+nobs alerts --alerts-url
+nobs alerts --am-url hidden
+nobs alerts --alertmanager-url hidden
+nobs alerts --label -l
+nobs alerts --silenced
+nobs alerts --no-silenced
+nobs alerts --inhibited
+nobs alerts --no-inhibited
+nobs alerts --environment -e
+nobs alerts --help -h
+nobs silences
+nobs silences --alerts-url
+nobs silences --am-url hidden
+nobs silences --alertmanager-url hidden
+nobs silences --show-expired
+nobs silences --environment -e
+nobs silences --help -h
+nobs devices
+nobs devices --sot-url
+nobs devices --infrahub-url hidden
+nobs devices --address hidden
+nobs devices --token
+nobs devices --environment -e
+nobs devices --help -h
+nobs maintenance
+nobs maintenance --device -d
+nobs maintenance --state
+nobs maintenance --clear
+nobs maintenance --kind
+nobs maintenance --sot-url
+nobs maintenance --infrahub-url hidden
+nobs maintenance --address hidden
+nobs maintenance --token
+nobs maintenance --environment -e
+nobs maintenance --help -h
+nobs flap-interface
+nobs flap-interface --device -d
+nobs flap-interface --interface -i
+nobs flap-interface --duration
+nobs flap-interface --up-duration
+nobs flap-interface --down-duration
+nobs flap-interface --cascade-delay
+nobs flap-interface --no-cascade
+nobs flap-interface --sonda-url
+nobs flap-interface --loki-url
+nobs flap-interface --sonda-api-key
+nobs flap-interface --follow
+nobs flap-interface --environment -e
+nobs flap-interface --help -h
+nobs incident
+nobs incident --device -d
+nobs incident --primary-interface
+nobs incident --backup-interface
+nobs incident --kind -k
+nobs incident --duration
+nobs incident --sonda-url
+nobs incident --prom-url
+nobs incident --sonda-api-key
+nobs incident --follow
+nobs incident --environment -e
+nobs incident --help -h
+nobs scenarios
+nobs scenarios --sonda-url
+nobs scenarios --environment -e
+nobs scenarios --help -h
+nobs sot
+nobs sot --environment -e
+nobs sot --help -h
+nobs sot load
+nobs sot load --schema
+nobs sot load --lab-vars
+nobs sot load --skip-schema
+nobs sot load --sot-url
+nobs sot load --infrahub-url hidden
+nobs sot load --address hidden
+nobs sot load --token
+nobs sot load --environment -e
+nobs sot load --help -h
+nobs sot schema
+nobs sot schema <path>
+nobs sot schema --sot-url
+nobs sot schema --infrahub-url hidden
+nobs sot schema --address hidden
+nobs sot schema --token
+nobs sot schema --environment -e
+nobs sot schema --help -h
+nobs sot help
+nobs sot help load
+nobs sot help schema
+nobs sot help help
+nobs workshop
+nobs workshop --environment -e
+nobs workshop --help -h
+nobs workshop rca
+nobs workshop rca <device>
+nobs workshop rca <peer>
+nobs workshop rca --last
+nobs workshop rca --minutes
+nobs workshop rca --logs-url
+nobs workshop rca --loki-url hidden
+nobs workshop rca --environment -e
+nobs workshop rca --help -h
+nobs workshop evidence
+nobs workshop evidence <device>
+nobs workshop evidence <peer>
+nobs workshop evidence --afi-safi
+nobs workshop evidence --instance
+nobs workshop evidence --log-minutes
+nobs workshop evidence --log-limit
+nobs workshop evidence --metrics-url
+nobs workshop evidence --prom-url hidden
+nobs workshop evidence --logs-url
+nobs workshop evidence --loki-url hidden
+nobs workshop evidence --sot-url
+nobs workshop evidence --infrahub-url hidden
+nobs workshop evidence --address hidden
+nobs workshop evidence --token
+nobs workshop evidence --environment -e
+nobs workshop evidence --help -h
+nobs workshop cycle
+nobs workshop cycle <device>
+nobs workshop cycle <peer>
+nobs workshop cycle --trigger
+nobs workshop cycle --status
+nobs workshop cycle --status value firing
+nobs workshop cycle --status value resolved
+nobs workshop cycle --minutes
+nobs workshop cycle --alerts-url
+nobs workshop cycle --am-url hidden
+nobs workshop cycle --alertmanager-url hidden
+nobs workshop cycle --logs-url
+nobs workshop cycle --loki-url hidden
+nobs workshop cycle --flows-url
+nobs workshop cycle --prefect-url hidden
+nobs workshop cycle --webhook-url
+nobs workshop cycle --environment -e
+nobs workshop cycle --help -h
+nobs workshop page
+nobs workshop page --alert -a
+nobs workshop page --device -d
+nobs workshop page --peer -p
+nobs workshop page --now
+nobs workshop page --alerts-url
+nobs workshop page --am-url hidden
+nobs workshop page --alertmanager-url hidden
+nobs workshop page --environment -e
+nobs workshop page --help -h
+nobs workshop try-it
+nobs workshop try-it --auto
+nobs workshop try-it --timeout
+nobs workshop try-it --metrics-url
+nobs workshop try-it --prom-url hidden
+nobs workshop try-it --logs-url
+nobs workshop try-it --loki-url hidden
+nobs workshop try-it --alerts-url
+nobs workshop try-it --am-url hidden
+nobs workshop try-it --alertmanager-url hidden
+nobs workshop try-it --sot-url
+nobs workshop try-it --infrahub-url hidden
+nobs workshop try-it --address hidden
+nobs workshop try-it --webhook-url
+nobs workshop try-it --token
+nobs workshop try-it --environment -e
+nobs workshop try-it --help -h
+nobs workshop reset
+nobs workshop reset --alerts-url
+nobs workshop reset --am-url hidden
+nobs workshop reset --alertmanager-url hidden
+nobs workshop reset --sonda-url
+nobs workshop reset --logs-url
+nobs workshop reset --loki-url hidden
+nobs workshop reset --sot-url
+nobs workshop reset --infrahub-url hidden
+nobs workshop reset --address hidden
+nobs workshop reset --skip-sonda-logs
+nobs workshop reset --token
+nobs workshop reset --environment -e
+nobs workshop reset --help -h
+nobs workshop preflight
+nobs workshop preflight --skip-c
+nobs workshop preflight --out-dir
+nobs workshop preflight --metrics-url
+nobs workshop preflight --prom-url hidden
+nobs workshop preflight --logs-url
+nobs workshop preflight --loki-url hidden
+nobs workshop preflight --grafana-url
+nobs workshop preflight --sonda-url
+nobs workshop preflight --sot-url
+nobs workshop preflight --infrahub-url hidden
+nobs workshop preflight --address hidden
+nobs workshop preflight --token
+nobs workshop preflight --environment -e
+nobs workshop preflight --help -h
+nobs workshop help
+nobs workshop help rca
+nobs workshop help evidence
+nobs workshop help cycle
+nobs workshop help page
+nobs workshop help try-it
+nobs workshop help reset
+nobs workshop help preflight
+nobs workshop help help
 nobs workshops
 nobs workshops --environment -e
 nobs workshops --help -h
@@ -470,6 +726,33 @@ nobs help sonda event
 nobs help sonda metrics
 nobs help sonda version
 nobs help tui
+nobs help up
+nobs help down
+nobs help destroy
+nobs help restart
+nobs help ps
+nobs help logs
+nobs help exec
+nobs help build
+nobs help status
+nobs help alerts
+nobs help silences
+nobs help devices
+nobs help maintenance
+nobs help flap-interface
+nobs help incident
+nobs help scenarios
+nobs help sot
+nobs help sot load
+nobs help sot schema
+nobs help workshop
+nobs help workshop rca
+nobs help workshop evidence
+nobs help workshop cycle
+nobs help workshop page
+nobs help workshop try-it
+nobs help workshop reset
+nobs help workshop preflight
 nobs help workshops
 nobs help setup
 nobs help preflight
@@ -538,6 +821,49 @@ nobs <workshop> silences --am-url hidden
 nobs <workshop> silences --alertmanager-url hidden
 nobs <workshop> silences --show-expired
 nobs <workshop> silences --help -h
+nobs <workshop> devices
+nobs <workshop> devices --sot-url
+nobs <workshop> devices --infrahub-url hidden
+nobs <workshop> devices --address hidden
+nobs <workshop> devices --token
+nobs <workshop> devices --help -h
+nobs <workshop> maintenance
+nobs <workshop> maintenance --device -d
+nobs <workshop> maintenance --state
+nobs <workshop> maintenance --clear
+nobs <workshop> maintenance --kind
+nobs <workshop> maintenance --sot-url
+nobs <workshop> maintenance --infrahub-url hidden
+nobs <workshop> maintenance --address hidden
+nobs <workshop> maintenance --token
+nobs <workshop> maintenance --help -h
+nobs <workshop> flap-interface
+nobs <workshop> flap-interface --device -d
+nobs <workshop> flap-interface --interface -i
+nobs <workshop> flap-interface --duration
+nobs <workshop> flap-interface --up-duration
+nobs <workshop> flap-interface --down-duration
+nobs <workshop> flap-interface --cascade-delay
+nobs <workshop> flap-interface --no-cascade
+nobs <workshop> flap-interface --sonda-url
+nobs <workshop> flap-interface --loki-url
+nobs <workshop> flap-interface --sonda-api-key
+nobs <workshop> flap-interface --follow
+nobs <workshop> flap-interface --help -h
+nobs <workshop> incident
+nobs <workshop> incident --device -d
+nobs <workshop> incident --primary-interface
+nobs <workshop> incident --backup-interface
+nobs <workshop> incident --kind -k
+nobs <workshop> incident --duration
+nobs <workshop> incident --sonda-url
+nobs <workshop> incident --prom-url
+nobs <workshop> incident --sonda-api-key
+nobs <workshop> incident --follow
+nobs <workshop> incident --help -h
+nobs <workshop> scenarios
+nobs <workshop> scenarios --sonda-url
+nobs <workshop> scenarios --help -h
 nobs <workshop> load-infrahub
 nobs <workshop> load-infrahub --schema
 nobs <workshop> load-infrahub --lab-vars
@@ -559,22 +885,6 @@ nobs <workshop> schema load --help -h
 nobs <workshop> schema help
 nobs <workshop> schema help load
 nobs <workshop> schema help help
-nobs <workshop> maintenance
-nobs <workshop> maintenance --device -d
-nobs <workshop> maintenance --state
-nobs <workshop> maintenance --clear
-nobs <workshop> maintenance --kind
-nobs <workshop> maintenance --sot-url
-nobs <workshop> maintenance --infrahub-url hidden
-nobs <workshop> maintenance --address hidden
-nobs <workshop> maintenance --token
-nobs <workshop> maintenance --help -h
-nobs <workshop> devices
-nobs <workshop> devices --sot-url
-nobs <workshop> devices --infrahub-url hidden
-nobs <workshop> devices --address hidden
-nobs <workshop> devices --token
-nobs <workshop> devices --help -h
 nobs <workshop> rca
 nobs <workshop> rca <device>
 nobs <workshop> rca <peer>
@@ -641,33 +951,6 @@ nobs <workshop> try-it --address hidden
 nobs <workshop> try-it --webhook-url
 nobs <workshop> try-it --token
 nobs <workshop> try-it --help -h
-nobs <workshop> flap-interface
-nobs <workshop> flap-interface --device -d
-nobs <workshop> flap-interface --interface -i
-nobs <workshop> flap-interface --duration
-nobs <workshop> flap-interface --up-duration
-nobs <workshop> flap-interface --down-duration
-nobs <workshop> flap-interface --cascade-delay
-nobs <workshop> flap-interface --no-cascade
-nobs <workshop> flap-interface --sonda-url
-nobs <workshop> flap-interface --loki-url
-nobs <workshop> flap-interface --sonda-api-key
-nobs <workshop> flap-interface --follow
-nobs <workshop> flap-interface --help -h
-nobs <workshop> incident
-nobs <workshop> incident --device -d
-nobs <workshop> incident --primary-interface
-nobs <workshop> incident --backup-interface
-nobs <workshop> incident --kind -k
-nobs <workshop> incident --duration
-nobs <workshop> incident --sonda-url
-nobs <workshop> incident --prom-url
-nobs <workshop> incident --sonda-api-key
-nobs <workshop> incident --follow
-nobs <workshop> incident --help -h
-nobs <workshop> scenarios
-nobs <workshop> scenarios --sonda-url
-nobs <workshop> scenarios --help -h
 nobs <workshop> reset
 nobs <workshop> reset --alerts-url
 nobs <workshop> reset --am-url hidden
@@ -708,19 +991,19 @@ nobs <workshop> help build
 nobs <workshop> help status
 nobs <workshop> help alerts
 nobs <workshop> help silences
+nobs <workshop> help devices
+nobs <workshop> help maintenance
+nobs <workshop> help flap-interface
+nobs <workshop> help incident
+nobs <workshop> help scenarios
 nobs <workshop> help load-infrahub
 nobs <workshop> help schema
 nobs <workshop> help schema load
-nobs <workshop> help maintenance
-nobs <workshop> help devices
 nobs <workshop> help rca
 nobs <workshop> help evidence
 nobs <workshop> help cycle
 nobs <workshop> help page
 nobs <workshop> help try-it
-nobs <workshop> help flap-interface
-nobs <workshop> help incident
-nobs <workshop> help scenarios
 nobs <workshop> help reset
 nobs <workshop> help preflight
 nobs <workshop> help help

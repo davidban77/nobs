@@ -110,11 +110,13 @@ impl Fixture {
             &self.dir.join("bin/nobs"),
             &format!(
                 "#!/bin/sh\n\
-                 echo \"$*\" >> '{calls}'\n\
+                 echo \"$(basename \"$PWD\") $*\" >> '{calls}'\n\
                  {token}\
-                 if [ -f \"sleep-$2\" ]; then sleep \"$(cat \"sleep-$2\")\"; fi\n\
-                 if [ -f \"print-$2\" ]; then cat \"print-$2\"; fi\n\
-                 if [ -f \"exit-$2\" ]; then exit \"$(cat \"exit-$2\")\"; fi\n\
+                 word=$1\n\
+                 case $word in sot|workshop) word=$2 ;; esac\n\
+                 if [ -f \"sleep-$word\" ]; then sleep \"$(cat \"sleep-$word\")\"; fi\n\
+                 if [ -f \"print-$word\" ]; then cat \"print-$word\"; fi\n\
+                 if [ -f \"exit-$word\" ]; then exit \"$(cat \"exit-$word\")\"; fi\n\
                  exit 0\n",
                 calls = self.dir.join("calls.log").display()
             ),
@@ -254,9 +256,9 @@ fn green_calls() -> Vec<String> {
     calls_of(&[
         "one setup",
         "one up",
-        "one load-infrahub",
+        "one sot load",
         "one alerts -l alertname=BgpSessionNotUp",
-        "one try-it --auto",
+        "one workshop try-it --auto",
         "one destroy",
     ])
 }
@@ -383,7 +385,7 @@ fn an_alert_wait_that_times_out_fails_dumps_the_logs_and_skips_the_tour() {
     let out = f.run(&["one"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stdout(&out).contains("smoke: one: no firing BgpSessionNotUp alert after 120s"));
-    let mut expected = calls_of(&["one setup", "one up", "one load-infrahub"]);
+    let mut expected = calls_of(&["one setup", "one up", "one sot load"]);
     expected.extend(vec![
         "one alerts -l alertname=BgpSessionNotUp".to_string();
         24
@@ -423,7 +425,7 @@ fn a_failing_tour_fails_dumps_the_logs_and_destroys() {
     f.set("one", "exit-try-it", "1");
     let out = f.run(&["one"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(stdout(&out).contains("smoke: one: try-it --auto failed (exit 1)"));
+    assert!(stdout(&out).contains("smoke: one: workshop try-it --auto failed (exit 1)"));
     let mut expected = green_calls();
     expected.pop();
     expected.extend(logs_calls());
@@ -465,7 +467,9 @@ fn a_failing_workshop_does_not_skip_the_next_one() {
     assert!(one < two);
     assert_eq!(two + 2, lines.len());
     assert_eq!(lines[two + 1], "smoke: 1 of 2 workshops ok");
-    assert!(f.calls().contains(&"two try-it --auto".to_string()));
+    assert!(f
+        .calls()
+        .contains(&"two workshop try-it --auto".to_string()));
 }
 
 #[test]
@@ -516,7 +520,7 @@ fn the_token_is_read_from_env_without_quotes_and_reaches_no_child_process() {
 }
 
 #[test]
-fn a_nobs_toml_without_a_key_refuses_the_start() {
+fn a_nobs_toml_without_a_project_refuses_the_start_and_one_without_a_name_does_not() {
     let f = Fixture::new("toml-keys");
     f.workshop("one", "nobs-t-smoke");
     f.set("one", "nobs.toml", "name = \"one\"\n");
@@ -527,7 +531,8 @@ fn a_nobs_toml_without_a_key_refuses_the_start() {
     );
     f.set("one", "nobs.toml", "project = \"nobs-t-smoke\"\n");
     let out = f.run(&["one"]);
-    f.assert_refused(&out, "smoke: one: no name in nobs.toml; refusing to start");
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert_eq!(f.calls(), green_calls());
 }
 
 #[test]

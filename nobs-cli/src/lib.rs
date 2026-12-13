@@ -175,13 +175,29 @@ pub enum Command {
         #[command(flatten)]
         flags: SondaFlags,
     },
+    #[command(flatten)]
+    Environment(EnvironmentCommand),
+    #[command(
+        about = "Fill the source of truth of the environment: load the data, or apply a schema"
+    )]
+    Sot {
+        #[command(subcommand)]
+        command: SotCommand,
+    },
+    #[command(
+        about = "The workshop's own commands: rca, evidence, cycle, page, try-it, reset and preflight"
+    )]
+    Workshop {
+        #[command(subcommand)]
+        command: ExtraCommand,
+    },
     #[command(about = "List the workshops nobs can find")]
     Workshops,
     #[command(
-        about = "Check this machine, then create the .env file of every workshop nobs can find"
+        about = "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
     )]
     Setup,
-    #[command(about = "Check that this machine can run a workshop")]
+    #[command(about = "Check that this machine can run an environment")]
     Preflight,
     #[command(external_subcommand)]
     External(Vec<OsString>),
@@ -198,12 +214,30 @@ pub struct WorkshopCli {
 pub enum WorkshopCommand {
     #[command(about = "Create the .env file of the workshop from .env.example when it is missing")]
     Setup,
-    #[command(about = "Start the workshop in the background and print its addresses")]
+    #[command(flatten)]
+    Environment(EnvironmentCommand),
+    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
+    LoadInfrahub {
+        #[command(flatten)]
+        flags: LoadInfrahubFlags,
+    },
+    #[command(about = "Manage the Infrahub schema")]
+    Schema {
+        #[command(subcommand)]
+        command: SchemaCommand,
+    },
+    #[command(flatten)]
+    Extra(ExtraCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EnvironmentCommand {
+    #[command(about = "Start the environment in the background and print its addresses")]
     Up {
         #[arg(
             long,
             overrides_with = "no_build",
-            help = "Rebuild the images built from the workshop's files before starting"
+            help = "Rebuild the images built from the environment's files before starting"
         )]
         build: bool,
         #[arg(
@@ -215,9 +249,9 @@ pub enum WorkshopCommand {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "Stop the workshop and remove its containers; the volumes stay")]
+    #[command(about = "Stop the environment and remove its containers; the volumes stay")]
     Down,
-    #[command(about = "Stop the workshop and remove its containers and its volumes")]
+    #[command(about = "Stop the environment and remove its containers and its volumes")]
     Destroy,
     #[command(
         about = "Restart the services; with none given, take the stack down and up again with a rebuild"
@@ -226,7 +260,7 @@ pub enum WorkshopCommand {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "List the containers of the workshop, stopped ones included")]
+    #[command(about = "List the containers of the environment, stopped ones included")]
     Ps {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
@@ -286,26 +320,53 @@ pub enum WorkshopCommand {
         #[command(flatten)]
         flags: SilencesFlags,
     },
-    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
-    LoadInfrahub {
+    #[command(about = "Print the devices of the lab's source of truth")]
+    Devices {
         #[command(flatten)]
-        flags: LoadInfrahubFlags,
-    },
-    #[command(about = "Manage the Infrahub schema")]
-    Schema {
-        #[command(subcommand)]
-        command: SchemaCommand,
+        flags: DevicesFlags,
     },
     #[command(about = "Set or clear the maintenance flag of a device in Infrahub")]
     Maintenance {
         #[command(flatten)]
         flags: MaintenanceFlags,
     },
-    #[command(about = "Print the devices of the lab's source of truth")]
-    Devices {
+    #[command(
+        about = "Flap an interface in Sonda, and the BGP sessions of its healthy peers with it"
+    )]
+    FlapInterface {
         #[command(flatten)]
-        flags: DevicesFlags,
+        flags: FlapInterfaceFlags,
     },
+    #[command(
+        about = "Start a link-failover incident in Sonda: a link flaps and its backup link fills up"
+    )]
+    Incident {
+        #[command(flatten)]
+        flags: IncidentFlags,
+    },
+    #[command(about = "List the scenarios registered with sonda-server as a table")]
+    Scenarios {
+        #[command(flatten)]
+        flags: ScenariosFlags,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SotCommand {
+    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
+    Load {
+        #[command(flatten)]
+        flags: LoadInfrahubFlags,
+    },
+    #[command(about = "Apply a schema file to Infrahub")]
+    Schema {
+        #[command(flatten)]
+        schema: SchemaArgs,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ExtraCommand {
     #[command(about = "Print the most recent AI RCA narratives from Loki")]
     Rca {
         #[command(flatten)]
@@ -334,25 +395,6 @@ pub enum WorkshopCommand {
     TryIt {
         #[command(flatten)]
         flags: TryItFlags,
-    },
-    #[command(
-        about = "Flap an interface in Sonda, and the BGP sessions of its healthy peers with it"
-    )]
-    FlapInterface {
-        #[command(flatten)]
-        flags: FlapInterfaceFlags,
-    },
-    #[command(
-        about = "Start a link-failover incident in Sonda: a link flaps and its backup link fills up"
-    )]
-    Incident {
-        #[command(flatten)]
-        flags: IncidentFlags,
-    },
-    #[command(about = "List the scenarios registered with sonda-server as a table")]
-    Scenarios {
-        #[command(flatten)]
-        flags: ScenariosFlags,
     },
     #[command(about = "Return the lab to the workshop's known-good baseline")]
     Reset {
@@ -945,13 +987,13 @@ pub struct LoadInfrahubFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Schema file; the schema_file setting of nobs.toml when none is given; a relative path is taken from the workshop folder"
+        help = "Schema file; the schema_file setting of nobs.toml when none is given; a relative path is taken from the environment folder"
     )]
     schema: Option<PathBuf>,
     #[arg(
         long,
         value_name = "PATH",
-        help = "Lab variables file; lab_vars.yml when none is given; a relative path is taken from the workshop folder"
+        help = "Lab variables file; lab_vars.yml when none is given; a relative path is taken from the environment folder"
     )]
     lab_vars: Option<PathBuf>,
     #[arg(long, help = "Do not apply the schema; only load the lab variables")]
@@ -1008,11 +1050,17 @@ pub struct DevicesFlags {
 pub enum SchemaCommand {
     #[command(about = "Apply a schema file to Infrahub")]
     Load {
-        #[arg(help = "Schema file; a relative path is taken from the workshop folder")]
-        path: PathBuf,
         #[command(flatten)]
-        infrahub: InfrahubFlags,
+        schema: SchemaArgs,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct SchemaArgs {
+    #[arg(help = "Schema file; a relative path is taken from the environment folder")]
+    path: PathBuf,
+    #[command(flatten)]
+    infrahub: InfrahubFlags,
 }
 
 #[derive(Debug, Args)]
@@ -1641,7 +1689,15 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
     if matches!(cli.command, Some(Command::Device { .. })) {
         remove_blank_variables(&["NETWORK_AGENT_USER", "NETWORK_AGENT_PASSWORD"]);
     }
-    if matches!(cli.command, Some(Command::External(_))) {
+    if matches!(
+        cli.command,
+        Some(
+            Command::External(_)
+                | Command::Environment(_)
+                | Command::Sot { .. }
+                | Command::Workshop { .. }
+        )
+    ) {
         let names: Vec<&str> = SERVICES
             .iter()
             .flat_map(|row| [row.setting, row.old_setting])
@@ -1690,6 +1746,24 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             return with_env(Path::new("."), || run_sonda(flags, command))
         }
         Command::Tui { flags } => return open_screen(given, flags, false),
+        Command::Environment(command) => {
+            return in_environment(
+                command.word(),
+                command.needs_compose(),
+                given,
+                |located, here| run_environment_command(command, located, here, given, runner),
+            )
+        }
+        Command::Sot { command } => {
+            return in_environment(command.word(), false, given, |located, _| {
+                run_sot_command(command, located)
+            })
+        }
+        Command::Workshop { command } => {
+            return in_environment(command.word(), false, given, |located, _| {
+                run_extra_command(command, located, runner)
+            })
+        }
         Command::Workshops => return with_env(Path::new("."), || list_workshops(given)),
         Command::Setup => {
             return with_env(Path::new("."), || {
@@ -1810,6 +1884,44 @@ fn in_lab(given: Option<&Path>, arm: impl FnOnce(&Located) -> i32) -> i32 {
     }
 }
 
+fn in_environment(
+    word: &str,
+    needs_compose: bool,
+    given: Option<&Path>,
+    arm: impl FnOnce(&Located, &Path) -> i32,
+) -> i32 {
+    let here = match current_folder() {
+        Ok(here) => here,
+        Err(message) => {
+            eprintln!("nobs: {message}");
+            return 1;
+        }
+    };
+    match locate(&here, given) {
+        Ok(
+            located @ Located {
+                kind: Kind::Workshop(_),
+                ..
+            },
+        ) => with_env(&located.dir, || arm(&located, &here)),
+        Ok(Located {
+            kind: Kind::BookLab(_),
+            ..
+        }) if needs_compose => {
+            eprintln!("nobs: {word} does not work in a book lab; use nobs lab deploy and the other nobs lab commands");
+            1
+        }
+        Ok(_) | Err(LocateError::NotFound) => {
+            eprintln!("nobs: {word} needs an environment with a nobs.toml");
+            1
+        }
+        Err(error) => {
+            eprintln!("nobs: {error}");
+            1
+        }
+    }
+}
+
 fn current_folder() -> Result<PathBuf, String> {
     std::env::current_dir().map_err(|error| format!("cannot read the current folder: {error}"))
 }
@@ -1907,14 +2019,22 @@ fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&s
     if !print_preflight(runner, here, hosts) {
         return 1;
     }
-    let workshops = match workshop_list(here, given) {
-        Ok(workshops) => workshops,
+    match locate(here, given) {
+        Ok(located) => return bootstrap_and_say(&located.dir, true).unwrap_or(0),
+        Err(LocateError::NotFound) => {}
+        Err(error) => {
+            eprintln!("nobs: {error}");
+            return 1;
+        }
+    }
+    let environments = match workshop_list(here, given) {
+        Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
             return 1;
         }
     };
-    for (name, _, dir) in workshops {
+    for (name, _, dir) in environments {
         match bootstrap(&dir) {
             Ok(outcome) => println!("{name}: {}", bootstrap_message(&dir, outcome)),
             Err(error) => {
@@ -1941,14 +2061,14 @@ fn bootstrap_and_say(dir: &Path, say_kept: bool) -> Option<i32> {
 }
 
 fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runner) -> Option<i32> {
-    let workshops = match workshop_list(here, given) {
-        Ok(workshops) => workshops,
+    let environments = match workshop_list(here, given) {
+        Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
             return Some(1);
         }
     };
-    for (name, title, dir) in workshops {
+    for (_, title, dir) in environments {
         let Some(project) = locate(here, Some(&dir))
             .ok()
             .and_then(|other| other.project().map(str::to_string))
@@ -1963,8 +2083,9 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
             Ok(mut names) => {
                 names.sort();
                 eprintln!(
-                    "nobs: containers of the {title} stack are present and share names and ports with this one: {}; run nobs {name} down first",
-                    names.join(", ")
+                    "nobs: containers of the {title} stack are present and share names and ports with this one: {}; run nobs -e {} down first",
+                    names.join(", "),
+                    dir.display()
                 );
                 return Some(1);
             }
@@ -2053,10 +2174,91 @@ fn run_workshop_command(
             return error.exit_code();
         }
     };
-    let stack = || compose_in(located, None);
     match cli.command {
         WorkshopCommand::Setup => bootstrap_and_say(&located.dir, true).unwrap_or(0),
-        WorkshopCommand::Up {
+        WorkshopCommand::Environment(command) => {
+            run_environment_command(command, located, here, given, runner)
+        }
+        WorkshopCommand::LoadInfrahub { flags } => {
+            run_sot_command(SotCommand::Load { flags }, located)
+        }
+        WorkshopCommand::Schema {
+            command: SchemaCommand::Load { schema },
+        } => run_sot_command(SotCommand::Schema { schema }, located),
+        WorkshopCommand::Extra(command) => run_extra_command(command, located, runner),
+    }
+}
+
+impl EnvironmentCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Up { .. } => "up",
+            Self::Down => "down",
+            Self::Destroy => "destroy",
+            Self::Restart { .. } => "restart",
+            Self::Ps { .. } => "ps",
+            Self::Logs { .. } => "logs",
+            Self::Exec { .. } => "exec",
+            Self::Build { .. } => "build",
+            Self::Status { .. } => "status",
+            Self::Alerts { .. } => "alerts",
+            Self::Silences { .. } => "silences",
+            Self::Devices { .. } => "devices",
+            Self::Maintenance { .. } => "maintenance",
+            Self::FlapInterface { .. } => "flap-interface",
+            Self::Incident { .. } => "incident",
+            Self::Scenarios { .. } => "scenarios",
+        }
+    }
+
+    fn needs_compose(&self) -> bool {
+        matches!(
+            self,
+            Self::Up { .. }
+                | Self::Down
+                | Self::Destroy
+                | Self::Restart { .. }
+                | Self::Ps { .. }
+                | Self::Logs { .. }
+                | Self::Exec { .. }
+                | Self::Build { .. }
+        )
+    }
+}
+
+impl SotCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Load { .. } => "sot load",
+            Self::Schema { .. } => "sot schema",
+        }
+    }
+}
+
+impl ExtraCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Rca { .. } => "workshop rca",
+            Self::Evidence { .. } => "workshop evidence",
+            Self::Cycle { .. } => "workshop cycle",
+            Self::Page { .. } => "workshop page",
+            Self::TryIt { .. } => "workshop try-it",
+            Self::Reset { .. } => "workshop reset",
+            Self::Preflight { .. } => "workshop preflight",
+        }
+    }
+}
+
+fn run_environment_command(
+    command: EnvironmentCommand,
+    located: &Located,
+    here: &Path,
+    given: Option<&Path>,
+    runner: &dyn Runner,
+) -> i32 {
+    let stack = || compose_in(located, None);
+    match command {
+        EnvironmentCommand::Up {
             build, services, ..
         } => {
             if let Some(code) = guard(located, here, given, runner) {
@@ -2073,13 +2275,13 @@ fn run_workshop_command(
             }
             code
         }
-        WorkshopCommand::Down => {
+        EnvironmentCommand::Down => {
             run_compose_file(stack(), runner, |compose| vec![compose.down_args()])
         }
-        WorkshopCommand::Destroy => run_compose_file(stack(), runner, |compose| {
+        EnvironmentCommand::Destroy => run_compose_file(stack(), runner, |compose| {
             vec![compose.destroy_args(&[], true)]
         }),
-        WorkshopCommand::Restart { services } => {
+        EnvironmentCommand::Restart { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2096,10 +2298,10 @@ fn run_workshop_command(
             }
             code
         }
-        WorkshopCommand::Ps { services } => {
+        EnvironmentCommand::Ps { services } => {
             run_compose_file(stack(), runner, |compose| vec![compose.ps_args(&services)])
         }
-        WorkshopCommand::Logs {
+        EnvironmentCommand::Logs {
             service,
             tail,
             follow,
@@ -2107,13 +2309,13 @@ fn run_workshop_command(
         } => run_compose_file(stack(), runner, |compose| {
             vec![compose.logs_args(service.as_slice(), follow || !no_follow, Some(tail))]
         }),
-        WorkshopCommand::Exec { service, command } => {
+        EnvironmentCommand::Exec { service, command } => {
             let tty = std::io::stdin().is_terminal();
             run_compose_file(stack(), runner, |compose| {
                 vec![compose.exec_args(&service, &command, tty)]
             })
         }
-        WorkshopCommand::Build { services } => {
+        EnvironmentCommand::Build { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2124,30 +2326,40 @@ fn run_workshop_command(
                 ]
             })
         }
-        WorkshopCommand::Status { flags } => {
+        EnvironmentCommand::Status { flags } => {
             let Kind::Workshop(workshop) = &located.kind else {
-                unreachable!("a workshop command runs in a workshop");
+                unreachable!("an environment command runs where nobs.toml is");
             };
             run_status(flags, &workshop.name)
         }
-        WorkshopCommand::Alerts { flags } => run_alerts(flags),
-        WorkshopCommand::Silences { flags } => run_silences(flags),
-        WorkshopCommand::LoadInfrahub { flags } => run_load_infrahub(flags, located),
-        WorkshopCommand::Schema {
-            command: SchemaCommand::Load { path, infrahub },
+        EnvironmentCommand::Alerts { flags } => run_alerts(flags),
+        EnvironmentCommand::Silences { flags } => run_silences(flags),
+        EnvironmentCommand::Devices { flags } => run_devices(flags, located),
+        EnvironmentCommand::Maintenance { flags } => run_maintenance(flags, located),
+        EnvironmentCommand::FlapInterface { flags } => run_flap_interface(flags, located),
+        EnvironmentCommand::Incident { flags } => run_incident(flags),
+        EnvironmentCommand::Scenarios { flags } => run_scenarios(flags),
+    }
+}
+
+fn run_sot_command(command: SotCommand, located: &Located) -> i32 {
+    match command {
+        SotCommand::Load { flags } => run_load_infrahub(flags, located),
+        SotCommand::Schema {
+            schema: SchemaArgs { path, infrahub },
         } => run_schema_load(&located.dir.join(path), infrahub),
-        WorkshopCommand::Maintenance { flags } => run_maintenance(flags, located),
-        WorkshopCommand::Devices { flags } => run_devices(flags, located),
-        WorkshopCommand::Rca { flags } => run_rca(flags, located),
-        WorkshopCommand::Evidence { flags } => run_evidence(flags, located),
-        WorkshopCommand::Cycle { flags } => run_cycle(flags, located),
-        WorkshopCommand::Page { flags } => run_page(flags, located),
-        WorkshopCommand::TryIt { flags } => run_try_it(flags, located),
-        WorkshopCommand::FlapInterface { flags } => run_flap_interface(flags, located),
-        WorkshopCommand::Incident { flags } => run_incident(flags),
-        WorkshopCommand::Scenarios { flags } => run_scenarios(flags),
-        WorkshopCommand::Reset { flags } => run_reset(flags, located, runner),
-        WorkshopCommand::Preflight { flags } => run_workshop_preflight(flags, located),
+    }
+}
+
+fn run_extra_command(command: ExtraCommand, located: &Located, runner: &dyn Runner) -> i32 {
+    match command {
+        ExtraCommand::Rca { flags } => run_rca(flags, located),
+        ExtraCommand::Evidence { flags } => run_evidence(flags, located),
+        ExtraCommand::Cycle { flags } => run_cycle(flags, located),
+        ExtraCommand::Page { flags } => run_page(flags, located),
+        ExtraCommand::TryIt { flags } => run_try_it(flags, located),
+        ExtraCommand::Reset { flags } => run_reset(flags, located, runner),
+        ExtraCommand::Preflight { flags } => run_workshop_preflight(flags, located),
     }
 }
 
@@ -6373,7 +6585,8 @@ mod tests {
             ["status", "--prom-url", OLD, "--metrics-url", NEW],
         ] {
             let parsed = WorkshopCli::try_parse_from(line).unwrap();
-            let WorkshopCommand::Status { flags } = parsed.command else {
+            let WorkshopCommand::Environment(EnvironmentCommand::Status { flags }) = parsed.command
+            else {
                 panic!("{line:?} is not status");
             };
             assert_eq!(
@@ -6542,7 +6755,7 @@ mod tests {
             let mut line = vec!["up".to_string()];
             line.extend(flags);
             let build = match WorkshopCli::try_parse_from(&line).unwrap().command {
-                WorkshopCommand::Up { build, .. } => build,
+                WorkshopCommand::Environment(EnvironmentCommand::Up { build, .. }) => build,
                 other => panic!("{other:?}"),
             };
 
@@ -6799,6 +7012,27 @@ mod tests {
                 format!("FROM={folder}\n"),
                 "{folder}"
             );
+        }
+    }
+
+    #[test]
+    fn setup_inside_an_environment_creates_the_env_file_of_that_environment_alone() {
+        let scratch = two_workshops("setup-inside");
+        let host = closed_host();
+        let one = scratch.0.join("workshops/one");
+
+        for (here, given) in [
+            (one.join("sub"), None),
+            (scratch.0.clone(), Some(one.as_path())),
+        ] {
+            fs::create_dir_all(&here).unwrap();
+            let _ = fs::remove_file(one.join(".env"));
+
+            let code = run_setup(&passing(), &here, given, &[&host]);
+
+            assert_eq!(code, 0, "{}", here.display());
+            assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
+            assert!(!scratch.0.join("workshops/two/.env").exists());
         }
     }
 

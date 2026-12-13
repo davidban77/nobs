@@ -632,7 +632,29 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr_of(&output),
-        "nobs: containers of the Workshop two stack are present and share names and ports with this one: sonda-server; run nobs nobs-t-two down first\n"
+        format!(
+            "nobs: containers of the Workshop two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            std::fs::canonicalize(&two).unwrap().display()
+        )
+    );
+    assert!(output.stdout.is_empty());
+    assert!(!bin.join("seen").exists());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .args(["-e", "workshops/nobs-t-one", "up"])
+        .current_dir(&scratch)
+        .env("PATH", path_with(&bin))
+        .env_remove("NOBS_ENVIRONMENT")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        format!(
+            "nobs: containers of the Workshop two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            std::fs::canonicalize(&two).unwrap().display()
+        )
     );
     assert!(output.stdout.is_empty());
     assert!(!bin.join("seen").exists());
@@ -694,12 +716,67 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
 }
 
 #[test]
-fn a_bare_up_from_a_bare_folder_says_no_workshop_named_up() {
+fn a_bare_up_from_a_bare_folder_says_it_needs_an_environment_with_a_nobs_toml() {
     let output = nobs_from_a_bare_folder(&["up"]);
 
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = stderr_of(&output);
-    assert!(stderr.contains("no workshop named up"), "{stderr}");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        "nobs: up needs an environment with a nobs.toml\n"
+    );
+}
+
+#[test]
+fn every_plain_command_in_a_folder_without_a_nobs_toml_says_it_needs_one() {
+    let lab = fixture_path("labcli-example");
+    for words in [
+        &["up"][..],
+        &["status"],
+        &["sot", "load"],
+        &["workshop", "reset"],
+    ] {
+        let output = nobs_in(&lab, words);
+
+        assert_eq!(output.status.code(), Some(1), "{words:?}");
+        assert_eq!(
+            stderr_of(&output),
+            format!(
+                "nobs: {} needs an environment with a nobs.toml\n",
+                words.join(" ")
+            ),
+            "{words:?}"
+        );
+    }
+}
+
+#[test]
+fn the_eight_stack_commands_in_a_book_lab_point_to_nobs_lab_deploy() {
+    let book = fixture_path("book-lab");
+    for word in [
+        "up", "down", "destroy", "restart", "ps", "logs", "exec", "build",
+    ] {
+        let mut words = vec![word];
+        if word == "exec" {
+            words.push("grafana");
+        }
+
+        let output = nobs_in(&book.join("chapters"), &words);
+
+        assert_eq!(output.status.code(), Some(1), "{word}");
+        assert_eq!(
+            stderr_of(&output),
+            format!("nobs: {word} does not work in a book lab; use nobs lab deploy and the other nobs lab commands\n"),
+            "{word}"
+        );
+        assert!(output.stdout.is_empty(), "{word}");
+    }
+
+    let output = nobs_in(&book, &["status"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        "nobs: status needs an environment with a nobs.toml\n"
+    );
 }
 
 fn stderr_of(output: &Output) -> String {

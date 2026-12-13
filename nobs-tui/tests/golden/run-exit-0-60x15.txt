@@ -8,8 +8,8 @@
 │                     ││ loki       running  down      3001│
 │                     ││ alertman…  running  ok        9093│
 ╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
-╭ run  autocon5 up  exit 0  41s ───────────────── Esc fold ╮
-│$ nobs --environment /home/me/ws/autocon5 autocon5 up     │
+╭ run  up  exit 0  41s ────────────────────────── Esc fold ╮
+│$ nobs --environment /home/me/ws/autocon5 up              │
 │ Container autocon5-grafana-1  Started                    │
 ╰──────────────────────────────────────────────────────────╯
  Tab focus  j/k move  / filter  l logs  r refresh  u up

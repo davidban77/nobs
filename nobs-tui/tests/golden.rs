@@ -2374,7 +2374,7 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
     pinned(not_stopped(), "run-not-stopped", 100, 30);
 
     let buffer = render(not_stopped(), 100, 30);
-    let (x, y) = position(&buffer, " run  autocon5 up", "not stopped");
+    let (x, y) = position(&buffer, " run  up", "not stopped");
     assert_eq!(buffer[(x, y)].fg, bad());
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: the action did not stop", "nobs:");

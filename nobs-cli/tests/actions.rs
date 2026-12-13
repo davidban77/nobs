@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use clap::{CommandFactory, Parser};
 use common::fixture_path;
-use nobs_cli::{Cli, Command, WorkshopCli};
+use nobs_cli::{Cli, Command};
 use nobs_core::device::{PASSWORD, USER};
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::sot::Device;
@@ -150,11 +150,7 @@ fn workshop_row(row: Row) -> bool {
 }
 
 fn takes_sudo_no_prompt(action: &Action) -> bool {
-    let root = if workshop_row(action.row) {
-        WorkshopCli::command()
-    } else {
-        Cli::command()
-    };
+    let root = Cli::command();
     let subcommands = action.words.iter().filter(|word| !word.starts_with("--"));
     let command = subcommands.fold(&root, |command, word| {
         command
@@ -175,11 +171,14 @@ fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
         let cli = Cli::try_parse_from([OsString::from("nobs")].iter().chain(&args))
             .unwrap_or_else(|error| panic!("{} {args:?}: {error}", action.key));
         if workshop_row(action.row) {
-            let Some(Command::External(words)) = cli.command else {
-                panic!("{} {args:?} is not a workshop command", action.key);
-            };
-            WorkshopCli::try_parse_from(&words[1..])
-                .unwrap_or_else(|error| panic!("{} {args:?}: {error}", action.key));
+            assert!(
+                matches!(
+                    cli.command,
+                    Some(Command::Environment(_) | Command::Workshop { .. })
+                ),
+                "{} {args:?} is not a plain command of nobs",
+                action.key
+            );
         }
     }
 }

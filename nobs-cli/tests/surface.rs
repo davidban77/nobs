@@ -169,7 +169,9 @@ fn the_docker_and_up_help_pages_show_the_negated_flags() {
     );
     let up = help(&["--environment", workshop, "up"]);
     assert!(
-        up.contains("--no-build  Start without rebuilding the images; this is the default"),
+        up.contains(
+            "--no-build            Start without rebuilding the images; this is the default"
+        ),
         "{up}"
     );
 }
@@ -202,15 +204,58 @@ fn no_containerlab_help_page_says_show_netobs_or_labcli() {
 fn the_root_help_gives_the_about_texts_of_setup_and_preflight() {
     let help = help(&[]);
     assert!(
-        help.contains("Check that this machine can run a workshop"),
+        help.contains("Check that this machine can run an environment"),
         "{help}"
     );
     assert!(
         help.contains(
-            "Check this machine, then create the .env file of every workshop nobs can find"
+            "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
         ),
         "{help}"
     );
+}
+
+#[test]
+fn the_root_help_lists_the_plain_commands_and_the_workshop_group() {
+    let help = help(&[]);
+    for words in [
+        "up              Start the environment in the background and print its addresses",
+        "sot             Fill the source of truth of the environment: load the data, or apply a schema",
+        "workshop        The workshop's own commands: rca, evidence, cycle, page, try-it, reset and preflight",
+    ] {
+        assert!(help.contains(words), "{words}\n{help}");
+    }
+}
+
+#[test]
+fn no_help_page_of_a_plain_command_says_workshop() {
+    let plain: [&[&str]; 18] = [
+        &["up"],
+        &["down"],
+        &["destroy"],
+        &["restart"],
+        &["ps"],
+        &["logs"],
+        &["exec"],
+        &["build"],
+        &["status"],
+        &["alerts"],
+        &["silences"],
+        &["devices"],
+        &["maintenance"],
+        &["flap-interface"],
+        &["incident"],
+        &["scenarios"],
+        &["sot", "load"],
+        &["sot", "schema"],
+    ];
+    for page in plain {
+        let help = help(page).replace("[default: WorkshopDevice]", "");
+        assert!(
+            !help.to_lowercase().contains("workshop"),
+            "{page:?}\n{help}"
+        );
+    }
 }
 
 #[test]

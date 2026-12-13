@@ -1867,15 +1867,14 @@ mod tests {
         let book = fixture("book-lab").to_string_lossy().into_owned();
         let workshop = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
-            (workshop(), 'u', vec!["--environment", "/ws", "ws", "up"]),
-            (workshop(), 'd', vec!["--environment", "/ws", "ws", "down"]),
+            (workshop(), 'u', vec!["--environment", "/ws", "up"]),
+            (workshop(), 'd', vec!["--environment", "/ws", "down"]),
             (
                 devices_model(),
                 'm',
                 vec![
                     "--environment",
                     &one,
-                    "nobs-t-one",
                     "maintenance",
                     "-d",
                     "srl1",

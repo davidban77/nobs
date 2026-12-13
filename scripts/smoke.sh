@@ -25,21 +25,15 @@ strip_quotes() {
 
 read_settings() {
     PROJECT=""
-    NAME=""
     FIXED=""
     NETWORKS=""
     if cd "$ROOT/workshops/$WS" 2>/dev/null; then
         PROJECT=$(grep -m 1 '^project = "' nobs.toml 2>/dev/null | sed 's/^project = "\([^"]*\)".*$/\1/')
-        NAME=$(grep -m 1 '^name = "' nobs.toml 2>/dev/null | sed 's/^name = "\([^"]*\)".*$/\1/')
         FIXED=$(sed -n 's/^[[:space:]]*container_name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
         NETWORKS=$(sed -n '/^networks:/,/^[^[:space:]#]/s/^[[:space:]][[:space:]]*name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
     fi
     if [ -z "$PROJECT" ]; then
         say "no project in nobs.toml; refusing to start"
-        return 1
-    fi
-    if [ -z "$NAME" ]; then
-        say "no name in nobs.toml; refusing to start"
         return 1
     fi
 }
@@ -116,7 +110,7 @@ guards() {
 run_nobs() {
     local code
     say "$*"
-    "$NOBS" "$NAME" "$@"
+    "$NOBS" "$@"
     code=$?
     if [ "$code" -ne 0 ]; then
         say "$* failed (exit $code)"
@@ -174,7 +168,7 @@ wait_alert() {
     local out code=0 count
     say "wait $SMOKE_ALERT alert"
     for _ in $(seq 1 24); do
-        out=$("$NOBS" "$NAME" alerts -l "alertname=$SMOKE_ALERT")
+        out=$("$NOBS" alerts -l "alertname=$SMOKE_ALERT")
         code=$?
         count=$(printf '%s\n' "$out" | grep -cw firing)
         if [ "$count" -gt 0 ]; then
@@ -198,9 +192,9 @@ steps() {
         && wait_url http://localhost:9093/-/ready \
         && wait_listener \
         && wait_schema \
-        && run_nobs load-infrahub \
+        && run_nobs sot load \
         && wait_alert \
-        && run_nobs try-it --auto
+        && run_nobs workshop try-it --auto
 }
 
 dump_logs() {
@@ -208,7 +202,7 @@ dump_logs() {
     say logs
     for service in prefect-flows webhook alertmanager prometheus loki infrahub-server; do
         printf '===== %s =====\n' "$service"
-        "$NOBS" "$NAME" logs --no-follow --tail 100 "$service"
+        "$NOBS" logs --no-follow --tail 100 "$service"
     done
 }
 
@@ -216,7 +210,7 @@ destroy_stack() {
     local code
     trap - EXIT
     say destroy
-    "$NOBS" "$NAME" destroy
+    "$NOBS" destroy
     code=$?
     if [ "$code" -ne 0 ]; then
         say "destroy failed (exit $code)"

@@ -11,5 +11,5 @@
 │                     ││ prefect    running  ok        4200│
 │                     ││ sonda      running  ok        8085│
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  autocon5 up  running 2s                        o open
+ run  up  running 2s                                 o open
  Tab focus  j/k move  / filter  l logs  r refresh  u up

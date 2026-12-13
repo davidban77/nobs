@@ -7,9 +7,9 @@
 │                     ││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
-╭ run  nobs-t-packt up  running 2s ────────────── Esc fold ╮
+╭ run  up  running 2s ─────────────────────────── Esc fold ╮
 │$ nobs --environment /Users/netpanda/projects/nobs/target/│
-│slice-21-workshops/workshops/packt nobs-t-packt up        │
+│slice-21-workshops/workshops/packt up                     │
 │ Container nobs-t-packt-sonda-1  Starting                 │
 ╰──────────────────────────────────────────────────────────╯
  Tab focus  / filter  r refresh  u up  d down  X destroy

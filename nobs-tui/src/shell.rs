@@ -7597,16 +7597,21 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, typed), []);
             assert_eq!(
                 model.question().unwrap().text(),
-                format!("run nobs --environment{NO_BREAK}{ws} nobs-t-packt {word}? y/n")
+                format!("run nobs --environment{NO_BREAK}{ws} {word}? y/n")
             );
-            assert_eq!(
-                ch(&mut model, 'y'),
-                [nobs(&["--environment", ws, "nobs-t-packt", word])]
-            );
+            assert_eq!(ch(&mut model, 'y'), [nobs(&["--environment", ws, word])]);
             assert!(model.run_pane());
             assert_eq!(model.question(), None);
-            assert_eq!(model.run().unwrap().words, format!("nobs-t-packt {word}"));
+            assert_eq!(model.run().unwrap().words, word);
             assert_eq!(state(&model), RunState::Running);
+        }
+        for (typed, word) in [('R', "reset"), ('p', "preflight")] {
+            let mut model = opened(&["nobs-t-packt"]);
+            ch(&mut model, typed);
+            assert_eq!(
+                ch(&mut model, 'y'),
+                [nobs(&["--environment", ws, "workshop", word])]
+            );
         }
 
         let one = fixture("workshop-one").to_string_lossy().into_owned();
@@ -7617,7 +7622,6 @@ pub(crate) mod tests {
             [nobs(&[
                 "--environment",
                 &one,
-                "nobs-t-one",
                 "maintenance",
                 "-d",
                 "srl1",
@@ -7677,11 +7681,7 @@ pub(crate) mod tests {
             assert_eq!(model.question(), None, "{answer:?}");
             assert!(model.run().is_none(), "{answer:?}");
             assert!(!model.quit(), "{answer:?}");
-            assert_eq!(
-                model.notice(),
-                Some("not run: nobs-t-packt up"),
-                "{answer:?}"
-            );
+            assert_eq!(model.notice(), Some("not run: up"), "{answer:?}");
         }
     }
 
@@ -7692,12 +7692,9 @@ pub(crate) mod tests {
 
         assert_eq!(ch(&mut model, 'd'), []);
         assert_eq!(model.question(), None);
-        assert_eq!(
-            model.notice(),
-            Some("one action at a time: nobs-t-packt up is running")
-        );
+        assert_eq!(model.notice(), Some("one action at a time: up is running"));
         assert_eq!(ch(&mut model, 'y'), []);
-        assert_eq!(model.run().unwrap().words, "nobs-t-packt up");
+        assert_eq!(model.run().unwrap().words, "up");
     }
 
     #[test]
@@ -7710,7 +7707,7 @@ pub(crate) mod tests {
         assert_eq!(
             model.question().unwrap().text(),
             format!(
-                "run nobs --environment{NO_BREAK}{} nobs-t-one maintenance -d{NO_BREAK}srl1 --clear? y/n",
+                "run nobs --environment{NO_BREAK}{} maintenance -d{NO_BREAK}srl1 --clear? y/n",
                 fixture("workshop-one").display()
             )
         );
@@ -8375,11 +8372,11 @@ pub(crate) mod tests {
     const CLAUSES: [(&[&str], &str); 11] = [
         (&["destroy"], "removes the stack's volumes"),
         (
-            &["reset"],
+            &["workshop", "reset"],
             "clears silences, maintenance and cascade scenarios",
         ),
         (
-            &["preflight"],
+            &["workshop", "preflight"],
             "flaps srl1, leaves it in maintenance and can take 13 minutes",
         ),
         (&["lab", "deploy"], "takes the other chapters' services down"),
@@ -8573,7 +8570,7 @@ pub(crate) mod tests {
         let mut model = opened(&["nobs-t-packt", "other"]);
         ch(&mut model, 'u');
         ch(&mut model, 'n');
-        assert_eq!(model.notice(), Some("not run: nobs-t-packt up"));
+        assert_eq!(model.notice(), Some("not run: up"));
 
         assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
 
@@ -9635,12 +9632,12 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, key), [], "{key}");
             assert_eq!(
                 model.notice(),
-                Some("one action at a time: a up is running"),
+                Some("one action at a time: up is running"),
                 "{key}"
             );
             assert_eq!(model.tab(), Tab::Overview, "{key}");
             assert_eq!(model.entry(), None, "{key}");
-            assert_eq!(model.run().unwrap().words, "a up", "{key}");
+            assert_eq!(model.run().unwrap().words, "up", "{key}");
         }
     }
 
@@ -11909,7 +11906,7 @@ pub(crate) mod tests {
 
             assert_eq!(
                 busy.notice(),
-                Some("one action at a time: a up is running"),
+                Some("one action at a time: up is running"),
                 "{key}"
             );
             assert!(busy.login_entry().is_none(), "{key}");

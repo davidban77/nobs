@@ -109,7 +109,7 @@ pub const ACTIONS: [Action; 24] = [
         key: 'R',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["reset"],
+        words: &["workshop", "reset"],
         hint: "reset",
         ask: Ask::Saying("clears silences, maintenance and cascade scenarios"),
         sudo: false,
@@ -120,7 +120,7 @@ pub const ACTIONS: [Action; 24] = [
         key: 'p',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["preflight"],
+        words: &["workshop", "preflight"],
         hint: "preflight",
         ask: Ask::Saying("flaps srl1, leaves it in maintenance and can take 13 minutes"),
         sudo: false,
@@ -395,26 +395,19 @@ pub(crate) fn pieces(
                 .stacks()
                 .get(*index)
                 .filter(|stack| stack.kind == StackKind::Workshop)?;
-            let name = vec![OsString::from(&stack.name)];
-            (
-                stack.path.clone().into(),
-                [name].into_iter().chain(words).collect(),
-            )
+            (stack.path.clone().into(), words.collect())
         }
         (Row::Device, Target::Device(name)) => {
-            let lab = model.located()?;
-            let Kind::Workshop(workshop) = &lab.kind else {
-                return None;
-            };
+            let lab = model
+                .located()
+                .filter(|lab| matches!(lab.kind, Kind::Workshop(_)))?;
             let device = model.devices().iter().find(|device| device.name == *name)?;
             let flag = if device.maintenance {
                 "--clear"
             } else {
                 "--state"
             };
-            let args = [vec![OsString::from(&workshop.name)]]
-                .into_iter()
-                .chain(words)
+            let args = words
                 .chain([pair("-d", name), vec![OsString::from(flag)]])
                 .collect();
             (lab.dir.clone().into(), args)
