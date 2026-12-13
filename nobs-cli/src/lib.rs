@@ -47,6 +47,9 @@ use nobs_core::time;
 use nobs_core::try_it;
 use nobs_core::webhook;
 use nobs_ssh::Ssh;
+use styled::{Frame, Paint};
+
+mod styled;
 
 const SERVICES_HELP: &str = "Services to act on; all of them when none is given";
 
@@ -1959,8 +1962,15 @@ fn environment_list(
 fn list_environments(given: Option<&Path>) -> i32 {
     in_current_folder(|here| match environment_list(here, given) {
         Ok(found) => {
-            for (name, title, folder) in found {
-                println!("{}", environment_line(&name, &title, &folder));
+            match styled::stdout_paint() {
+                Some(paint) if !found.is_empty() => {
+                    println!("{}", environments_box(paint, &found))
+                }
+                _ => {
+                    for (name, title, folder) in found {
+                        println!("{}", environment_line(&name, &title, &folder));
+                    }
+                }
             }
             0
         }
@@ -2018,7 +2028,13 @@ fn show_environment(located: &Located, here: &Path) -> i32 {
         ),
     ]
     .map(|(key, value)| [key.to_string(), value]);
-    println!("{}", pad_lines(&rows));
+    let frame = Frame {
+        title: &["environment", &environment.name],
+        header: false,
+        states: &[],
+        closing: None,
+    };
+    println!("{}", styled::table(styled::stdout_paint(), frame, &rows));
     0
 }
 
@@ -2119,16 +2135,25 @@ fn check_lines(checks: &[Check]) -> Vec<String> {
         .collect()
 }
 
-fn print_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str]) -> bool {
+fn print_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str], word: &str) -> bool {
     let checks = preflight(runner, dir, hosts);
-    for line in check_lines(&checks) {
-        println!("{line}");
-    }
+    println!("{}", checks_text(&checks, word, styled::stdout_paint()));
     checks.iter().all(|check| check.status != Status::Fail)
 }
 
+fn checks_text(checks: &[Check], word: &str, paint: Option<Paint>) -> String {
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|check| check.status == Status::Fail)
+        .map(|check| check.name.as_str())
+        .collect();
+    let closing = (!failed.is_empty())
+        .then(|| format!("Fix {}, then run nobs {word} again.", failed.join(" and ")));
+    styled::checks(paint, &["this machine"], checks, closing)
+}
+
 fn run_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str]) -> i32 {
-    i32::from(!print_preflight(runner, dir, hosts))
+    i32::from(!print_preflight(runner, dir, hosts, "preflight"))
 }
 
 fn bootstrap_message(dir: &Path, outcome: Bootstrap) -> String {
@@ -2146,7 +2171,7 @@ fn run_setup(
     hosts: &[&str],
     out: &mut dyn Write,
 ) -> i32 {
-    if !print_preflight(runner, here, hosts) {
+    if !print_preflight(runner, here, hosts, "setup") {
         return 1;
     }
     match locate(here, given) {
@@ -2178,6 +2203,22 @@ fn run_setup(
 
 fn environment_line(name: &str, title: &str, folder: &Path) -> String {
     format!("{name}  {title}  {}", folder.display())
+}
+
+fn environments_box(paint: Paint, found: &[(String, String, PathBuf)]) -> String {
+    let mut lines = vec![["NAME", "TITLE", "FOLDER"].map(String::from)];
+    lines.extend(
+        found.iter().map(|(name, title, folder)| {
+            [name.clone(), title.clone(), folder.display().to_string()]
+        }),
+    );
+    let frame = Frame {
+        title: &["environments"],
+        header: true,
+        states: &[],
+        closing: None,
+    };
+    styled::table(Some(paint), frame, &lines)
 }
 
 fn bootstrap_and_say(dir: &Path, say_kept: bool, out: &mut dyn Write) -> Option<i32> {
@@ -2233,9 +2274,19 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
 }
 
 fn print_urls() {
+    let frame = Frame {
+        title: &["addresses"],
+        header: false,
+        states: &[],
+        closing: None,
+    };
     println!(
         "{}",
-        pad_lines(&SERVICES.map(|row| [row.label(), row.default.to_string()]))
+        styled::table(
+            styled::stdout_paint(),
+            frame,
+            &SERVICES.map(|row| [row.label(), row.default.to_string()])
+        )
     );
 }
 
@@ -2380,7 +2431,7 @@ fn run_plain_command(
                 ]
             })
         }
-        PlainCommand::Status { flags } => run_status(flags),
+        PlainCommand::Status { flags } => run_status(flags, &located.environment().name),
         PlainCommand::Alerts { flags } => run_alerts(flags),
         PlainCommand::Silences { flags } => run_silences(flags),
         PlainCommand::Devices { flags } => run_devices(flags, located),
@@ -4171,7 +4222,7 @@ fn run_alerts(flags: AlertsFlags) -> i32 {
                 .all(|(key, value)| alert.labels.get(key) == Some(value))
         })
         .collect();
-    let table = alerts_table(&kept, now_seconds());
+    let table = alerts_table(&kept, now_seconds(), styled::stdout_paint());
     if kept.is_empty() {
         println!("{table}\nNo alerts match.");
     } else {
@@ -4202,7 +4253,10 @@ fn run_silences(flags: SilencesFlags) -> i32 {
         };
         println!("No silences {states} in Alertmanager at {}.", client.url());
     } else {
-        println!("{}", silences_table(&shown, now_seconds()));
+        println!(
+            "{}",
+            silences_table(&shown, now_seconds(), styled::stdout_paint())
+        );
     }
     0
 }
@@ -4486,7 +4540,7 @@ fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
     };
     match source.devices() {
         Ok(devices) => {
-            println!("{}", devices_table(&devices));
+            println!("{}", devices_table(&devices, styled::stdout_paint()));
             if located.environment().sot.backend == Backend::NoFile {
                 println!("{}", sot::NO_FILE);
             }
@@ -4496,7 +4550,7 @@ fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
     }
 }
 
-fn devices_table(devices: &[Device]) -> String {
+fn devices_table(devices: &[Device], paint: Option<Paint>) -> String {
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| DASH.to_string());
     let mut lines = vec![["NAME", "KIND", "SITE", "ROLE", "MAINT"].map(String::from)];
     lines.extend(devices.iter().map(|device| {
@@ -4508,7 +4562,13 @@ fn devices_table(devices: &[Device]) -> String {
             if device.maintenance { "yes" } else { "no" }.to_string(),
         ]
     }));
-    pad_lines(&lines)
+    let frame = Frame {
+        title: &["devices"],
+        header: true,
+        states: &[],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
 fn update_maintenance(
@@ -5955,14 +6015,17 @@ fn restart_sonda_logs_if_wedged(
     }
 }
 
-fn run_status(flags: StatusFlags) -> i32 {
+fn run_status(flags: StatusFlags, name: &str) -> i32 {
     let urls = urls(flags, |name| std::env::var(name).ok());
     let probes = probe_all(&urls);
-    println!("{}", status_table(&probes));
+    let paint = styled::stdout_paint();
+    println!("{}", status_table(&probes, name, paint));
     if probes.iter().all(|probe| probe.state == State::Ok) {
         return 0;
     }
-    println!("Some services are not ready yet: give them a minute, or check nobs logs.");
+    if paint.is_none() {
+        println!("Some services are not ready yet: give them a minute, or check nobs logs.");
+    }
     1
 }
 
@@ -6201,7 +6264,7 @@ fn print_body(body: &str) -> i32 {
 fn print_table(body: &str) -> i32 {
     match scenario_rows(body) {
         Ok(rows) => {
-            println!("{}", table(&rows));
+            println!("{}", table(&rows, styled::stdout_paint()));
             0
         }
         Err(reason) => {
@@ -6224,7 +6287,7 @@ fn print_version(metrics: &str) -> i32 {
     }
 }
 
-fn table(rows: &[ScenarioRow]) -> String {
+fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
     let header = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"].map(String::from);
     let mut lines = vec![header];
     lines.extend(rows.iter().map(|row| {
@@ -6236,10 +6299,16 @@ fn table(rows: &[ScenarioRow]) -> String {
             row.degraded.clone(),
         ]
     }));
-    pad_lines(&lines)
+    let frame = Frame {
+        title: &["scenarios"],
+        header: true,
+        states: &[2],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn status_table(probes: &[Probe]) -> String {
+fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
     let header = ["Service", "URL", "State"].map(String::from);
     let mut lines = vec![header];
     lines.extend(probes.iter().map(|probe| {
@@ -6249,14 +6318,45 @@ fn status_table(probes: &[Probe]) -> String {
             state_text(&probe.state),
         ]
     }));
-    pad_lines(&lines)
+    let not_up = probes
+        .iter()
+        .filter(|probe| probe.state != State::Ok)
+        .count();
+    let services = counted(probes.len(), "service");
+    let frame = Frame {
+        title: &[name, &services],
+        header: true,
+        states: &[2],
+        closing: (not_up > 0).then(|| {
+            format!(
+                "{not_up} of {services} {} not up yet. Run nobs status again in a few seconds.",
+                if not_up == 1 { "is" } else { "are" }
+            )
+        }),
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn alerts_table(alerts: &[Alert], now: i64) -> String {
+fn alerts_table(alerts: &[Alert], now: i64, paint: Option<Paint>) -> String {
     let header = ["Alertname", "Severity", "Device / target", "State", "Age"].map(String::from);
     let mut lines = vec![header];
     lines.extend(alerts.iter().map(|alert| alert_row(alert, now)));
-    pad_lines(&lines)
+    let firing = alerts
+        .iter()
+        .filter(|alert| alert.state_word() == "firing")
+        .count();
+    let frame = Frame {
+        title: &["alerts"],
+        header: true,
+        states: &[3],
+        closing: (firing > 0).then(|| {
+            format!(
+                "{} firing. Run nobs to follow the alerts on the screen.",
+                counted(firing, "alert")
+            )
+        }),
+    };
+    styled::table(paint, frame, &lines)
 }
 
 fn alert_row(alert: &Alert, now: i64) -> [String; 5] {
@@ -6284,7 +6384,7 @@ fn alert_row(alert: &Alert, now: i64) -> [String; 5] {
     ]
 }
 
-fn silences_table(silences: &[Silence], now: i64) -> String {
+fn silences_table(silences: &[Silence], now: i64, paint: Option<Paint>) -> String {
     let header = [
         "ID",
         "State",
@@ -6297,7 +6397,13 @@ fn silences_table(silences: &[Silence], now: i64) -> String {
     .map(String::from);
     let mut lines = vec![header];
     lines.extend(silences.iter().map(|silence| silence_row(silence, now)));
-    pad_lines(&lines)
+    let frame = Frame {
+        title: &["silences"],
+        header: true,
+        states: &[1],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
 fn silence_row(silence: &Silence, now: i64) -> [String; 7] {
