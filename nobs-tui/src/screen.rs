@@ -28,7 +28,7 @@ use crate::shell::{
     SERVICES_TABS,
 };
 use crate::terminal::{When, SHELL};
-use crate::theme::{state, Theme};
+use crate::theme::{state, Role, Theme};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -647,11 +647,14 @@ fn health_spans(words: &[(&str, String)], short: bool, theme: Theme) -> Vec<Span
         };
         let gap = if index == 0 { "" } else { " " };
         let state = state(word);
+        let glyph = theme.glyph(state.mark);
+        let shown = match (state.role, short) {
+            (Role::Good, _) => glyph.to_string(),
+            (_, true) => format!("{glyph}{word}"),
+            (_, false) => format!("{glyph} {word}"),
+        };
         spans.push(Span::styled(format!("{gap}{label}"), theme.dim()));
-        spans.push(Span::styled(
-            theme.glyph(state.mark),
-            theme.role(state.role),
-        ));
+        spans.push(Span::styled(shown, theme.role(state.role)));
     }
     spans
 }
@@ -678,20 +681,20 @@ fn behind(model: &Model) -> Vec<String> {
     match model.workbench() {
         Workbench::Devices => {
             let mut system = match model.sot_backend() {
-                Some(Backend::File { path }) => format!("file {}", path.display()),
-                _ if model.sot() == "infrahub" => capitalised(&model.sot()),
-                _ => "no file".to_string(),
+                Some(Backend::File { path }) => Some(format!("file {}", path.display())),
+                Some(Backend::NoFile) => Some("no file".to_string()),
+                _ if model.sot() == "infrahub" => Some(capitalised(&model.sot())),
+                _ => None,
             };
             if let Some(version) =
                 environment.and_then(|environment| environment.sot.version.as_ref())
             {
-                system = format!("{system} {version}");
+                system = system.map(|system| format!("{system} {version}"));
             }
-            vec![
-                "source of truth".to_string(),
-                system,
-                counted(model.devices().len(), "device"),
-            ]
+            let mut pieces = vec!["source of truth".to_string()];
+            pieces.extend(system);
+            pieces.push(counted(model.devices().len(), "device"));
+            pieces
         }
         Workbench::Services => {
             let mut pieces = vec!["services".to_string()];
@@ -778,18 +781,13 @@ fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
     }
 }
 
-fn stack_word(state: &StackState) -> &'static str {
-    match state {
-        StackState::Up { running, total } if running == total => "up",
-        StackState::Up { .. } => "degraded",
-        StackState::Down { .. } => "stopped",
-        StackState::Failed => "failed",
-        StackState::Unknown => "?",
-    }
-}
-
 fn stack_marked(state: &StackState, theme: Theme) -> Vec<Span<'static>> {
-    theme.marked(stack_word(state), state.text())
+    let text = state.text();
+    let word = match state {
+        StackState::Up { running, total } if running != total => "degraded",
+        _ => text.split(' ').next().unwrap_or_default(),
+    };
+    theme.marked(word, text.clone())
 }
 
 fn state_width(model: &Model, indices: impl Iterator<Item = usize>) -> usize {
@@ -1388,7 +1386,8 @@ fn device_rows(
         .iter()
         .map(|row| match (alerts, row.alerts) {
             (Reach::Answers, Some((0, _))) => ("", String::new()),
-            (Reach::Answers, Some((count, _))) => ("firing", count.to_string()),
+            (Reach::Answers, Some((count, true))) => ("critical", count.to_string()),
+            (Reach::Answers, Some((count, false))) => ("warning", count.to_string()),
             (reach, _) => {
                 let shown = cell(reach, "?");
                 (shown, shown.to_string())
@@ -3454,7 +3453,7 @@ pub(crate) mod tests {
         fixture, lab_devices_model, listing, nodes_model, row, sonda_rows, sonda_tab, stack, start,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
-    use crate::theme::Depth;
+    use crate::theme::{Depth, Mark};
 
     #[test]
     fn a_cell_is_four_wide_and_a_count_of_a_thousand_or_more_says_999_plus() {
@@ -4304,7 +4303,7 @@ pub(crate) mod tests {
             let screen = drawn(&mut model, width, height).join("\n");
 
             assert!(screen.contains(" services  0 of 1 running"), "{screen}");
-            assert!(screen.contains(">ch1  ○ down 0/1"), "{screen}");
+            assert!(screen.contains(">ch1  ● down 0/1"), "{screen}");
         }
     }
 
@@ -4341,7 +4340,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  ○ down 0/22"));
+        assert!(row_with(&screen, "│>packt").contains(">packt  ● down 0/22"));
         assert!(row_with(&screen, "╭ stacks").contains("╭ packt  22 services  "));
 
         let three = vec![row("a", "running"), row("b", "running"), row("c", "exited")];
@@ -4352,8 +4351,44 @@ pub(crate) mod tests {
         ));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  ● ?"));
+        assert!(row_with(&screen, "│>packt").contains(">packt  ○ ?"));
         assert!(row_with(&screen, "╭ stacks").contains("╭ packt  ?  "));
+    }
+
+    #[test]
+    fn a_stack_state_takes_its_mark_from_the_word_it_shows() {
+        let theme = theme();
+        for (stack, mark, role) in [
+            (
+                StackState::Up {
+                    running: 7,
+                    total: 7,
+                },
+                Mark::Dot,
+                Role::Good,
+            ),
+            (
+                StackState::Up {
+                    running: 2,
+                    total: 3,
+                },
+                Mark::Dot,
+                Role::Warning,
+            ),
+            (StackState::Down { total: 2 }, Mark::Dot, Role::Bad),
+            (StackState::Unknown, Mark::Hollow, Role::Dim),
+            (StackState::Failed, Mark::Hollow, Role::Dim),
+        ] {
+            let style = theme.role(role);
+            assert_eq!(
+                stack_marked(&stack, theme),
+                [
+                    Span::styled(format!("{} ", theme.glyph(mark)), style),
+                    Span::styled(stack.text(), style)
+                ],
+                "{stack:?}"
+            );
+        }
     }
 
     #[test]
@@ -4362,7 +4397,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>nobs").contains("  ○ down 0/22│"));
+        assert!(row_with(&screen, "│>nobs").contains("  ● down 0/22│"));
     }
 
     #[test]
@@ -4375,7 +4410,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(13), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>packt").contains("…  ○ down 0/13"));
+        assert!(row_with(&screen, "│>packt").contains("…  ● down 0/13"));
     }
 
     #[test]
@@ -4479,11 +4514,11 @@ pub(crate) mod tests {
 
         assert_eq!(
             wide[0],
-            format!(" nobs   environment nobs-t-one   1 devices   2 services   3 obs ▲1                m○ l● a● {clock}")
+            format!(" nobs   environment nobs-t-one   1 devices   2 services   3 obs ▲1               m○? l● a● {clock}")
         );
         assert_eq!(
             narrow[0],
-            " nobs   nobs-t-one   1 devices   2   3 ▲1          m○ l● a●"
+            " nobs   nobs-t-one   1 devices   2   3 ▲1         m○? l● a●"
         );
     }
 
@@ -4521,6 +4556,11 @@ pub(crate) mod tests {
         for width in 60..=140 {
             let (left, right) = header_parts(&model, width);
             assert!(left.width() + 1 + right.width() < width, "{width}");
+            let text = header_text(&model, width);
+            assert!(
+                text.contains("metrics ○ ?") || text.contains("m○?"),
+                "{width} {text}"
+            );
         }
     }
 
@@ -4564,14 +4604,46 @@ pub(crate) mod tests {
                 .collect::<String>()
         };
 
-        assert_eq!(text(false), "metrics ● logs ○ alerts ○");
-        assert_eq!(text(true), "m● l○ a○");
+        assert_eq!(text(false), "metrics ● logs ○ ? alerts ○ —");
+        assert_eq!(text(true), "m● l○? a○—");
         let spans = health_spans(&words, false, theme);
         for (index, (_, word)) in words.iter().enumerate() {
             let state = state(word);
-            assert_eq!(spans[2 * index + 1].content, theme.glyph(state.mark));
+            let glyph = theme.glyph(state.mark);
+            let shown = if state.role == Role::Good {
+                glyph.to_string()
+            } else {
+                format!("{glyph} {word}")
+            };
+            assert_eq!(spans[2 * index + 1].content, shown);
             assert_eq!(spans[2 * index + 1].style, theme.role(state.role));
         }
+    }
+
+    #[test]
+    fn a_health_that_is_not_good_shows_its_word_in_the_full_and_the_short_header() {
+        let mut model = devices_model(environment_located("infrahub"));
+        model.apply(Update::Alerts(Err("refused".to_string())));
+        let words = health_words(&model);
+        let text = |short| {
+            health_spans(&words, short, theme())
+                .iter()
+                .map(|span| span.content.to_string())
+                .collect::<String>()
+        };
+
+        assert_eq!(words[2].1, "?");
+        assert!(text(false).ends_with(" alerts ○ ?"), "{}", text(false));
+        assert!(text(true).ends_with(" a○?"), "{}", text(true));
+        assert!(header_text(&model, 140).contains(" alerts ○ ?"));
+        assert!(header_text(&model, 60).contains(" a○?"));
+        model.apply(Update::Alerts(Ok(Vec::new())));
+        let words = health_words(&model);
+        let full = health_spans(&words, false, theme());
+        let short = health_spans(&words, true, theme());
+        assert_eq!(words[2].1, "ok");
+        assert_eq!(full.last().unwrap().content, "●");
+        assert_eq!(short.last().unwrap().content, "●");
     }
 
     fn environment_model(settings: &str) -> Model {
@@ -4634,6 +4706,29 @@ pub(crate) mod tests {
         press(&mut lab, '3');
         assert_eq!(lab.workbench(), Workbench::Lab);
         assert_eq!(behind(&lab), ["topology", "containerlab/lab.yml"]);
+    }
+
+    #[test]
+    fn the_devices_dim_line_says_no_file_for_a_folder_without_one_and_leaves_out_a_missing_system()
+    {
+        let devices = |backend| {
+            Model::new(Start {
+                home: Workbench::Devices,
+                chooser: false,
+                backend,
+                ..start(vec![stack("a", &[])])
+            })
+        };
+        let no_file = devices(Some(Backend::NoFile));
+        let none = devices(None);
+
+        assert_eq!(no_file.workbench(), Workbench::Devices);
+        assert_eq!(none.sot(), "none");
+        assert_eq!(
+            behind(&no_file),
+            ["source of truth", "no file", "0 devices"]
+        );
+        assert_eq!(behind(&none), ["source of truth", "0 devices"]);
     }
 
     #[test]

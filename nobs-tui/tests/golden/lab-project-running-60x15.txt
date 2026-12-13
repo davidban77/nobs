@@ -1,4 +1,4 @@
- nobs   project-two-node   1   2   3 lab   4       m○ l○ a○
+ nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  topology · containerlab/lab.clab.yml        ? keys  q quit
 ╭ nodes 2 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │

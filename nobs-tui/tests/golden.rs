@@ -3384,7 +3384,7 @@ fn the_state_colours_are_fixed() {
     assert_eq!(cell("infrahub", "http 503").fg, warning());
     assert!(cell("grafana", "41 seconds").modifier.contains(dim()));
     assert_eq!(cell("autocon5", "up 7/7").fg, good());
-    assert!(cell("demo", "down 0/3").modifier.contains(dim()));
+    assert_eq!(cell("demo", "down 0/3").fg, bad());
 }
 
 #[test]
@@ -3422,8 +3422,9 @@ fn a_state_is_a_coloured_mark_and_its_word() {
     for (buffer, anchor, marked, colour) in [
         (&devices, "srl2", "● ok", good()),
         (&devices, "srl1", "● warn", warning()),
-        (&devices, "srl1  ", "▲ 1", bad()),
+        (&devices, "srl1  ", "▲ 1", warning()),
         (&services, "loki", "● down", bad()),
+        (&services, "demo", "● down 0/3", bad()),
         (&services, "grafana", "● running", good()),
         (&services, "infrahub", "● http 503", warning()),
         (&services, "autocon5", "● up 7/7", good()),
@@ -3435,7 +3436,6 @@ fn a_state_is_a_coloured_mark_and_its_word() {
     }
     for (buffer, anchor, marked) in [
         (&devices, "srl1", "○ —"),
-        (&services, "demo", "○ down 0/3"),
         (&observed, "BgpSessionNotUp", "▲ silenced"),
     ] {
         for cell in mark_and_word(buffer, anchor, marked) {
@@ -3443,6 +3443,38 @@ fn a_state_is_a_coloured_mark_and_its_word() {
         }
     }
     assert_eq!(buffer_cell(&devices, "│ ● srl2", "●").fg, warning());
+}
+
+#[test]
+fn a_device_alert_count_is_a_red_triangle_only_when_an_alert_is_critical() {
+    let count_colour = |model: Shell| {
+        let buffer = render(model, 100, 30);
+        mark_and_word(&buffer, "srl1  ", "▲ 1").map(|cell| cell.fg)
+    };
+    let mut critical = devices_model();
+    let mut raised = alerts();
+    raised[0]
+        .labels
+        .insert("severity".to_string(), "critical".to_string());
+    critical.apply(Update::Alerts(Ok(raised)));
+
+    assert_eq!(count_colour(devices_model()), [warning(); 2]);
+    assert_eq!(count_colour(critical), [bad(); 2]);
+}
+
+#[test]
+fn a_differing_interface_keeps_the_state_colours_and_draws_the_rest_yellow() {
+    let buffer = render(on_tab(1), 100, 30);
+    let row = "ethernet-1/11";
+
+    assert_eq!(buffer_cell(&buffer, row, row).fg, warning());
+    assert_eq!(buffer_cell(&buffer, row, "down").fg, warning());
+    for cell in mark_and_word(&buffer, row, "● up") {
+        assert_eq!(cell.fg, good());
+    }
+    for cell in mark_and_word(&buffer, row, "● down") {
+        assert_eq!(cell.fg, bad());
+    }
 }
 
 fn buffer_cell(buffer: &Buffer, anchor: &str, needle: &str) -> ratatui::buffer::Cell {

@@ -1,4 +1,4 @@
- nobs   book-lab   1   2   3   4 obs ▲1            m○ l○ a●
+ nobs   book-lab   1   2   3   4 obs ▲1          m○— l○— a●
  metrics localhost:9090 …                    ? keys  q quit
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME           DEVICE       SEVERITY  STATE       SINCE │

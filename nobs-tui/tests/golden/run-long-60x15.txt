@@ -1,4 +1,4 @@
- nobs   nobs-t-packt   1   2 services   3          m○ l○ a○
+ nobs   nobs-t-packt   1   2 services   3       m○— l○— a○—
  services · compose                          ? keys  q quit
 ╭ stacks 1 ───────────╮╭ nobs-t-packt  no answer yet ──────╮
 │>nobs-t-packt  ○ ?   ││OVERVIEW  logs  sonda              │

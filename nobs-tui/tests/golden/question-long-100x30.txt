@@ -1,4 +1,4 @@
- nobs   environment nobs-t-packt   1 devices   2 services   3 obs                 m○ l○ a○ 13:42:07
+ nobs   environment nobs-t-packt   1 devices   2 services   3 obs              m○— l○— a○— 13:42:07
  services · compose                                                                  ? keys  q quit
 ╭ stacks 1 ────────────────────╮╭ nobs-t-packt  ?  no answer yet ──────────────────────────────────╮
 │>nobs-t-packt  ○ ?            ││OVERVIEW  logs  sonda                                             │

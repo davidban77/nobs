@@ -58,7 +58,7 @@ const UNKNOWN: State = State {
     role: Role::Dim,
 };
 
-const STATES: [(&str, Mark, Role); 29] = [
+const STATES: [(&str, Mark, Role); 31] = [
     ("ok", Mark::Dot, Role::Good),
     ("up", Mark::Dot, Role::Good),
     ("running", Mark::Dot, Role::Good),
@@ -82,6 +82,8 @@ const STATES: [(&str, Mark, Role); 29] = [
     ("exited", Mark::Dot, Role::Bad),
     ("dead", Mark::Dot, Role::Bad),
     ("firing", Mark::Triangle, Role::Bad),
+    ("critical", Mark::Triangle, Role::Bad),
+    ("warning", Mark::Triangle, Role::Warning),
     ("unprocessed", Mark::Triangle, Role::Warning),
     ("silenced", Mark::Triangle, Role::Dim),
     ("inhibited", Mark::Triangle, Role::Dim),
@@ -522,6 +524,8 @@ mod tests {
         assert_eq!(of("http 503"), (Mark::Dot, Role::Warning));
         assert_eq!(of("down"), (Mark::Dot, Role::Bad));
         assert_eq!(of("firing"), (Mark::Triangle, Role::Bad));
+        assert_eq!(of("critical"), (Mark::Triangle, Role::Bad));
+        assert_eq!(of("warning"), (Mark::Triangle, Role::Warning));
         assert_eq!(of("silenced"), (Mark::Triangle, Role::Dim));
         for unknown in ["?", "—", "something new", ""] {
             assert_eq!(of(unknown), (Mark::Hollow, Role::Dim), "{unknown:?}");

@@ -1,4 +1,4 @@
- nobs   lab project-two-node   1 devices   2 services   3 lab   4 obs             m○ l○ a○ 13:42:07
+ nobs   lab project-two-node   1 devices   2 services   3 lab   4 obs          m○— l○— a○— 13:42:07
  topology · containerlab/lab.clab.yml                                                ? keys  q quit
 ╭ nodes 0 ───────────────────────────────╮╭ project-two-node ──────────────────────────────────────╮
 │ NAME  KIND  STATE                      ││OVERVIEW                                                │

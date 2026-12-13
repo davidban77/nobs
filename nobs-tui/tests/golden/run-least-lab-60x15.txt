@@ -1,4 +1,4 @@
- nobs   book-lab   1   2   3 lab   4               m○ l○ a○
+ nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
  topology · containerlab/lab.yml             ? keys  q quit
  ps ch2: exit 1  2s ago
 ╭ nodes 2 ────────────╮╭ ch2 ──────────────────────────────╮
@@ -6,7 +6,7 @@
 │ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │
 ╰──────────────── ↓1 ─╯│ project   netobs                  │
 ╭ chapters 2 ─────────╮│ nodes     1 of 2 running          │
-│!ch2  ● ?            ││ services  ?                       │
+│!ch2  ○ ?            ││ services  ?                       │
 ╰──────────────── ↑1 ─╯╰────────────────────────────── ↓1 ─╯
 ╭ run  lab deploy --sudo-no-prompt …  exit 1  0s  Esc fold ╮
 │clab-nobs-t-book-nobs-t-srl9,                             │

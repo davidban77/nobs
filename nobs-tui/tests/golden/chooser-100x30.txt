@@ -2,8 +2,8 @@
  choose a lab, or q to quit
 ╭ labs found ──────────────────────────────────────────────────────────────────────────────────────╮
 │>autocon5    environment  /home/me/ws/autocon5  ● up 7/7                                          │
-│ packt       environment  /home/me/ws/packt     ○ down 0/2                                        │
-│ demo        environment  /home/me/ws/demo      ○ down 0/3                                        │
+│ packt       environment  /home/me/ws/packt     ● down 0/2                                        │
+│ demo        environment  /home/me/ws/demo      ● down 0/3                                        │
 │ sonda only  http://localhost:8080                                                                │
 │                                                                                                  │
 │                                                                                                  │

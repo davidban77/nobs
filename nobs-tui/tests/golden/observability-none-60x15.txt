@@ -1,4 +1,4 @@
- nobs   nobs-t-project   1   2   3 obs             m○ l○ a○
+ nobs   nobs-t-project   1   2   3 obs          m○— l○— a○—
  metrics localhost:9090 …                    ? keys  q quit
 ╭ ALERTS —  logs  metrics ─────────────────────────────────╮
 │no alerts in this lab                                     │

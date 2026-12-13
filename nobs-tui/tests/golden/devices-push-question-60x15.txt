@@ -1,4 +1,4 @@
- nobs   nobs-t-project   1 devices   2   3         m○ l○ a○
+ nobs   nobs-t-project   1 devices   2   3      m○— l○— a○—
  source of truth · file nobs_project.yml …   ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME  HLTH    ALRT││OVERVIEW  ifaces  config ›         │

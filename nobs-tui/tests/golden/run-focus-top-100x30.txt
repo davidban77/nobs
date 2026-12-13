@@ -1,4 +1,4 @@
- nobs   environment autocon5   1 devices   2 services   3 obs    metrics ○ logs ● alerts ○ 13:42:07
+ nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  services · compose · 7 of 7 up                                                      ? keys  q quit
 ╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up                                                      │

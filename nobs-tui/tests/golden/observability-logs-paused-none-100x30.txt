@@ -1,4 +1,4 @@
- nobs   lab nobs-t-project   1 devices   2 services   3 obs      metrics ○ logs ○ alerts ○ 13:42:07
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  metrics localhost:9090 · logs localhost:3001 · alerts localhost:9093                ? keys  q quit
 ╭ alerts —  LOGS  metrics ─────────────────────────────────────────────────────────────────────────╮
 │no logs in this lab                                                                               │

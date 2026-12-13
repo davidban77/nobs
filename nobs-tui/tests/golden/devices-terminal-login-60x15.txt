@@ -1,4 +1,4 @@
- nobs   book-lab   1 devices   2   3   4           m○ l○ a○
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  source of truth …                           ? keys  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │overview  ifaces 1  config  timeline 0  logs  TERMINAL    │

@@ -1,4 +1,4 @@
- nobs   lab nobs-t-project   1 devices   2 services   3 obs      metrics ○ logs ○ alerts ○ 13:42:07
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  services · compose                                                                  ? keys  q quit
 
 
