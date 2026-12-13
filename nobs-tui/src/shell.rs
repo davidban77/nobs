@@ -30,7 +30,7 @@ use nobs_core::status::{self, Urls, SERVICES};
 use nobs_core::time;
 
 use crate::actions::{
-    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, SAVE,
+    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, SAVE, SCENARIO,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -2326,7 +2326,13 @@ impl Model {
 
     pub(crate) fn menu_rows(&self) -> Vec<(Action, Option<String>)> {
         if self.sonda_place() {
-            return SONDA_ACTIONS.map(|action| (action, None)).into();
+            let unselected = self.sonda.selected().is_none();
+            return SONDA_ACTIONS
+                .map(|action| {
+                    let reason = (action.key == 'd' && unselected).then(|| SCENARIO.to_string());
+                    (action, reason)
+                })
+                .into();
         }
         let shell = (!self.chooser && self.workbench == SHELL.workbench).then_some(SHELL);
         ACTIONS
@@ -2382,7 +2388,19 @@ impl Model {
                 self.menu = None;
                 match rows.get(row) {
                     Some((action, None)) => {
-                        return self.workbench_key(KeyEvent::from(KeyCode::Char(action.key)))
+                        let area = ratatui::layout::Rect::new(0, 0, MIN_SIZE.0, MIN_SIZE.1);
+                        let before = self.drawn_now(area);
+                        let commands =
+                            self.workbench_key(KeyEvent::from(KeyCode::Char(action.key)));
+                        let silent =
+                            commands.is_empty() && self.notice.is_none() && self.question.is_none();
+                        if silent && self.drawn_now(area) == before {
+                            self.notice = Some(format!(
+                                "{} {}: nothing to do here",
+                                action.key, action.hint
+                            ));
+                        }
+                        return commands;
                     }
                     Some((_, reason)) => self.notice.clone_from(reason),
                     None => {}
@@ -4517,18 +4535,27 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 }
 
 fn take_key_or_say_where(model: &mut Model, key: KeyEvent) -> Vec<Command> {
-    let watched = key.kind == KeyEventKind::Press
+    let open = key.kind == KeyEventKind::Press
         && (key.modifiers - KeyModifiers::SHIFT).is_empty()
         && !model.help
         && model.menu.is_none()
         && model.question.is_none()
         && !model.in_session()
         && !model.too_small()
-        && model.watches(key.code);
+        && !model.typing()
+        && !model.prompting();
+    let watched = open && model.watches(key.code);
+    let unused = match key.code {
+        KeyCode::Char(typed) if open && !watched => Some(typed),
+        _ => None,
+    };
     let before = model.key_frame.take().filter(|_| watched);
     let shown = model.notice.clone();
     let commands = take_key(model, key);
     let silent = commands.is_empty() && model.notice.is_none() && model.question.is_none();
+    if let Some(typed) = unused.filter(|_| silent && !model.quit) {
+        model.notice = Some(format!("{typed} is not a key here: ? shows the keys"));
+    }
     if let Some(before) = before.filter(|_| silent) {
         model.notice = shown;
         let same = model.drawn_now(before.area) == before;
@@ -10483,6 +10510,7 @@ pub(crate) mod tests {
             .iter()
             .copied()
             .chain(ACTIONS.iter().map(|action| KeyCode::Char(action.key)))
+            .chain([KeyCode::Char('z'), KeyCode::Char('w')])
             .collect();
         let places = || {
             let mut places = every_place();
@@ -10502,6 +10530,45 @@ pub(crate) mod tests {
                 assert!(
                     acted || model.notice().is_some(),
                     "{place}: {pressed:?} is silent"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn in_the_sonda_menu_d_without_a_selected_scenario_is_dim_and_enter_shows_why() {
+        let mut model = sonda_tab();
+        assert!(model.sonda().selected().is_none());
+        ch(&mut model, 'a');
+        let rows = menu_keys(&model);
+        assert_eq!(rows[1].0, 'd');
+        assert_eq!(rows[1].2.as_deref(), Some(SCENARIO));
+
+        ch(&mut model, 'j');
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+
+        assert_eq!(model.notice(), Some(SCENARIO));
+        assert_eq!(model.sonda().prompt(), &Prompt::None);
+    }
+
+    #[test]
+    fn enter_on_every_row_of_every_action_menu_acts_or_says_something() {
+        for (index, (place, _)) in every_place().into_iter().enumerate() {
+            let (_, model) = every_place().swap_remove(index);
+            for row in 0..model.menu_rows().len() {
+                let (_, mut model) = every_place().swap_remove(index);
+                let before = frame(&model);
+                ch(&mut model, 'a');
+                for _ in 0..row {
+                    ch(&mut model, 'j');
+                }
+
+                let commands = code(&mut model, KeyCode::Enter);
+
+                let acted = !commands.is_empty() || frame(&model) != before;
+                assert!(
+                    acted || model.notice().is_some(),
+                    "{place}: row {row} is silent"
                 );
             }
         }
