@@ -1,15 +1,15 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › autocon5              ? keys  q quit
-  ╭ keys  services workbench ────────────────────────────╮
-  │1 2 3    switch workbench  ?       close              │
-  │Tab      next tab          Esc     close/clear/back   │
-  │j k ↑ ↓  move              u       up                 │
-  │[ ]      other tab         d       down               │
-  │Enter    open row or logs  X       destroy            │
-  │/        filter            R       reset              │
-  │r        refresh now       p       preflight          │
-  │PgUp PgDn  move a page where j and k move             │
-  │sonda tab: Enter details  n load  d delete  r refresh │
-  │↑3 ↓13   3 rows hidden above, 13 below                │
-  ╰───────────────────────────────────────────────── ↓3 ─╯
- j/k more  ? close  Esc close
+            ╭ keys  services workbench ────────╮
+            │move                              │
+            │  Tab next tab                    │
+            │  j/k move                        │
+            │open                              │
+            │  → l Enter open                  │
+            │act                               │
+            │  / filter                        │
+            │  r refresh                       │
+            │  u up                            │
+            │  d down                          │
+            ╰──────────────────────────────────╯
+ ? all keys  Esc close

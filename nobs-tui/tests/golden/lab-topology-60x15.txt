@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  containerlab deploy …  exit 0  30s             o open
- Tab focus  j/k move  D deploy  X destroy  S show  r refresh
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

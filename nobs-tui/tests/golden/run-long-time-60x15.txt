@@ -12,4 +12,4 @@
 │$ nobs --environment /home/me/book-lab lab deploy         │
 │--sudo-no-prompt -s ch1                                   │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  j/k move  D deploy  X destroy  P purge
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

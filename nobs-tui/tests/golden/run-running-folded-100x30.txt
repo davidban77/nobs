@@ -27,4 +27,4 @@
 │                              ││                                                                  │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
  run  autocon5 up  running 2s                                                                o open
- Tab next tab  Enter open  j/k move  / filter  r refresh  u up  d down  X destroy  R reset
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

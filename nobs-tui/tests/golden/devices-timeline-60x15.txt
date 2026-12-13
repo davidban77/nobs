@@ -12,4 +12,4 @@
 │▲ srl1  BgpSession… ›││ 13:40:48  flow   action | srl1:… ›│
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  none                                           o open
- j/k move  Enter full text  - + window  [ ] tab  Esc back
+ Enter full text  [ ] tab  Esc back  j/k move  a actions

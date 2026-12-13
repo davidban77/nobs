@@ -12,4 +12,4 @@
 │▲ srl1  BgpSession… ›││4 interfaces  1 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  j/k move  [ ] tab  Esc back
+ Tab next tab  [ ] tab  Esc back  j/k move  a actions

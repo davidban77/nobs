@@ -12,4 +12,4 @@
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
- j/k select  Enter open  q quit
+ Enter open  j/k select  q quit  a actions  ? help

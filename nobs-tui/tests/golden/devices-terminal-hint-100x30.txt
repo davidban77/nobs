@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- t type in the terminal  [ ] tab
+ [ ] tab  t type in the terminal  a actions  ? help

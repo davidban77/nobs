@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- t type in the terminal  c close session  [ ] tab
+ [ ] tab  t type in the terminal  c close session  a actions  ? help

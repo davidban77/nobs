@@ -12,4 +12,4 @@
 │--sudo-no-prompt -s ch1                                   │
 │nobs: lab destroy: sudo got no password; nothing ran      │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  j/k move  D deploy  X destroy  P purge
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

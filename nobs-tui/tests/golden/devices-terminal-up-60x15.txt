@@ -12,4 +12,4 @@
 │nobs-t-line 22                                            │
 ╰──────────────────────────────────────────────────────────╯
  run  none                                           o open
- t type in the terminal  j/k scroll  c close session
+ [ ] tab  t type in the terminal  j/k scroll

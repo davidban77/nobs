@@ -1459,11 +1459,15 @@ fn p_changes_no_frame_of_an_environment() {
         for (width, height) in SIZES {
             let mut pressed = environment();
             press(&mut pressed, KeyCode::Char('P'));
+            let mut after = lines(&render(pressed, width, height));
+            let mut before = lines(&render(environment(), width, height));
             assert_eq!(
-                lines(&render(pressed, width, height)),
-                lines(&render(environment(), width, height)),
+                after.pop().unwrap().trim_end(),
+                " needs a lab with nodes that nobs reaches over SSH",
                 "{width}x{height}"
             );
+            before.pop();
+            assert_eq!(after, before, "{width}x{height}");
         }
     }
 }
@@ -2785,7 +2789,7 @@ fn a_narrow_key_line_ends_in_a_whole_hint() {
         assert!(!narrow.contains('…'), "{narrow}");
         assert!(
             wide.strip_prefix(narrow.as_str())
-                .is_some_and(|rest| rest.starts_with("  ")),
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("  ")),
             "{narrow}\n{wide}"
         );
     }
@@ -2834,8 +2838,11 @@ fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
 
 #[test]
 fn a_help_that_does_not_fit_says_j_k_more_and_a_help_that_fits_does_not() {
-    let opened = lines(&render(pressed('?'), 60, 15)).join("\n");
+    let mut opened = pressed('?');
+    press(&mut opened, KeyCode::Char('?'));
+    let opened = lines(&render(opened, 60, 15)).join("\n");
     let mut lab = lab_model();
+    press(&mut lab, KeyCode::Char('?'));
     press(&mut lab, KeyCode::Char('?'));
     let fitting = lines(&render(lab, 100, 30)).join("\n");
 
@@ -2868,7 +2875,7 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
     let screen = lines(&render(book(), 100, 30));
     assert!(screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
-        screen[29].starts_with(" Tab next tab  j/k move"),
+        screen[29].starts_with(" Tab next tab  Enter open  j/k move"),
         "{}",
         screen[29]
     );

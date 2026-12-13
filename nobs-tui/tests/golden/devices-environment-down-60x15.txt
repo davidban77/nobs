@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  / filter  r refresh
+ Tab next tab  / filter  r refresh  a actions  ? help

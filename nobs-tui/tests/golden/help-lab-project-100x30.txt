@@ -7,18 +7,18 @@
 
 
 
-  ╭ keys  lab workbench ─────────────────────────────────────────────────────────────────────────╮
-  │1 2 3 4  switch workbench                      Esc     close/fold/back                        │
-  │Tab      focus next pane                       D       deploy                                 │
-  │j k ↑ ↓  move                                  X       destroy                                │
-  │r        refresh now                           R       render                                 │
-  │o        run pane                              S       show                                   │
-  │x        dismiss the error                     q       quit; asks if busy                     │
-  │?        close                                 Ctrl-C  stop a run, or quit                    │
-  │                                                                                              │
-  │PgUp PgDn  move a page where j and k move                                                     │
-  │↑3 ↓13   3 rows hidden above, 13 below                                                        │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+
+                                ╭ keys  lab workbench ─────────────╮
+                                │move                              │
+                                │  Tab focus                       │
+                                │act                               │
+                                │  D deploy                        │
+                                │  X destroy                       │
+                                │  R render                        │
+                                │  S show                          │
+                                │  r refresh                       │
+                                │  o pane                          │
+                                ╰──────────────────────────────────╯
 
 
 
@@ -27,4 +27,4 @@
 
 
 
- ? close  Esc close
+ ? all keys  Esc close

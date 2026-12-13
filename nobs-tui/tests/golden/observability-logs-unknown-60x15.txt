@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ○ —  logs ○ —  alerts ○ — ───────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  r refresh
+ Tab next view  [ ] view  r refresh  a actions  ? help

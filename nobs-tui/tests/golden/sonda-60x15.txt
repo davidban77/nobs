@@ -12,4 +12,4 @@
 │                     ││q quit  r refresh  n load          │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Enter details  Tab next tab  [ ] tab  Esc back
+ Enter details  Tab next tab  [ ] tab  Esc back  a actions

@@ -2924,7 +2924,8 @@ mod tests {
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
         let (pollers, updates) = launch(&scripted(Vec::new()), &model);
         let mut terminal = terminal(60, 15);
-        let mut keys = std::iter::once(ch('?'))
+        let mut keys = [ch('?'), ch('?')]
+            .into_iter()
             .chain(std::iter::repeat_n(ch('j'), presses))
             .chain(back.then(|| ch('k')));
         turns(
@@ -3041,7 +3042,7 @@ mod tests {
                 for pane in [false, true] {
                     let mut model = build();
                     let mut keys: Vec<KeyEvent> = pane.then(|| ch('o')).into_iter().collect();
-                    keys.push(ch('?'));
+                    keys.extend([ch('?'), ch('?')]);
                     keys.extend(std::iter::repeat_n(ch('j'), 20));
 
                     let rows = help_turn(&mut model, size, &keys);
@@ -3062,7 +3063,7 @@ mod tests {
     #[test]
     fn after_a_shrink_a_grow_and_a_shrink_the_help_scroll_stays_in_its_limit_and_one_k_moves_it() {
         let mut model = services_help_model();
-        help_turn(&mut model, (100, 30), &[ch('?')]);
+        help_turn(&mut model, (100, 30), &[ch('?'), ch('?')]);
         help_turn(&mut model, (60, 15), &[ch('j'); 20]);
         assert_eq!(model.help_scroll(), limit(&model, (60, 15)));
 
@@ -3285,11 +3286,11 @@ mod tests {
     {
         let mut model = lab_model();
 
-        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?')]);
+        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?'), ch('?')]);
         let scrolled = help_turn(
             &mut lab_model(),
             (60, 15),
-            &[ch('o'), ch('?'), ch('j'), ch('j'), ch('j')],
+            &[ch('o'), ch('?'), ch('?'), ch('j'), ch('j'), ch('j')],
         );
 
         let entries = screen::help_entries(&model);
@@ -3313,7 +3314,7 @@ mod tests {
     fn the_first_frame_after_the_question_mark_names_j_k_more_when_the_list_is_longer() {
         let mut model = lab_model();
 
-        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?')]);
+        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?'), ch('?')]);
 
         assert!(limit(&model, (60, 15)) > 0);
         assert_eq!(rows[14].trim_end(), " j/k more  ? close  Esc close");

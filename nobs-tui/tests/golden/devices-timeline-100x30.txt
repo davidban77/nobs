@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- j/k move  Enter full text  - + window  [ ] tab  Esc back
+ Enter full text  [ ] tab  Esc back  j/k move  a actions  ? help

@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  project render  exit 0  2s                                                             o open
- Tab focus  j/k move  D deploy  X destroy  R render  S show  r refresh  o pane
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

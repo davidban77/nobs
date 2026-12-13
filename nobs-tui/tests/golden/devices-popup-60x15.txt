@@ -12,4 +12,4 @@
 │▲ srl1  BgpSession… ›││                                   │
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  none                                           o open
- j/k move  Esc close
+ Esc close  j/k move  a actions  ? help

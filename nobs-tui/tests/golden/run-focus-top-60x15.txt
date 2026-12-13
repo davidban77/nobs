@@ -12,4 +12,4 @@
 │ Step 06  done                                            │
 │ Step 07  done                                            │
 ╰──────────────────────────────────────────────────── ↓31 ─╯
- j/k scroll  f follow  Esc fold
+ j/k scroll  f follow  Esc fold  ? help

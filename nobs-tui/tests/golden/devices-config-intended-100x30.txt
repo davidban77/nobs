@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- v running  / filter  j/k scroll  [ ] tab  Esc back to list  g fetch  s run  G check all  P push
+ [ ] tab  Esc back to list  v running  / filter  a actions  ? help

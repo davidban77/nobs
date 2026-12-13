@@ -27,4 +27,4 @@
 │                                        ││13:40:09  log line 18                                   │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────── ↓17 ─╯
  run  none                                                                                   o open
- f pause  / filter  j/k scroll  [ ] tab  Esc back to list
+ [ ] tab  Esc back to list  f pause  / filter  a actions  ? help

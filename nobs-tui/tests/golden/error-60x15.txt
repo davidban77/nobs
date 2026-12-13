@@ -12,4 +12,4 @@
 │                     ││ prefe… ● running ● ok       4200 ›│
 ╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  none                                           o open
- Tab next tab  Enter open  j/k move  / filter  r refresh
+ Tab next tab  Enter open  j/k move  / filter  a actions

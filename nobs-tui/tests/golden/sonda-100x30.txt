@@ -27,4 +27,4 @@
 │                              ││q quit  r refresh  n load  d delete                               │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- Enter details  Tab next tab  [ ] tab  Esc back
+ Enter details  Tab next tab  [ ] tab  Esc back  a actions  ? help

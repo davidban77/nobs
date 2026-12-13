@@ -1,15 +1,15 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1                   ? keys  q quit
-  ╭ keys  devices workbench ─────────────────────────────╮
-  │1 2 3    switch workbench  /       filter             │
-  │Tab      next tab          r       refresh now        │
-  │j k ↑ ↓  move              f       follow/pause logs  │
-  │[ ]      other tab         o       run pane           │
-  │- +      timeline window   ?       close              │
-  │x        dismiss the error q       quit; asks in a run│
-  │Esc      close/clear/back  Ctrl-C  stop a run, or quit│
-  │PgUp PgDn  move a page where j and k move             │
-  │alerts box: Enter picks the device, opens its timeline│
-  │↑3 ↓13   3 rows hidden above, 13 below                │
-  ╰───────────────────────────────────────────────── ↓1 ─╯
- j/k more  ? close  Esc close
+
+            ╭ keys  devices workbench ─────────╮
+            │move                              │
+            │  Tab next tab                    │
+            │  j/k move                        │
+            │open                              │
+            │  → l Enter open                  │
+            │act                               │
+            │  / filter                        │
+            │  r refresh                       │
+            ╰──────────────────────────────────╯
+
+ ? all keys  Esc close

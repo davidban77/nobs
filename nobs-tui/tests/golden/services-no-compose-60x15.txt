@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Enter open  / filter  r refresh
+ Enter open  / filter  r refresh  a actions  ? help

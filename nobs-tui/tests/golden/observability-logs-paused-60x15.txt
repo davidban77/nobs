@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
- Tab next view  f follow  j/k move  / filter  [ ] view
+ Tab next view  [ ] view  f follow  j/k move  a actions

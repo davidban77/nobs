@@ -1,12 +1,12 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? keys  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│ ╭ actions ───────────────────────╮     ││OVERVIEW  interfaces 4  timeline 11  logs               │
-│>│ m  maintenance           write │    ›││kind —   site lab   role edge                           │
-│ │    cannot run here             │    ›││maintenance no   sot infrahub   seen 2s ago             │
-│ │ t  type in the terminal  read  │     ││bgp sessions  3 intended  2 established  1 other        │
-│ │    cannot run here             │     ││10.1.2.2   ipv4-unicast  ● up                           │
-│ ╰────────────────────────────────╯     ││10.1.7.2   ipv4-unicast  ● up                           │
+│ ╭ actions ─────────────────────────────────────────────╮faces 4  timeline 11  logs               │
+│>│ m  maintenance           write                       │ab   role edge                           │
+│ │    needs an environment with a nobs.toml             │  sot infrahub   seen 2s ago             │
+│ │ t  type in the terminal  read                        │ intended  2 established  1 other        │
+│ │    needs a lab with nodes that nobs reaches over SSH │-unicast  ● up                           │
+│ ╰──────────────────────────────────────────────────────╯-unicast  ● up                           │
 │                                        ││10.1.99.2  ipv4-unicast  ● active ! expected established│
 │                                        ││alerts   BgpSessionNotUp  warning  21s                  │
 │                                        ││                                                        │

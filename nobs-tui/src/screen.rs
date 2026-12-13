@@ -141,6 +141,12 @@ const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
 const COUNT_WIDTH: usize = 11;
 const HELP_MORE: &str = "j/k more";
+const HELP_CHOOSER: [(&str, &str); 4] = [
+    ("j/k", "select a row"),
+    ("→ l Enter", "open it"),
+    ("q", "quit"),
+    ("?", "close"),
+];
 const FOLD: &str = "Esc fold";
 const PANE_LEAST: u16 = 3;
 const TERMINAL_LEAST: u16 = 2;
@@ -166,14 +172,14 @@ enum Holder {
 }
 
 fn holder(model: &Model) -> Holder {
-    if model.chooser() {
-        return Holder::Chooser;
-    }
     if model.help() {
         return Holder::Keys;
     }
     if model.menu().is_some() {
         return Holder::Menu;
+    }
+    if model.chooser() {
+        return Holder::Chooser;
     }
     match (model.workbench(), model.focus()) {
         (_, Focus::Run) => Holder::Run,
@@ -3096,7 +3102,8 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
     if model.help() {
         return [
             (model.help_can_scroll(), HELP_MORE),
-            (true, "? close"),
+            (!model.help_all(), "? all keys"),
+            (model.help_all(), "? close"),
             (true, "Esc close"),
         ]
         .into_iter()
@@ -3109,6 +3116,91 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             .map(String::from)
             .to_vec();
     }
+    let mut hints = place_hints(model, wide);
+    if model.focus() != Focus::Run {
+        hints.sort_by_key(|hint| {
+            !matches!(hint.split(' ').next(), Some("Tab" | "[" | "Enter" | "Esc"))
+        });
+    }
+    let ending: &[&str] = match (model.in_session(), model.focus()) {
+        (true, _) => &[],
+        (false, Focus::Run) => &["? help"],
+        _ => &["a actions", "? help"],
+    };
+    hints.truncate(BOTTOM_HINTS - ending.len());
+    hints.extend(ending.iter().map(|hint| hint.to_string()));
+    hints
+}
+
+const BOTTOM_HINTS: usize = 6;
+
+fn help_now(model: &Model) -> Vec<String> {
+    let hints = place_hints(model, true);
+    let key = |hint: &String| hint.split(' ').next().unwrap_or_default().to_string();
+    let rest = |start: &str| {
+        hints
+            .iter()
+            .find(|hint| key(hint) == start)
+            .map(|hint| hint[start.len()..].to_string())
+    };
+    let mut moves: Vec<String> = hints
+        .iter()
+        .filter(|hint| ["j/k", "Tab"].contains(&key(hint).as_str()))
+        .cloned()
+        .collect();
+    if model.can_go_out() {
+        moves.push(format!(
+            "← h Esc{}",
+            rest("Esc").unwrap_or(" back".to_string())
+        ));
+    }
+    let goes_in = model.lab_goes_in().then(|| " next pane".to_string());
+    let opens: Vec<String> = rest("Enter")
+        .or(goes_in)
+        .map(|what| format!("→ l Enter{what}"))
+        .into_iter()
+        .collect();
+    let mut acts: Vec<String> = hints
+        .iter()
+        .filter(|hint| !["j/k", "Tab", "[", "Esc", "Enter"].contains(&key(hint).as_str()))
+        .cloned()
+        .collect();
+    if acts.is_empty() && model.focus() != Focus::Run {
+        acts.push("a actions".to_string());
+    }
+    let mut lines = Vec::new();
+    for (name, items) in [("move", moves), ("open", opens)] {
+        if !items.is_empty() {
+            lines.push(name.to_string());
+            lines.extend(items.iter().map(|item| format!("  {item}")));
+        }
+    }
+    if !acts.is_empty() {
+        lines.push("act".to_string());
+        let room = HELP_NOW_LINES - lines.len();
+        if acts.len() > room {
+            acts.truncate(room - 1);
+            acts.push("a all actions".to_string());
+        }
+        lines.extend(acts.iter().map(|item| format!("  {item}")));
+    }
+    lines
+}
+
+const HELP_NOW_LINES: usize = 15;
+
+#[cfg(test)]
+pub(crate) fn help_text(model: &Model) -> Vec<String> {
+    if !model.help_all() {
+        return help_now(model);
+    }
+    help_entries(model)
+        .into_iter()
+        .map(|(key, words)| format!("{key}  {words}"))
+        .collect()
+}
+
+fn place_hints(model: &Model, wide: bool) -> Vec<String> {
     if model.chooser() {
         return ["j/k select", "Enter open", "q quit"]
             .map(String::from)
@@ -3477,6 +3569,12 @@ fn help_note(workbench: Workbench) -> Option<(&'static str, &'static [Need])> {
 }
 
 pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
+    if model.chooser() {
+        return HELP_CHOOSER
+            .iter()
+            .map(|(key, words)| (key.to_string(), *words))
+            .collect();
+    }
     let workbench = model.workbench();
     let fixed = help_table(workbench);
     let switch: Vec<String> = workbench_keys(model)
@@ -3586,6 +3684,30 @@ pub(crate) fn help_overflow(model: &Model, area: Rect) -> usize {
 }
 
 fn help(frame: &mut Frame, area: Rect, model: &Model) {
+    let name = model.workbench().title(true);
+    if !model.help_all() {
+        let lines = help_now(model);
+        let longest = lines.iter().map(|line| line.chars().count()).max();
+        let width = u16::try_from(longest.unwrap_or(0) + 4)
+            .unwrap_or(u16::MAX)
+            .max(36)
+            .min(area.width);
+        let height = u16::try_from(lines.len() + 2)
+            .unwrap_or(u16::MAX)
+            .min(area.height);
+        let popup = Rect::new(
+            area.x + (area.width - width) / 2,
+            area.y + (area.height - height) / 2,
+            width,
+            height,
+        );
+        clear(frame, area, model.theme());
+        let block = boxed(model, Holder::Keys).title_top(format!(" keys  {name} workbench "));
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+        frame.render_widget(Paragraph::new(lines.join("\n")), inner);
+        return;
+    }
     let HelpLayout {
         entries,
         notes,
@@ -3597,7 +3719,6 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         note_row,
     } = help_layout(model, area);
     clear(frame, area, model.theme());
-    let name = model.workbench().title(true);
     let block = boxed(model, Holder::Keys).title_top(format!(" keys  {name} workbench "));
     frame.render_widget(block, popup);
     let column = |x: u16, y: u16, width: u16, height: u16| {
@@ -4663,6 +4784,7 @@ pub(crate) mod tests {
             Err(LONG_ERROR.to_string()),
         ));
         press(&mut model, '?');
+        press(&mut model, '?');
         let bottom = |rows: &[String]| {
             rows.iter()
                 .find(|row| row.trim_start().starts_with('╰'))
@@ -5529,13 +5651,13 @@ pub(crate) mod tests {
 
         assert_eq!(
             elsewhere,
-            [" Tab next view  j/k move  / filter  [ ] view  r refresh"]
+            [" Tab next view  [ ] view  j/k move  / filter  a actions  ? help"]
         );
         assert_eq!(
             in_the_lab,
-            [" Tab next view  j/k move  / filter  [ ] view  Enter open the device  r refresh"]
+            [" Tab next view  [ ] view  Enter open the device  j/k move  a actions  ? help"]
         );
-        assert_eq!(beside_the_run_pane, [" Esc fold"]);
+        assert_eq!(beside_the_run_pane, [" Esc fold  ? help"]);
     }
 
     #[test]
@@ -5565,15 +5687,15 @@ pub(crate) mod tests {
 
         assert_eq!(
             following,
-            [" Tab next view  f pause  j/k move  / filter  [ ] view  r refresh"]
+            [" Tab next view  [ ] view  f pause  j/k move  a actions  ? help"]
         );
         assert_eq!(
             in_the_lab,
-            [" Tab next view  f follow  j/k move  / filter  Enter open the device  [ ] view  r refresh"]
+            [" Tab next view  Enter open the device  [ ] view  f follow  a actions  ? help"]
         );
         assert_eq!(
             elsewhere,
-            [" Tab next view  f follow  j/k move  / filter  [ ] view  r refresh"]
+            [" Tab next view  [ ] view  f follow  j/k move  a actions  ? help"]
         );
     }
 
@@ -6326,7 +6448,9 @@ pub(crate) mod tests {
                                 path.extend(std::iter::repeat_n(pressed(inward), tabs));
                                 path.extend(std::iter::repeat_n(row(']'), turns));
                                 path.extend(enter.then(|| pressed(KeyCode::Enter)));
-                                path.extend(help.then(|| row('?')));
+                                if help {
+                                    path.extend([row('?'), row('?')]);
+                                }
                                 states.push((pane, path));
                             }
                         }
@@ -6357,8 +6481,13 @@ pub(crate) mod tests {
         let mut frames = Vec::new();
         let mut compared = Vec::new();
         for state in states {
-            let base = drawn_buffer(&mut reach(&state, &[]), 60, 15);
-            let moves = |typed| drawn_buffer(&mut reach(&state, &[row(typed)]), 60, 15) != base;
+            let quiet = |keys: &[KeyEvent]| {
+                let mut model = reach(&state, keys);
+                model.clear_notice();
+                drawn_buffer(&mut model, 60, 15)
+            };
+            let base = quiet(&[]);
+            let moves = |typed| quiet(&[row(typed)]) != base;
             if frames.contains(&base) || !(moves('j') || moves('k')) {
                 continue;
             }
@@ -6692,7 +6821,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_key_line_and_the_help_name_tab_and_j_k_for_each_lab_focus_and_the_device_tabs() {
-        let lab_line = " Tab focus  j/k move  D deploy  X destroy  P purge  R prepare  U update  B rebuild  S show";
+        let lab_line = " Tab focus  j/k move  D deploy  X destroy  a actions  ? help";
         assert_eq!(key_line(&lab_bench(2), 100), [lab_line], "chapters");
         let lab = nodes_of(2);
         assert_eq!(lab.focus(), Focus::Tabs);
@@ -6703,13 +6832,13 @@ pub(crate) mod tests {
             (Tab::Overview, tab_line),
             (
                 Tab::Interfaces,
-                " Tab next tab  j/k move  [ ] tab  Esc back  ",
+                " Tab next tab  [ ] tab  Esc back  j/k move  ",
             ),
             (
                 Tab::Timeline,
-                " Enter full text  - + window  [ ] tab  Esc back  ",
+                " Enter full text  [ ] tab  Esc back  - + window  ",
             ),
-            (Tab::Logs, " f pause  / filter  [ ] tab  Esc back to list  "),
+            (Tab::Logs, " [ ] tab  Esc back to list  f pause  / filter  "),
         ] {
             let mut model = devices_bench();
             open_tab(&mut model, tab);
@@ -6720,7 +6849,7 @@ pub(crate) mod tests {
         let mut boxed = boxed_entry();
         looped(&mut boxed, Rect::new(0, 0, 60, 15));
         let line = key_line(&boxed, 60).concat();
-        assert!(line.starts_with(" j/k move  Esc close"), "{line}");
+        assert!(line.starts_with(" Esc close  j/k move"), "{line}");
 
         let entries = help_entries(&lab_bench(1));
         assert_eq!(entries[1], ("Tab".to_string(), "focus next pane"));
@@ -7234,7 +7363,10 @@ pub(crate) mod tests {
                 seen.push((sonda.focus(), doubles(&buffer), scenarios, details, tab_row));
             }
             if sonda.focus() == Focus::Lines {
-                assert_eq!(key_line(&sonda, 60), [" Tab next tab  [ ] tab  Esc back"]);
+                assert_eq!(
+                    key_line(&sonda, 60),
+                    [" Tab next tab  [ ] tab  Esc back  a actions  ? help"]
+                );
             }
             for code in step {
                 handle(&mut sonda, KeyEvent::new(*code, KeyModifiers::NONE));
@@ -7282,6 +7414,7 @@ pub(crate) mod tests {
             screens.join("\n\n")
         );
 
+        press(&mut sonda, '?');
         press(&mut sonda, '?');
         let help = drawn(&mut sonda, 60, 15).join("\n");
         assert!(
@@ -7820,15 +7953,15 @@ pub(crate) mod tests {
 
     #[test]
     fn with_the_focus_in_the_run_pane_the_key_line_holds_its_keys_and_f_only_while_moved_up() {
-        let at_end = " j/k scroll  Esc fold";
-        let moved_up = " j/k scroll  f follow  Esc fold";
+        let at_end = " j/k scroll  Esc fold  ? help";
+        let moved_up = " j/k scroll  f follow  Esc fold  ? help";
         for bench in benches() {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
                 let fits = if model.workbench() == Workbench::Lab {
-                    " Tab focus  Esc fold"
+                    " Tab focus  Esc fold  ? help"
                 } else {
-                    " Esc fold"
+                    " Esc fold  ? help"
                 };
                 focus_run(&mut model, width, height);
                 let rows = settled(&mut model, width, height);
@@ -7856,10 +7989,12 @@ pub(crate) mod tests {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
                 settled(&mut model, width, height);
                 press(&mut model, '?');
+                press(&mut model, '?');
                 let open = settled(&mut model, width, height);
                 press(&mut model, '?');
                 handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
                 settled(&mut model, width, height);
+                press(&mut model, '?');
                 press(&mut model, '?');
                 let folded = settled(&mut model, width, height);
 
@@ -9538,7 +9673,7 @@ pub(crate) mod tests {
 
     fn overlay_keys() -> Vec<Pinned> {
         use KeyCode::{Char, Esc};
-        let open = || moved(devices_bench(), '?', 1);
+        let open = || moved(devices_bench(), '?', 2);
         let narrow = |pinned: Pinned| Pinned {
             size: (60, 15),
             ..pinned
@@ -10045,6 +10180,7 @@ pub(crate) mod tests {
                 };
                 let behind = line(&mut model);
                 press(&mut model, '?');
+                press(&mut model, '?');
                 let opened = line(&mut model);
                 handle(&mut model, KeyEvent::new(close, KeyModifiers::NONE));
 
@@ -10070,10 +10206,12 @@ pub(crate) mod tests {
             let before = frame(&mut model);
             let line = (case.row)(&rows_of(&before));
             let commands = handle(&mut model, KeyEvent::new(case.key, case.modifiers));
+            model.clear_notice();
             let acted = !commands.is_empty() || frame(&mut model) != before;
+            let named = names_hint(&line, case.hint);
             assert_eq!(
-                (names_hint(&line, case.hint), acted),
-                (case.named, case.acts),
+                (named && !case.named, named && !acted, acted),
+                (false, false, case.acts),
                 "{}: {}\n{}",
                 case.view,
                 case.hint,

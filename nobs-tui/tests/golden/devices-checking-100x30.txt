@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  device check  running 5s                                                               o open
- Tab next tab  j/k move  / filter  Enter open  r refresh  g fetch  s run  G check all  t terminal
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

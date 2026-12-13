@@ -29,7 +29,9 @@ use nobs_core::sot::{Device, Session, SourceOfTruth};
 use nobs_core::status::{self, Urls, SERVICES};
 use nobs_core::time;
 
-use crate::actions::{fits, flat, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, SAVE};
+use crate::actions::{
+    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, SAVE,
+};
 use crate::book;
 use crate::data::{self, Prompt};
 use crate::devices;
@@ -785,6 +787,7 @@ pub struct Model {
     errors: Vec<(String, String, Instant)>,
     help: bool,
     help_scroll: usize,
+    help_all: bool,
     menu: Option<usize>,
     help_overflow: usize,
     run_pane: bool,
@@ -927,6 +930,7 @@ impl Model {
             errors,
             help: false,
             help_scroll: 0,
+            help_all: false,
             menu: None,
             help_overflow: 0,
             run_pane: false,
@@ -1866,6 +1870,7 @@ impl Model {
 
     fn type_in_terminal(&mut self) -> Vec<Command> {
         if !self.can_type_in_terminal() {
+            self.notice = self.blocked(&SHELL);
             return Vec::new();
         }
         let Some(target) = self.action_target(SHELL.row) else {
@@ -2010,17 +2015,49 @@ impl Model {
         }
     }
 
+    fn absent_notice(&self, typed: char) -> Option<String> {
+        let unfit = ACTIONS
+            .iter()
+            .find(|a| a.key == typed && a.workbench == self.workbench);
+        let elsewhere = ACTIONS.iter().chain([&SHELL]).find(|a| a.key == typed);
+        match (unfit, elsewhere) {
+            (Some(action), _) => Some(need_text(action, None, self).to_string()),
+            (None, Some(action)) => Some(works_on(action)),
+            (None, None) => None,
+        }
+    }
+
+    fn run_pane_notice(&self, typed: char) -> Option<String> {
+        let shell = (typed == SHELL.key && self.workbench == SHELL.workbench).then_some(&SHELL);
+        let here = ACTIONS
+            .iter()
+            .find(|a| a.key == typed && a.workbench == self.workbench && fits(a, self))
+            .or(shell);
+        let Some(action) = here else {
+            return self.absent_notice(typed);
+        };
+        Some(self.blocked(action).unwrap_or_else(|| {
+            format!("{} {}: Esc back to the list first", action.key, action.hint)
+        }))
+    }
+
     fn action_key(&mut self, code: KeyCode) -> Option<Vec<Command>> {
         let KeyCode::Char(typed) = code else {
             return None;
         };
-        let action = ACTIONS.iter().find(|action| {
+        let here = ACTIONS.iter().find(|action| {
             action.key == typed && action.workbench == self.workbench && fits(action, self)
-        })?;
+        });
+        let shell_here = typed == SHELL.key && self.workbench == SHELL.workbench;
+        let Some(action) = here else {
+            self.notice = Some(self.absent_notice(typed).filter(|_| !shell_here)?);
+            return Some(Vec::new());
+        };
         if action.row == Row::Stack && !self.stack_actions_reach() {
             return None;
         }
         let Some(target) = self.action_target(action.row) else {
+            self.notice = Some(works_on(action));
             return Some(Vec::new());
         };
         let running = self.active().map(|run| run.words.clone());
@@ -2036,7 +2073,7 @@ impl Model {
             None if action.row == Row::Stack => {
                 self.notice = Some(self.stack_notice(action, &target));
             }
-            None => {}
+            None => self.notice = Some(need_text(action, Some(&target), self).to_string()),
         }
         Some(Vec::new())
     }
@@ -2270,15 +2307,25 @@ impl Model {
         self.help
     }
 
+    #[cfg(test)]
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
+    }
+
+    pub(crate) fn help_all(&self) -> bool {
+        self.help_all
+    }
+
     pub(crate) fn menu(&self) -> Option<usize> {
         self.menu
     }
 
     pub(crate) fn menu_rows(&self) -> Vec<(Action, Option<String>)> {
-        let shell = (self.workbench == SHELL.workbench).then_some(SHELL);
+        let shell = (!self.chooser && self.workbench == SHELL.workbench).then_some(SHELL);
         ACTIONS
             .into_iter()
-            .filter(|action| action.workbench == self.workbench && fits(action, self))
+            .filter(|action| !self.chooser && action.workbench == self.workbench)
+            .filter(|action| fits(action, self))
             .filter(|action| action.row != Row::Stack || self.stack_actions_reach())
             .chain(shell)
             .map(|action| {
@@ -2290,14 +2337,15 @@ impl Model {
 
     fn blocked(&self, action: &Action) -> Option<String> {
         let Some(target) = self.action_target(action.row) else {
-            return Some("nothing selected for it".to_string());
+            return Some(works_on(action));
         };
+        let needs = || need_text(action, Some(&target), self).to_string();
         if action.key == SHELL.key && action.workbench == SHELL.workbench {
-            return (!self.can_type_in_terminal()).then(|| "cannot run here".to_string());
+            return (!self.can_type_in_terminal()).then(needs);
         }
         match pieces(action, &target, self) {
             None if action.row == Row::Stack => Some(self.stack_notice(action, &target)),
-            None => Some("cannot run here".to_string()),
+            None => Some(needs()),
             Some(_) => self
                 .active()
                 .map(|run| format!("one action at a time: {} is running", run.words)),
@@ -2305,10 +2353,8 @@ impl Model {
     }
 
     fn stack_notice(&self, action: &Action, target: &Target) -> String {
-        let mut notice = format!(
-            "{} {} is for an environment with a nobs.toml",
-            action.key, action.hint
-        );
+        let need = need_text(action, Some(target), self);
+        let mut notice = format!("{} {} {need}", action.key, action.hint);
         let chapter = matches!(target, Target::Stack(index)
             if self.stacks.get(*index).is_some_and(|stack| stack.kind == StackKind::BookLab));
         if chapter {
@@ -2701,7 +2747,7 @@ impl Model {
     }
 
     pub(crate) fn help_can_scroll(&self) -> bool {
-        self.help_overflow > 0
+        self.help_all && self.help_overflow > 0
     }
 
     pub(crate) fn lab_pane_can_step(&self) -> bool {
@@ -3333,6 +3379,12 @@ impl Model {
                 self.selected = (self.selected + 1).min(self.stacks.len().saturating_sub(1));
             }
             KeyCode::Char('k') | KeyCode::Up => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Char('a' | ' ') => self.menu = Some(0),
+            KeyCode::Char('?') => {
+                self.help = true;
+                self.help_all = false;
+                self.help_scroll = 0;
+            }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let index = self.selected;
                 let Some(stack) = self.stacks.get(index) else {
@@ -3431,6 +3483,11 @@ impl Model {
             if let Some(commands) = self.action_key(key.code) {
                 return commands;
             }
+        } else if let KeyCode::Char(typed) = key.code {
+            if let Some(notice) = self.run_pane_notice(typed) {
+                self.notice = Some(notice);
+                return Vec::new();
+            }
         }
         if let Some(place) = workbench_place(key.code) {
             return match self.workbenches().get(place) {
@@ -3441,6 +3498,7 @@ impl Model {
         match key.code {
             KeyCode::Char('?') => {
                 self.help = true;
+                self.help_all = false;
                 self.help_scroll = 0;
             }
             KeyCode::Char('x') => self.dismiss_error(),
@@ -3482,17 +3540,29 @@ impl Model {
         }
     }
 
+    fn spot(&self) -> (Workbench, Focus, Tab, Tab, bool, bool) {
+        let (popup, logs) = (self.popup.is_some(), self.logs.is_some());
+        (self.workbench, self.focus, self.tab, self.view, popup, logs)
+    }
+
+    fn noting(&mut self, code: KeyCode, notice: &str) -> Vec<Command> {
+        let before = self.spot();
+        let commands = self.place_key(KeyEvent::new(code, KeyModifiers::NONE));
+        if commands.is_empty() && self.spot() == before {
+            self.notice = Some(notice.to_string());
+        }
+        commands
+    }
+
     fn go_in(&mut self) -> Vec<Command> {
         if self.workbench == Workbench::Lab {
-            if self.focus == Focus::Tabs {
-                return Vec::new();
-            }
-            if let Some(next) = self.lab_pane_beside(true) {
-                self.focus = next;
+            match self.lab_pane_beside(true) {
+                Some(next) if self.focus != Focus::Tabs => self.focus = next,
+                _ => self.notice = Some("nothing to open here".to_string()),
             }
             return Vec::new();
         }
-        self.place_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        self.noting(KeyCode::Enter, "nothing to open here")
     }
 
     fn next_tab(&mut self, forward: bool) -> Vec<Command> {
@@ -3519,6 +3589,7 @@ impl Model {
             }
             Workbench::Services if self.focus == Focus::List => {
                 if !self.services_list_tabs() {
+                    self.notice = Some("no tabs here".to_string());
                     return Vec::new();
                 }
                 let commands = self.go_tab(step(&SERVICES_TABS, self.tab, forward));
@@ -3527,7 +3598,7 @@ impl Model {
             }
             _ => {
                 let bracket = if forward { ']' } else { '[' };
-                self.place_key(KeyEvent::new(KeyCode::Char(bracket), KeyModifiers::NONE))
+                self.noting(KeyCode::Char(bracket), "no tabs here")
             }
         }
     }
@@ -3573,6 +3644,30 @@ impl Model {
         }
     }
 
+    pub(crate) fn can_go_out(&self) -> bool {
+        if self.chooser {
+            return false;
+        }
+        let services = self.workbench == Workbench::Services
+            && (self.tab == Tab::Logs
+                || self.focus == Focus::Lines
+                || (self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None));
+        let popup = self.workbench == Workbench::Devices && self.popup.is_some();
+        let out = match self.workbench {
+            Workbench::Lab => self
+                .lab_pane_beside(false)
+                .unwrap_or_else(|| self.first_focus()),
+            _ => self.first_focus(),
+        };
+        self.run_pane() || services || popup || out != self.focus
+    }
+
+    pub(crate) fn lab_goes_in(&self) -> bool {
+        self.workbench == Workbench::Lab
+            && self.focus != Focus::Tabs
+            && self.lab_pane_beside(true).is_some()
+    }
+
     fn escape(&mut self) -> Vec<Command> {
         if self.run_pane() {
             self.fold_pane();
@@ -3597,12 +3692,16 @@ impl Model {
             self.popup = None;
             return Vec::new();
         }
+        let was = self.focus;
         self.focus = match self.workbench {
             Workbench::Lab => self
                 .lab_pane_beside(false)
                 .unwrap_or_else(|| self.first_focus()),
             _ => self.first_focus(),
         };
+        if self.focus == was {
+            self.notice = Some("already at the top".to_string());
+        }
         Vec::new()
     }
 
@@ -4190,6 +4289,17 @@ pub fn handle(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     commands
 }
 
+fn works_on(action: &Action) -> String {
+    let thing = match action.row {
+        Row::Stack => "a stack",
+        Row::Device | Row::Node => "a device",
+        Row::Interface => "an interface",
+        Row::Chapter => "a chapter",
+        Row::Lab(_) | Row::EveryNode => "a lab",
+    };
+    format!("{} works on {thing}", action.key)
+}
+
 fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     if key.kind != KeyEventKind::Press {
         return Vec::new();
@@ -4239,6 +4349,10 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if model.help {
         match key.code {
+            KeyCode::Char('?') if !model.help_all => {
+                model.help_all = true;
+                model.help_scroll = 0;
+            }
             KeyCode::Char('?' | 'h') | KeyCode::Esc | KeyCode::Left => model.help = false,
             KeyCode::Char('j') | KeyCode::Down if model.help_can_scroll() => {
                 model.help_scroll = (model.help_scroll + 1).min(model.help_overflow);
@@ -4829,6 +4943,7 @@ pub(crate) mod tests {
     fn with_the_help_open_only_question_mark_and_esc_close_it() {
         for closer in [KeyCode::Char('?'), KeyCode::Esc] {
             let mut model = opened(&["a", "b"]);
+            ch(&mut model, '?');
             ch(&mut model, '?');
             for ignored in ['j', '1', 'o', 'r', 'x', 'l', '/'] {
                 assert_eq!(ch(&mut model, ignored), [], "{ignored}");
@@ -8020,7 +8135,7 @@ pub(crate) mod tests {
         assert_eq!(
             model.notice(),
             Some(
-                "u up is for an environment with a nobs.toml; a chapter has its actions in the lab workbench"
+                "u up needs an environment with a nobs.toml; a chapter has its actions in the lab workbench"
             )
         );
         assert_eq!(model.question(), None);
@@ -8038,7 +8153,7 @@ pub(crate) mod tests {
                 model.notice(),
                 Some(
                     format!(
-                        "{typed} {hint} is for an environment with a nobs.toml; a chapter has its actions in the lab workbench"
+                        "{typed} {hint} needs an environment with a nobs.toml; a chapter has its actions in the lab workbench"
                     )
                     .as_str()
                 )
@@ -8067,7 +8182,7 @@ pub(crate) mod tests {
             assert_eq!(model.question(), None, "{kind:?}");
             assert_eq!(
                 model.notice(),
-                Some("u up is for an environment with a nobs.toml"),
+                Some("u up needs an environment with a nobs.toml"),
                 "{kind:?}"
             );
         }
@@ -8774,8 +8889,17 @@ pub(crate) mod tests {
             let hint = format!("{} {}", action.key, action.hint);
             let mut model = on_its_row(action.row);
             assert!(offered(action, &model), "{hint}");
+            let ready = |model: &Model| {
+                model
+                    .menu_rows()
+                    .iter()
+                    .filter(|(row, _)| row.key == action.key && row.hint == action.hint)
+                    .filter(|(_, reason)| reason.is_none())
+                    .count()
+            };
             let line = key_line(&model, 200).concat();
-            assert_eq!(line.matches(&hint).count(), 1, "{hint}: {line}");
+            assert!(line.matches(&hint).count() <= 1, "{hint}: {line}");
+            assert_eq!(ready(&model), 1, "{hint}");
             let steps: &[KeyCode] = match action.row {
                 Row::Stack => &[KeyCode::Enter, KeyCode::Char(']'), KeyCode::Char(']')],
                 Row::Device => &[
@@ -8808,10 +8932,14 @@ pub(crate) mod tests {
                 popup |= model.popup();
                 let line = key_line(&model, 200).concat();
                 let shown = usize::from(offered(action, &model) && !model.popup());
-                assert_eq!(
-                    line.matches(&hint).count(),
-                    shown,
+                assert!(
+                    line.matches(&hint).count() <= shown,
                     "{hint} {step:?}: {line}"
+                );
+                assert_eq!(
+                    ready(&model),
+                    usize::from(offered(action, &model)),
+                    "{hint} {step:?}"
                 );
             }
             assert_eq!(popup, action.row == Row::Device, "{hint}");
@@ -8820,6 +8948,7 @@ pub(crate) mod tests {
             assert!(!offered(action, &elsewhere), "{hint}");
             let line = key_line(&elsewhere, 200).concat();
             assert!(!line.contains(&hint), "{hint}: {line}");
+            assert_eq!(ready(&elsewhere), 0, "{hint}");
 
             let home = on_its_row(action.row);
             assert_eq!(home.workbench(), action.workbench, "{hint}");
@@ -9408,6 +9537,7 @@ pub(crate) mod tests {
     fn up_and_down_scroll_the_help_as_j_and_k_do() {
         let mut model = web_stack();
         ch(&mut model, '?');
+        ch(&mut model, '?');
         model.set_help_overflow(3);
         code(&mut model, KeyCode::Down);
         code(&mut model, KeyCode::Down);
@@ -9601,6 +9731,7 @@ pub(crate) mod tests {
         assert_eq!(model.question().unwrap().text(), question);
         assert_eq!(ch(&mut model, 'y'), [deploy]);
 
+        ch(&mut model, '?');
         ch(&mut model, '?');
         model.set_help_overflow(5);
         ch(&mut model, 'j');
@@ -9966,8 +10097,21 @@ pub(crate) mod tests {
             let mut hidden = hidden_by_zz(build());
 
             assert!(acts(&mut shown, pressed), "shown: {pressed:?}");
-            assert!(!acts(&mut hidden, pressed), "hidden: {pressed:?}");
+            let quiet = |model: &Model| {
+                let asks = (model.question().is_some(), model.login_entry().is_some());
+                format!("{} {asks:?} {:?}", snapshot(model), model.cursor())
+            };
+            let before = quiet(&hidden);
+            assert_eq!(code(&mut hidden, pressed), [], "hidden: {pressed:?}");
+            assert_eq!(quiet(&hidden), before, "hidden: {pressed:?}");
+            assert!(hidden.notice().is_some(), "hidden: {pressed:?}");
         }
+    }
+
+    fn ready_in_menu(model: &Model, key: char) -> bool {
+        menu_keys(model)
+            .iter()
+            .any(|(shown, _, reason)| *shown == key && reason.is_none())
     }
 
     fn menu_keys(model: &Model) -> Vec<(char, bool, Option<String>)> {
@@ -10032,18 +10176,194 @@ pub(crate) mod tests {
     fn a_dim_row_of_the_action_menu_gives_its_reason_and_does_not_run() {
         let mut model = hidden_by_zz(lab_devices_model());
         let first = menu_keys(&model).remove(0);
-        assert_eq!(
-            first,
-            ('m', true, Some("nothing selected for it".to_string()))
-        );
+        assert_eq!(first, ('m', true, Some("m works on a device".to_string())));
         ch(&mut model, 'a');
         let before = snapshot(&model);
 
         assert_eq!(code(&mut model, KeyCode::Enter), []);
 
-        assert_eq!(model.notice(), Some("nothing selected for it"));
+        assert_eq!(model.notice(), Some("m works on a device"));
         assert_eq!(snapshot(&model), before);
         assert!(model.question().is_none() && model.login_entry().is_none());
+    }
+
+    fn every_place() -> Vec<(&'static str, Model)> {
+        let mut sonda = Model::new(start(vec![sonda_stack()]));
+        code(&mut sonda, KeyCode::Enter);
+        vec![
+            ("devices", lab_devices_model()),
+            ("services", opened(&["nobs-t-packt"])),
+            ("sonda", sonda),
+            ("lab", nodes_model(&fixture("book-lab"))),
+            ("observability", observability_model(Vec::new())),
+            ("chooser", chooser(&["nobs-t-packt", "nobs-t-other"])),
+        ]
+    }
+
+    #[test]
+    fn the_short_help_names_under_move_and_open_exactly_the_go_and_move_keys_that_act_here() {
+        let acts_here = |index: usize, pressed: KeyCode| {
+            let (_, mut model) = every_place().swap_remove(index);
+            let before = frame(&model);
+            let commands = code(&mut model, pressed);
+            model.clear_notice();
+            !commands.is_empty() || frame(&model) != before
+        };
+        for (index, (place, mut model)) in every_place().into_iter().enumerate() {
+            ch(&mut model, '?');
+            let help = crate::screen::help_text(&model);
+            let group = |name: &str| -> Vec<String> {
+                help.iter()
+                    .skip_while(|line| *line != name)
+                    .skip(1)
+                    .take_while(|line| line.starts_with(' '))
+                    .map(|line| line.trim().to_string())
+                    .collect()
+            };
+            let (moves, opens) = (group("move"), group("open"));
+            let named = |start: &str| moves.iter().filter(|line| line.starts_with(start)).count();
+            let steps =
+                acts_here(index, KeyCode::Char('j')) || acts_here(index, KeyCode::Char('k'));
+
+            assert_eq!(named("j/k") == 1, steps, "{place}: {help:?}");
+            assert_eq!(
+                named("Tab") == 1,
+                acts_here(index, KeyCode::Tab),
+                "{place}: {help:?}"
+            );
+            assert_eq!(
+                named("← h Esc") == 1,
+                acts_here(index, KeyCode::Esc),
+                "{place}: {help:?}"
+            );
+            assert_eq!(
+                moves.len(),
+                named("j/k") + named("Tab") + named("← h Esc"),
+                "{place}"
+            );
+            assert_eq!(
+                opens.len(),
+                usize::from(acts_here(index, KeyCode::Enter)),
+                "{place}: {help:?}"
+            );
+            assert!(
+                opens.iter().all(|line| line.starts_with("→ l Enter ")),
+                "{place}: {help:?}"
+            );
+            assert!(help.len() <= 15, "{place}: {help:?}");
+        }
+    }
+
+    #[test]
+    fn an_action_key_in_the_focused_run_pane_says_why_it_does_not_run() {
+        let cases = [
+            ('g', "g fetch: Esc back to the list first"),
+            ('m', crate::actions::ENVIRONMENT),
+            ('u', "u works on a stack"),
+        ];
+        for (pressed, notice) in cases {
+            let mut model = lab_devices_model();
+            ch(&mut model, 'o');
+            assert_eq!(model.focus(), Focus::Run);
+            let before = snapshot(&model);
+
+            assert_eq!(ch(&mut model, pressed), [], "{pressed}");
+
+            assert_eq!(model.notice(), Some(notice), "{pressed}");
+            assert_eq!(snapshot(&model), before, "{pressed}");
+            assert!(
+                model.run().is_none() && model.question().is_none(),
+                "{pressed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_full_help_of_the_chooser_names_only_the_keys_of_the_chooser() {
+        let mut model = chooser(&["nobs-t-packt", "nobs-t-other"]);
+        ch(&mut model, '?');
+        ch(&mut model, '?');
+        assert!(model.help_all());
+
+        let keys: Vec<String> = crate::screen::help_text(&model)
+            .iter()
+            .map(|line| line.split("  ").next().unwrap_or_default().to_string())
+            .collect();
+
+        assert_eq!(keys, ["j/k", "→ l Enter", "q", "?"]);
+    }
+
+    #[test]
+    fn the_bottom_line_holds_at_most_six_hints_and_ends_with_a_actions_and_question_mark_help() {
+        for (place, model) in every_place() {
+            let line = crate::screen::key_line(&model, 200).join("");
+            let hints: Vec<&str> = line.trim().split("  ").collect();
+
+            assert!(hints.len() <= 6, "{place}: {line}");
+            assert!(hints.ends_with(&["a actions", "? help"]), "{place}: {line}");
+        }
+    }
+
+    #[test]
+    fn the_first_question_mark_shows_the_keys_that_act_now_in_groups_and_the_second_every_key() {
+        for (place, mut model) in every_place() {
+            ch(&mut model, '?');
+            let short = crate::screen::help_text(&model);
+            let groups: Vec<&str> = short
+                .iter()
+                .filter(|line| !line.starts_with(' '))
+                .map(String::as_str)
+                .collect();
+
+            assert!(model.help(), "{place}");
+            assert!(short.len() <= 15, "{place}: {short:?}");
+            assert_eq!(groups.first(), Some(&"move"), "{place}: {short:?}");
+            assert!(
+                groups
+                    .iter()
+                    .all(|group| ["move", "open", "act"].contains(group)),
+                "{place}: {short:?}"
+            );
+            assert!(groups.contains(&"act"), "{place}: {short:?}");
+
+            ch(&mut model, '?');
+            let full = crate::screen::help_text(&model);
+
+            assert!(model.help(), "{place}");
+            assert_ne!(full, short, "{place}");
+
+            ch(&mut model, '?');
+
+            assert!(!model.help(), "{place}");
+        }
+    }
+
+    #[test]
+    fn a_key_that_does_nothing_here_says_so_in_the_bottom_line() {
+        let mut nodes = nodes_model(&fixture("book-lab"));
+        code(&mut nodes, KeyCode::Tab);
+        assert_eq!(nodes.focus(), Focus::Tabs);
+        let mut top = lab_devices_model();
+        let mut tabless = opened(&["nobs-t-packt"]);
+        tabless.apply(listing(0, Ok(Vec::new())));
+        assert!(!tabless.services_list_tabs());
+        let mut elsewhere = lab_devices_model();
+        let mut unmet = devices_model(environment_located("infrahub"));
+        let cases: [(&mut Model, KeyCode, &str); 5] = [
+            (&mut nodes, KeyCode::Enter, "nothing to open here"),
+            (&mut top, KeyCode::Esc, "already at the top"),
+            (&mut tabless, KeyCode::Tab, "no tabs here"),
+            (&mut elsewhere, KeyCode::Char('u'), "u works on a stack"),
+            (&mut unmet, KeyCode::Char('g'), crate::actions::LAB_NODES),
+        ];
+        for (model, pressed, notice) in cases {
+            let before = snapshot(model);
+
+            assert_eq!(code(model, pressed), [], "{pressed:?}");
+
+            assert_eq!(model.notice(), Some(notice), "{pressed:?}");
+            assert_eq!(snapshot(model), before, "{pressed:?}");
+        }
     }
 
     #[test]
@@ -10379,7 +10699,12 @@ pub(crate) mod tests {
                 assert!(model.run().is_none(), "{name} {key}");
                 assert_eq!(model.question(), None, "{name} {key}");
                 assert_eq!(model.entry(), None, "{name} {key}");
-                assert_eq!(model.notice(), None, "{name} {key}");
+                let need = if name == "no device" {
+                    format!("{key} works on a device")
+                } else {
+                    crate::actions::LAB_NODES.to_string()
+                };
+                assert_eq!(model.notice(), Some(need.as_str()), "{name} {key}");
                 assert_eq!(model.tab(), tab, "{name} {key}");
                 let line = key_line(&model, 200).concat();
                 assert!(!line.contains(hint), "{name}: {line}");
@@ -10392,8 +10717,8 @@ pub(crate) mod tests {
                 }
             }
         }
-        let line = key_line(&lab_devices_model(), 200).concat();
-        assert!(line.contains("g fetch  s run"), "{line}");
+        let lab = lab_devices_model();
+        assert!(ready_in_menu(&lab, 'g') && ready_in_menu(&lab, 's'));
 
         let mut busy = devices_model(environment_located("infrahub"));
         ch(&mut busy, 'm');
@@ -10401,20 +10726,24 @@ pub(crate) mod tests {
         let words = busy.run().unwrap().words.clone();
         for key in ['g', 's'] {
             assert_eq!(ch(&mut busy, key), [], "run going {key}");
-            assert_eq!(busy.notice(), None, "run going {key}");
+            assert_eq!(
+                busy.notice(),
+                Some(crate::actions::LAB_NODES),
+                "run going {key}"
+            );
             assert_eq!(busy.entry(), None, "run going {key}");
             assert_eq!(busy.run().unwrap().words, words, "run going {key}");
         }
     }
 
     #[test]
-    fn in_a_book_lab_m_with_a_run_going_gives_no_notice_and_starts_nothing() {
+    fn in_a_book_lab_m_with_a_run_going_says_it_needs_an_environment_and_starts_nothing() {
         let mut model = lab_devices_model();
         ch(&mut model, 'g');
 
         assert_eq!(ch(&mut model, 'm'), []);
 
-        assert_eq!(model.notice(), None);
+        assert_eq!(model.notice(), Some(crate::actions::ENVIRONMENT));
         assert_eq!(model.question(), None);
         assert_eq!(model.run().unwrap().words, "device fetch nobs-t-srl1");
     }
@@ -11302,7 +11631,7 @@ pub(crate) mod tests {
                     device.interfaces[0].name = interface.to_string();
                 }));
                 let mut model = on_interfaces(model);
-                assert!(key_line(&model, 200).concat().contains("F flap"), "{login}");
+                assert!(ready_in_menu(&model, 'F'), "{login}");
 
                 assert_eq!(ch(&mut model, 'F'), [], "{interface} {login}");
 
@@ -11413,7 +11742,7 @@ pub(crate) mod tests {
     #[test]
     fn f_starts_nothing_without_a_row_a_driver_or_a_lab_with_nodes_or_off_the_interfaces_tab() {
         let mut fitting = on_interfaces(lab_devices_model());
-        assert!(key_line(&fitting, 200).concat().contains("F flap"));
+        assert!(ready_in_menu(&fitting, 'F'));
         ch(&mut fitting, 'F');
         assert!(fitting.question().is_some());
 
@@ -11451,6 +11780,7 @@ pub(crate) mod tests {
 
         for (name, mut model) in cases {
             assert!(!key_line(&model, 200).concat().contains("F flap"), "{name}");
+            assert!(!ready_in_menu(&model, 'F'), "{name}");
             assert_eq!(ch(&mut model, 'F'), [], "{name}");
             assert_eq!(model.question(), None, "{name}");
             assert!(model.run().is_none(), "{name}");
@@ -11459,7 +11789,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_an_environment_g_s_big_g_big_p_and_big_f_give_no_command_and_no_notice() {
+    fn in_an_environment_g_s_big_g_big_p_and_big_f_give_no_command_and_say_they_need_lab_nodes() {
         for key in ['g', 's', 'G', 'P', 'F'] {
             let mut model = devices_model(environment_located("infrahub"));
             let name = model.selected_device().unwrap().name.clone();
@@ -11472,7 +11802,7 @@ pub(crate) mod tests {
 
             assert_eq!(ch(&mut model, key), [], "{key}");
 
-            assert_eq!(model.notice(), None, "{key}");
+            assert_eq!(model.notice(), Some(crate::actions::LAB_NODES), "{key}");
             assert_eq!(model.question(), None, "{key}");
             assert_eq!(model.entry(), None, "{key}");
             assert!(model.login_entry().is_none(), "{key}");
@@ -11512,7 +11842,12 @@ pub(crate) mod tests {
             assert!(model.run().is_none(), "{name}");
             assert_eq!(model.question(), None, "{name}");
             assert!(model.login_entry().is_none(), "{name}");
-            assert_eq!(model.notice(), None, "{name}");
+            let need = match name {
+                "no intended text" | "an error in the text" => crate::actions::INTENDED,
+                "no device" => "P works on a device",
+                _ => crate::actions::LAB_NODES,
+            };
+            assert_eq!(model.notice(), Some(need), "{name}");
             assert_eq!(model.tab(), tab, "{name}");
             let line = key_line(&model, 200).concat();
             assert!(!line.contains("P push"), "{name}: {line}");
@@ -11898,12 +12233,22 @@ pub(crate) mod tests {
                 .map(|(key, meaning)| format!("{key} {meaning}"))
                 .collect::<Vec<_>>()
         };
-        let line = |model: &Model, width| key_line(model, width).concat();
+        let line = |model: &Model, width| {
+            let line = key_line(model, width).concat();
+            let own: Vec<&str> = line
+                .trim()
+                .split("  ")
+                .skip_while(|hint| hint.starts_with("[ ]") || hint.starts_with("Esc"))
+                .collect();
+            format!(" {}", own.join("  "))
+        };
         let mut model = on_intended(Ok(&WANTED));
         assert!(line(&model, 100).starts_with(" v running  / filter"));
         fetched(&mut model, &ON_DEVICE, "13:46:00");
-        assert!(line(&model, 60).starts_with(" v running  n N difference  / filter"));
-        assert!(line(&model, 100).starts_with(" v running  n N next/previous difference  / filter"));
+        assert!(line(&model, 60).starts_with(" v running  n N difference  a actions"));
+        assert!(
+            line(&model, 100).starts_with(" v running  n N next/previous difference  a actions")
+        );
         assert_eq!(
             help(&model),
             [
@@ -12783,7 +13128,15 @@ pub(crate) mod tests {
                 assert!(model.run().is_none(), "{workbench:?} {typed:?}");
                 assert_eq!(model.question(), None, "{workbench:?} {typed:?}");
                 assert_eq!(model.entry(), None, "{workbench:?} {typed:?}");
-                assert_eq!(model.notice(), None, "{workbench:?} {typed:?}");
+                match typed {
+                    KeyCode::Enter | KeyCode::Char('l') => {
+                        assert_eq!(model.notice(), Some("nothing to open here"), "{typed:?}");
+                    }
+                    KeyCode::Char('/' | '[' | ']' | '-' | '+') => {
+                        assert_eq!(model.notice(), None, "{workbench:?} {typed:?}");
+                    }
+                    _ => assert!(model.notice().is_some(), "{workbench:?} {typed:?}"),
+                }
             }
         }
         let mut model = opened(&["nobs-t-packt"]);
@@ -13453,11 +13806,15 @@ pub(crate) mod tests {
         assert!(!model.device_tabs().contains(&Tab::Terminal));
         let before = terminal_snapshot(&model);
         assert_eq!(ch(&mut model, 't'), []);
+        assert_eq!(model.notice(), Some(crate::actions::LAB_NODES));
+        model.clear_notice();
         assert_eq!(terminal_snapshot(&model), before);
 
         code(&mut model, KeyCode::Enter);
         let before = terminal_snapshot(&model);
         assert_eq!(ch(&mut model, 't'), []);
+        assert_eq!(model.notice(), Some(crate::actions::LAB_NODES));
+        model.clear_notice();
         assert_eq!(terminal_snapshot(&model), before);
         assert!(model.sessions.live().next().is_none());
     }

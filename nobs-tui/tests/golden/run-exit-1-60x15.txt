@@ -12,4 +12,4 @@
 │$ nobs --environment /home/me/ws/autocon5 up              │
 │nobs: up: compose up failed                               │
 ╰──────────────────────────────────────────────────────────╯
- Tab next tab  Enter open  j/k move  / filter  r refresh
+ Tab next tab  Enter open  j/k move  / filter  a actions

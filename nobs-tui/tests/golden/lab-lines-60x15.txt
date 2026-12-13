@@ -12,4 +12,4 @@
 │ ch2  ● down 0/1    ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab focus  D deploy  X destroy  P purge  R prepare
+ Tab focus  D deploy  X destroy  P purge  a actions  ? help

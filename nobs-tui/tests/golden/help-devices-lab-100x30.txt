@@ -6,25 +6,25 @@
 
 
 
-  ╭ keys  devices workbench ─────────────────────────────────────────────────────────────────────╮
-  │1 2 3 4  switch workbench                      o       run pane                               │
-  │Tab      next tab                              ?       close                                  │
-  │j k ↑ ↓  move                                  g       fetch                                  │
-  │[ ]      other tab                             s       run                                    │
-  │t        type in terminal                      G       check all                              │
-  │x        dismiss the error                     P       push                                   │
-  │Esc      close/clear/back                      F       flap                                   │
-  │Enter    open / pick alert                     q       quit; asks if busy                     │
-  │/        filter                                Ctrl-C  stop a run, or quit                    │
-  │r        refresh now                                                                          │
-  │                                                                                              │
-  │PgUp PgDn  move a page where j and k move                                                     │
-  │↑3 ↓13   3 rows hidden above, 13 below                                                        │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                                ╭ keys  devices workbench ─────────╮
+                                │move                              │
+                                │  Tab next tab                    │
+                                │  j/k move                        │
+                                │open                              │
+                                │  → l Enter open                  │
+                                │act                               │
+                                │  / filter                        │
+                                │  r refresh                       │
+                                │  g fetch                         │
+                                │  s run                           │
+                                │  G check all                     │
+                                │  t terminal                      │
+                                ╰──────────────────────────────────╯
 
 
 
 
 
 
- ? close  Esc close
+
+ ? all keys  Esc close

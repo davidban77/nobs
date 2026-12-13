@@ -1,12 +1,12 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1                   ? keys  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│ ╭ actions ───────────────────────╮aces  timeline  logs   │
-│>│ m  maintenance           write │e lab   role edge      │
-│ │    cannot run here             │no   sot infrahub …    │
-│ │ t  type in the terminal  read  │  3 intended …         │
-│ │    cannot run here             │pv4-unicast  ● up      │
-│ ╰────────────────────────────────╯pv4-unicast  ● up      │
+│ ╭ actions ─────────────────────────────────────────────╮ │
+│>│ m  maintenance           write                       │ │
+│ │    needs an environment with a nobs.toml             │ │
+│ │ t  type in the terminal  read                        │ │
+│ │    needs a lab with nodes that nobs reaches over SSH │ │
+│ ╰──────────────────────────────────────────────────────╯ │
 ├ alerts 2 ───────────┤│10.1.99.2  ipv4-unicast  ● active …│
 │▲ srl1  BgpSession… ›││alerts   BgpSessionNotUp  warning …│
 │▲ srl1  BgpSession… ›││                                   │

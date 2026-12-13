@@ -12,4 +12,4 @@
 │                     ││level=info msg="line 32"           │
 ╰─────────────────────╯╰────────────────────────── ↑29 ↓3 ─╯
  run  none                                           o open
- f follow  / filter  j/k scroll  [ ] tab  Esc back to list
+ [ ] tab  Esc back to list  f follow  / filter  a actions

@@ -27,4 +27,4 @@
 │ Step 34  done                                                                                    │
 │ Step 35  done                                                                                    │
 ╰───────────────────────────────────────────────────────────────────────────────────────── ↑13 ↓3 ─╯
- j/k scroll  f follow  Esc fold
+ j/k scroll  f follow  Esc fold  ? help

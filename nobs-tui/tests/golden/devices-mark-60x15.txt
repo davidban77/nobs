@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab next tab  j/k move  / filter  Enter open  r refresh
+ Tab next tab  Enter open  j/k move  / filter  a actions

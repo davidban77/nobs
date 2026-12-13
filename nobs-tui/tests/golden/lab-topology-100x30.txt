@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  containerlab deploy --sudo-no-prompt  exit 0  30s                                      o open
- Tab focus  j/k move  D deploy  X destroy  S show  r refresh  o pane
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

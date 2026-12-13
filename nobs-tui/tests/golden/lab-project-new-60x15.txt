@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Tab focus  D deploy  X destroy  R render  S show  r refresh
+ Tab focus  D deploy  X destroy  R render  a actions  ? help

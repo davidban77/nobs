@@ -12,4 +12,4 @@
 │ ch2  ● down 0/1    ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  lab deploy --sudo-no-prompt …  exit 0  120s    o open
- Tab focus  j/k move  D deploy  X destroy  P purge
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

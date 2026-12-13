@@ -27,4 +27,4 @@
 │                                                                                                  │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- Tab next tab  Enter open  / filter  r refresh  u up  d down  X destroy  R reset  p preflight
+ Tab next tab  Enter open  / filter  r refresh  a actions  ? help

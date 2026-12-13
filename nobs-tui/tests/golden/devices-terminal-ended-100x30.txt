@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- t connect again  [ ] tab
+ [ ] tab  t connect again  a actions  ? help

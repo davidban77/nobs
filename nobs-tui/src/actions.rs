@@ -365,6 +365,31 @@ pub const ACTIONS: [Action; 24] = [
     },
 ];
 
+pub(crate) const ENVIRONMENT: &str = "needs an environment with a nobs.toml";
+pub(crate) const SOURCE_DEVICE: &str = "needs a device listed in the source of truth";
+pub(crate) const LAB_NODES: &str = "needs a lab with nodes that nobs reaches over SSH";
+pub(crate) const INTENDED: &str = "needs intended config for this device from the source of truth";
+pub(crate) const DRIVER: &str = "needs a device of a kind nobs has a driver for";
+pub(crate) const CHAPTER: &str = "needs a chapter of a book lab";
+pub(crate) const LAB_FOLDER: &str = "needs a lab folder that nobs found";
+
+pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model) -> &'static str {
+    let environment = model
+        .located()
+        .is_some_and(|lab| matches!(lab.kind, Kind::Environment(_)));
+    let lab = model.located().is_some() && fits(action, model);
+    match action.row {
+        Row::Stack => ENVIRONMENT,
+        Row::Device if environment => SOURCE_DEVICE,
+        Row::Device => ENVIRONMENT,
+        Row::Node if lab && action.ask == Ask::Push && target.is_some() => INTENDED,
+        Row::Interface if lab => DRIVER,
+        Row::Node | Row::Interface | Row::EveryNode => LAB_NODES,
+        Row::Chapter => CHAPTER,
+        Row::Lab(_) => LAB_FOLDER,
+    }
+}
+
 pub(crate) fn fits(action: &Action, model: &Model) -> bool {
     model.has(&action.row.lab_needs())
 }
@@ -561,6 +586,17 @@ mod tests {
             .copied()
             .chain(switch)
             .collect()
+    }
+
+    #[test]
+    fn every_action_says_what_it_needs_in_plain_words() {
+        let model = Model::new(start(vec![stack("a", &[])]));
+        for action in ACTIONS.iter().chain([&crate::terminal::SHELL]) {
+            let text = need_text(action, None, &model);
+
+            assert!(text.starts_with("needs "), "{}: {text}", action.key);
+            assert_ne!(text, "cannot run here");
+        }
     }
 
     #[test]
