@@ -35,6 +35,7 @@ pub enum Backend {
     File {
         path: PathBuf,
     },
+    NoFile,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -251,6 +252,16 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
         },
         workshop: raw.workshop.map(extras).transpose()?,
     })
+}
+
+pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
+    let mut environment = read_environment(
+        "[sot]\nbackend = \"file\"\npath = \"\"\n[devices]\nreach = \"ssh\"\n",
+        folder,
+    )
+    .expect("the text of a derived environment is a valid nobs.toml");
+    environment.sot.backend = backend;
+    environment
 }
 
 pub fn read_environment_file(path: &Path) -> Result<Environment, String> {

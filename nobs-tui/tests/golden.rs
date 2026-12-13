@@ -436,7 +436,7 @@ fn on_tab(presses: usize) -> Shell {
     model
 }
 
-fn without_a_source() -> Shell {
+fn without_a_device() -> Shell {
     let dir = PathBuf::from(WORKSHOP_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
@@ -446,9 +446,13 @@ fn without_a_source() -> Shell {
             path: PathBuf::from("lab_vars.yml"),
         };
     }
-    let mut model = model_with(false, false, None, Some(lab));
+    let empty = Fixed::from_lab_vars(&lab_vars::LabVars {
+        devices: Vec::new(),
+    });
+    let mut model = model_with(false, false, Some(Arc::new(empty)), Some(lab));
     press(&mut model, KeyCode::Char('1'));
     model.apply(Update::Alerts(Ok(alerts())));
+    model.apply(Update::Devices(Ok(Vec::new())));
     model
 }
 
@@ -1728,11 +1732,6 @@ fn the_mark_frame_is_pinned() {
         press(&mut model, KeyCode::Esc);
         model
     });
-}
-
-#[test]
-fn the_devices_without_a_source_frame_is_pinned() {
-    golden("devices-none", without_a_source);
 }
 
 fn workshop_down() -> Shell {
@@ -3247,10 +3246,23 @@ fn a_short_row_is_yellow_and_a_full_row_is_not() {
 }
 
 #[test]
-fn the_metrics_view_of_a_lab_without_a_device_list_says_what_is_missing_in_grey() {
+fn the_metrics_view_of_a_lab_without_a_device_says_what_is_missing_in_grey() {
     let model = after(
-        without_a_source(),
+        without_a_device(),
         &[KeyCode::Char('3'), KeyCode::Char('[')],
+    );
+    let buffer = render(model, 100, 30);
+    let note = "no devices";
+
+    let at = position(&buffer, note, note);
+    assert!(buffer[at].modifier.contains(dim()));
+}
+
+#[test]
+fn the_devices_of_the_chooser_say_there_is_no_source_of_truth_in_grey() {
+    let model = after(
+        model_with(true, false, None, None),
+        &[KeyCode::Enter, KeyCode::Char('1')],
     );
     let buffer = render(model, 100, 30);
     let note = "no source of truth";
@@ -3535,8 +3547,8 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ("sonda only stack", sonda_only_stack, At([(24, 5), (33, 5)])),
         ("devices list", devices_model, Title(" devices 2 ")),
         (
-            "devices without a source",
-            without_a_source,
+            "devices without a device",
+            without_a_device,
             Title(" devices 0 "),
         ),
         ("devices overview tabs", || on_tab(0), Title(" srl1 ")),

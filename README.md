@@ -77,7 +77,7 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 
 | Part | Where | What it shows |
 |---|---|---|
-| header | the first line | `nobs`, the name and the kind of the lab, and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot file` as the `backend` key of the `[sot]` block of `nobs.toml` says in a folder with a `nobs.toml`, `sot lab_vars` in a book lab and in a labcli lab that has the file `containerlab/lab_vars.yml`, `sot none` in a labcli lab without it (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
+| header | the first line | `nobs`, the name and the kind of the lab, and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot file` as the `backend` key of the `[sot]` block of `nobs.toml` says in a folder with a `nobs.toml`, `sot lab_vars` in the book lab and in the other lab folders without a `nobs.toml` (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
 | switcher | the second line | `1 devices` and `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, or `obs` when the line has no room, with the open workbench in brackets; `? keys  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
 | run line | the line above the last | `run  none` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end; when the run pane is open, the pane takes the place of the run line, and `Tab` can move the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
@@ -95,7 +95,7 @@ The data comes from five systems. The first is the source of truth, the `sot` of
 
 | System | What the workbench takes from it | Name on the red error line |
 |---|---|---|
-| source of truth (here Infrahub, or the file `containerlab/lab_vars.yml` in a book lab or a labcli lab that has it) | the devices and what they should look like | `sot` |
+| source of truth (here Infrahub, or a file such as `containerlab/lab_vars.yml` in the book lab; see [Where nobs runs from](#where-nobs-runs-from)) | the devices and what they should look like | `sot` |
 | Prometheus (stores numbers measured over time) | the live state of the BGP sessions and of the interfaces | `metrics` |
 | Alertmanager (holds the alerts) | the alerts | `alerts` |
 | Loki (stores log lines) | the log lines of a device, and its RCA records (the root cause analysis that the automation of the workshop writes into Loki) | `logs` |
@@ -151,7 +151,7 @@ The alerts box lists every alert of the lab, newest first. From 100 columns, a r
 
 The right side has four tabs, `overview`, `interfaces`, `timeline` and `logs`, with the open tab in capital letters. In a lab with containerlab nodes it has six, with `config` between `interfaces` and `timeline`, and `terminal` last. `Enter` on a device moves the focus to the tabs, on the overview tab.
 
-The Config tab has two views, and `v` switches between them. The intended view opens first. It lists the intended configuration of the selected device: the text that `nobs device render` prints. Within a few seconds, it follows each change of the template and of `containerlab/lab_vars.yml`. Its first line is `intended <time>  <n> lines`, where the time is when the text last changed. Before the first good `g`, the second line says `press g to compare with the device`. After a good `g`, the second line is `fetched <time>  <k> missing`, or `fetched <time>  none missing` when the device has every line. Every intended line that the device does not have is marked `+` in green. nobs reads the intended line and the device's line the way the device reads them: how much space or how many tabs stand between words does not count, and a value in double or single quotes is one word, the same word as without the quotes. So `set / system information location "lab-1"` in the template and `set / system information location lab-1` on the device are the same line. Under a missing line, marked `-` in red, are the device's lines that have the same words except the last one: a hint of what the device has instead. A device line that the intended text also has is never a hint. A line that nobs cannot read this way, for example one with a quote that does not close, is compared as it is written: it gets no hints, and it is never a hint. Only the `+` lines are counted, and a `-` line can be a value that is allowed to be there. `n` and `N` scroll to the next and the previous `+` line. When nobs cannot make the intended text, for example after an error in the template or in the data, the intended view shows `intended: error` and, under it, the error in the words of `nobs device render`. The running view is the configuration that the last good `g` got. Its first line is `fetched <time>  <n> lines`, and before the first good `g` it says `press g to get the running config`. A stopped `g` leaves the tab as it was. A stopped `G` gives the devices that answered before the stop their new text, and leaves the tab of the others as it was. When the last fetch of the device failed, by `g` or by `G`, a line `fetch failed: <the error>` shows in red under the header, and the marks of the last good fetch stay. When the lab has no template for the device's kind, the tab says so, shows only the running view, and has no `v`, `n` or `N`. `j` and `k` scroll both views, and `/` filters their lines.
+The Config tab has two views, and `v` switches between them. The intended view opens first. It lists the intended configuration of the selected device: the text that `nobs device render` prints. Within a few seconds, it follows each change of the template and of the source of truth file, such as `containerlab/lab_vars.yml`. Its first line is `intended <time>  <n> lines`, where the time is when the text last changed. Before the first good `g`, the second line says `press g to compare with the device`. After a good `g`, the second line is `fetched <time>  <k> missing`, or `fetched <time>  none missing` when the device has every line. Every intended line that the device does not have is marked `+` in green. nobs reads the intended line and the device's line the way the device reads them: how much space or how many tabs stand between words does not count, and a value in double or single quotes is one word, the same word as without the quotes. So `set / system information location "lab-1"` in the template and `set / system information location lab-1` on the device are the same line. Under a missing line, marked `-` in red, are the device's lines that have the same words except the last one: a hint of what the device has instead. A device line that the intended text also has is never a hint. A line that nobs cannot read this way, for example one with a quote that does not close, is compared as it is written: it gets no hints, and it is never a hint. Only the `+` lines are counted, and a `-` line can be a value that is allowed to be there. `n` and `N` scroll to the next and the previous `+` line. When nobs cannot make the intended text, for example after an error in the template or in the data, the intended view shows `intended: error` and, under it, the error in the words of `nobs device render`. The running view is the configuration that the last good `g` got. Its first line is `fetched <time>  <n> lines`, and before the first good `g` it says `press g to get the running config`. A stopped `g` leaves the tab as it was. A stopped `G` gives the devices that answered before the stop their new text, and leaves the tab of the others as it was. When the last fetch of the device failed, by `g` or by `G`, a line `fetch failed: <the error>` shows in red under the header, and the marks of the last good fetch stay. When the lab has no template for the device's kind, the tab says so, shows only the running view, and has no `v`, `n` or `N`. `j` and `k` scroll both views, and `/` filters their lines.
 
 The terminal tab holds a live shell on the device, the shell of `nobs device shell` (see [Device](#device)). Press `t` on a device, in the list or on any of its tabs: nobs opens the terminal tab, connects if needed, and every key you type goes to the device, `q`, `Esc`, `Tab` and Ctrl-C included. `Ctrl-]` gives the keys back to nobs; the session stays open, and the tab line says `connected`. Then `j` and `k` scroll through the last 2000 lines one row at a time, `PgUp` and `PgDn` one page (the rows of the tab less one), `t` types again at the newest line, and `c` closes the session. While the view is scrolled up, the tab line says how far, for example `3 lines up`. The number always matches the place of the view, also when new output arrives. While the terminal tab is open, the device list steps aside and the terminal uses the whole width. A device with an open session has a `t` beside its name in the list. Up to four sessions stay open; for a fifth, nobs closes the one you typed in longest ago and says so. When the shell ends, the tab says `closed:` and why; `t` connects again. When the login is missing, `t` asks for it on the key line first, as `g` and `s` do. A login you already typed for `g` or `s` is used.
 
@@ -184,15 +184,15 @@ The timeline tab merges what happened to the device in a time window, at first t
 
 The logs tab shows the Loki lines of the device, newest first, each with its time in UTC, without the RCA records, which the timeline tab shows as `rca`. nobs asks for the last 200 lines at first, then again every 2 seconds while the log follows, and keeps the last 2,000. At the right end of the tab row it shows `<device>  following` or `<device>  paused`. When the row is too short it shows only `following` or `paused`, and at 60 columns it shows nothing. `f` pauses and resumes, `j` and `k` scroll the log (`j` shows the older lines below, `k` the newer lines above); while it follows, `j` pauses it first, unless the log has only one line, and `k` does nothing, and `/` filters the lines (type the text, then `Enter` keeps the filter and `Esc` clears it). While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. A line in JSON shows its `message` field instead of the whole line.
 
-With `backend = "file"` in the `[sot]` block of `nobs.toml`, the devices come from the file of `path`. A labcli lab without `containerlab/lab_vars.yml` has no source of truth. The list and the body of the tab then show one dim line, `no source of truth`, and the alerts box is filled when the lab has an alerts service.
+With `backend = "file"` in the `[sot]` block of `nobs.toml`, the devices come from the file of `path`. A lab folder without a `nobs.toml` takes its devices from the file that [Where nobs runs from](#where-nobs-runs-from) names. When it has no such file, the list is empty and shows the dim line `no devices`, and the alerts box is filled when the lab has an alerts service.
 
-The `sot` word of the header is found like this: in a folder with a `nobs.toml`, it is the `backend` key of its `[sot]` block (`infrahub` or `file`); in a book lab, it is `lab_vars`, and the devices come from `containerlab/lab_vars.yml`, which nobs reads again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10; in a labcli lab, it is `none`. A workshop that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth`. To get the devices, start plain `nobs` in the workshop folder.
+The `sot` word of the header is found like this: in a folder with a `nobs.toml`, it is the `backend` key of its `[sot]` block (`infrahub` or `file`); in the book lab and in the other lab folders without a `nobs.toml`, it is `lab_vars`, and the devices come from the file that [Where nobs runs from](#where-nobs-runs-from) names, such as `containerlab/lab_vars.yml` in the book lab. nobs reads that file again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10. A workshop that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth`. To get the devices, start plain `nobs` in the workshop folder.
 
 When nobs cannot open the source of truth, for example because `INFRAHUB_API_TOKEN` is not set or `containerlab/lab_vars.yml` cannot be read, the screen still opens. The red error row under the switcher names it (`sot:` and the reason). The list has no devices. It and the body of the tab show one of these dim lines:
 
 | Dim line | When |
 |---|---|
-| `no source of truth` | there is no source of truth |
+| `no source of truth` | a workshop opened from the chooser has no source of truth |
 | `source of truth not opened` | opening the source of truth failed |
 | `no answer yet` | the source of truth has not answered yet |
 | `no devices` | the source of truth answered with no device |
@@ -360,7 +360,7 @@ Run `sudo -v`, then the command again.
 A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourself, has no chapters. Its lab workbench has the `nodes` box on the left and the overview on the right, and it opens with the focus on the nodes. `Tab` moves the focus between the nodes and the overview. The title of the overview is the name of the lab folder. A project folder before the first render, at 60 by 15:
 
 ```
- nobs  project-two-node lab  sot none              13:42:07
+ nobs  project-two-node lab  sot lab_vars          13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME  STATE         ││OVERVIEW                           │
@@ -750,6 +750,16 @@ nobs knows five kinds of lab folder:
 
 nobs takes the nearest `nobs.toml` upward, else the nearest book lab, else the nearest `nobs_project.yml`, else the nearest `docker-compose.yml`, else the nearest `containerlab/lab.clab.yaml` or `containerlab/lab.clab.yml`. A lab with only a topology is a labcli lab without a compose file. Upward means the current folder first, then its parent folder, then the parent of that, up to the top. nobs looks for one kind at a time, so a `nobs.toml` higher up wins over a `docker-compose.yml` lower down. For example, inside `chapters/ch1` of the book lab, the `docker-compose.yml` of that chapter does not make the chapter folder a labcli lab: nobs finds the book lab above it.
 
+Every lab folder is an environment (see [The commands of an environment](#the-commands-of-an-environment)). A folder with a `nobs.toml` gets its source of truth from the `[sot]` block. A folder without one gets a `"file"` source of truth from a file it already has:
+
+| Kind | Source of truth |
+|---|---|
+| The book lab | `containerlab/lab_vars.yml` |
+| A project | `nobs_project.yml` |
+| A labcli lab, or a lab with only a topology | `containerlab/lab_vars.yml` when it exists, else the topology file when it exists, else none |
+
+Such an environment is named after its folder, and its `reach` is `"ssh"`. The file may have any of the three shapes in [The environment file](#the-environment-file). In a folder with none of these files, `nobs devices` prints the header line with no device, then the line `no source of truth file here; add containerlab/lab_vars.yml or a nobs.toml with a [sot] block`, and exits with 0.
+
 To name the lab folder yourself, give `--environment PATH`, or set the variable `NOBS_ENVIRONMENT` in the shell. `-e PATH` is the short form of `--environment PATH`. `--environment` wins over `NOBS_ENVIRONMENT`, and an empty `NOBS_ENVIRONMENT` counts as not set. `nobs docker`, `nobs containerlab`, `nobs lab`, `nobs project`, `nobs device` and the [commands of an environment](#the-commands-of-an-environment), such as `nobs up` and `nobs status`, then use that folder only. `nobs environment list` also looks in other places (see [The commands of an environment](#the-commands-of-an-environment)). It and the commands of an environment still stop on a `nobs.toml` they cannot read above the current folder. nobs reads `NOBS_ENVIRONMENT` from the shell only, not from a `.env` file. `--environment` may come before or after the command: `nobs --environment PATH ps` and `nobs ps --environment PATH` both work.
 
 These commands need a lab folder:
@@ -759,6 +769,7 @@ These commands need a lab folder:
 - `nobs lab ...`, which needs the book lab, not any lab folder (see [Book lab](#book-lab));
 - `nobs project ...` (see [Project](#project));
 - `nobs device ...`, which needs a lab with containerlab nodes (see [Device](#device));
+- `nobs devices`, which works in every lab folder;
 - `nobs up`, `nobs status`, `nobs sot ...`, `nobs workshop ...` and the other [commands of an environment](#the-commands-of-an-environment), which need an environment with a `nobs.toml`.
 
 These commands do not need a lab folder. They work from any folder and ignore `--environment` and `NOBS_ENVIRONMENT`: `nobs docker network`, `nobs sonda`, a `nobs docker` command given `--compose FILE`, and a `nobs containerlab` command given a `TOPOLOGY` file. `nobs environment list` does not need a lab folder either, but it uses `--environment` and `NOBS_ENVIRONMENT` when they are set (see [The commands of an environment](#the-commands-of-an-environment)). `nobs tui` and plain `nobs` do the same: they use `--environment` and `NOBS_ENVIRONMENT` when they are set (see [The screen](#the-screen)).
@@ -802,7 +813,7 @@ nobs-t-two  Workshop two  /home/me/repo/workshops/nobs-t-two
 
 The commands in the table below are plain commands of nobs. Each one works on the environment of the current folder: the lab folder nobs finds from there, as in [Where nobs runs from](#where-nobs-runs-from), or the folder that `--environment` or `NOBS_ENVIRONMENT` names. nobs reads the `.env` file of that folder first. For example, from `/home/me/repo/workshops/nobs-t-one/sub`, `nobs up` starts the stack of `nobs-t-one`. From any folder, `nobs -e /home/me/repo/workshops/nobs-t-one up` does the same.
 
-For now these commands need an environment with a `nobs.toml`. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. In the book lab, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
+For now these commands, except `nobs devices`, need an environment with a `nobs.toml`. `nobs devices` works in every lab folder. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. In the book lab, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
 
 Two groups hold some of the commands. `nobs sot` holds the two commands that fill the source of truth: `nobs sot load` and `nobs sot schema [PATH]`. `nobs workshop` holds the seven commands that belong to the workshop itself: `rca`, `evidence`, `cycle`, `page`, `try-it`, `reset` and `preflight`.
 
@@ -922,7 +933,7 @@ A source of truth is the system that holds what the lab should look like: its de
 | `[sot]` `backend` | `"infrahub"` or `"file"` | required | the system that is the source of truth |
 | `[sot]` `version` | text | none | the version of that system; shown only |
 | `[sot]` `schema` | path | none | the Infrahub schema file of `nobs sot load` and `nobs sot schema`; only for `"infrahub"` |
-| `[sot]` `path` | path | required for `"file"` | a file in the format of `lab_vars.yml` that lists the devices; only for `"file"` |
+| `[sot]` `path` | path | required for `"file"` | a file that lists the devices: a `lab_vars.yml` file, a `nobs_project.yml` file or a containerlab topology file; only for `"file"` |
 | `[devices]` `reach` | `"simulated"` or `"ssh"` | `"simulated"` | how nobs reaches the devices |
 | `[devices]` `topology` | path | the rules of [Where nobs runs from](#where-nobs-runs-from) | the containerlab topology file |
 | `[devices]` `network` | text | none | the network of the book lab |
@@ -971,13 +982,23 @@ nobs: /home/me/repo/workshops/nobs-t-one/nobs.toml: sot.backend: must be "infrah
 
 The `evidence_query` key is a Loki query. It may hold the placeholders `{device}` and `{peer}`. `nobs workshop evidence` replaces each one with the device and the peer you give it, and sends the result to Loki. For example, `evidence_query = "{device=\"{device}\"} != \"license\""` becomes `{device="srl1"} != "license"` for the device `srl1`. The braces around the placeholders belong to the query and stay.
 
+A `"file"` source may have one of three shapes. nobs finds the shape by what the file holds, not by its name, so a topology file named `devices.yml` is read as a topology.
+
+| The file holds | Shape | The devices |
+|---|---|---|
+| a top-level `topology:` | a containerlab topology | each node under `topology:` `nodes:` is a device, with its name and its `kind`; the site, the role and the BGP sessions are empty, and the file gives no data for the templates of `nobs device render` |
+| a top-level `vars:` | a `nobs_project.yml` (see [Project](#project)) | the devices of its `vars:` part, the same ones `nobs project render` writes to `containerlab/lab_vars.yml` |
+| anything else | a `lab_vars.yml` | the devices of its `nodes:` part |
+
+When the file of `path` does not exist or cannot be read, a command that reads it prints the file and what is wrong, and exits with 1.
+
 With `backend = "file"`, three commands read the file of `path` again on each run. None of them asks for a token or prints the rewrite line (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)), because none of them calls Infrahub.
 
 | Command | With `backend = "file"` |
 |---|---|
 | `devices` | prints the devices of the file; exit code 0 |
 | `maintenance` | prints `nobs: this environment's source of truth is a file, which cannot hold the maintenance flag` on standard error and exits with 1; it sends nothing to Infrahub or Sonda |
-| `workshop evidence` | takes the device from the file; when the file does not hold it, it prints `Source of truth` and `device not found in the sot (Infrahub).` as its first block, and ends with the policy hint `decision: stop`; exit code 0 |
+| `workshop evidence` | takes the device from the file and names it in its first block, for example `Source of truth (file devices.yml)`; when the file does not hold the device, it prints `Source of truth` and `device not found in the sot (file devices.yml).` as its first block, and ends with the policy hint `decision: stop`; exit code 0 |
 
 The backend changes only these three commands and the devices workbench of the screen. `nobs sot load`, `nobs sot schema`, `nobs workshop try-it`, `nobs workshop reset` and `nobs workshop preflight` still talk to Infrahub whatever the backend is. `status` and the `HEALTH` column of the screen still ask Infrahub whether it is up. The header of the screen shows the backend (see [The five parts of the screen](#the-five-parts-of-the-screen)).
 
@@ -1211,7 +1232,7 @@ These three variables follow the same rule as the Infrahub variables: the shell 
 | 1 | Infrahub did not answer: `nobs: cannot reach <address>: <reason>` |
 | 1 | Infrahub answered with a status code other than 200: `nobs: the source of truth answered <status> on <path>: <answer>`, where `<answer>` is the first 200 characters of the answer |
 | 1 | Infrahub answered 200 with an error message: `nobs: the source of truth: <message>` |
-| 1 | Infrahub did not show all three kinds of node in 30 seconds: `nobs: workshop schema kinds <kinds> not visible to the source of truth after 30 s`, where `<kinds>` are the ones still missing |
+| 1 | Infrahub did not show all three kinds of node in 30 seconds: `nobs: the Infrahub schema kinds nobs needs (<kinds>) are not visible to the source of truth after 30 s`, where `<kinds>` are the ones still missing |
 | 1 | `maintenance` found no such node: `nobs: <kind> <device> not found in the source of truth.` |
 | 1 | the post to Sonda failed: `nobs: sonda /events post failed: <error>`; the flag stays saved in Infrahub |
 | 2 | a flag nobs does not know, a missing `-d`, or a missing `PATH` after `sot schema` |
@@ -1222,7 +1243,7 @@ The files under `captures/` are the record of what the Python SDK (Infrahub's ow
 
 ### devices
 
-`nobs devices` prints the devices of the lab's source of truth (see [The commands of an environment](#the-commands-of-an-environment)) as one table. The command only reads, and it makes no Docker call.
+`nobs devices` prints the devices of the lab's source of truth (see [The commands of an environment](#the-commands-of-an-environment)) as one table. The command only reads, and it makes no Docker call. It works in every environment: a folder with a `nobs.toml`, the book lab, a project, a labcli lab and a lab with only a topology. A folder without a `nobs.toml` takes its devices from the file of [Where nobs runs from](#where-nobs-runs-from).
 
 | Flag | What it does |
 |---|---|
@@ -1258,9 +1279,9 @@ srl1  —     lab   edge  no
 srl2  —     lab   edge  no
 ```
 
-After `nobs maintenance -d srl1 --state`, the line of `srl1` ends with `yes`. When the source holds no device, nobs prints the header line alone and exits with 0.
+After `nobs maintenance -d srl1 --state`, the line of `srl1` ends with `yes`. When the source holds no device, nobs prints the header line alone and exits with 0. In a folder with no file for the source of truth, nobs prints the header line, then `no source of truth file here; add containerlab/lab_vars.yml or a nobs.toml with a [sot] block`, and exits with 0.
 
-With `backend = "file"`, nobs prints the devices of the file, asks for no token and prints no rewrite line (see [The commands of an environment](#the-commands-of-an-environment)). When nobs cannot read the devices from Infrahub, it prints one line on standard error and exits with 1. Standard output then holds nothing, except the rewrite line when one came first.
+With `backend = "file"`, nobs prints the devices of the file, asks for no token and prints no rewrite line (see [The environment file](#the-environment-file)). When that file does not exist or cannot be read, nobs prints `nobs: <file>: <reason>` on standard error and exits with 1. When nobs cannot read the devices from Infrahub, it prints one line on standard error and exits with 1. Standard output then holds nothing, except the rewrite line when one came first.
 
 | Exit code | When |
 |---|---|
@@ -1356,14 +1377,13 @@ decision: proceed
 reason  : SoT expects peer up, but metrics show mismatch
 ```
 
-The first block depends on what Infrahub answered. A peer is intended when the device has a BGP session with that peer address and with the `--afi-safi` family (a session with no family counts as `ipv4-unicast`). The lines `expected state`, `reason` and `remote_as` come from that session, and only when the peer is intended. `expected state` is `—` when the session has none, `reason` is left out when it is missing or empty, and `remote_as` is left out when it is missing or 0. A missing `site` or `role` shows as `?`.
+The first block names the source of truth in brackets: `Infrahub` with `backend = "infrahub"`, or `file` and the `path` of `[sot]`, as written in `nobs.toml`, with `backend = "file"`, for example `Source of truth (file containerlab/lab_vars.yml)`. Below, `<source>` stands for that name. The first block depends on what the source of truth answered. A peer is intended when the device has a BGP session with that peer address and with the `--afi-safi` family (a session with no family counts as `ipv4-unicast`). The lines `expected state`, `reason` and `remote_as` come from that session, and only when the peer is intended. `expected state` is `—` when the session has none, `reason` is left out when it is missing or empty, and `remote_as` is left out when it is missing or 0. A missing `site` or `role` shows as `?`.
 
-| Infrahub | First block |
+| The source of truth | First block |
 |---|---|
-| has the device | `Source of truth (Infrahub)` and the lines of the example |
-| has no such device | `Source of truth`, then `device not found in the sot (Infrahub).` |
-| did not answer, or answered with an error | `Source of truth`, then `sot query failed: <error>`, where `<error>` is `cannot reach <address>: <reason>`, `the source of truth answered <status> on <path>: <answer>` or `the source of truth: <message>` |
-| is not asked, because the `backend` of `[sot]` is `"file"` | the same lines as above, from the file: `Source of truth (Infrahub)` and the lines of the device, or `device not found in the sot (Infrahub).` |
+| has the device | `Source of truth (<source>)` and the lines of the example |
+| has no such device | `Source of truth`, then `device not found in the sot (<source>).` |
+| did not answer, answered with an error, or is a file that cannot be read | `Source of truth`, then `sot query failed: <error>`, where `<error>` is `cannot reach <address>: <reason>`, `the source of truth answered <status> on <path>: <answer>`, `the source of truth: <message>` or the file and what is wrong |
 
 In the second block, the `Value` column is right-aligned. A whole number shows without a fraction (`1`, `10`) and any other number as it is (`0.5`). A missing `admin_state` or `oper_state` shows as `-1`, a missing counter as `0`, and a number that is not finite as `?`. `Decoded` is `enable` for an `admin_state` of 1 and `disable` for 2, and `up`, `down`, `idle`, `connect` or `active` for an `oper_state` of 1 to 5. Any other number is `unknown`, a missing state is `—`, and the four counters always show `—`.
 
@@ -1373,7 +1393,7 @@ The last block shows the first row of this table that fits:
 
 | decision | reason | When |
 |---|---|---|
-| `stop` | `device not found in the sot (Infrahub)`, `this lab has no source of truth`, or the `sot query failed` text | the first block is not `Source of truth (Infrahub)` |
+| `stop` | `device not found in the sot (<source>)`, or the `sot query failed` text | the first block does not hold the device |
 | `skip` | `device under maintenance` | the device has `maintenance` set to true |
 | `skip` | `peer not intended in SoT` | the peer is not intended |
 | `skip` | `SoT expects this peer to be down/disabled` | the expected state, in lower case, is `down` or `disabled`; with no expected state, nobs reads `established` |
@@ -2934,8 +2954,8 @@ The four parts of the project file follow the project file of labby. nobs writes
 - nobs ships no template: you write `templates/<kind>.j2` yourself. The example project has an SR Linux template, `srl.j2`, only. A kind with no template file is an error, and nobs writes nothing.
 - `deploy` needs containerlab on the machine where nobs runs, and by default sudo, as `nobs containerlab deploy` does (see [Commands](#commands)).
 - In a lab that also has a hand-written `containerlab/lab.clab.yaml`, every command takes the `lab.clab.yml` that render writes, and the hand-written file is not used. The same holds for a `topology` setting in `nobs.toml`.
-- A node of the topology with no entry under `nodes` in `lab_vars.yml` has no intended configuration: `nobs device render` prints the `not found in the source of truth` line (see [Device](#device)).
-- A value that the source of truth cannot read as its type, for example `asn: "65001"` (a text where a number belongs), renders in `nobs project render`. But `nobs device render` then fails with the `lab_vars.yml` line.
+- A node of the topology with no entry under `nodes` in the `vars:` part of the project file has no intended configuration: `nobs device render` prints the `not found in the source of truth` line (see [Device](#device)).
+- A value that the source of truth cannot read as its type, for example `asn: "65001"` (a text where a number belongs), renders in `nobs project render`. But `nobs device render` then fails with the line of the source of truth file.
 - An integer above 9223372036854775807, the largest signed 64-bit integer, may render differently in `nobs project render` and in `nobs device render`.
 - `nobs device render` does not work in a workshop.
 
@@ -3068,7 +3088,7 @@ $ echo $?
 0
 ```
 
-`nobs device render` logs in to no device and writes no file: it prints the text to the standard output. Like the other commands of the group, it needs a lab with containerlab nodes, not a workshop. Its source of truth is the `containerlab/lab_vars.yml` of the lab folder. In a lab made by `nobs project`, right after `nobs project render`, its output equals `containerlab/configs/<name>.cfg`.
+`nobs device render` logs in to no device and writes no file: it prints the text to the standard output. Like the other commands of the group, it needs a lab with containerlab nodes, not a workshop. Its source of truth is the one of the environment: the file of `[sot]` in a folder with a `nobs.toml`, else the file that [Where nobs runs from](#where-nobs-runs-from) names, such as `nobs_project.yml` in a project or `containerlab/lab_vars.yml` in the book lab. In a lab made by `nobs project`, right after `nobs project render`, its output equals `containerlab/configs/<name>.cfg`.
 
 The commands that log in to a device work in a lab with containerlab nodes, on the machine that runs the lab: run them inside `clab` with the Linux binary (see [Commands](#commands)). None of the `nobs device` commands works in a workshop, because Sonda makes its devices, and they are not real devices. nobs finds the lab folder as the other commands do (see [Where nobs runs from](#where-nobs-runs-from)). It finds the node in the topology file, and then connects to the container name that containerlab gives the node.
 
@@ -3084,7 +3104,7 @@ A host key is the key a device shows so that the client knows it reaches the rig
 
 A driver is the part of nobs that knows the commands of one kind of device. Today only SR Linux has a driver (the kinds `nokia_srlinux` and `srl`). `fetch`, `run`, `shell`, `push`, `flap` and `check` need a driver, so `nobs device run`, `nobs device shell` and `nobs device flap` on a node of another kind also stop with the `no driver` line. `push` and `check` first read the intended configuration of the node, and only then look for its driver. So a node with no template, or with an error in its intended text, gets that message and not the `no driver` line; for `push`, so does an intended text with no line. When the intended text is good, `nobs device push` stops with the `no driver` line, and `nobs device check` says `failed: no driver for the kind <kind> yet` for that node. `render` needs no driver. For SR Linux, `fetch` runs `info flat` on the device. This is the flat form: one `set / ...` line for each setting, the form that the templates of a nobs project write. A value that holds line breaks, such as a certificate, goes on in further lines, because nobs prints what the device sends and changes nothing. To keep the configuration, redirect it to a file: `nobs device fetch srl1 > srl1.cfg`. The configuration holds password hashes, so do not commit that file.
 
-What the device says passes through. For `fetch` and `run`, its output goes to the standard output of nobs and its error text to the standard error. For `shell`, nobs writes both to its standard output. For `fetch`, `run` and `shell`, the exit status of the device is the exit code of nobs. nobs's own errors go to the standard error and exit with 1. Each is one line, except the `lab_vars.yml` line of `render`, which may run over several lines:
+What the device says passes through. For `fetch` and `run`, its output goes to the standard output of nobs and its error text to the standard error. For `shell`, nobs writes both to its standard output. For `fetch`, `run` and `shell`, the exit status of the device is the exit code of nobs. nobs's own errors go to the standard error and exit with 1. Each is one line, except the source of truth file line of `render`, which may run over several lines:
 
 | Line | When |
 |---|---|
@@ -3103,9 +3123,9 @@ What the device says passes through. For `fetch` and `run`, its output goes to t
 | `nobs: ssh <name>: <reason>` | any other SSH error, with the text of the SSH library |
 | `nobs: render <name>: not a node of <topology path>` | the topology file has no node with this name |
 | `nobs: render <name>: no template for kind <kind>: expected templates/<file>` | the lab has no template for the node's kind (see [The template and its data](#the-template-and-its-data)) |
-| `nobs: render <name>: this lab has no source of truth` | the lab folder is not the book lab and has no `containerlab/lab_vars.yml` |
-| `nobs: render <name>: <dir>/containerlab/lab_vars.yml: <error>` | nobs cannot read the file, or the source of truth cannot read a value in it; the error may run over several lines |
-| `nobs: render <name>: device <name> not found in the source of truth.` | `lab_vars.yml` has no entry for the node under `nodes` |
+| `nobs: render <name>: the source of truth gives no data for templates` | the source of truth is a containerlab topology file, which holds no data for templates |
+| `nobs: render <name>: <file>: <error>` | nobs cannot read the source of truth file, or the source of truth cannot read a value in it; the error may run over several lines |
+| `nobs: render <name>: device <name> not found in the source of truth.` | the source of truth has no entry for the node under `nodes`, or the folder has no source of truth file |
 | `nobs: render <name>: templates/<file>: <error>` | the template has an error, or it names a value that the data lacks |
 
 `nobs device check` fetches the devices of the lab one after another and compares each with its intended configuration. It takes the nodes of the topology file in their order. For each device it prints one line: the name, padded to the longest name, two spaces, and the result. nobs prints no line of a configuration.

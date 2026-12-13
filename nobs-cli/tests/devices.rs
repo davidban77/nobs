@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 #[path = "../../tests/support/stub.rs"]
@@ -8,13 +8,13 @@ mod stub;
 #[path = "support/common.rs"]
 mod common;
 
-use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
+use common::{closed_port_url, copy_tree, fixture, fixture_path, stderr, stdout};
 use stub::Stub;
 
 const TOKEN: &str = "secret-token";
 const GRAPHQL: &str = "/graphql/main";
 const HEADER: &str = "NAME  KIND  SITE  ROLE  MAINT\n";
-const NOT_FOUND: &str = "device not found in the sot (Infrahub)";
+const FILE_NOT_FOUND: &str = "device not found in the sot (file lab_vars.yml)";
 const FILE_MAINTENANCE: &str =
     "this environment's source of truth is a file, which cannot hold the maintenance flag";
 const FILE_DEVICES: &str =
@@ -95,8 +95,12 @@ impl FileSource {
 }
 
 fn run(copy: &Copy, args: &[&str]) -> Output {
+    run_in(&copy.dir(), args)
+}
+
+fn run_in(dir: &Path, args: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.args(args).current_dir(copy.dir());
+    command.args(args).current_dir(dir);
     for name in [
         "INFRAHUB_ADDRESS",
         "INFRAHUB_API_TOKEN",
@@ -186,6 +190,10 @@ fn evidence_under_a_file_source_reads_the_file_and_asks_infrahub_nothing() {
     let blocks: Vec<&str> = text.trim().split("\n\n").collect();
     assert_eq!(blocks.len(), 4, "{text}");
     assert!(
+        blocks[0].starts_with("Source of truth (file lab_vars.yml)\n"),
+        "{text}"
+    );
+    assert!(
         blocks[0].contains("\ndevice          srl1   site=lab  role=edge\n"),
         "{text}"
     );
@@ -196,10 +204,10 @@ fn evidence_under_a_file_source_reads_the_file_and_asks_infrahub_nothing() {
 
     let text = stdout(&output);
     let blocks: Vec<&str> = text.trim().split("\n\n").collect();
-    assert_eq!(blocks[0], format!("Source of truth\n{NOT_FOUND}."));
+    assert_eq!(blocks[0], format!("Source of truth\n{FILE_NOT_FOUND}."));
     assert_eq!(
         blocks[3],
-        format!("Policy hint\ndecision: stop\nreason  : {NOT_FOUND}")
+        format!("Policy hint\ndecision: stop\nreason  : {FILE_NOT_FOUND}")
     );
     assert_eq!(lab.infrahub.requests().len(), 0);
 }
@@ -215,4 +223,98 @@ fn maintenance_under_a_file_source_is_refused_exits_1_and_posts_nothing_to_sonda
     assert_eq!(stderr(&output), format!("nobs: {FILE_MAINTENANCE}\n"));
     assert_eq!(lab.infrahub.requests().len(), 0);
     assert_eq!(lab.sonda.requests().len(), 0);
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-devices-{name}"));
+        let _ = fs::remove_dir_all(&root);
+        for (to, from) in files {
+            let path = root.join(to);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::copy(fixture_path(from), path).unwrap();
+        }
+        Self(root)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn listed(dir: &Path) -> String {
+    let output = run_in(dir, &["devices"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    stdout(&output)
+}
+
+const BOOK_DEVICES: &str = "NAME         KIND  SITE  ROLE  MAINT\nnobs-t-srl1  —     lab   edge  no\nnobs-t-srl2  —     lab   edge  no\n";
+const NO_FILE: &str = "no source of truth file here; add containerlab/lab_vars.yml or a nobs.toml with a [sot] block\n";
+
+#[test]
+fn devices_in_a_book_lab_a_project_and_a_compose_lab_list_their_lab_vars_or_project_file() {
+    let compose = Folder::new(
+        "compose-lab-vars",
+        &[
+            ("docker-compose.yml", "one-service/docker-compose.yml"),
+            (
+                "containerlab/lab_vars.yml",
+                "book-lab/containerlab/lab_vars.yml",
+            ),
+        ],
+    );
+    for dir in [
+        fixture_path("book-lab"),
+        fixture_path("book-lab/chapters/ch1"),
+        fixture_path("project-two-node"),
+        compose.0.clone(),
+    ] {
+        assert_eq!(listed(&dir), BOOK_DEVICES, "{dir:?}");
+    }
+}
+
+#[test]
+fn devices_from_a_topology_list_each_node_with_its_kind() {
+    let alone = Folder::new(
+        "topology-only",
+        &[(
+            "containerlab/lab.clab.yml",
+            "device-lab/containerlab/lab.clab.yml",
+        )],
+    );
+    let three = "NAME          KIND           SITE  ROLE  MAINT\nnobs-t-ceos1  ceos           —     —     no\nnobs-t-srl1   nokia_srlinux  —     —     no\nnobs-t-srl2   srl            —     —     no\n";
+    let two = "NAME         KIND           SITE  ROLE  MAINT\nnobs-t-srl1  nokia_srlinux  —     —     no\nnobs-t-srl2  nokia_srlinux  —     —     no\n";
+    assert_eq!(listed(&alone.0), three);
+    assert_eq!(listed(&fixture_path("device-lab")), three);
+    assert_eq!(listed(&fixture_path("labcli-yaml")), two);
+    assert_eq!(listed(&fixture_path("labcli-example")), two);
+}
+
+#[test]
+fn devices_in_a_folder_with_no_data_file_print_the_header_and_how_to_add_one() {
+    assert_eq!(
+        listed(&fixture_path("one-service")),
+        format!("{HEADER}{NO_FILE}")
+    );
+}
+
+#[test]
+fn devices_with_a_missing_file_named_in_nobs_toml_is_an_error_naming_it() {
+    let lab = Folder::new("named-missing", &[("nobs.toml", "labcli-yaml/nobs.toml")]);
+    let path = lab.0.join("containerlab/lab.clab.yaml");
+
+    let output = run_in(&lab.0, &["devices"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).starts_with(&format!("nobs: {}: ", path.display())),
+        "{}",
+        stderr(&output)
+    );
 }

@@ -2144,7 +2144,7 @@ mod tests {
                 dir: fixture("book-lab"),
                 topology: fixture("book-lab/containerlab/lab.yml"),
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
         let nodes = |limit: Duration| {
@@ -2804,7 +2804,7 @@ mod tests {
                 dir: fixture("book-lab"),
                 topology,
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
 
@@ -2847,7 +2847,7 @@ mod tests {
                 dir: fixture("project-two-node"),
                 topology: fixture("project-two-node/containerlab/lab.clab.yml"),
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
 

@@ -19,7 +19,7 @@ use nobs_core::project;
 use nobs_core::prometheus::Prometheus;
 use nobs_core::runner::{Output, Runner};
 use nobs_core::sonda::Sonda;
-use nobs_core::sot::{self, SourceOfTruth};
+use nobs_core::sot::SourceOfTruth;
 use nobs_core::status::{self, Service, State, Urls, SERVICES};
 
 use crate::book;
@@ -81,7 +81,10 @@ impl LabFiles {
             dir: lab.dir.clone(),
             topology: start.topology.clone()?,
             project: (nodes == Nodes::Project).then(|| lab.dir.clone()),
-            source: sot::source_or_error(start.source.clone()),
+            source: start
+                .source
+                .clone()
+                .ok_or_else(|| start.source_error.clone().unwrap_or_default()),
         })
     }
 }
@@ -849,23 +852,24 @@ mod tests {
     }
 
     #[test]
-    fn lab_files_carry_the_lab_folder_and_the_one_source_of_the_start() {
+    fn lab_files_carry_the_lab_folder_and_the_one_source_of_the_start_or_its_open_error() {
         let topology = Some(PathBuf::from("/lab/containerlab/lab.clab.yml"));
         let held = workshop_source();
-        let with = |source: Option<Arc<dyn SourceOfTruth>>| {
+        let with = |source: Option<Arc<dyn SourceOfTruth>>, source_error: Option<&str>| {
             LabFiles::of(&Start {
                 source,
+                source_error: source_error.map(str::to_string),
                 ..lab_start(Some(Nodes::Topology), topology.clone())
             })
             .unwrap()
         };
 
-        let files = with(Some(Arc::clone(&held)));
+        let files = with(Some(Arc::clone(&held)), None);
         assert_eq!(files.dir, PathBuf::from("/lab"));
         assert!(Arc::ptr_eq(files.source.as_ref().unwrap(), &held));
         assert_eq!(
-            with(None).source.err(),
-            Some(sot::Error::NoSource.to_string())
+            with(None, Some("refused")).source.err(),
+            Some("refused".to_string())
         );
     }
 
@@ -884,7 +888,7 @@ mod tests {
         let nodes = "name: nobs-t-kinds\ntopology:\n  nodes:\n    nobs-t-srl1:\n      kind: nokia_srlinux\n    nobs-t-srl2:\n      kind: ceos\n";
         fs::write(&topology, nodes).unwrap();
         let vars = fs::read_to_string(fixture.join("expected/lab_vars.yml")).unwrap();
-        let source: Arc<dyn SourceOfTruth> = Arc::new(sot::Fixed::from_lab_vars(
+        let source: Arc<dyn SourceOfTruth> = Arc::new(nobs_core::sot::Fixed::from_lab_vars(
             &nobs_core::lab_vars::read(&vars).unwrap(),
         ));
         let files = LabFiles {

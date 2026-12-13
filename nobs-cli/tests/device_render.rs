@@ -119,7 +119,7 @@ fn each_node_prints_the_startup_config_project_render_wrote_and_the_folder_stays
 }
 
 #[test]
-fn an_edit_of_lab_vars_after_project_render_reaches_the_next_render() {
+fn an_edit_of_the_project_file_after_project_render_reaches_the_next_render() {
     let lab = Lab::project("edit");
     let rendered = nobs(
         &lab.0,
@@ -131,7 +131,7 @@ fn an_edit_of_lab_vars_after_project_render_reaches_the_next_render() {
         ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
-    let vars = lab.0.join("containerlab/lab_vars.yml");
+    let vars = lab.0.join("nobs_project.yml");
     let text = fs::read_to_string(&vars).unwrap();
     fs::write(&vars, text.replace("192.0.2.0/31", "198.51.100.0/31")).unwrap();
     let written = fs::read_to_string(lab.0.join("containerlab/configs/nobs-t-srl1.cfg")).unwrap();
@@ -184,12 +184,16 @@ fn in_the_book_lab_the_kind_has_no_template() {
 }
 
 #[test]
-fn a_lab_without_lab_vars_has_no_source_of_truth() {
+fn a_missing_source_file_named_in_nobs_toml_is_an_error_with_its_path() {
     let lab = Lab::linux("no-source");
-    fs::remove_file(lab.0.join("containerlab/lab_vars.yml")).unwrap();
+    let path = lab.0.join("containerlab/lab_vars.yml");
+    fs::remove_file(&path).unwrap();
     assert_fails_with(
         &render(&lab.0, "nobs-t-host1"),
-        "nobs: render nobs-t-host1: this lab has no source of truth",
+        &format!(
+            "nobs: render nobs-t-host1: {}: No such file or directory (os error 2)",
+            path.display()
+        ),
     );
 }
 

@@ -1081,7 +1081,7 @@ mod tests {
         );
         assert_eq!(
             Error::NotReady(vec!["A".to_string(), "B".to_string()]).to_string(),
-            "workshop schema kinds A, B not visible to the source of truth after 30 s"
+            "the Infrahub schema kinds nobs needs (A, B) are not visible to the source of truth after 30 s"
         );
         assert_eq!(
             Error::NotFound {

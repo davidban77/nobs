@@ -1717,17 +1717,18 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             return in_environment(
                 command.word(),
                 command.needs_compose(),
+                matches!(command, PlainCommand::Devices { .. }),
                 given,
                 |located, here| run_plain_command(command, located, here, given, runner),
             )
         }
         Command::Sot { command } => {
-            return in_environment(command.word(), false, given, |located, _| {
+            return in_environment(command.word(), false, false, given, |located, _| {
                 run_sot_command(command, located)
             })
         }
         Command::Workshop { command } => {
-            return in_environment(command.word(), false, given, |located, _| {
+            return in_environment(command.word(), false, false, given, |located, _| {
                 run_extra_command(command, located, runner)
             })
         }
@@ -1855,6 +1856,7 @@ fn in_lab(given: Option<&Path>, arm: impl FnOnce(&Located) -> i32) -> i32 {
 fn in_environment(
     word: &str,
     needs_compose: bool,
+    in_every_folder: bool,
     given: Option<&Path>,
     arm: impl FnOnce(&Located, &Path) -> i32,
 ) -> i32 {
@@ -1876,6 +1878,7 @@ fn in_environment(
                 ..
             },
         ) => with_env(&located.dir, || arm(&located, &here)),
+        Ok(located) if in_every_folder => with_env(&located.dir, || arm(&located, &here)),
         Ok(Located {
             kind: Kind::BookLab(_),
             ..
@@ -2255,7 +2258,7 @@ fn environment_of(located: &Located) -> &Environment {
 fn schema_file(located: &Located, given: Option<&PathBuf>) -> Result<PathBuf, String> {
     let configured = match &environment_of(located).sot.backend {
         Backend::Infrahub { schema, .. } => schema.as_ref(),
-        Backend::File { .. } => None,
+        Backend::File { .. } | Backend::NoFile => None,
     };
     given
         .or(configured)
@@ -2604,9 +2607,20 @@ fn rendered(
 }
 
 fn node_intended(located: &Located, node: &TopologyNode) -> Result<String, Failure> {
-    let source = containerlab_source(located);
-    let source = sot::source_or_error(source.as_deref());
-    intended(&located.dir, &node.name, &node.kind, source)
+    let (_, source) = sot::open(
+        &located.environment(),
+        &located.dir,
+        None,
+        None,
+        None,
+        &|name| std::env::var(name).ok(),
+    );
+    intended(
+        &located.dir,
+        &node.name,
+        &node.kind,
+        source.as_deref().map_err(String::clone),
+    )
 }
 
 fn push_device(
@@ -4039,7 +4053,7 @@ fn opened(
     kind: Option<&str>,
 ) -> Option<Box<dyn SourceOfTruth>> {
     let (line, source) = sot::open(
-        environment_of(located),
+        &located.environment(),
         &located.dir,
         address,
         token,
@@ -4283,6 +4297,9 @@ fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
     match source.devices() {
         Ok(devices) => {
             println!("{}", devices_table(&devices));
+            if located.environment().sot.backend == Backend::NoFile {
+                println!("{}", sot::NO_FILE);
+            }
             0
         }
         Err(error) => infrahub_failed(error),
@@ -4407,11 +4424,11 @@ fn read_metrics(
     }
 }
 
-fn source_found(intent: &Device, session: Option<&Session>) -> String {
+fn source_found(named: &str, intent: &Device, session: Option<&Session>) -> String {
     let unknown = |text: &Option<String>| text.clone().unwrap_or_else(|| "?".to_string());
     let row = |label: &str, value: &str| format!("{label:<16}{value}");
     let mut lines = vec![
-        format!("Source of truth ({})", status::row(Service::Sot).tool),
+        format!("Source of truth ({named})"),
         format!(
             "{:<16}{}   site={}  role={}",
             "device",
@@ -4524,15 +4541,16 @@ fn run_evidence(flags: EvidenceFlags, located: &Located, extras: &Extras) -> i32
         .unwrap_or_default();
     let found = intent.as_ref().ok().and_then(Option::as_ref);
     let session = found.and_then(|found| evidence::session(found, &flags.peer, &flags.afi_safi));
+    let named = sot::named(&located.environment().sot.backend);
     let missing = match &intent {
         Ok(_) => format!(
-            "device not found in the {}",
-            status::row(Service::Sot).label()
+            "device not found in the {} ({named})",
+            status::row(Service::Sot).word
         ),
         Err(error) => format!("sot query failed: {error}"),
     };
     let source = match (found, &intent) {
-        (Some(found), _) => source_found(found, session),
+        (Some(found), _) => source_found(&named, found, session),
         (None, Ok(_)) => format!("Source of truth\n{missing}."),
         (None, Err(_)) => format!("Source of truth\n{missing}"),
     };
@@ -5784,28 +5802,28 @@ fn screen_start_with(
             let lab_file = |name: &str| lab_env.and_then(|env| env.get(name)).map(str::to_string);
             let lookup = |name: &str| given(process(name)).or_else(|| given(lab_file(name)));
             let urls = Urls::from_lookup(&[process, &lab_file]);
-            let ((source, source_error), source_service): (
-                (Option<std::sync::Arc<dyn SourceOfTruth>>, _),
+            let environment = located.environment();
+            let (source, source_error, source_service): (
+                Option<std::sync::Arc<dyn SourceOfTruth>>,
                 _,
-            ) = match &located.kind {
-                Kind::Environment(environment) => {
-                    match sot::open(environment, &located.dir, None, None, None, &lookup).1 {
-                        Ok(source) => (
-                            (Some(std::sync::Arc::from(source)), None),
-                            matches!(environment.sot.backend, Backend::Infrahub { .. })
-                                .then_some(Service::Sot),
-                        ),
-                        Err(text) => ((None, Some(text)), None),
-                    }
-                }
-                Kind::BookLab(_) | Kind::LabcliLab => ((containerlab_source(&located), None), None),
+                _,
+            ) = match sot::open(&environment, &located.dir, None, None, None, &lookup).1 {
+                Ok(source) => (
+                    Some(std::sync::Arc::from(source)),
+                    None,
+                    matches!(environment.sot.backend, Backend::Infrahub { .. })
+                        .then_some(Service::Sot),
+                ),
+                Err(text) => (None, Some(text), None),
             };
             let nodes = located.nodes();
             let topology = Some(located.topology());
             let home = match located.kind {
                 _ if nodes.is_some() => nobs_tui::Workbench::Lab,
                 Kind::Environment(_) => nobs_tui::Workbench::Devices,
-                Kind::LabcliLab if source.is_some() => nobs_tui::Workbench::Devices,
+                Kind::LabcliLab if environment.sot.backend != Backend::NoFile => {
+                    nobs_tui::Workbench::Devices
+                }
                 _ => home,
             };
             let shell = [device::USER, device::PASSWORD].map(|name| (name, process(name)));
@@ -5870,17 +5888,6 @@ fn screen_start_with(
         }),
         Err(error) => Err(error.to_string()),
     }
-}
-
-fn containerlab_source(located: &Located) -> Option<std::sync::Arc<dyn SourceOfTruth>> {
-    let path = located.dir.join("containerlab").join("lab_vars.yml");
-    let followed = match located.kind {
-        Kind::BookLab(_) => true,
-        Kind::LabcliLab | Kind::Environment(_) => path.exists(),
-    };
-    followed.then(|| {
-        std::sync::Arc::new(sot::LabVarsFile::new(&path)) as std::sync::Arc<dyn SourceOfTruth>
-    })
 }
 
 struct SudoValidate<R: Runner>(R);
@@ -7332,7 +7339,7 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_text_equals_device_render_for_the_same_device_and_follows_lab_vars() {
+    fn the_screen_text_equals_device_render_for_the_same_device_and_follows_the_project_file() {
         let lab = project_lab(
             "screen-intended",
             &[
@@ -7390,7 +7397,7 @@ mod tests {
             assert_eq!(text, command(name), "{name}");
         }
 
-        let path = lab.0.join("containerlab/lab_vars.yml");
+        let path = lab.0.join("nobs_project.yml");
         let vars = fs::read_to_string(&path).unwrap();
         fs::write(&path, vars.replace("nobs-t-srl2", "nobs-t-srl3")).unwrap();
         pollers.send(nobs_tui::Command::Refresh);
@@ -7442,7 +7449,7 @@ mod tests {
     }
 
     #[test]
-    fn a_labcli_lab_without_lab_vars_shows_what_it_shows_today() {
+    fn a_project_folder_without_lab_vars_takes_its_devices_from_the_project_file() {
         let lab = project_lab(
             "screen-project-no-vars",
             &[("expected/lab.clab.yml", "lab.clab.yml")],
@@ -7451,30 +7458,51 @@ mod tests {
         let start = screen_start_with(&lab.0, None, flags(None), false, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
-        assert!(start.source.is_none());
         assert!(start.source_error.is_none());
+        let names: Vec<_> = start
+            .source
+            .as_ref()
+            .unwrap()
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| device.name)
+            .collect();
+        assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
         let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot none"), "{header}");
+        assert!(header.ends_with("sot lab_vars"), "{header}");
     }
 
     #[test]
-    fn an_unreadable_lab_vars_in_a_project_lab_gives_the_book_lab_error() {
+    fn an_unreadable_project_file_gives_its_path_and_error_until_it_is_mended() {
         let lab = project_lab(
             "screen-project-bad-vars",
             &[("expected/lab.clab.yml", "lab.clab.yml")],
         );
-        let path = lab.0.join("containerlab").join("lab_vars.yml");
-        fs::write(&path, "nodes: [\n").unwrap();
-        let error = lab_vars::read("nodes: [\n").unwrap_err();
+        let path = lab.0.join("nobs_project.yml");
+        let good = fs::read_to_string(&path).unwrap();
+        let broken = "main: {}\nvars: {}\n";
+        fs::write(&path, broken).unwrap();
+        let error = nobs_core::project::read(broken).unwrap_err();
 
         let start = screen_start_with(&lab.0, None, flags(None), false, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
+        let source = start.source.clone().unwrap();
+        let words = format!("{}: {error}", path.display());
+        assert_eq!(source.devices().unwrap_err().to_string(), words);
+        let mut shell = nobs_tui::Shell::new(start);
+        let poll = || nobs_tui::Update::Devices(source.devices().map_err(|e| e.to_string()));
+        shell.apply(poll());
         assert_eq!(
-            start.source.unwrap().devices().unwrap_err().to_string(),
-            format!("{}: {error}", path.display())
+            shell.error().map(|(row, text, _)| (row, text)),
+            Some((status::row(Service::Sot).word, words.as_str()))
         );
+        fs::write(&path, good).unwrap();
+        shell.apply(poll());
+        assert_eq!(shell.error(), None);
+        assert_eq!(source.devices().unwrap().len(), 2);
     }
 
     #[test]
@@ -7488,10 +7516,6 @@ mod tests {
         };
         let book = book_lab("screen-broken-book");
         let missing = book_lab("screen-missing-book");
-        let nodes = project_lab(
-            "screen-broken-nodes",
-            &[("expected/lab.clab.yml", "lab.clab.yml")],
-        );
         let compose = Scratch::new("screen-broken-compose");
         fs::create_dir_all(compose.0.join("containerlab")).unwrap();
         fs::copy(
@@ -7505,7 +7529,6 @@ mod tests {
 
         for (dir, home, broken) in [
             (&book.0, nobs_tui::Workbench::Lab, true),
-            (&nodes.0, nobs_tui::Workbench::Lab, true),
             (&compose.0, nobs_tui::Workbench::Devices, true),
             (&missing.0, nobs_tui::Workbench::Lab, false),
         ] {
@@ -7910,6 +7933,12 @@ mod tests {
         fs::write(
             lab.0.join("containerlab/lab_vars.yml"),
             format!("nodes:\n{vars}"),
+        )
+        .unwrap();
+        let settings = fs::read_to_string(lab.0.join("nobs.toml")).unwrap();
+        fs::write(
+            lab.0.join("nobs.toml"),
+            settings.replace("lab.clab.yml", "lab_vars.yml"),
         )
         .unwrap();
         fs::create_dir_all(lab.0.join("templates")).unwrap();

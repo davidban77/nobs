@@ -2896,7 +2896,7 @@ impl Model {
         match self.lab.as_ref().map(|lab| &lab.kind) {
             Some(Kind::Environment(environment)) => match environment.sot.backend {
                 Backend::Infrahub { .. } => "infrahub",
-                Backend::File { .. } => "file",
+                Backend::File { .. } | Backend::NoFile => "file",
             }
             .to_string(),
             Some(Kind::BookLab(_) | Kind::LabcliLab)

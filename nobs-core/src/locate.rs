@@ -2,11 +2,16 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::environment::{folder_of, read_environment, read_environment_file, Environment, Host};
+use crate::environment::{
+    derived_environment, folder_of, read_environment, read_environment_file, Backend, Environment,
+    Host,
+};
 use crate::lab;
 use crate::project;
 
 pub const FILE: &str = "nobs.toml";
+
+pub const LAB_VARS: &str = "containerlab/lab_vars.yml";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LocateError {
@@ -55,7 +60,7 @@ impl Located {
                 .join("docker-compose.yml");
         }
         match self
-            .environment()
+            .file_environment()
             .map(|environment| &environment.services.host)
         {
             Some(Host::Compose { file, .. }) => self.dir.join(file),
@@ -76,7 +81,7 @@ impl Located {
             return self.dir.join(project::TOPOLOGY);
         }
         if let Some(file) = self
-            .environment()
+            .file_environment()
             .and_then(|environment| environment.devices.topology.as_ref())
         {
             return self.dir.join(file);
@@ -93,7 +98,7 @@ impl Located {
 
     pub fn project(&self) -> Option<&str> {
         let setting = match self
-            .environment()
+            .file_environment()
             .map(|environment| &environment.services.host)
         {
             Some(Host::Compose { project, .. }) => project.as_deref(),
@@ -104,12 +109,38 @@ impl Located {
 
     pub fn network(&self) -> Option<&str> {
         let setting = self
-            .environment()
+            .file_environment()
             .and_then(|environment| environment.devices.network.as_deref());
         setting.or(self.book_default(lab::NETWORK))
     }
 
-    fn environment(&self) -> Option<&Environment> {
+    pub fn environment(&self) -> Environment {
+        match self.file_environment() {
+            Some(environment) => environment.clone(),
+            None => derived_environment(&folder_of(&self.dir.join(FILE)), self.derived_backend()),
+        }
+    }
+
+    fn derived_backend(&self) -> Backend {
+        let topology = hand_written_topology(&self.dir);
+        let path = if matches!(self.kind, Kind::BookLab(_)) {
+            PathBuf::from(LAB_VARS)
+        } else if self.has_project() {
+            PathBuf::from(project::FILE)
+        } else if self.dir.join(LAB_VARS).is_file() {
+            PathBuf::from(LAB_VARS)
+        } else if topology.is_file() {
+            topology
+                .strip_prefix(&self.dir)
+                .unwrap_or(&topology)
+                .to_path_buf()
+        } else {
+            return Backend::NoFile;
+        };
+        Backend::File { path }
+    }
+
+    fn file_environment(&self) -> Option<&Environment> {
         match &self.kind {
             Kind::Environment(environment) => Some(environment),
             Kind::BookLab(environment) => environment.as_ref(),
@@ -214,7 +245,7 @@ pub fn locate(start: &Path, given: Option<&Path>) -> Result<Located, LocateError
 pub fn find_environments(start: &Path) -> Vec<(String, String, PathBuf)> {
     let mut found = Vec::new();
     if let Ok(located) = locate(start, None) {
-        if let Some(environment) = located.environment() {
+        if let Some(environment) = located.file_environment() {
             found.push((
                 environment.name.clone(),
                 environment.title.clone(),
@@ -673,6 +704,70 @@ mod tests {
         assert_eq!(project.nodes(), Some(Nodes::Project));
         let inner = scratch.0.join("compose/inner");
         assert_eq!(locate(&inner, None).unwrap().dir, scratch.0.join("compose"));
+    }
+
+    #[test]
+    fn every_kind_of_folder_gives_an_environment_with_the_data_file_it_has() {
+        let scratch = Scratch::new("derived");
+        let book = scratch.book_lab("book");
+        scratch.file("project/nobs_project.yml", "");
+        scratch.file("project/containerlab/lab_vars.yml", "");
+        scratch.file("compose/docker-compose.yml", "");
+        scratch.file("compose/containerlab/lab.clab.yml", "");
+        scratch.file("compose/containerlab/lab_vars.yml", "");
+        scratch.file("topology/containerlab/lab.clab.yaml", "");
+        scratch.file("bare/docker-compose.yml", "");
+        let file = |path: &str| Backend::File {
+            path: PathBuf::from(path),
+        };
+        for (folder, name, backend) in [
+            (book, "book", file(LAB_VARS)),
+            (
+                scratch.0.join("project"),
+                "project",
+                file("nobs_project.yml"),
+            ),
+            (scratch.0.join("compose"), "compose", file(LAB_VARS)),
+            (
+                scratch.0.join("topology"),
+                "topology",
+                file("containerlab/lab.clab.yaml"),
+            ),
+            (scratch.0.join("bare"), "bare", Backend::NoFile),
+        ] {
+            let environment = locate(&folder, Some(&folder)).unwrap().environment();
+            assert_eq!(environment.name, name);
+            assert_eq!(environment.title, name);
+            assert_eq!(environment.sot.backend, backend, "{name}");
+            assert_eq!(environment.devices.reach, crate::environment::Reach::Ssh);
+            assert_eq!(environment.workshop, None);
+        }
+    }
+
+    #[test]
+    fn a_nobs_toml_gives_its_own_environment_also_next_to_a_book_layout() {
+        let scratch = Scratch::new("written");
+        scratch.file("ws/nobs.toml", &workshop_text());
+        let book = scratch.book_lab("book");
+        scratch.file("book/nobs.toml", FILE_SOT);
+        for (folder, name, backend) in [
+            (scratch.0.join("ws"), "nobs-t-one", "infrahub"),
+            (book, "book", "devices.yml"),
+        ] {
+            let located = locate(&folder, Some(&folder)).unwrap();
+            let environment = located.environment();
+            assert_eq!(Some(&environment), located.file_environment());
+            assert_eq!(environment.name, name);
+            assert_eq!(
+                environment.devices.reach,
+                crate::environment::Reach::Simulated
+            );
+            match environment.sot.backend {
+                Backend::Infrahub { .. } => assert_eq!(backend, "infrahub"),
+                Backend::File { path } => assert_eq!(path, PathBuf::from(backend)),
+                Backend::NoFile => panic!("{name}"),
+            }
+        }
     }
 
     #[test]
