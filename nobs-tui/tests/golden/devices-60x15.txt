@@ -1,15 +1,15 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1                   ? keys  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME  HLTH    ALRT││OVERVIEW  ifaces  timeline  logs   │
-│>  srl1  ● warn   ▲ 1││kind —   site lab   role edge      │
-│ ● srl2  ● ok        ││maintenance no   sot infrahub …    │
+│   NAME HLTH   ALRT  ││OVERVIEW  ifaces  timeline  logs   │
+│>  srl1 ● warn  ▲ 1 ›││kind —   site lab   role edge      │
+│ ● srl2 ● ok        ›││maintenance no   sot infrahub …    │
 │                     ││bgp sessions  3 intended …         │
 │                     ││10.1.2.2   ipv4-unicast  ● up      │
 │                     ││10.1.7.2   ipv4-unicast  ● up      │
 ├ alerts 2 ───────────┤│10.1.99.2  ipv4-unicast  ● active …│
-│▲ srl1  BgpSessionNo…││alerts   BgpSessionNotUp  warning …│
-│▲ srl1  BgpSessionNo…││                                   │
+│▲ srl1  BgpSession… ›││alerts   BgpSessionNotUp  warning …│
+│▲ srl1  BgpSession… ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab next tab  j/k move  / filter  Enter open  r refresh

@@ -1,15 +1,15 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1 › interfaces      ? keys  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME  HLTH    ALRT││overview  IFACES  timeline  logs   │
-│>  srl1  ● warn   ▲ 1││ NAME           ADMIN  OPER    BGP │
-│ ● srl2  ● ok        ││>ethernet-1/1   ● up   ● up    ● up│
+│   NAME HLTH   ALRT  ││overview  IFACES  timeline  logs   │
+│>  srl1 ● warn  ▲ 1 ›││ NAME           ADMIN  OPER    BGP │
+│ ● srl2 ● ok        ›││>ethernet-1/1   ● up   ● up    ● up│
 │                     ││ ethernet-1/10  ● up   ● up    ● up│
 │                     ││ ethernet-1/11  ● up   ● down      │
 │                     ││ lo0            ○ —    ○ —         │
 ├ alerts 2 ───────────┤│                                   │
-│▲ srl1  BgpSessionNo…││                                   │
-│▲ srl1  BgpSessionNo…││4 interfaces  1 differs            │
+│▲ srl1  BgpSession… ›││                                   │
+│▲ srl1  BgpSession… ›││4 interfaces  1 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab next tab  j/k move  [ ] tab  Esc back

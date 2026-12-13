@@ -1,12 +1,12 @@
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
  book-lab › lab › ch1  ·  topology …         ? keys  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
-│ NAME       STATE    ││OVERVIEW                           │
-│ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │
+│ NAME     STATE      ││OVERVIEW                           │
+│ nobs-t…  ● running ›││ topology  containerlab/lab.yml    │
 ╰──────────────── ↓1 ─╯│ project   netobs                  │
 ╭ chapters 2 ─────────╮│ nodes     1 of 2 running          │
-│>ch1  ● up 1/1       ││ services  1 of 1 running          │
-│ ch2  ● down 0/1     ││ last      lab deploy …  exit 0    │
+│>ch1  ● up 1/1      ›││ services  1 of 1 running          │
+│ ch2  ● down 0/1    ›││ last      lab deploy …  exit 0    │
 ╰─────────────────────╯╰───────────────────────────────────╯
 ╭ run  lab deploy …  exit 0  120s ─────────────── Esc fold ╮
 │$ nobs --environment /home/me/book-lab lab deploy         │

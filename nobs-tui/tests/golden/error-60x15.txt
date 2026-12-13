@@ -2,14 +2,14 @@
  autocon5 › services › autocon5              ? keys  q quit
  ps packt: exit 1  12s ago
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
-│>autocon5  ● up 7/7  ││OVERVIEW  logs  sonda              │
-│ packt     ○ ?       ││ NAME   STATE      HLTH        PORT│
-│ demo      ● down 0/3││ graf…  ● running  ● ok        3000│
-│                     ││ prom…  ● running  ● ok        9090│
-│                     ││ loki   ● running  ● down      3001│
-│                     ││ aler…  ● running  ● ok        9093│
-│                     ││ infr…  ● running  ● http 503  8000│
-│                     ││ pref…  ● running  ● ok        4200│
+│>autoc…  ● up 7/7   ›││OVERVIEW  logs  sonda              │
+│ packt   ○ ?        ›││ NAME   STATE     HLTH       PORT  │
+│ demo    ● down 0/3 ›││ grafa… ● running ● ok       3000 ›│
+│                     ││ prome… ● running ● ok       9090 ›│
+│                     ││ loki   ● running ● down     3001 ›│
+│                     ││ alert… ● running ● ok       9093 ›│
+│                     ││ infra… ● running ● http 503 8000 ›│
+│                     ││ prefe… ● running ● ok       4200 ›│
 ╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  / filter  r refresh

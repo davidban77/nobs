@@ -1,9 +1,9 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  autocon5 › services › autocon5 › logs  ·  services · compose · 7 of 7 up            ? keys  q quit
 ╭ stacks 3 ────────────────────╮╭ autocon5  7 services  refreshed 2s ago ──────────────────────────╮
-│>autocon5  ● up 7/7           ││overview  LOGS  sonda                                 loki  paused│
-│ packt     ● down 0/2         ││level=warn ts=13:41:58 msg="ingester not ready"                   │
-│ demo      ● down 0/3         ││level=info ts=13:41:59 msg="ring state JOINING"                   │
+│>autocon5  ● up 7/7          ›││overview  LOGS  sonda                                 loki  paused│
+│ packt     ● down 0/2        ›││level=warn ts=13:41:58 msg="ingester not ready"                   │
+│ demo      ● down 0/3        ›││level=info ts=13:41:59 msg="ring state JOINING"                   │
 │                              ││level=info ts=13:42:01 msg="ring state ACTIVE"                    │
 │                              ││level=info ts=13:42:01 msg="Loki started"                         │
 │                              ││                                                                  │

@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl2            ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
-│   NAME  HLTH    ALRT││OVERVIEW  ifaces  config ›         │
-│ t nob…  ○ —      ○ —││kind —   site lab   role edge      │
-│>  nob…  ○ —      ○ —││maintenance no   sot file …        │
+│   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
+│ t nob… ○ —     ○ — ›││kind —   site lab   role edge      │
+│>  nob… ○ —     ○ — ›││maintenance no   sot file …        │
 │                     ││bgp sessions  1 intended …         │
 │                     ││192.0.2.0  ipv4-unicast  ○ —       │
 │                     ││no metrics in this lab             │

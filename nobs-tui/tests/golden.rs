@@ -973,7 +973,7 @@ fn sonda_table_at_60(names: &[&str]) -> Vec<String> {
 fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_name() {
     let short = sonda_table_at_60(&["cpu", "mem"]);
     assert!(
-        short[0].contains("NAME") && short[0].contains("STATE"),
+        short[0].contains("NAM") && short[0].contains("STATE"),
         "{short:?}"
     );
     assert!(
@@ -987,12 +987,12 @@ fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_n
         "{middle:?}"
     );
     assert!(
-        middle[1].contains("interface-flap") && !middle[1].contains("running"),
+        middle[1].contains("interface-fl…") && !middle[1].contains("running"),
         "{middle:?}"
     );
 
     let long = sonda_table_at_60(&["a-scenario-name-longer-than-the-table"]);
-    assert_eq!(long[1].trim_end(), "> a-scenario-nam…", "{long:?}");
+    assert_eq!(long[1].trim_end(), "> a-scenario-n… ›", "{long:?}");
 }
 
 #[test]
@@ -2349,7 +2349,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-s…  ● running│"), "{screen}");
+    assert!(screen.contains("nobs-t…  ● running ›│"), "{screen}");
     assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
@@ -3441,7 +3441,7 @@ fn the_device_colours_are_fixed() {
     assert_eq!(cell("● srl2", "●").fg, warning());
     assert!(cell("srl2", "○ —").modifier.contains(dim()));
     assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, bad());
-    assert!(cell("BgpSessionNotUp  srl1", "silenced")
+    assert!(cell("BgpSessionNo…  srl1", "silenced")
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
@@ -3547,7 +3547,7 @@ fn every_alert_row_starts_with_the_triangle_of_its_state() {
             100,
             30,
             "│▲ BgpSessionNotUp  srl1  firing  21s",
-            "│▲ BgpSessionNotUp  srl1  silenced  1m32s",
+            "│▲ BgpSessionNo…  srl1  silenced  1m32s",
         ),
         (60, 15, "│▲ srl1  BgpSession", "│▲ srl1  BgpSession"),
     ] {

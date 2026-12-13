@@ -2,10 +2,10 @@
  autocon5 › observability › metrics          ? keys  q quit
 ╭ alerts —  logs  METRICS ─────────────────────────────────╮
 │  DEVICE  INTERFACES   BGP SESSIONS                       │
-│> srl1    —            —                                  │
-│  srl2    —            —                                  │
-│  srl3    —            —                                  │
-│  srl4    —            —                                  │
+│> srl1    —            —                                 ›│
+│  srl2    —            —                                 ›│
+│  srl3    —            —                                 ›│
+│  srl4    —            —                                 ›│
 │                                                          │
 │                                                          │
 │                                                          │

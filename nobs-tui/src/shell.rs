@@ -2731,7 +2731,11 @@ impl Model {
     }
 
     pub(crate) fn cursor_opens(&self) -> Option<(usize, Tab)> {
-        match self.drawn_cursor()? {
+        self.row_opens(self.drawn_cursor()?)
+    }
+
+    pub(crate) fn row_opens(&self, row: Cursor) -> Option<(usize, Tab)> {
+        match row {
             Cursor::Device(index) => Some((index, Tab::Overview)),
             Cursor::Alert(at) => self
                 .alert_device(&self.shown_alerts()[at])

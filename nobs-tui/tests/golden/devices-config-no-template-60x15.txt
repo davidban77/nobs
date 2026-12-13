@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1 › config   ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME  HLTH    ALRT││overview  ifaces  CONFIG ›         │
-│>  nob…  ○ —      ○ —││no template for kind nokia_srlinux…│
-│   nob…  ○ —      ○ —││fetched 13:42:07  41 lines         │
+│   NAME HLTH   ALRT  ││overview  ifaces  CONFIG ›         │
+│>  nob… ○ —     ○ — ›││no template for kind nokia_srlinux…│
+│   nob… ○ —     ○ — ›││fetched 13:42:07  41 lines         │
 │                     ││set / acl acl-filter cpm type ipv4…│
 │                     ││set / acl acl-filter cpm type ipv4…│
 │                     ││set / acl acl-filter cpm type ipv4…│

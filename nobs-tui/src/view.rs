@@ -8,8 +8,8 @@ use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
 use crate::screen::{
-    border_below, cut_words, first_row, fit, framed, marked_cell, marked_width, rows_mark,
-    table_room, whole_hints, widest, wrapped, Keep,
+    border_below, cut_words, first_row, fit, framed, header_and_rows, marked_cell, marked_width,
+    open_marks, rows_mark, table_room, whole_hints, widest, wrapped, Keep, OPENS_WIDTH,
 };
 use crate::theme::Theme;
 
@@ -48,6 +48,8 @@ pub fn draw_in(
         left,
         &mut state,
     );
+    let opens = model.rows().iter().map(|_| true);
+    open_marks(frame, header_and_rows(rows)[1], first, opens, theme);
     rows_mark(frame, border_below(rows), first, room, model.rows().len());
     let block = framed(theme, details_focused);
     let inner = block.inner(right);
@@ -160,20 +162,31 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
     let mut widths = widest(TITLES, &cells);
     widths[2] = widths[2].max(marked_width(&cells, 2));
     let room = usize::from(width).saturating_sub(2 + "> ".len());
+    let longest_name = cells
+        .iter()
+        .map(|row| row[1].chars().count())
+        .max()
+        .unwrap_or(0);
     let mut kept = [true; 5];
     for leaving in [0, 4, 3, 2] {
         let used = (0..TITLES.len())
             .filter(|column| kept[*column])
-            .map(|column| widths[column] + 1)
+            .map(|column| if column == 1 { longest_name } else { widths[column] } + 1)
             .sum::<usize>()
-            .saturating_sub(1);
+            .saturating_sub(1)
+            + OPENS_WIDTH;
         if used <= room {
             break;
         }
         kept[leaving] = false;
     }
     let columns: Vec<usize> = (0..TITLES.len()).filter(|column| kept[*column]).collect();
-    widths[1] = widths[1].min(room);
+    let others: usize = columns
+        .iter()
+        .filter(|column| **column != 1)
+        .map(|column| widths[*column] + 1)
+        .sum();
+    widths[1] = widths[1].min(room.saturating_sub(others + OPENS_WIDTH));
     let rows = cells.into_iter().map(|row| {
         Row::new(columns.iter().map(|column| match column {
             1 => Cell::from(fit(&row[1], widths[1])),
@@ -181,14 +194,18 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
             _ => Cell::from(row[*column].clone()),
         }))
     });
-    let constraints = columns.iter().map(|column| {
-        let least = u16::try_from(widths[*column]).unwrap_or(u16::MAX);
-        if *column == 1 {
-            Constraint::Min(least)
-        } else {
-            Constraint::Length(least)
-        }
-    });
+    let constraints = columns
+        .iter()
+        .map(|column| {
+            let least = u16::try_from(widths[*column]).unwrap_or(u16::MAX);
+            if *column == 1 {
+                Constraint::Min(least)
+            } else {
+                Constraint::Length(least)
+            }
+        })
+        // An empty last column keeps the open mark's column free.
+        .chain([Constraint::Length(OPENS_WIDTH as u16 - 1)]);
     Table::new(rows, constraints)
         .header(Row::new(columns.iter().map(|column| TITLES[*column])).style(theme.table_header()))
         .block(framed(theme, focused))
@@ -495,6 +512,7 @@ mod tests {
                         2 => vec![mark, cells[2].as_str()],
                         _ => vec![cells[*column].as_str()],
                     })
+                    .chain([theme().glyph(crate::theme::Mark::Step)])
                     .collect();
                 assert_eq!(shown, expected, "{width}");
             }

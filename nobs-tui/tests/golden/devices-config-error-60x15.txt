@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1 › config   ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME  HLTH    ALRT││overview  ifaces  CONFIG ›         │
-│>  nob…  ○ —      ○ —││intended: error                    │
-│   nob…  ○ —      ○ —││templates/srl.j2: undefined value: │
+│   NAME HLTH   ALRT  ││overview  ifaces  CONFIG ›         │
+│>  nob… ○ —     ○ — ›││intended: error                    │
+│   nob… ○ —     ○ — ›││templates/srl.j2: undefined value: │
 │                     ││nobs_t_missing (in srl.j2:7)       │
 │                     ││                                   │
 │                     ││                                   │

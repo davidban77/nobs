@@ -2,10 +2,10 @@
  autocon5 › observability › metrics  ·  metrics Prometheus · logs Loki …             ? keys  q quit
 ╭ alerts 2  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
 │  DEVICE  INTERFACES   BGP SESSIONS                                                               │
-│> srl1    2 of 2 up    2 of 2 up                                                                  │
-│  srl2    1 of 2 up    2 of 3 up                                                                  │
-│  srl3    2 of 2 up    —                                                                          │
-│  srl4    no data                                                                                 │
+│> srl1    2 of 2 up    2 of 2 up                                                                 ›│
+│  srl2    1 of 2 up    2 of 3 up                                                                 ›│
+│  srl3    2 of 2 up    —                                                                         ›│
+│  srl4    no data                                                                                ›│
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

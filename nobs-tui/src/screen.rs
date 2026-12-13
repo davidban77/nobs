@@ -442,6 +442,27 @@ fn marker(selected: bool) -> &'static str {
     }
 }
 
+pub(crate) const OPENS_WIDTH: usize = 2;
+
+pub(crate) fn open_marks(
+    frame: &mut Frame,
+    rows: Rect,
+    first: usize,
+    opens: impl IntoIterator<Item = bool>,
+    theme: Theme,
+) {
+    if usize::from(rows.width) < OPENS_WIDTH {
+        return;
+    }
+    let x = rows.right() - 1;
+    let mark = Span::styled(theme.glyph(Mark::Step), theme.dim());
+    for (y, opens) in (rows.y..rows.bottom()).zip(opens.into_iter().skip(first)) {
+        if opens {
+            frame.render_widget(Paragraph::new(mark.clone()), Rect::new(x, y, 1, 1));
+        }
+    }
+}
+
 fn row_marker(model: &Model, selected: bool, target: &Target) -> &'static str {
     if model.failed(target) {
         "!"
@@ -940,7 +961,8 @@ fn stack_list(
         .max()
         .unwrap_or(0);
     let state_width = state_width(model, indices.iter().copied());
-    let name_width = longest.min(usize::from(inner.width).saturating_sub(3 + state_width));
+    let name_width =
+        longest.min(usize::from(inner.width).saturating_sub(3 + state_width + OPENS_WIDTH));
     let at = indices
         .iter()
         .position(|index| Some(*index) == selected)
@@ -968,6 +990,13 @@ fn stack_list(
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    open_marks(
+        frame,
+        inner,
+        first,
+        indices.iter().map(|_| true),
+        model.theme(),
+    );
     rows_mark(frame, border_below(inner), first, room, indices.len());
 }
 
@@ -1199,11 +1228,12 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     for column in [1, 2] {
         widths[column] = widths[column].max(marked_width(&rows, column));
     }
+    let gap: u16 = if wide { 2 } else { 1 };
     let fixed = 1 + widths[1..columns]
         .iter()
-        .map(|width| width + 2)
+        .map(|width| width + usize::from(gap))
         .sum::<usize>();
-    widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed));
+    widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + OPENS_WIDTH));
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = (!rows.is_empty()).then(|| model.selected_service());
     let theme = model.theme();
@@ -1222,7 +1252,7 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .map(|width| Constraint::Length(u16::try_from(*width).unwrap_or(u16::MAX)));
     let table = Table::new(body_rows, constraints)
         .header(Row::new(titles[..columns].iter().copied()).style(theme.table_header()))
-        .column_spacing(2)
+        .column_spacing(gap)
         .highlight_spacing(HighlightSpacing::Always)
         .highlight_symbol(if on_tabs { ">" } else { " " })
         .row_highlight_style(if on_tabs {
@@ -1236,6 +1266,9 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .with_selected(selected)
         .with_offset(first);
     frame.render_stateful_widget(table, area, &mut state);
+    let [_, body] = header_and_rows(area);
+    let opens = rows.iter().map(|_| model.can_open_logs());
+    open_marks(frame, body, first, opens, theme);
     rows_mark(frame, border_below(area), first, room, rows.len());
 }
 
@@ -1463,8 +1496,8 @@ fn device_rows(
         .max()
         .unwrap_or(0)
         .max(4);
-    let state_gap = if wide { " " } else { "  " };
-    let fixed = if wide { 29 } else { 17 } - 4 + alert_width;
+    let (name_gap, state_gap) = if wide { ("  ", " ") } else { (" ", " ") };
+    let fixed = if wide { 29 } else { 15 } - 4 + alert_width + OPENS_WIDTH;
     let name_width = rows
         .iter()
         .map(|row| row.name.chars().count())
@@ -1476,7 +1509,7 @@ fn device_rows(
     if wide {
         header.push_str("  KIND");
     }
-    header.push_str("  HLTH  ");
+    header.push_str(&format!("{name_gap}HLTH  "));
     if wide {
         header.push_str(" SYNC  ");
     }
@@ -1514,7 +1547,7 @@ fn device_rows(
             spans.push(Span::raw(format!("  {}", fit(&row.kind, 4))));
         }
         let health = cell(metrics, row.health.text());
-        spans.push(Span::raw("  "));
+        spans.push(Span::raw(name_gap));
         spans.extend(theme.marked(health, format!("{health:<4}")));
         if wide {
             let (word, text) = sync_cell(model.agreement(&row.name));
@@ -1539,6 +1572,11 @@ fn device_rows(
         });
     }
     frame.render_widget(Paragraph::new(lines), area);
+    let [_, body] = header_and_rows(area);
+    let opens = visible
+        .iter()
+        .map(|index| model.row_opens(Cursor::Device(*index)).is_some());
+    open_marks(frame, body, start, opens, theme);
     start
 }
 
@@ -1571,13 +1609,30 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
                 .map(|(text, style)| (text, base.patch(style)));
             let mut parts: Vec<(String, Style)> = marked.next().into_iter().collect();
             if wide {
-                parts.push((format!("{name}  {device}  "), base));
-                parts.extend(marked);
-                parts.push((format!("  {}", time::age(&alert.starts_at, wall)), base));
+                let width = usize::from(area.width).saturating_sub(OPENS_WIDTH);
+                let after = format!("  {device}  ");
+                let state: Vec<(String, Style)> = marked.collect();
+                let age = format!("  {}", time::age(&alert.starts_at, wall));
+                let rest = parts
+                    .iter()
+                    .chain(&state)
+                    .map(|(text, _)| text.chars().count())
+                    .sum::<usize>()
+                    + after.chars().count()
+                    + age.chars().count();
+                let total = rest + name.chars().count();
+                let name = if total > width && total <= width + OPENS_WIDTH {
+                    cut_name(name, width.saturating_sub(rest))
+                } else {
+                    name.to_string()
+                };
+                parts.push((format!("{name}{after}"), base));
+                parts.extend(state);
+                parts.push((age, base));
             } else {
                 parts.push((format!("{device}  {name}"), base));
             }
-            let line = fitted(parts, usize::from(area.width));
+            let line = fitted(parts, usize::from(area.width).saturating_sub(OPENS_WIDTH));
             if cursor == Cursor::Alert(index) {
                 highlighted(line, area.width, theme)
             } else {
@@ -1586,6 +1641,8 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
+    let opens = (0..shown.len()).map(|at| model.row_opens(Cursor::Alert(at)).is_some());
+    open_marks(frame, area, start, opens, theme);
     rows_mark(frame, border_below(area), start, room, shown.len());
 }
 
@@ -1684,7 +1741,9 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         Row::new(*cells).style(style)
     });
     let at = model.marked_metrics_row();
-    marked_table(frame, area, &titles, &widths, body_rows, at, theme);
+    let first = marked_table(frame, area, &titles, &widths, body_rows, at, theme);
+    let opens = rows.iter().map(|_| true);
+    open_marks(frame, header_and_rows(area)[1], first, opens, theme);
 }
 
 fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
@@ -1724,12 +1783,16 @@ fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
                 *nanoseconds,
                 Some((device, pad)),
                 text,
-                width.saturating_sub(3),
+                width.saturating_sub(3 + OPENS_WIDTH),
             );
             Line::from(format!("{gutter}{text}"))
         });
     let start = first_row(marked.unwrap_or(0), usize::from(rows_area.height));
     pane_rows(frame, rows_area, rows, start, lines.len());
+    let opens = lines
+        .iter()
+        .map(|(_, device, _)| model.device_index(device).is_some());
+    open_marks(frame, rows_area, start, opens, model.theme());
 }
 
 fn alerts_view(
@@ -1823,7 +1886,7 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
     let mut widths = widest(titles, &rows);
     widths[3] = widths[3].max(marked_width(&rows, 3)).max(STATE_WIDTH);
     let fixed = 2 + widths[1..].iter().map(|width| width + 2).sum::<usize>();
-    widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + 1));
+    widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + 1 + OPENS_WIDTH));
     let at = model.selected_alert_row();
     let theme = model.theme();
     let body_rows = visible.iter().zip(&rows).map(|(&index, row)| {
@@ -1836,7 +1899,17 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
         ])
         .style(alert_style(&alerts[index], theme))
     });
-    marked_table(frame, area, &titles, &widths, body_rows, at, theme)
+    let first = marked_table(frame, area, &titles, &widths, body_rows, at, theme);
+    let opens = visible
+        .iter()
+        .map(|&index| model.alert_device(&alerts[index]).is_some());
+    let [_, body] = header_and_rows(area);
+    let before_space = Rect {
+        width: body.width.saturating_sub(1),
+        ..body
+    };
+    open_marks(frame, before_space, first, opens, theme);
+    first
 }
 
 fn marked_table<'a>(
@@ -2217,7 +2290,7 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
                 ),
                 (format!("  {first}"), Style::new()),
             ];
-            let line = fitted(parts, usize::from(rows.width));
+            let line = fitted(parts, usize::from(rows.width).saturating_sub(OPENS_WIDTH));
             if here {
                 highlighted(line, rows.width, theme)
             } else {
@@ -2226,6 +2299,8 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), rows);
+    let opens = entries.iter().map(|_| model.timeline_opens());
+    open_marks(frame, rows, start, opens, theme);
     rows_mark(
         frame,
         border_below(rows),
@@ -2454,7 +2529,7 @@ fn cut_middle(text: &str, width: usize) -> String {
     format!("{start}…{end}")
 }
 
-fn header_and_rows(area: Rect) -> [Rect; 2] {
+pub(crate) fn header_and_rows(area: Rect) -> [Rect; 2] {
     Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area)
 }
 
@@ -2494,7 +2569,7 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         (0..stacks.len()).filter(|index| stacks[*index].kind != StackKind::Sonda),
     );
     let path_room = usize::from(inner.width)
-        .saturating_sub(1 + name_width + 2 + kind_width + 2 + 2 + state_width);
+        .saturating_sub(1 + name_width + 2 + kind_width + 2 + 2 + state_width + OPENS_WIDTH);
     let path_width = listed()
         .map(|stack| stack.path.display().to_string().chars().count())
         .max()
@@ -2536,6 +2611,13 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    open_marks(
+        frame,
+        inner,
+        first,
+        stacks.iter().map(|_| true),
+        model.theme(),
+    );
     rows_mark(frame, border_below(inner), first, room, stacks.len());
 }
 
@@ -2750,7 +2832,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .max()
         .unwrap_or(0)
         .max("STATE".len());
-    let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width;
+    let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width + OPENS_WIDTH;
     let name_width = width(rows.iter().map(|row| row.name.as_str()).collect())
         .min(usize::from(inner.width).saturating_sub(fixed));
     let line = |mark: &str, name: &str, kind: &str, state: Vec<(String, Style)>| {
@@ -2759,7 +2841,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             parts.push((format!("{}  ", fit(kind, kind_width)), Style::new()));
         }
         parts.extend(state);
-        fitted(parts, usize::from(inner.width))
+        fitted(parts, usize::from(inner.width).saturating_sub(OPENS_WIDTH))
     };
     let room = table_room(inner);
     let on_tabs = model.focus() == Focus::Tabs;
@@ -2787,6 +2869,8 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         });
     }
     frame.render_widget(Paragraph::new(lines), inner);
+    let opens = rows.iter().map(|_| true);
+    open_marks(frame, header_and_rows(inner)[1], first, opens, theme);
     rows_mark(frame, border_below(inner), first, room, rows.len());
 }
 
@@ -3821,7 +3905,7 @@ pub(crate) mod tests {
             filter: None,
             detail,
             tabs: &[(Tab::Overview, "topology")],
-            other: Some((" nodes ", "nobs-t-s", false)),
+            other: Some((" nodes ", "nobs-t", false)),
             fill: |_| {},
         };
         [
@@ -4465,7 +4549,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>nobs").contains("  ● down 0/22│"));
+        assert!(row_with(&screen, "│>nobs").contains("  ● down 0/22 ›│"));
     }
 
     #[test]
@@ -4941,6 +5025,268 @@ pub(crate) mod tests {
             narrow[1]
         );
         assert!(narrow[1].ends_with("? keys  q quit"), "{}", narrow[1]);
+    }
+
+    fn opens_mark(rows: &[String], name: &str) -> bool {
+        let row = rows
+            .iter()
+            .filter(|row| row.starts_with('│'))
+            .find(|row| row.contains(name))
+            .unwrap_or_else(|| panic!("{name}\n{}", rows.join("\n")));
+        let at = row.find(name).unwrap();
+        row[at..]
+            .split('│')
+            .next()
+            .unwrap()
+            .trim_end()
+            .ends_with('›')
+    }
+
+    fn assert_marks(mut model: Model, names: &[&str], marked: &[bool]) {
+        let rows = drawn(&mut model, 100, 30);
+        let found: Vec<bool> = names.iter().map(|name| opens_mark(&rows, name)).collect();
+        assert_eq!(found, marked, "{names:?}\n{}", rows.join("\n"));
+    }
+
+    fn with_alerts(mut model: Model) -> Model {
+        model.apply(Update::Alerts(Ok(vec![
+            alert("srl1", "a00", "2026-11-09T13:59:00Z"),
+            alert("ghost", "g00", "2026-11-09T13:58:00Z"),
+        ])));
+        model
+    }
+
+    fn devices_with_alerts() -> Model {
+        with_alerts(devices_model(environment_located("infrahub")))
+    }
+
+    fn observability_with_alerts() -> Model {
+        moved(devices_with_alerts(), '3', 1)
+    }
+
+    fn logs_of_two_devices() -> Model {
+        let mut model = devices_model(environment_located("infrahub"));
+        let labelled = |device: &str, seconds: i64, text: &str| {
+            (
+                [("device".to_string(), device.to_string())].into(),
+                log_line(seconds, text),
+            )
+        };
+        model.apply(Update::LabLogs(Ok(vec![
+            labelled("srl1", 1, "lab known"),
+            labelled("ghost", 2, "lab ghost"),
+        ])));
+        press(&mut model, '3');
+        press(&mut model, ']');
+        press(&mut model, 'f');
+        press(&mut model, 'k');
+        model
+    }
+
+    fn stack_tabs_of_two() -> Model {
+        stack_tabs(2)
+    }
+
+    fn stack_list_of_two() -> Model {
+        stack_list(2, 1)
+    }
+
+    fn lab_of_two() -> Model {
+        lab_bench(2)
+    }
+
+    fn nodes_of_two() -> Model {
+        nodes_of(2)
+    }
+
+    fn sonda_of_three() -> Model {
+        sonda_of(3)
+    }
+
+    fn timeline_of_three() -> Model {
+        timeline_of(3)
+    }
+
+    fn metrics_view_rows() -> Model {
+        on_view(Tab::Metrics)
+    }
+
+    #[test]
+    fn a_chooser_row_and_a_stack_row_end_with_the_open_mark_and_nothing_else_has_one() {
+        let mut chooser = chooser_of_three();
+        let rows = drawn(&mut chooser, 100, 30);
+        assert_eq!(
+            ["s01", "s02", "s03"].map(|name| opens_mark(&rows, name)),
+            [true; 3]
+        );
+        let marks: usize = rows.iter().map(|row| row.matches('›').count()).sum();
+        assert_eq!(marks, 3, "{}", rows.join("\n"));
+
+        let model = stack_list_of_two();
+        let service = model.services()[0].name.clone();
+        assert_marks(
+            model,
+            &["s01", "s02", "SERVICE", &service],
+            &[true, true, false, true],
+        );
+    }
+
+    #[test]
+    fn the_services_overview_rows_end_with_the_open_mark_only_while_they_open_logs() {
+        let model = stack_tabs_of_two();
+        let names: Vec<String> = model
+            .services()
+            .iter()
+            .map(|row| row.name.clone())
+            .collect();
+        assert!(model.can_open_logs());
+        assert_marks(
+            model,
+            &[&names[0], &names[1], "SERVICE"],
+            &[true, true, false],
+        );
+    }
+
+    #[test]
+    fn sonda_scenario_rows_end_with_the_open_mark_and_the_header_has_none() {
+        assert_marks(
+            sonda_of_three(),
+            &["n00", "n01", "n02", "NAM"],
+            &[true, true, true, false],
+        );
+    }
+
+    #[test]
+    fn a_device_row_and_an_alert_row_of_a_known_device_end_with_the_open_mark_and_others_have_none()
+    {
+        assert_marks(
+            devices_with_alerts(),
+            &["srl1", "srl2", "▲ a00", "▲ g00", "HLTH"],
+            &[true, true, true, false, false],
+        );
+    }
+
+    #[test]
+    fn timeline_rows_end_with_the_open_mark() {
+        assert_marks(
+            timeline_of_three(),
+            &["line 00", "line 01", "line 02"],
+            &[true; 3],
+        );
+    }
+
+    #[test]
+    fn lab_chapter_and_node_rows_end_with_the_open_mark_and_the_node_header_has_none() {
+        assert_marks(lab_of_two(), &["ch1", "ch2"], &[true, true]);
+        assert_marks(
+            nodes_of_two(),
+            &["n01", "n02", "KIND"],
+            &[true, true, false],
+        );
+    }
+
+    #[test]
+    fn observability_rows_end_with_the_open_mark_only_when_they_open_a_known_device() {
+        assert_marks(
+            observability_with_alerts(),
+            &["a00", "g00", "SEVERITY"],
+            &[true, false, false],
+        );
+        assert_marks(
+            logs_of_two_devices(),
+            &["lab known", "lab ghost"],
+            &[true, false],
+        );
+        assert_marks(
+            metrics_view_rows(),
+            &["srl1", "srl2", "INTERFACES"],
+            &[true, true, false],
+        );
+    }
+
+    #[test]
+    fn the_open_mark_of_the_selected_row_says_whether_go_in_changes_the_place() {
+        let place = |model: &Model| {
+            format!(
+                "{:?}",
+                (
+                    model.chooser(),
+                    model.workbench(),
+                    model.focus(),
+                    model.tab(),
+                    model.popup(),
+                    model.logs_open()
+                )
+            )
+        };
+        let places: [(Build, char, Vec<String>); 11] = [
+            (
+                chooser_of_three,
+                'j',
+                ["s01", "s02", "s03"].map(String::from).to_vec(),
+            ),
+            (
+                stack_list_of_two,
+                'j',
+                ["s01", "s02"].map(String::from).to_vec(),
+            ),
+            (
+                stack_tabs_of_two,
+                'j',
+                stack_tabs_of_two()
+                    .services()
+                    .iter()
+                    .map(|row| row.name.clone())
+                    .collect(),
+            ),
+            (
+                sonda_of_three,
+                'j',
+                ["n00", "n01", "n02"].map(String::from).to_vec(),
+            ),
+            (
+                devices_with_alerts,
+                'j',
+                ["srl1", "srl2", "a00", "g00"].map(String::from).to_vec(),
+            ),
+            (
+                timeline_of_three,
+                'j',
+                ["line 00", "line 01", "line 02"].map(String::from).to_vec(),
+            ),
+            (lab_of_two, 'j', ["ch1", "ch2"].map(String::from).to_vec()),
+            (nodes_of_two, 'j', ["n01", "n02"].map(String::from).to_vec()),
+            (
+                observability_with_alerts,
+                'j',
+                ["a00", "g00"].map(String::from).to_vec(),
+            ),
+            (
+                logs_of_two_devices,
+                'j',
+                ["lab ghost", "lab known"].map(String::from).to_vec(),
+            ),
+            (
+                metrics_view_rows,
+                'j',
+                ["srl1", "srl2"].map(String::from).to_vec(),
+            ),
+        ];
+        for (build, step, names) in places {
+            for (at, name) in names.iter().enumerate() {
+                let mut model = moved(build(), step, at);
+                let rows = drawn(&mut model, 100, 30);
+                let marked = opens_mark(&rows, name);
+                let before = place(&model);
+                key(&mut model, KeyCode::Right);
+                assert_eq!(
+                    marked,
+                    place(&model) != before,
+                    "{name}: {before}\n{}",
+                    rows.join("\n")
+                );
+            }
+        }
     }
 
     fn alert_names(rows: &[String], names: &[&'static str]) -> Vec<&'static str> {
@@ -6908,12 +7254,12 @@ pub(crate) mod tests {
     fn the_nodes_and_interfaces_mark_shows_only_with_the_focus_on_their_pane() {
         let mut model = lab_bench(1);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(!screen.contains(">nobs-t-s"), "{screen}");
+        assert!(!screen.contains(">nobs-t"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         focus_tabs(&mut model);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(screen.contains(">nobs-t-s"), "{screen}");
+        assert!(screen.contains(">nobs-t"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
         let mut model = devices_model(environment_located("infrahub"));

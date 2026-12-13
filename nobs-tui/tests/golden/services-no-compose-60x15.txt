@@ -2,7 +2,7 @@
  … services › project-two-node               ? keys  q quit
 ╭ stacks 1 ───────────╮╭ project-two-node  refreshed 2s ago╮
 │no services in this …││                                   │
-│                     ││ NAME  STATE  HLTH  PORT           │
+│                     ││ NAME STATE HLTH PORT              │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

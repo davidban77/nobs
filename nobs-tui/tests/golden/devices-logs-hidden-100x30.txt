@@ -2,8 +2,8 @@
  autocon5 › devices › srl1 › logs  ·  source of truth · Infrahub · 2 devices         ? keys  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │   NAME  KIND  HLTH   SYNC   ALRT       ││overview  interfaces  timeline  LOGS     srl1  following│
-│>  srl1  —     ● warn ○ —     ▲ 1       ││13:41:17  chassis|1044|8|00012|Temperature sensor cpu: …│
-│ ● srl2  —     ● ok   ○ —               ││13:41:17  BGP neighbor 10.1.7.2: state changed to idle  │
+│>  srl1  —     ● warn ○ —     ▲ 1      ›││13:41:17  chassis|1044|8|00012|Temperature sensor cpu: …│
+│ ● srl2  —     ● ok   ○ —              ›││13:41:17  BGP neighbor 10.1.7.2: state changed to idle  │
 │                                        ││13:41:07  BGP neighbor 10.1.99.2: connection refused — …│
 │                                        ││13:40:57  BGP neighbor 10.1.7.2: state changed to active│
 │                                        ││13:40:27  BGP neighbor 10.1.99.2: TCP session establish…│
@@ -19,8 +19,8 @@
 │                                        ││13:40:17  log line 10                                   │
 │                                        ││13:40:16  log line 11                                   │
 ├ alerts 2 ──────────────────────────────┤│13:40:15  log line 12                                   │
-│▲ BgpSessionNotUp  srl1  firing  21s    ││13:40:14  log line 13                                   │
-│▲ BgpSessionNotUp  srl1  silenced  1m32s││13:40:13  log line 14                                   │
+│▲ BgpSessionNotUp  srl1  firing  21s   ›││13:40:14  log line 13                                   │
+│▲ BgpSessionNo…  srl1  silenced  1m32s ›││13:40:13  log line 14                                   │
 │                                        ││13:40:12  log line 15                                   │
 │                                        ││13:40:11  log line 16                                   │
 │                                        ││13:40:10  log line 17                                   │

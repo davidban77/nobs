@@ -1,9 +1,9 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
  book-lab › devices › nobs-t-srl1 › config  ·  source of truth …                     ? keys  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME         KIND  HLTH   SYNC   ALRT││overview  interfaces  CONFIG  timeline  logs  terminal  │
-│>  nobs-t-srl1  —     ○ —    ○ —     ○ —││intended: error                                         │
-│   nobs-t-srl2  —     ○ —    ○ —     ○ —││templates/srl.j2: undefined value: nobs_t_missing (in   │
+│   NAME       KIND  HLTH   SYNC   ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
+│>  nobs-t-s…  —     ○ —    ○ —     ○ — ›││intended: error                                         │
+│   nobs-t-s…  —     ○ —    ○ —     ○ — ›││templates/srl.j2: undefined value: nobs_t_missing (in   │
 │                                        ││srl.j2:7)                                               │
 │                                        ││                                                        │
 │                                        ││                                                        │
