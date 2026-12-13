@@ -278,6 +278,18 @@ impl Theme {
         self.accent().add_modifier(Modifier::BOLD)
     }
 
+    pub fn filled(self) -> Style {
+        match self.color(&ACCENT) {
+            Some(accent) => self.fg(&BACKGROUND).bg(accent).add_modifier(Modifier::BOLD),
+            None => Style::new().add_modifier(Modifier::REVERSED),
+        }
+    }
+
+    pub fn block(self) -> Style {
+        self.surface()
+            .map_or(Style::new(), |surface| Style::new().bg(surface))
+    }
+
     pub fn open_tab(self) -> Style {
         self.open_workbench().add_modifier(Modifier::UNDERLINED)
     }
@@ -468,7 +480,24 @@ mod tests {
             assert_ne!(row, tab, "{depth:?}");
             assert_ne!(row, bench, "{depth:?}");
             assert_ne!(tab, bench, "{depth:?}");
+            for other in [row, tab, bench, theme.block()] {
+                assert_ne!(theme.filled(), other, "{depth:?}");
+            }
         }
+    }
+
+    #[test]
+    fn filled_is_the_accent_behind_the_text_or_reversed_without_colour() {
+        let full = Theme::new(Depth::TrueColor);
+        assert_eq!(full.filled().bg, Some(Color::Rgb(0x89, 0xb4, 0xfa)));
+        assert_eq!(full.filled().fg, Some(Color::Rgb(0x1e, 0x1e, 0x2e)));
+        assert_eq!(Theme::new(Depth::Ansi16).filled().bg, Some(Color::Cyan));
+        assert_eq!(
+            Theme::new(Depth::NoColor).filled(),
+            Style::new().add_modifier(Modifier::REVERSED)
+        );
+        assert_eq!(full.block(), Style::new().bg(Color::Rgb(0x31, 0x32, 0x44)));
+        assert_eq!(Theme::new(Depth::NoColor).block(), Style::new());
     }
 
     #[test]

@@ -1,5 +1,5 @@
- nobs  nobs-t-project lab  sot file                                                        13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs      metrics ○ logs ○ alerts ○ 13:42:07
+ source of truth · file nobs_project.yml · 2 devices                                 ? keys  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl2 ───────────────────────────────────────────╮
 │   NAME         KIND  HLTH   SYNC   ALRT││OVERVIEW  interfaces  config  timeline  logs  terminal  │
 │   nobs-t-srl1  —     ○ —    ● +2    ○ —││kind —   site lab   role edge                           │

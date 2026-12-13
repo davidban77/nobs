@@ -1,5 +1,5 @@
- nobs  book-lab book lab  sot file                 13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4           m○ l○ a○
+ source of truth …                           ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME  HLTH    ALRT││overview  ifaces  CONFIG ›         │
 │>  nob…  ○ —      ○ —││press g to get the running config  │

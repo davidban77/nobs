@@ -1,5 +1,5 @@
- nobs  autocon5 environment  sot infrahub                                                  13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ source of truth · Infrahub · 2 devices                                              ? keys  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │   NAME  KIND  HLTH   SYNC   ALRT       ││overview  INTERFACES 4  timeline 11  logs               │
 │>  srl1  —     ● warn ○ —     ▲ 1       ││ NAME           INTENT  ADMIN  OPER    PEER      BGP    │

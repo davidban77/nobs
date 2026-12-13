@@ -759,6 +759,7 @@ impl LogsState {
 
 pub struct Model {
     lab: Option<Located>,
+    environment: Option<Environment>,
     nodes_from: Option<Nodes>,
     topology: Option<PathBuf>,
     files: Option<Rendered>,
@@ -893,6 +894,7 @@ impl Model {
             nodes_from: nodes,
             topology,
             files: None,
+            environment: lab.as_ref().map(Located::environment),
             lab,
             states: vec![StackState::Unknown; stacks.len()],
             defined: vec![None; stacks.len()],
@@ -2909,13 +2911,27 @@ impl Model {
         self.window
     }
 
-    pub fn sot(&self) -> String {
+    pub fn environment(&self) -> Option<&Environment> {
+        self.environment.as_ref().or_else(|| {
+            self.stacks
+                .get(self.selected)
+                .and_then(|stack| stack.environment.as_ref())
+        })
+    }
+
+    pub(crate) fn urls(&self) -> &Urls {
+        &self.urls
+    }
+
+    pub(crate) fn sot_backend(&self) -> Option<&Backend> {
         let chosen = self
-            .stacks
-            .get(self.selected)
-            .and_then(|stack| stack.environment.as_ref())
+            .environment()
             .map(|environment| &environment.sot.backend);
-        match self.backend.as_ref().or(chosen) {
+        self.backend.as_ref().or(chosen)
+    }
+
+    pub fn sot(&self) -> String {
+        match self.sot_backend() {
             Some(Backend::Infrahub { .. }) => "infrahub".to_string(),
             Some(Backend::File { .. }) => "file".to_string(),
             Some(Backend::NoFile) => "none".to_string(),
@@ -2932,9 +2948,9 @@ impl Model {
         }
     }
 
-    pub fn header(&self) -> String {
+    pub fn place(&self) -> (&'static str, String) {
         if self.chooser {
-            return "nobs  no lab here".to_string();
+            return ("no lab here", String::new());
         }
         let stack = self.stacks.get(self.selected);
         let (name, kind) = match (&self.lab, stack) {
@@ -2942,9 +2958,9 @@ impl Model {
             (None, Some(stack)) if stack.kind != StackKind::Sonda => {
                 (stack.name.clone(), kind_text(stack.kind))
             }
-            (None, _) => return format!("nobs  sonda only  {}", self.sonda.server()),
+            (None, _) => return ("sonda only", self.sonda.server().to_string()),
         };
-        format!("nobs  {name} {kind}  sot {}", self.sot())
+        (kind, name)
     }
 
     pub fn quit(&self) -> bool {
@@ -6182,7 +6198,10 @@ pub(crate) mod tests {
             chooser: false,
             ..start(vec![ws])
         });
-        assert_eq!(model.header(), "nobs  nobs-t-one environment  sot infrahub");
+        assert_eq!(
+            place_and_sot(&model),
+            "environment nobs-t-one  sot infrahub"
+        );
 
         let mut own = stack("one", &[("INFRAHUB_ADDRESS", "http://i:8000")]);
         own.path = fixture("env-one");
@@ -6196,7 +6215,10 @@ pub(crate) mod tests {
         });
         ch(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
-        assert_eq!(model.header(), "nobs  nobs-t-one environment  sot infrahub");
+        assert_eq!(
+            place_and_sot(&model),
+            "environment nobs-t-one  sot infrahub"
+        );
 
         let mut plain = stack("autocon5", &[("INFRAHUB_ADDRESS", "  ")]);
         plain.path = fixture("book-lab");
@@ -6216,7 +6238,7 @@ pub(crate) mod tests {
             chooser: false,
             ..start(vec![plain])
         });
-        assert_eq!(model.header(), "nobs  book-lab book lab  sot file");
+        assert_eq!(place_and_sot(&model), "book lab book-lab  sot file");
 
         let chosen = stacks(
             None,
@@ -6226,15 +6248,23 @@ pub(crate) mod tests {
             chooser: false,
             ..start(chosen.unwrap())
         });
-        assert_eq!(model.header(), "nobs  lab environment  sot file");
+        assert_eq!(place_and_sot(&model), "environment lab  sot file");
 
-        assert_eq!(chooser(&["a"]).header(), "nobs  no lab here");
+        assert_eq!(chooser(&["a"]).place(), ("no lab here", String::new()));
 
         let model = Model::new(Start {
             chooser: false,
             ..start(vec![sonda_stack()])
         });
-        assert_eq!(model.header(), "nobs  sonda only  http://localhost:8080");
+        assert_eq!(
+            model.place(),
+            ("sonda only", "http://localhost:8080".to_string())
+        );
+    }
+
+    fn place_and_sot(model: &Model) -> String {
+        let (label, name) = model.place();
+        format!("{label} {name}  sot {}", model.sot())
     }
 
     #[test]
@@ -6561,7 +6591,7 @@ pub(crate) mod tests {
     #[test]
     fn the_sot_word_is_the_backend_of_every_folder_and_none_without_a_data_file() {
         let header = |located: Located, source: Option<Arc<dyn SourceOfTruth>>| {
-            Model::new(Start {
+            let model = Model::new(Start {
                 nodes: located.nodes(),
                 topology: Some(located.topology()),
                 backend: Some(located.environment().sot.backend),
@@ -6569,8 +6599,8 @@ pub(crate) mod tests {
                 source,
                 chooser: false,
                 ..start(vec![stack("autocon5", &[])])
-            })
-            .header()
+            });
+            place_and_sot(&model)
         };
         assert!(header(environment_located("file"), None).ends_with("sot file"));
         let lab = fixture("labcli-example");
@@ -6588,7 +6618,11 @@ pub(crate) mod tests {
             devices: Vec::new(),
         };
         let source: Arc<dyn SourceOfTruth> = Arc::new(Fixed::from_lab_vars(&empty));
-        assert!(header(located, Some(source)).ends_with(" lab  sot none"));
+        let shown = header(located, Some(source));
+        assert!(
+            shown.starts_with("lab ") && shown.ends_with("  sot none"),
+            "{shown}"
+        );
     }
 
     #[test]

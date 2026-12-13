@@ -1,5 +1,5 @@
- nobs  autocon5 environment  sot infrahub          13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
+ nobs   autocon5   1   2   3 obs ▲1                m● l● a●
+ metrics localhost:9090 …                    ? keys  q quit
   ╭ keys  observability workbench ───────────────────────╮
   │1 2 3    switch workbench  f       follow/pause logs  │
   │Tab      focus             o       run pane           │

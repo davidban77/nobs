@@ -7292,11 +7292,7 @@ mod tests {
         let model = nobs_tui::Shell::new(start);
         assert_eq!(model.selected_stack(), 1);
         assert_eq!(model.stacks()[1].name, "nobs-t-two");
-        assert!(
-            model.header().ends_with("sot infrahub"),
-            "{}",
-            model.header()
-        );
+        assert_eq!(model.sot(), "infrahub");
     }
 
     fn environment_scratch(name: &str, file_source: bool, env: Option<&str>) -> Scratch {
@@ -7330,8 +7326,7 @@ mod tests {
         assert!(start.source.is_some());
         assert!(start.source_error.is_none());
         assert_eq!(start.urls.infrahub, "http://127.0.0.1:1");
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot infrahub"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "infrahub");
 
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let start = screen_start_with(&book, None, flags(None), false, &|_| None).unwrap();
@@ -7347,8 +7342,7 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot file"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
 
         let file = environment_scratch("screen-home-file", true, None);
         let start = screen_start_with(&file.0, None, flags(None), false, &|_| None).unwrap();
@@ -7365,8 +7359,7 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["srl1", "srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot file"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     #[test]
@@ -7530,8 +7523,7 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot file"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     struct NoDocker;
@@ -7709,8 +7701,7 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot file"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     #[test]

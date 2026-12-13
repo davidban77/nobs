@@ -2275,15 +2275,17 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
 
     let shown = services.join("\n");
     assert!(
-        services[1].starts_with(" 1 devices  [2 services]  3 lab  4 observability"),
+        services[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
     );
+    assert!(services[1].starts_with(" services · "), "{shown}");
     assert!(shown.contains("no services in this lab"), "{shown}");
     let shown = devices.join("\n");
     assert!(
-        devices[1].starts_with(" [1 devices]  2 services  3 lab  4 observability"),
+        devices[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
     );
+    assert!(devices[1].starts_with(" source of truth · "), "{shown}");
     assert!(shown.contains(" devices 0 "), "{shown}");
 }
 
@@ -2807,14 +2809,14 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
 
     assert_eq!(environment.workbench(), Workbench::Observability);
     let screen = lines(&render(environment, 100, 30));
-    assert!(!screen[1].contains("3 lab"), "{}", screen[1]);
+    assert!(!screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
-        screen[1].starts_with(" 1 devices  2 services  [3 observability]"),
+        screen[0].contains("   1 devices   2 services   3 obs "),
         "{}",
-        screen[1]
+        screen[0]
     );
     let screen = lines(&render(book(), 100, 30));
-    assert!(screen[1].contains("3 lab"), "{}", screen[1]);
+    assert!(screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
         screen[29].starts_with(" Tab focus  j/k move"),
         "{}",

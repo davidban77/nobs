@@ -1,5 +1,5 @@
- nobs  nobs-t-project lab  sot file                13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
+ nobs   nobs-t-project   1   2   3 obs             m○ l○ a○
+ metrics localhost:9090 …                    ? keys  q quit
 ╭ ALERTS —  logs  metrics ─────────────────────────────────╮
 │no alerts in this lab                                     │
 │                                                          │

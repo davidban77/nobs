@@ -1,5 +1,5 @@
- nobs  nobs-t-packt environment  sot file                                                  13:42:07
- 1 devices  [2 services]  3 observability                                            ? keys  q quit
+ nobs   environment nobs-t-packt   1 devices   2 services   3 obs                 m○ l○ a○ 13:42:07
+ services · compose                                                                  ? keys  q quit
 ╭ stacks 1 ────────────────────╮╭ nobs-t-packt  ?  no answer yet ──────────────────────────────────╮
 │>nobs-t-packt  ○ ?            ││OVERVIEW  logs  sonda                                             │
 │                              ││ SERVICE  STATE  HEALTH  PORT  AGE                                │

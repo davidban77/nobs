@@ -1,5 +1,5 @@
- nobs  book-lab book lab  sot file                 13:42:07
- 1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
+ nobs   book-lab   1   2   3 lab   4               m○ l○ a○
+ topology · containerlab/lab.yml             ? keys  q quit
  ps ch2: exit 1  2s ago
 ╭ nodes 2 ────────────╮╭ ch2 ──────────────────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │

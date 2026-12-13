@@ -1,5 +1,5 @@
- nobs  project-two-node lab  sot file              13:42:07
- 1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
+ nobs   project-two-node   1   2   3 lab   4       m○ l○ a○
+ topology · containerlab/lab.clab.yml        ? keys  q quit
 ╭ nodes 2 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME         STATE  ││OVERVIEW                           │
 │>nobs-t-srl1  ○ —    ││ topology  containerlab/lab.clab.y…│

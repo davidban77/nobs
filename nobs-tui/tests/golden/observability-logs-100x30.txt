@@ -1,5 +1,5 @@
- nobs  autocon5 environment  sot infrahub                                                  13:42:07
- 1 devices  2 services  [3 observability]                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ metrics localhost:9090 · logs localhost:3001 · alerts localhost:9093                ? keys  q quit
 ╭ alerts 2  LOGS  metrics ─────────────────────────────────────────────────────────────────────────╮
 │ all devices   6 lines                                                                  following │
 │  13:42:05  srl2  interface ethernet-1/1: oper-state up                                           │
