@@ -86,6 +86,7 @@ pub fn shell(home: Workbench) -> Shell {
             project: None,
             env: Default::default(),
             shows_sonda: false,
+            environment: None,
         }],
         sonda: SondaTarget {
             server: None,

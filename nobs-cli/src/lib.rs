@@ -198,7 +198,7 @@ pub enum Command {
         command: EnvironmentCommand,
     },
     #[command(
-        about = "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
+        about = "Check this machine, then create the .env file of this environment or of the one named with -e"
     )]
     Setup,
     #[command(about = "Check that this machine can run an environment")]
@@ -1960,7 +1960,7 @@ fn list_environments(given: Option<&Path>) -> i32 {
     in_current_folder(|here| match environment_list(here, given) {
         Ok(found) => {
             for (name, title, folder) in found {
-                println!("{name}  {title}  {}", folder.display());
+                println!("{}", environment_line(&name, &title, &folder));
             }
             0
         }
@@ -2164,18 +2164,20 @@ fn run_setup(
             return 1;
         }
     };
-    for (name, _, dir) in environments {
-        match bootstrap(&dir) {
-            Ok(outcome) => {
-                let _ = writeln!(out, "{name}: {}", bootstrap_message(&dir, outcome));
-            }
-            Err(error) => {
-                eprintln!("nobs: {error}");
-                return 1;
-            }
-        }
+    for (name, title, folder) in &environments {
+        let _ = writeln!(out, "{}", environment_line(name, title, folder));
     }
+    let closing = if environments.is_empty() {
+        "no environment found here or below, so no .env was created"
+    } else {
+        "no environment here, so no .env was created; run nobs setup -e <folder> to create one"
+    };
+    let _ = writeln!(out, "{closing}");
     0
+}
+
+fn environment_line(name: &str, title: &str, folder: &Path) -> String {
+    format!("{name}  {title}  {}", folder.display())
 }
 
 fn bootstrap_and_say(dir: &Path, say_kept: bool, out: &mut dyn Write) -> Option<i32> {
@@ -7095,21 +7097,42 @@ mod tests {
     }
 
     #[test]
-    fn setup_creates_the_env_file_of_every_environment_after_a_passing_preflight() {
+    fn setup_outside_an_environment_lists_the_environments_found_and_creates_nothing() {
         let scratch = two_environments("setup-passes");
         let host = closed_host();
+        let mut out = Vec::new();
 
-        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut Vec::new());
+        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut out);
 
         assert_eq!(code, 0);
         for folder in ["one", "two"] {
             let env = scratch.0.join("environments").join(folder).join(".env");
-            assert_eq!(
-                fs::read_to_string(&env).unwrap(),
-                format!("FROM={folder}\n"),
-                "{folder}"
-            );
+            assert!(!env.exists(), "{folder}");
         }
+        let root = scratch.0.display();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!(
+                "nobs-t-one  Environment one  {root}/environments/one\n\
+                 nobs-t-two  Environment two  {root}/environments/two\n\
+                 no environment here, so no .env was created; run nobs setup -e <folder> to create one\n"
+            )
+        );
+    }
+
+    #[test]
+    fn setup_with_no_environment_anywhere_says_so_and_creates_nothing() {
+        let scratch = Scratch::new("setup-none");
+        let host = closed_host();
+        let mut out = Vec::new();
+
+        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut out);
+
+        assert_eq!(code, 0);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "no environment found here or below, so no .env was created\n"
+        );
     }
 
     #[test]

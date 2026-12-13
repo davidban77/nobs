@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::alertmanager::Alert;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::device::{error_line, Error as DeviceError, PASSWORD, USER};
-use nobs_core::environment::Backend;
+use nobs_core::environment::{derived_environment, Backend};
 use nobs_core::intended::Failure;
 use nobs_core::lab::{services, Service};
 use nobs_core::lab_vars;
@@ -75,6 +75,15 @@ const SCENARIOS: &str = r#"{"scenarios":[{"id":"a1b2c3d4e5","name":"cpu","state"
 
 fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
     let path = PathBuf::from("/home/me/ws").join(name);
+    let backend = match env.iter().any(|(key, _)| *key == "INFRAHUB_ADDRESS") {
+        true => Backend::Infrahub {
+            load_from: None,
+            schema: None,
+        },
+        false => Backend::File {
+            path: PathBuf::from("devices.yml"),
+        },
+    };
     Stack {
         name: name.to_string(),
         kind: StackKind::Environment,
@@ -86,6 +95,7 @@ fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect(),
         shows_sonda: false,
+        environment: Some(derived_environment(name, backend)),
     }
 }
 
@@ -146,6 +156,7 @@ fn sonda_only() -> Stack {
         .into_iter()
         .collect(),
         shows_sonda: true,
+        environment: None,
     }
 }
 
@@ -2166,6 +2177,7 @@ fn topology_bench() -> Shell {
         project: None,
         env: Default::default(),
         shows_sonda: false,
+        environment: None,
     };
     let lab = Located {
         dir,
@@ -2173,6 +2185,9 @@ fn topology_bench() -> Shell {
     };
     let mut model = Shell::new(Start {
         chooser: false,
+        backend: Some(Backend::File {
+            path: PathBuf::from("containerlab/lab.clab.yml"),
+        }),
         nodes: Some(Nodes::Topology),
         topology: Some(topology),
         ..begin(Some(lab), vec![stack], Workbench::Lab)

@@ -202,7 +202,7 @@ fn the_root_help_gives_the_about_texts_of_setup_and_preflight() {
     );
     assert!(
         help.contains(
-            "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
+            "Check this machine, then create the .env file of this environment or of the one named with -e"
         ),
         "{help}"
     );

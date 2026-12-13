@@ -16,7 +16,7 @@ use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
 use nobs_core::device::{self, Password, Syntax};
 use nobs_core::env::{read_env, EnvPairs};
-use nobs_core::environment::Backend;
+use nobs_core::environment::{Backend, Environment};
 use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
@@ -251,6 +251,7 @@ pub struct Stack {
     pub project: Option<String>,
     pub env: EnvPairs,
     pub shows_sonda: bool,
+    pub environment: Option<Environment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2909,7 +2910,12 @@ impl Model {
     }
 
     pub fn sot(&self) -> String {
-        match &self.backend {
+        let chosen = self
+            .stacks
+            .get(self.selected)
+            .and_then(|stack| stack.environment.as_ref())
+            .map(|environment| &environment.sot.backend);
+        match self.backend.as_ref().or(chosen) {
             Some(Backend::Infrahub { .. }) => "infrahub".to_string(),
             Some(Backend::File { .. }) => "file".to_string(),
             Some(Backend::NoFile) => "none".to_string(),
@@ -4135,6 +4141,7 @@ pub fn sonda_only(here: &Path) -> Result<Stack, String> {
         project: None,
         env: read_env(here)?,
         shows_sonda: true,
+        environment: None,
     })
 }
 
@@ -4153,6 +4160,7 @@ fn environment_stack(name: String, dir: PathBuf) -> Stack {
             .and_then(Located::project)
             .map(str::to_string),
         env: read_env(&dir).unwrap_or_default(),
+        environment: located.as_ref().map(Located::environment),
         name,
         path: dir,
         shows_sonda: false,
@@ -4172,6 +4180,7 @@ fn book_stacks(lab: &Located) -> Result<Vec<Stack>, String> {
             project: lab.project().map(str::to_string),
             env: env.clone(),
             shows_sonda: false,
+            environment: Some(lab.environment()),
         })
         .collect())
 }
@@ -4185,6 +4194,7 @@ fn lab_stack(lab: &Located) -> Result<Stack, String> {
         project: lab.project().map(str::to_string),
         env: read_env(&lab.dir)?,
         shows_sonda: false,
+        environment: Some(lab.environment()),
     })
 }
 
@@ -4350,6 +4360,7 @@ pub(crate) mod tests {
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
             shows_sonda: false,
+            environment: None,
         }
     }
 
@@ -6207,11 +6218,15 @@ pub(crate) mod tests {
         });
         assert_eq!(model.header(), "nobs  book-lab book lab  sot file");
 
+        let chosen = stacks(
+            None,
+            vec![("lab".into(), "Lab".into(), fixture("device-lab"))],
+        );
         let model = Model::new(Start {
             chooser: false,
-            ..start(vec![stack("autocon5", &[])])
+            ..start(chosen.unwrap())
         });
-        assert_eq!(model.header(), "nobs  autocon5 environment  sot none");
+        assert_eq!(model.header(), "nobs  lab environment  sot file");
 
         assert_eq!(chooser(&["a"]).header(), "nobs  no lab here");
 

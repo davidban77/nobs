@@ -683,6 +683,7 @@ mod tests {
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
             shows_sonda: false,
+            environment: None,
         }
     }
 

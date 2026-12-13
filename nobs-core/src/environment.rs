@@ -12,7 +12,7 @@ const METRICS: &str = "prometheus";
 const LOGS: &str = "loki";
 const ALERTS: &str = "alertmanager";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Environment {
     pub name: String,
     pub title: String,
@@ -24,13 +24,13 @@ pub struct Environment {
     pub workshop: Option<Extras>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sot {
     pub backend: Backend,
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Backend {
     Infrahub {
         load_from: Option<PathBuf>,
@@ -42,7 +42,7 @@ pub enum Backend {
     NoFile,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Devices {
     pub reach: Reach,
     pub topology: Option<PathBuf>,
@@ -55,25 +55,25 @@ pub enum Reach {
     Ssh,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observability {
     pub metrics: System,
     pub logs: System,
     pub alerts: System,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct System {
     pub backend: String,
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Services {
     pub host: Host,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Host {
     Compose {
         file: PathBuf,
@@ -95,7 +95,7 @@ pub enum Allow {
     Deny,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extras {
     pub evidence_query: String,
     pub silence_hints: Vec<String>,

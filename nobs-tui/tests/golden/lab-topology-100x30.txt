@@ -1,4 +1,4 @@
- nobs  hand-written lab  sot none                                                          13:42:07
+ nobs  hand-written lab  sot file                                                          13:42:07
  1 devices  2 services  [3 lab]  4 observability                                     ? keys  q quit
 ╭ nodes 2 ───────────────────────────────╮╭ hand-written ──────────────────────────────────────────╮
 │ NAME         KIND           STATE      ││OVERVIEW                                                │
