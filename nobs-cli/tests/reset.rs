@@ -690,6 +690,51 @@ fn a_failed_load_warns_with_the_load_error_and_prints_no_reloaded_line() {
 }
 
 #[test]
+fn reset_refuses_to_reload_an_address_that_is_not_local_and_sends_no_load() {
+    let answers = [
+        vec![NO_KIND.to_string()],
+        maintenance_answers(),
+        maintenance_answers(),
+    ]
+    .concat();
+    let stubs = Stubs {
+        infrahub: infrahub(&answers),
+        ..Stubs::clean()
+    };
+    let address = stubs.infrahub.url().replace("127.0.0.1", "0.0.0.0");
+    let copy = Copy::new("not-local", &stubs.env_with(&address));
+
+    let output = run(&copy, &[], &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: sot load failed: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert!(!requests(&stubs.infrahub).contains(&format!("POST {SCHEMA_LOAD}")));
+    assert!(!requests(&stubs.infrahub).contains(&format!("GET {SCHEMA}")));
+}
+
+#[test]
+fn reset_with_remote_reloads_an_address_that_is_not_local() {
+    let stubs = Stubs {
+        infrahub: infrahub(&dirty_answers()),
+        ..Stubs::clean()
+    };
+    let address = stubs.infrahub.url().replace("127.0.0.1", "0.0.0.0");
+    let copy = Copy::new("remote", &stubs.env_with(&address));
+
+    let output = run(&copy, &["--remote"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("  re-loaded Infrahub schema + data (2 device(s) seeded)\n"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn a_loki_that_fails_warns_and_sonda_logs_is_not_restarted() {
     let stubs = Stubs {
         loki: Stub::start(&[("GET", "/loki/api/v1/query_range?*", 500, "boom")]),

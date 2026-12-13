@@ -933,6 +933,7 @@ A source of truth is the system that holds what the lab should look like: its de
 | `[sot]` `backend` | `"infrahub"` or `"file"` | required | the system that is the source of truth |
 | `[sot]` `version` | text | none | the version of that system; shown only |
 | `[sot]` `schema` | path | none | the Infrahub schema file of `nobs sot load` and `nobs sot schema`; only for `"infrahub"` |
+| `[sot]` `load_from` | path | `lab_vars.yml` | the lab variables file that `nobs sot load` and `nobs workshop reset` load into Infrahub; nobs loads it only into a local address unless you give `--remote` (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)); only for `"infrahub"` |
 | `[sot]` `path` | path | required for `"file"` | a file that lists the devices: a `lab_vars.yml` file, a `nobs_project.yml` file or a containerlab topology file; only for `"file"` |
 | `[devices]` `reach` | `"simulated"` or `"ssh"` | `"simulated"` | how nobs reaches the devices |
 | `[devices]` `topology` | path | the rules of [Where nobs runs from](#where-nobs-runs-from) | the containerlab topology file |
@@ -1147,8 +1148,9 @@ Infrahub is the database where the workshop keeps its devices, interfaces and BG
 | Command | Flag or argument | What it does |
 |---|---|---|
 | `sot load` | `--schema PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; without it, nobs prints `nobs: sot.schema: missing in nobs.toml` and exits with 1; with a backend that is not `"infrahub"`, it prints `nobs: sot load needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
-| `sot load` | `--lab-vars PATH` | gives the lab variables file; the default is `lab_vars.yml` |
+| `sot load` | `--lab-vars PATH` | gives the lab variables file; the default is the `load_from` key of the `[sot]` block of `nobs.toml`, else `lab_vars.yml` |
 | `sot load` | `--skip-schema` | does not apply the schema, and does not look for the schema file |
+| `sot load` | `--remote` | loads even when the address of the source of truth is not a local address |
 | `sot schema` | `PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; with a backend that is not `"infrahub"`, nobs needs the path and, without it, prints `nobs: sot schema needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
 | `maintenance` | `-d NAME`, `--device NAME` | gives the name of the device; this flag is required |
 | `maintenance` | `--state`, `--clear` | sets the device's `maintenance` flag to true or to false; the last one wins, and `--state` is the default |
@@ -1169,7 +1171,11 @@ The old flags `--address` and `--infrahub-url` still work for the address. The f
 
 The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. Before any other line, it then prints the rewrite line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
 
-`sot load` and `maintenance` check the token first; `maintenance` does not when the `backend` of `[sot]` is `"file"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` reads the schema file (unless you give `--skip-schema`) and the lab variables file. `sot schema` first checks that its schema file is there, then checks the token, then reads the file. `sot load` and `sot schema` send nothing to Infrahub before they have read their files. When a file is missing, nobs prints `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>`. When a file is there but is not valid YAML, or does not have the shape nobs expects, nobs prints `nobs: cannot read <path>: <reason>`.
+`sot load` and `maintenance` check the token first; `maintenance` does not when the `backend` of `[sot]` is `"file"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` finds the paths of its files and checks the address of the source of truth.
+
+`sot load` writes into the source of truth, so by default it loads only into a local address: one whose host is `localhost`, an address from `127.0.0.0` to `127.255.255.255`, or `::1` (written `[::1]` in an address). This guards against loading lab data into a shared system by mistake. nobs checks the address it would use, after the rewrite of `infrahub-server` to `localhost`. For any other address, nobs sends nothing, prints `nobs: refusing to load into <address>, which is not a local address; give --remote to load anyway` and exits with 1. Give `--remote` when you do mean to load into that address.
+
+After the address check, `sot load` reads the schema file (unless you give `--skip-schema`) and the lab variables file. `sot schema` first checks that its schema file is there, then checks the token, then reads the file. `sot load` and `sot schema` send nothing to Infrahub before they have read their files. When a file is missing, nobs prints `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>`. When a file is there but is not valid YAML, or does not have the shape nobs expects, nobs prints `nobs: cannot read <path>: <reason>`.
 
 `sot load` prints the rewrite line when there is one, then `Applying schema <path>` and `Schema applied` (both left out with `--skip-schema`), then `Loading <path> into Infrahub at <address>`. Infrahub needs a moment before it shows the kinds of a new schema, so nobs waits up to 30 seconds until Infrahub shows `WorkshopDevice`, `WorkshopInterface` and `WorkshopBgpSession`. Then nobs prints one progress line for each device, as soon as it has created or updated that device, for example `device srl1 created` or `device srl1 updated`. After that line, nobs loads the interfaces and BGP sessions of the device, and prints no line for them. Then one table and one last line. For example:
 
@@ -1740,7 +1746,7 @@ In the post and poll lines, `<error>` is `cannot reach <url>: <reason>` or `sond
 
 | Step | What nobs does |
 |---|---|
-| 1 | asks Infrahub for its devices of the kind `WorkshopDevice`; when there are fewer than two, it loads the schema file and `lab_vars.yml` as `nobs sot load` does |
+| 1 | asks Infrahub for its devices of the kind `WorkshopDevice`; when there are fewer than two, it loads the schema file and the lab variables file (the `load_from` key of `[sot]`, else `lab_vars.yml`) as `nobs sot load` does, and like it refuses an address that is not local unless you give `--remote` |
 | 2 | clears the `maintenance` flag of `srl1`, then of `srl2`, and tells Sonda about each one, as `maintenance --clear` does |
 | 3 | runs `docker compose` with `up sonda-setup`, and waits until the container has posted the baseline scenarios and exited |
 | 4 | expires the active silences of Alertmanager whose comment or creator contains one of the `silence_hints` of the workshop |
@@ -1759,6 +1765,7 @@ A baseline is stuck when its state is `paused` and the name in the `pending_ref`
 | `--sot-url URL` | `INFRAHUB_ADDRESS` | `http://localhost:8000` | gives the address of the source of truth |
 | `--token TOKEN` | `INFRAHUB_API_TOKEN` | none | gives the token for Infrahub |
 | `--skip-sonda-logs` | | off | leaves out step 7, so nobs does not ask Loki and does not restart `sonda-logs` |
+| `--remote` | | off | lets step 1 load into a source of truth that is not a local address |
 
 The old names still work: `--alertmanager-url`, `--am-url` and `ALERTMANAGER_URL` for the alerts service, `--loki-url` and `LOKI_URL` for the logs service, and `--infrahub-url` and `--address` for the source of truth. nobs finds each address and the token in this order: the flag, then the variable, then the default. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the workshop, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A trailing `/` on an address is dropped. A token you give with `--token` is on the command line of nobs itself, and a list of processes shows it, so keep the token in the `.env` file. When the address of Infrahub names `infrahub-server`, nobs uses `http://localhost:8000` and prints the rewrite line `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000` after the first line, as `nobs sot load` does.
 

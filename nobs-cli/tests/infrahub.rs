@@ -287,6 +287,96 @@ fn a_relative_schema_and_lab_vars_path_is_taken_from_the_workshop_folder() {
     );
 }
 
+fn load_from_other_vars(name: &str, address: &str) -> Copy {
+    let copy = Copy::new(name, address);
+    let settings = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &settings.replace(
+            "schema = \"infrahub/schema.yml\"\n",
+            "schema = \"infrahub/schema.yml\"\nload_from = \"other_vars.yml\"\n",
+        ),
+    );
+    copy.write("other_vars.yml", "nodes:\n  leaf1:\n    asn: 65000\n");
+    copy
+}
+
+fn not_local(stub: &Stub) -> String {
+    stub.url().replace("127.0.0.1", "0.0.0.0")
+}
+
+#[test]
+fn sot_load_takes_the_lab_vars_file_from_load_from_when_no_flag_is_given() {
+    let stub = infrahub(&[
+        filter_answer("WorkshopDevice", None, false),
+        mutation_answer("WorkshopDeviceCreate", "dev-1"),
+    ]);
+    let copy = load_from_other_vars("load-from", stub.url());
+
+    let output = nobs(&copy, &["sot", "load", "--skip-schema"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(
+        out.starts_with(&format!(
+            "Loading {}/other_vars.yml into Infrahub at ",
+            copy.shown()
+        )),
+        "{out}"
+    );
+    assert!(out.contains("device leaf1 created\n"), "{out}");
+}
+
+#[test]
+fn the_lab_vars_flag_wins_over_load_from() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = load_from_other_vars("lab-vars-wins", stub.url());
+
+    let output = nobs(
+        &copy,
+        &["sot", "load", "--skip-schema", "--lab-vars", "lab_vars.yml"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(
+        out.starts_with(&format!(
+            "Loading {}/lab_vars.yml into Infrahub at ",
+            copy.shown()
+        )),
+        "{out}"
+    );
+    assert!(out.contains("device srl1 created\n"), "{out}");
+}
+
+#[test]
+fn sot_load_refuses_an_address_that_is_not_local_and_sends_nothing() {
+    let stub = infrahub(&seed_answers(false));
+    let address = not_local(&stub);
+    let copy = Copy::new("not-local", &address);
+
+    let output = nobs(&copy, &["sot", "load"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert_eq!(stdout(&output), "");
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn sot_load_with_remote_loads_into_an_address_that_is_not_local() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = Copy::new("remote", &not_local(&stub));
+
+    let output = nobs(&copy, &["sot", "load", "--remote"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(requests(&stub), seed_requests(true));
+}
+
 #[test]
 fn an_absolute_schema_path_stays_as_it_is() {
     let stub = infrahub(&seed_answers(false));

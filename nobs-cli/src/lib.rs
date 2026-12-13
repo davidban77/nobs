@@ -21,7 +21,9 @@ use nobs_core::environment::{Backend, Extras};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
-use nobs_core::infrahub::{annotation, connect, read_schema, Infrahub, Seed, KINDS};
+use nobs_core::infrahub::{
+    annotation, connect, is_local_address, read_schema, Infrahub, Seed, KINDS,
+};
 use nobs_core::intended::{self, intended, Failure};
 use nobs_core::lab::{self, TopologyNode, WaitError};
 use nobs_core::lab_vars;
@@ -707,6 +709,11 @@ pub struct ResetFlags {
         help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
 }
 
 #[derive(Debug, Args)]
@@ -972,11 +979,16 @@ pub struct LoadInfrahubFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Lab variables file; lab_vars.yml when none is given; a relative path is taken from the environment folder"
+        help = "Lab variables file; the load_from key of the [sot] block of nobs.toml, else lab_vars.yml, when none is given; a relative path is taken from the environment folder"
     )]
     lab_vars: Option<PathBuf>,
     #[arg(long, help = "Do not apply the schema; only load the lab variables")]
     skip_schema: bool,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
     #[command(flatten)]
     infrahub: InfrahubFlags,
 }
@@ -2277,6 +2289,18 @@ fn schema_file(
         Backend::File { .. } | Backend::NoFile => without_infrahub,
     };
     given.map(|file| located.dir.join(file)).ok_or(missing)
+}
+
+fn lab_vars_file(located: &Located, given: Option<PathBuf>) -> PathBuf {
+    let load_from = match located.environment().sot.backend {
+        Backend::Infrahub { load_from, .. } => load_from,
+        Backend::File { .. } | Backend::NoFile => None,
+    };
+    located.dir.join(
+        given
+            .or(load_from)
+            .unwrap_or_else(|| PathBuf::from("lab_vars.yml")),
+    )
 }
 
 fn run_extra_command(command: ExtraCommand, located: &Located, runner: &dyn Runner) -> i32 {
@@ -4134,8 +4158,15 @@ fn load_into_infrahub(
     infrahub: &Infrahub,
     schema_file: Option<&Path>,
     lab_file: &Path,
+    remote: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Seed, String> {
+    if !remote && !is_local_address(infrahub.address()) {
+        return Err(format!(
+            "refusing to load into {}, which is not a local address; give --remote to load anyway",
+            infrahub.address()
+        ));
+    }
     let schema = schema_file
         .map(|file| read_text(file, "schema", read_schema).map(|schema| (file, schema)))
         .transpose()?;
@@ -4184,14 +4215,14 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
             Err(error) => return infrahub_failed(error),
         }
     };
-    let lab_file = located.dir.join(
-        flags
-            .lab_vars
-            .unwrap_or_else(|| PathBuf::from("lab_vars.yml")),
+    let lab_file = lab_vars_file(located, flags.lab_vars);
+    let seed = load_into_infrahub(
+        &infrahub,
+        schema_file.as_deref(),
+        &lab_file,
+        flags.remote,
+        &mut |line| println!("{line}"),
     );
-    let seed = load_into_infrahub(&infrahub, schema_file.as_deref(), &lab_file, &mut |line| {
-        println!("{line}")
-    });
     let seed = match seed {
         Ok(seed) => seed,
         Err(error) => return infrahub_failed(error),
@@ -5409,7 +5440,8 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
     reset_infrahub_data(
         &infrahub,
         schema_file(located, None, needs_infrahub("workshop reset")),
-        &located.dir.join("lab_vars.yml"),
+        &lab_vars_file(located, None),
+        flags.remote,
         &mut warnings,
     );
     clear_workshop_maintenance(&infrahub, &sonda, &sink, &mut warnings);
@@ -5440,6 +5472,7 @@ fn reset_infrahub_data(
     infrahub: &Infrahub,
     schema_file: Result<PathBuf, String>,
     lab_file: &Path,
+    remote: bool,
     warnings: &mut Warnings,
 ) {
     let sot = status::row(Service::Sot).label();
@@ -5460,7 +5493,7 @@ fn reset_infrahub_data(
         KINDS[0]
     );
     let seed = schema_file
-        .and_then(|file| load_into_infrahub(infrahub, Some(&file), lab_file, &mut |_| {}));
+        .and_then(|file| load_into_infrahub(infrahub, Some(&file), lab_file, remote, &mut |_| {}));
     match seed {
         Ok(seed) => println!(
             "  re-loaded Infrahub schema + data ({} device(s) seeded)",

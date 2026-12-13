@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,19 @@ pub fn host_address(infrahub: &str) -> String {
     } else {
         infrahub.to_string()
     }
+}
+
+pub fn is_local_address(address: &str) -> bool {
+    let Some(host) = address
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|uri| uri.host().map(str::to_string))
+    else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 pub fn connect(
@@ -675,6 +689,29 @@ mod tests {
             host_address("http://localhost:8000"),
             "http://localhost:8000"
         );
+    }
+
+    #[test]
+    fn localhost_the_127_block_and_the_ipv6_loopback_are_local() {
+        for address in [
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://127.9.9.9",
+            "http://[::1]:8000",
+        ] {
+            assert!(is_local_address(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn any_other_host_is_not_local() {
+        for address in [
+            "http://infra.example.com",
+            "http://10.0.0.5:8000",
+            "http://localhost.example.com",
+        ] {
+            assert!(!is_local_address(address), "{address}");
+        }
     }
 
     #[test]

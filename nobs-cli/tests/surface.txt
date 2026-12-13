@@ -534,6 +534,7 @@ nobs sot load
 nobs sot load --schema
 nobs sot load --lab-vars
 nobs sot load --skip-schema
+nobs sot load --remote
 nobs sot load --sot-url
 nobs sot load --infrahub-url hidden
 nobs sot load --address hidden
@@ -638,6 +639,7 @@ nobs workshop reset --infrahub-url hidden
 nobs workshop reset --address hidden
 nobs workshop reset --skip-sonda-logs
 nobs workshop reset --token
+nobs workshop reset --remote
 nobs workshop reset --environment -e
 nobs workshop reset --help -h
 nobs workshop preflight
