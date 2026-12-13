@@ -34,8 +34,8 @@ use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 const CLOCK_SECONDS: u64 = 1_794_231_727;
-const WORKSHOP_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
-const WORKSHOP_ONE: &str = concat!(
+const ENV_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
+const ENV_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../tests/fixtures/env-one/lab_vars.yml"
 );
@@ -410,7 +410,7 @@ fn flow_runs() -> Vec<FlowRun> {
 
 fn devices_model() -> Shell {
     let source =
-        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap());
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
     source.set_maintenance("srl2", true).unwrap();
     let devices = source.devices().unwrap();
     let mut model = model_with(false, false, Some(Arc::new(source)), None);
@@ -434,7 +434,7 @@ fn on_tab(presses: usize) -> Shell {
 }
 
 fn without_a_device() -> Shell {
-    let dir = PathBuf::from(WORKSHOP_DIR);
+    let dir = PathBuf::from(ENV_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
     if let Kind::Environment(environment) = &mut lab.kind {
@@ -1417,9 +1417,9 @@ fn the_pushed_frame_is_pinned() {
 #[test]
 fn p_changes_no_frame_of_an_environment() {
     let located = || {
-        let dir = PathBuf::from(WORKSHOP_DIR);
+        let dir = PathBuf::from(ENV_DIR);
         let lab = locate(&dir, Some(&dir)).unwrap();
-        let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+        let source = lab_vars_source(Path::new(ENV_ONE));
         let devices = source.devices().unwrap();
         let mut model = model_with(false, false, Some(Arc::new(source)), Some(lab));
         press(&mut model, KeyCode::Char('1'));
@@ -1742,13 +1742,13 @@ fn stack_down(mut model: Shell) -> Shell {
 }
 
 fn environment_unpolled() -> Shell {
-    let dir = PathBuf::from(WORKSHOP_DIR);
+    let dir = PathBuf::from(ENV_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
     if let Kind::Environment(environment) = &mut lab.kind {
         environment.name = "autocon5".to_string();
     }
-    let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+    let source = lab_vars_source(Path::new(ENV_ONE));
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(source)),
@@ -1889,7 +1889,7 @@ fn failure_of(service: status::Service, at: Instant) -> Update {
 }
 
 fn lab_where(row: &status::Row, reach: Reach) -> Shell {
-    let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+    let source = lab_vars_source(Path::new(ENV_ONE));
     let devices = source.devices().unwrap();
     let sot = row.service == status::Service::Sot;
     let mut model = Shell::new(Start {
@@ -2438,9 +2438,9 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
 
 fn maintenance_model(packt_failed: bool) -> Shell {
     let source =
-        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap());
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
     let devices = source.devices().unwrap();
-    let dir = PathBuf::from(WORKSHOP_DIR);
+    let dir = PathBuf::from(ENV_DIR);
     let lab = locate(&dir, Some(&dir)).unwrap();
     let mut model = model_with(false, packt_failed, Some(Arc::new(source)), Some(lab));
     press(&mut model, KeyCode::Char('1'));
@@ -2777,7 +2777,7 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
     let book = || {
         let mut model = lab_model();
         model.apply(Update::Devices(Ok(Fixed::from_lab_vars(
-            &lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap(),
+            &lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap(),
         )
         .devices()
         .unwrap())));
@@ -3389,9 +3389,8 @@ fn the_device_colours_are_fixed() {
 #[test]
 fn the_overview_draws_no_judgement_from_unknown_data() {
     let overview = |metrics: Result<Vec<Sample>, String>, alerts: Option<Vec<Alert>>| {
-        let source = Fixed::from_lab_vars(
-            &lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap(),
-        );
+        let source =
+            Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
         let devices = source.devices().unwrap();
         let mut model = model_with(false, false, Some(Arc::new(source)), None);
         press(&mut model, KeyCode::Char('1'));

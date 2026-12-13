@@ -48,18 +48,18 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
     })
 }
 
-fn workshop_model() -> Shell {
+fn environment_model() -> Shell {
     let dir = fixture_path("env-one");
     let located = locate(&dir, Some(&dir)).unwrap();
     let Kind::Environment(environment) = &located.kind else {
         panic!("{} is not an environment", dir.display());
     };
-    let workshops = vec![(
+    let found = vec![(
         environment.name.clone(),
         environment.title.clone(),
         dir.clone(),
     )];
-    let stacks = stacks(Some(&located), workshops).unwrap();
+    let stacks = stacks(Some(&located), found).unwrap();
     let mut model = model(located, stacks);
     model.apply(Update::Devices(Ok(vec![Device {
         name: DEVICE.to_string(),
@@ -111,14 +111,14 @@ fn nodes_model(nodes: &[Nodes]) -> Shell {
     model(located, stacks)
 }
 
-fn command_line(action: &Action, workshop: &Shell, book: &Shell) -> Vec<OsString> {
+fn command_line(action: &Action, environment: &Shell, book: &Shell) -> Vec<OsString> {
     let other;
     let (model, target) = match action.row {
         Row::Stack => (
-            workshop,
-            Target::Stack(stack_index(workshop, StackKind::Environment, None)),
+            environment,
+            Target::Stack(stack_index(environment, StackKind::Environment, None)),
         ),
-        Row::Device => (workshop, Target::Device(DEVICE.to_string())),
+        Row::Device => (environment, Target::Device(DEVICE.to_string())),
         Row::Node => (book, Target::Device(DEVICE.to_string())),
         Row::EveryNode => (book, Target::Lab),
         Row::Interface => (
@@ -146,7 +146,7 @@ fn command_line(action: &Action, workshop: &Shell, book: &Shell) -> Vec<OsString
     args
 }
 
-fn workshop_row(row: Row) -> bool {
+fn environment_row(row: Row) -> bool {
     match row {
         Row::Stack | Row::Device => true,
         Row::Node | Row::EveryNode | Row::Interface | Row::Chapter | Row::Lab(_) => false,
@@ -169,12 +169,12 @@ fn takes_sudo_no_prompt(action: &Action) -> bool {
 
 #[test]
 fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
-    let (workshop, book) = (workshop_model(), book_model());
+    let (environment, book) = (environment_model(), book_model());
     for action in &ACTIONS {
-        let args = command_line(action, &workshop, &book);
+        let args = command_line(action, &environment, &book);
         let cli = Cli::try_parse_from([OsString::from("nobs")].iter().chain(&args))
             .unwrap_or_else(|error| panic!("{} {args:?}: {error}", action.key));
-        if workshop_row(action.row) {
+        if environment_row(action.row) {
             assert!(
                 matches!(
                     cli.command,
@@ -189,10 +189,10 @@ fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
 
 #[test]
 fn every_action_passes_sudo_no_prompt_exactly_when_its_command_takes_it() {
-    let (workshop, book) = (workshop_model(), book_model());
+    let (environment, book) = (environment_model(), book_model());
     let flag = OsString::from(format!("--{SUDO_NO_PROMPT}"));
     for action in &ACTIONS {
-        let args = command_line(action, &workshop, &book);
+        let args = command_line(action, &environment, &book);
         let given = args.iter().filter(|arg| **arg == flag).count();
         let expected = usize::from(takes_sudo_no_prompt(action));
         assert_eq!(

@@ -1248,7 +1248,7 @@ fn a_lab_sudo_that_is_not_a_truth_word_exits_2_before_anything_runs() {
 }
 
 #[test]
-fn a_workshop_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
+fn an_environment_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
     let lab = Lab::new("wrong-kind");
 
     for (folder, kind) in [
@@ -2080,8 +2080,8 @@ fn rebuild_passes_the_names_to_compose_unchecked_and_names_the_failing_step() {
 }
 
 #[test]
-fn prepare_update_and_rebuild_are_refused_in_a_workshop_folder() {
-    let lab = Lab::new("new-commands-workshop");
+fn prepare_update_and_rebuild_are_refused_in_an_environment_folder() {
+    let lab = Lab::new("new-commands-environment");
     let dir = fixture("env-one");
 
     for command in ["prepare", "update", "rebuild"] {

@@ -1973,9 +1973,15 @@ fn list_environments(given: Option<&Path>) -> i32 {
 
 fn show_environment(located: &Located, here: &Path) -> i32 {
     let environment = located.environment();
-    let file = match located.kind {
-        Kind::Environment(_) | Kind::BookLab(Some(_)) => FILE.to_string(),
-        _ => format!("none; found as {}", found_as(located)),
+    let from_file = matches!(located.kind, Kind::Environment(_) | Kind::BookLab(Some(_)));
+    let file = match from_file {
+        true => FILE.to_string(),
+        false => format!("none; found as {}", found_as(located)),
+    };
+    let note = if from_file {
+        "read and checked"
+    } else {
+        "default"
     };
     let observability = &environment.observability;
     let rows = [
@@ -1984,11 +1990,11 @@ fn show_environment(located: &Located, here: &Path) -> i32 {
         ("folder", here.join(&located.dir).display().to_string()),
         ("file", file),
         ("sot", sot_row(&environment.sot)),
-        ("devices", devices_row(&environment.devices)),
+        ("devices", devices_row(located, &environment.devices, note)),
         (
             "observability",
             format!(
-                "metrics {}, logs {}, alerts {} (read and checked; found by a later part)",
+                "metrics {}, logs {}, alerts {} ({note}; found by a later part)",
                 system_row(&observability.metrics),
                 system_row(&observability.logs),
                 system_row(&observability.alerts)
@@ -1998,7 +2004,7 @@ fn show_environment(located: &Located, here: &Path) -> i32 {
         (
             "actions",
             format!(
-                "read {}, write {} (read and checked; honoured by a later part)",
+                "read {}, write {} ({note}; honoured by a later part)",
                 allow_word(environment.actions.read),
                 allow_word(environment.actions.write)
             ),
@@ -2055,16 +2061,18 @@ fn sot_row(sot: &Sot) -> String {
     parts.join("; ")
 }
 
-fn devices_row(devices: &Devices) -> String {
+fn devices_row(located: &Located, devices: &Devices, note: &str) -> String {
     let reach = match devices.reach {
         Reach::Simulated => "simulated",
         Reach::Ssh => "ssh",
     };
-    let mut parts = vec![format!("{reach} (read and checked; used by a later part)")];
-    if let Some(topology) = &devices.topology {
-        parts.push(format!("topology {}", topology.display()));
+    let mut parts = vec![format!("{reach} ({note}; used by a later part)")];
+    let topology = located.topology();
+    if topology.is_file() || devices.topology.is_some() {
+        let shown = topology.strip_prefix(&located.dir).unwrap_or(&topology);
+        parts.push(format!("topology {}", shown.display()));
     }
-    if let Some(network) = &devices.network {
+    if let Some(network) = located.network() {
         parts.push(format!("network {network}"));
     }
     parts.join("; ")

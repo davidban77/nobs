@@ -361,7 +361,7 @@ fn an_empty_shell_key_lets_dot_env_give_the_key() {
 
 #[test]
 fn the_dot_env_of_the_environment_folder_reaches_docker_from_below_it() {
-    let copy = workshop_copy("workshop-below");
+    let copy = environment_copy("environment-below");
     let bin = probe_docker("probe-docker-below");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -387,7 +387,7 @@ fn the_dot_env_of_the_environment_folder_reaches_docker_from_below_it() {
 
 #[test]
 fn nobs_environment_names_the_environment_folder_from_a_bare_folder() {
-    let copy = workshop_copy("workshop-nobs-environment");
+    let copy = environment_copy("environment-nobs-environment");
     let bin = probe_docker("probe-docker-nobs-environment");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -412,7 +412,7 @@ fn nobs_environment_names_the_environment_folder_from_a_bare_folder() {
 
 #[test]
 fn the_dot_env_of_the_lab_folder_reaches_docker_compose_from_below_it() {
-    let copy = workshop_copy("workshop-docker-below");
+    let copy = environment_copy("environment-docker-below");
     let bin = probe_docker("probe-docker-compose-below");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -438,7 +438,7 @@ fn the_dot_env_of_the_lab_folder_reaches_docker_compose_from_below_it() {
 
 #[test]
 fn the_dot_env_of_an_environment_named_below_the_current_folder_reaches_docker() {
-    let copy = workshop_copy("workshop-scan/nobs-t-one");
+    let copy = environment_copy("environment-scan/nobs-t-one");
     let bin = probe_docker("probe-docker-scan");
     let named = std::fs::canonicalize(&copy).unwrap();
 
@@ -511,15 +511,70 @@ title          book-lab
 folder         {}
 file           none; found as a book lab
 sot            file; path containerlab/lab_vars.yml
-devices        ssh (read and checked; used by a later part)
-observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part)
+devices        ssh (default; used by a later part); topology containerlab/lab.yml; network network-observability
+observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
 services       compose; file docker-compose.yml
-actions        read allow, write ask (read and checked; honoured by a later part)
+actions        read allow, write ask (default; honoured by a later part)
 extras         none
 ",
             folder.display()
         )
     );
+}
+
+#[test]
+fn environment_show_in_a_project_names_its_project_file() {
+    let folder = std::fs::canonicalize(fixture_path("project-two-node")).unwrap();
+    assert_eq!(
+        environment_show_in(&folder),
+        format!(
+            "\
+name           project-two-node
+title          project-two-node
+folder         {}
+file           none; found as a project
+sot            file; path nobs_project.yml
+devices        ssh (default; used by a later part)
+observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+services       compose; file docker-compose.yml
+actions        read allow, write ask (default; honoured by a later part)
+extras         none
+",
+            folder.display()
+        )
+    );
+}
+
+#[test]
+fn environment_show_in_a_topology_folder_names_its_topology_file() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("show-topology");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("containerlab")).unwrap();
+    std::fs::copy(
+        fixture_path("srlinux-two-node").join("lab.clab.yml"),
+        dir.join("containerlab/lab.clab.yml"),
+    )
+    .unwrap();
+    let folder = std::fs::canonicalize(&dir).unwrap();
+    assert_eq!(
+        environment_show_in(&folder),
+        format!(
+            "\
+name           show-topology
+title          show-topology
+folder         {}
+file           none; found as a topology
+sot            file; path containerlab/lab.clab.yml
+devices        ssh (default; used by a later part); topology containerlab/lab.clab.yml
+observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+services       compose; file docker-compose.yml
+actions        read allow, write ask (default; honoured by a later part)
+extras         none
+",
+            folder.display()
+        )
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -609,8 +664,8 @@ fn the_help_page_in_an_environment_lists_ps() {
 }
 
 #[test]
-fn a_bare_up_from_below_a_workshop_runs_compose_up_and_prints_the_seven_addresses() {
-    let copy = workshop_copy("workshop-up");
+fn a_bare_up_from_below_an_environment_runs_compose_up_and_prints_the_seven_addresses() {
+    let copy = environment_copy("environment-up");
     let bin = probe_docker("probe-docker-up");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -636,7 +691,7 @@ fn a_bare_up_from_below_a_workshop_runs_compose_up_and_prints_the_seven_addresse
 
 #[test]
 fn restart_with_no_service_prints_the_seven_labelled_addresses() {
-    let copy = workshop_copy("workshop-restart");
+    let copy = environment_copy("environment-restart");
     let bin = probe_docker("probe-docker-restart");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -654,7 +709,7 @@ fn restart_with_no_service_prints_the_seven_labelled_addresses() {
 
 #[test]
 fn a_failing_docker_makes_up_exit_with_its_code_and_print_no_address() {
-    let copy = workshop_copy("workshop-up-fails");
+    let copy = environment_copy("environment-up-fails");
     let bin = fake_docker("fake-docker-up-fails");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -673,10 +728,10 @@ fn a_failing_docker_makes_up_exit_with_its_code_and_print_no_address() {
 
 #[test]
 fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
-    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("workshop-guard");
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("environment-guard");
     let _ = std::fs::remove_dir_all(&scratch);
-    let two = scratch.join("workshops/nobs-t-two");
-    let one = scratch.join("workshops/nobs-t-one");
+    let two = scratch.join("environments/nobs-t-two");
+    let one = scratch.join("environments/nobs-t-one");
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
@@ -722,7 +777,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert!(!bin.join("seen").exists());
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["-e", "workshops/nobs-t-one", "up"])
+        .args(["-e", "environments/nobs-t-one", "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_ENVIRONMENT")
@@ -744,10 +799,10 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
 
 #[test]
 fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() {
-    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("workshop-guard-fails");
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("environment-guard-fails");
     let _ = std::fs::remove_dir_all(&scratch);
-    let two = scratch.join("workshops/nobs-t-two");
-    let one = scratch.join("workshops/nobs-t-one");
+    let two = scratch.join("environments/nobs-t-two");
+    let one = scratch.join("environments/nobs-t-one");
     std::fs::create_dir_all(&two).unwrap();
     std::fs::create_dir_all(&one).unwrap();
     std::fs::copy(
@@ -915,7 +970,7 @@ fn nobs_from_a_bare_folder(args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn workshop_copy(name: &str) -> PathBuf {
+fn environment_copy(name: &str) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(copy.join("sub")).unwrap();

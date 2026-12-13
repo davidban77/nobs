@@ -811,7 +811,7 @@ $ nobs environment list
 nobs-t-two  Environment two  /home/me/repo/labs/nobs-t-two
 ```
 
-`nobs environment show` prints the blocks of the environment of the current folder, one per line, and says what nobs does with each. It works in every lab folder, also with `--environment`. Some settings are only read and checked in this version: nobs shows them, and a later version uses them. A version, such as `infrahub 1.11`, is only shown. For example, in an environment with this `nobs.toml`:
+`nobs environment show` prints the blocks of the environment of the current folder, one per line, and says what nobs does with each. It works in every lab folder, also with `--environment`. Some settings are only read and checked in this version: nobs shows them, and a later version uses them. In a folder without a `nobs.toml`, these settings are defaults, so nobs writes `default` instead of `read and checked`. A version, such as `infrahub 1.11`, is only shown. For example, in an environment with this `nobs.toml`:
 
 ```toml
 name  = "nobs-t-one"
@@ -847,13 +847,29 @@ actions        read allow, write ask (read and checked; honoured by a later part
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
 ```
 
+In a book lab, which has no `nobs.toml`, the output shows the defaults, the topology file and the network that nobs uses:
+
+```
+$ nobs environment show
+name           book-lab
+title          book-lab
+folder         /home/me/book-lab
+file           none; found as a book lab
+sot            file; path containerlab/lab_vars.yml
+devices        ssh (default; used by a later part); topology containerlab/lab.yml; network network-observability
+observability  metrics prometheus, logs loki, alerts alertmanager (default; found by a later part)
+services       compose; file docker-compose.yml
+actions        read allow, write ask (default; honoured by a later part)
+extras         none
+```
+
 | Row | What it shows |
 |---|---|
 | `name`, `title` | the name and the title of the environment; without a `nobs.toml`, both are the folder name |
 | `folder` | the environment folder |
 | `file` | `nobs.toml`, or `none; found as a book lab` (or `a project`, `a compose lab`, `a topology`) when the folder has no `nobs.toml` |
 | `sot` | the source of truth: `infrahub` with its `schema` and `load_from` when set, or `file; path <file>`; in a folder without a data file, `none: add containerlab/lab_vars.yml or a nobs.toml with a [sot] block` |
-| `devices` | `reach`, then `topology` and `network` when set |
+| `devices` | `reach`, then the topology file and the network that nobs uses, when there is one: the ones set in `nobs.toml`, or the ones nobs finds in the folder |
 | `observability` | the back-end of the metrics, the logs and the alerts |
 | `services` | `compose` with its file and, when set, its project; or `external` |
 | `actions` | the `read` and `write` rules; `write` is `deny` by default when the services are `external` |
@@ -2158,37 +2174,37 @@ The script has four settings, all environment variables, and no others:
 
 The schema write needs a token. The script reads it from the line of the environment's `.env` file that starts with `INFRAHUB_API_TOKEN=`, with no space and no `export`. When more than one line has the key, the last line wins. A pair of double quotes or single quotes around the value is removed. The script puts the token only in the header of the schema-write request, as part of the `curl` command line. It does not pass the token to `nobs` or `docker`, and does not print it. `nobs` reads the token from the same `.env` file by itself. A token you exported in your shell reaches every program the script runs, because the script does not remove it.
 
-The table below lists every line the script prints itself. `<ws>` is the environment folder as you gave it. The output of the programs it runs (nobs and Docker) appears as they print it. The `alerts` table is read by the script and not shown.
+The table below lists every line the script prints itself. `<folder>` is the environment folder as you gave it. The output of the programs it runs (nobs and Docker) appears as they print it. The `alerts` table is read by the script and not shown.
 
 | Line | When it appears |
 |---|---|
 | `smoke: usage: scripts/smoke.sh FOLDER [FOLDER ...]` | you gave no `FOLDER`; the script exits with 2 |
-| `smoke: <ws>: no project in nobs.toml; refusing to start` | the `project` line is missing, or the environment folder or its `nobs.toml` cannot be read |
-| `smoke: <ws>: docker <listing> failed (exit <code>); refusing to start` | a `docker` listing exits with a non-zero code; `<listing>` is `ps`, `volume ls` or `network ls` |
-| `smoke: <ws>: <things> of project <project> exist (<list>); refusing to start` | the compose project already has parts; `<things>` is `containers`, `volumes` or `networks`, and `<list>` holds their names, separated by `, ` |
-| `smoke: <ws>: containers named by the compose file exist (<names>); refusing to start` | a container has one of the fixed names of the compose file, whatever its project; `<names>` holds the fixed names that exist, separated by `, ` |
-| `smoke: <ws>: network <networks> exists; refusing to start` | a Docker network has one of the fixed network names of the compose file, whatever its project; `<networks>` holds the fixed names that exist, separated by `, ` |
-| `smoke: <ws>: ports in use (<ports>); refusing to start` | one or more ports of `SMOKE_PORTS` are in use; `<ports>` holds them, separated by `, ` |
-| `smoke: <ws>: <command>` | before each nobs command; `<command>` is `setup`, `up`, `sot load`, `workshop try-it --auto` or `destroy` |
-| `smoke: <ws>: <command> failed (exit <code>)` | that nobs command exited with a non-zero code |
-| `smoke: <ws>: wait <url>` | before a readiness wait |
-| `smoke: <ws>: <url> is ready` | the address answered with a status below 400 |
-| `smoke: <ws>: <url> never ready` | the address did not answer with a status below 400 in time |
-| `smoke: <ws>: wait Infrahub HTTP listener` | before the listener wait |
-| `smoke: <ws>: Infrahub listener is up` | the listener answered with a status below 400 |
-| `smoke: <ws>: Infrahub HTTP listener never came up` | the listener did not answer with a status below 400 in time |
-| `smoke: <ws>: wait Infrahub schema writes` | before the schema-write wait |
-| `smoke: <ws>: Infrahub schema-write path is ready` | the schema write returned HTTP 200 |
-| `smoke: <ws>: Infrahub never ready for schema writes (last code: <code>)` | no try returned HTTP 200; `<code>` is the HTTP code of the last try, or `000000` when `curl` could not connect or timed out |
-| `smoke: <ws>: wait <alert> alert` | before the alert wait |
-| `smoke: <ws>: <alert> is firing (<count> alert(s))` | the alert wait passed; `<count>` is the number of lines with `firing` |
-| `smoke: <ws>: alerts failed (exit <code>)` | the alert wait timed out and the last `alerts` call exited with a non-zero code; printed just before the line below |
-| `smoke: <ws>: no firing <alert> alert after 120s` | the alert wait timed out; the text says 120s even when `SMOKE_SLEEP` is not 5 |
-| `smoke: <ws>: logs` | a step failed, before the logs |
+| `smoke: <folder>: no project in nobs.toml; refusing to start` | the `project` line is missing, or the environment folder or its `nobs.toml` cannot be read |
+| `smoke: <folder>: docker <listing> failed (exit <code>); refusing to start` | a `docker` listing exits with a non-zero code; `<listing>` is `ps`, `volume ls` or `network ls` |
+| `smoke: <folder>: <things> of project <project> exist (<list>); refusing to start` | the compose project already has parts; `<things>` is `containers`, `volumes` or `networks`, and `<list>` holds their names, separated by `, ` |
+| `smoke: <folder>: containers named by the compose file exist (<names>); refusing to start` | a container has one of the fixed names of the compose file, whatever its project; `<names>` holds the fixed names that exist, separated by `, ` |
+| `smoke: <folder>: network <networks> exists; refusing to start` | a Docker network has one of the fixed network names of the compose file, whatever its project; `<networks>` holds the fixed names that exist, separated by `, ` |
+| `smoke: <folder>: ports in use (<ports>); refusing to start` | one or more ports of `SMOKE_PORTS` are in use; `<ports>` holds them, separated by `, ` |
+| `smoke: <folder>: <command>` | before each nobs command; `<command>` is `setup`, `up`, `sot load`, `workshop try-it --auto` or `destroy` |
+| `smoke: <folder>: <command> failed (exit <code>)` | that nobs command exited with a non-zero code |
+| `smoke: <folder>: wait <url>` | before a readiness wait |
+| `smoke: <folder>: <url> is ready` | the address answered with a status below 400 |
+| `smoke: <folder>: <url> never ready` | the address did not answer with a status below 400 in time |
+| `smoke: <folder>: wait Infrahub HTTP listener` | before the listener wait |
+| `smoke: <folder>: Infrahub listener is up` | the listener answered with a status below 400 |
+| `smoke: <folder>: Infrahub HTTP listener never came up` | the listener did not answer with a status below 400 in time |
+| `smoke: <folder>: wait Infrahub schema writes` | before the schema-write wait |
+| `smoke: <folder>: Infrahub schema-write path is ready` | the schema write returned HTTP 200 |
+| `smoke: <folder>: Infrahub never ready for schema writes (last code: <code>)` | no try returned HTTP 200; `<code>` is the HTTP code of the last try, or `000000` when `curl` could not connect or timed out |
+| `smoke: <folder>: wait <alert> alert` | before the alert wait |
+| `smoke: <folder>: <alert> is firing (<count> alert(s))` | the alert wait passed; `<count>` is the number of lines with `firing` |
+| `smoke: <folder>: alerts failed (exit <code>)` | the alert wait timed out and the last `alerts` call exited with a non-zero code; printed just before the line below |
+| `smoke: <folder>: no firing <alert> alert after 120s` | the alert wait timed out; the text says 120s even when `SMOKE_SLEEP` is not 5 |
+| `smoke: <folder>: logs` | a step failed, before the logs |
 | `===== <service> =====` | before the logs of each of the six services |
-| `smoke: <ws>: over the 25-minute limit` | the environment took more than 1500 seconds |
-| `smoke: <ws>: ok in <seconds>s` | the environment passed |
-| `smoke: <ws>: failed in <seconds>s` | the environment failed or was refused |
+| `smoke: <folder>: over the 25-minute limit` | the environment took more than 1500 seconds |
+| `smoke: <folder>: ok in <seconds>s` | the environment passed |
+| `smoke: <folder>: failed in <seconds>s` | the environment failed or was refused |
 | `smoke: <passed> of <total> environments ok` | the last line, after all environments |
 
 After the guards of an environment pass, Ctrl-C or a TERM signal makes the script run `destroy` for that environment and then end with exit 1. It prints no `failed in` line and no last line, and it does not check the next environments. Ctrl-C also reaches the program the script is running, so that program stops first. A TERM signal reaches only the script, so the script waits until the running program ends; during `up` or `try-it`, that can take minutes. A signal during `destroy` does not start `destroy` a second time. Ctrl-C during `destroy` stops `destroy`, and the stack can stay on the machine; then run `nobs destroy` yourself in the environment folder. During the guards or between two environments, the script ends at once with no `destroy`: the shell shows exit code 130 after Ctrl-C and 143 after TERM.

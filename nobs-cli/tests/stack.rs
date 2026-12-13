@@ -16,7 +16,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-workshop-{name}"));
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-stack-{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -34,7 +34,7 @@ struct Bare(PathBuf);
 impl Bare {
     fn new(name: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("nobs-cli-workshop-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("nobs-cli-stack-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -47,7 +47,7 @@ impl Drop for Bare {
     }
 }
 
-fn workshop_copy(name: &str) -> (Scratch, PathBuf) {
+fn environment_copy(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
     let dir = scratch.0.join("nobs-t-one");
     copy_tree(&fixture_path("env-one"), &dir);
@@ -133,7 +133,7 @@ fn compose_cases() -> Vec<(Vec<&'static str>, Vec<Vec<&'static str>>)> {
 
 #[test]
 fn every_plain_stack_command_makes_its_compose_calls_from_here_and_with_environment() {
-    let (scratch, dir) = workshop_copy("plain-lists");
+    let (scratch, dir) = environment_copy("plain-lists");
     let here = enter(&dir);
     let file = here.join("docker-compose.yml");
     let named = here.to_string_lossy().into_owned();
@@ -168,7 +168,7 @@ fn every_plain_stack_command_makes_its_compose_calls_from_here_and_with_environm
 
 #[test]
 fn every_stack_command_after_a_workshop_name_is_a_usage_error() {
-    let (_scratch, dir) = workshop_copy("lists");
+    let (_scratch, dir) = environment_copy("lists");
     enter(&dir);
 
     for (args, _) in compose_cases() {
@@ -184,7 +184,7 @@ fn every_stack_command_after_a_workshop_name_is_a_usage_error() {
 
 #[test]
 fn restart_with_no_services_stops_after_a_failing_down() {
-    let (_scratch, dir) = workshop_copy("restart-fails");
+    let (_scratch, dir) = environment_copy("restart-fails");
     let here = enter(&dir);
 
     let (code, runner) = nobs_with(FakeRunner::returning(1), &["restart"]);
@@ -200,7 +200,7 @@ fn restart_with_no_services_stops_after_a_failing_down() {
 
 #[test]
 fn build_stops_after_a_failing_build() {
-    let (_scratch, dir) = workshop_copy("build-fails");
+    let (_scratch, dir) = environment_copy("build-fails");
     let here = enter(&dir);
 
     let (code, runner) = nobs_with(FakeRunner::returning(1), &["build"]);
@@ -216,7 +216,7 @@ fn build_stops_after_a_failing_build() {
 
 #[test]
 fn up_exits_with_the_code_of_docker() {
-    let (_scratch, dir) = workshop_copy("up-code");
+    let (_scratch, dir) = environment_copy("up-code");
     enter(&dir);
 
     let (code, runner) = nobs_with(FakeRunner::returning(3), &["up"]);
@@ -227,7 +227,7 @@ fn up_exits_with_the_code_of_docker() {
 
 #[test]
 fn up_copies_the_example_and_makes_its_one_call() {
-    let (_scratch, dir) = workshop_copy("setup");
+    let (_scratch, dir) = environment_copy("setup");
     enter(&dir);
 
     let (code, runner) = nobs(&["up"]);
@@ -243,7 +243,7 @@ fn up_copies_the_example_and_makes_its_one_call() {
 
 #[test]
 fn up_with_an_example_that_cannot_be_copied_exits_1_without_a_call() {
-    let (_scratch, dir) = workshop_copy("up-bad-example");
+    let (_scratch, dir) = environment_copy("up-bad-example");
     fs::remove_file(dir.join(".env.example")).unwrap();
     fs::create_dir(dir.join(".env.example")).unwrap();
     enter(&dir);
@@ -360,7 +360,7 @@ fn down_does_not_ask_about_foreign_stacks() {
 
 #[test]
 fn a_bare_command_inside_an_environment_is_that_environments_command() {
-    let (_scratch, dir) = workshop_copy("bare-rule");
+    let (_scratch, dir) = environment_copy("bare-rule");
     let here = enter(&dir);
     let expected = compose(&here.join("docker-compose.yml"), &["up", "-d"]);
 
@@ -382,7 +382,7 @@ fn a_bare_command_inside_an_environment_is_that_environments_command() {
 
 #[test]
 fn environment_list_inside_an_environment_is_still_the_root_command() {
-    let (_scratch, dir) = workshop_copy("bare-workshops");
+    let (_scratch, dir) = environment_copy("bare-workshops");
     enter(&dir);
 
     let (code, runner) = nobs(&["environment", "list"]);

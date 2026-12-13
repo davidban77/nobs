@@ -11,7 +11,7 @@ const ABOUT: &str = "Plain nobs opens the screen on the lab found from here, or 
 
 #[test]
 fn plain_nobs_without_a_terminal_prints_the_help_on_stderr_and_exits_2() {
-    let copy = workshop_copy("tui-plain");
+    let copy = environment_copy("tui-plain");
     let docker = recording_docker("tui-plain-docker");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
@@ -33,7 +33,7 @@ fn plain_nobs_without_a_terminal_prints_the_help_on_stderr_and_exits_2() {
 
 #[test]
 fn plain_nobs_with_environment_and_without_a_terminal_prints_the_help_and_exits_2() {
-    let copy = workshop_copy("tui-dir");
+    let copy = environment_copy("tui-dir");
     let docker = recording_docker("tui-dir-docker");
     let elsewhere = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
 
@@ -97,7 +97,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn workshop_copy(name: &str) -> PathBuf {
+fn environment_copy(name: &str) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::create_dir_all(&copy).unwrap();

@@ -18,7 +18,7 @@ use nobs_tui::{
 
 use crate::stub::Stub;
 
-const WORKSHOP_ONE: &str = concat!(
+const ENV_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../tests/fixtures/env-one/lab_vars.yml"
 );
@@ -51,7 +51,7 @@ pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
         sonda: address(),
         set: Vec::new(),
     };
-    let text = fs::read_to_string(WORKSHOP_ONE).unwrap();
+    let text = fs::read_to_string(ENV_ONE).unwrap();
     let source = Fixed::from_lab_vars(&lab_vars::read(&text).unwrap());
     Pollers::start(
         Arc::new(Silent),

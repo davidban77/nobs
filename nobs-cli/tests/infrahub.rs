@@ -250,7 +250,7 @@ fn skip_schema_neither_reads_nor_posts_the_schema_file() {
 }
 
 #[test]
-fn a_relative_schema_and_lab_vars_path_is_taken_from_the_workshop_folder() {
+fn a_relative_schema_and_lab_vars_path_is_taken_from_the_environment_folder() {
     let stub = infrahub(&[
         filter_answer("WorkshopDevice", None, false),
         mutation_answer("WorkshopDeviceCreate", "dev-1"),

@@ -118,7 +118,7 @@ fn status_prints_a_header_and_seven_ok_rows_and_exits_0() {
 }
 
 #[test]
-fn a_503_row_reads_http_503_and_the_closing_line_names_the_workshop_and_the_exit_is_1() {
+fn a_503_row_reads_http_503_and_the_closing_line_names_the_environment_and_the_exit_is_1() {
     let copy = Copy::new("one-503");
     let stub = Stub::start(&[
         ("GET", "/api/health", 200, ""),

@@ -272,7 +272,7 @@ fn docker_in_a_lab_with_a_project_override_passes_the_project_name() {
 }
 
 #[test]
-fn docker_in_a_workshop_folder_passes_the_workshop_project_name() {
+fn docker_in_an_environment_folder_passes_the_environment_project_name() {
     let here = enter(&fixture_path("env-one"));
 
     let (code, runner) = nobs(&["docker", "ps"]);
@@ -355,21 +355,17 @@ fn environment_list_from_a_bare_folder_prints_nothing() {
 }
 
 #[test]
-fn environment_names_the_workshop_folder_from_a_bare_folder() {
-    let bare = Bare::new("dir-workshop");
+fn environment_names_the_environment_folder_from_a_bare_folder() {
+    let bare = Bare::new("dir-environment");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let (code, runner) = nobs(&["--environment", workshop.to_str().unwrap(), "ps"]);
+    let (code, runner) = nobs(&["--environment", env_one.to_str().unwrap(), "ps"]);
 
     assert_eq!(code, 0);
     assert_eq!(
         runner.calls()[0].args,
-        compose_ps(
-            Some("nobs-t-one"),
-            &workshop.join("docker-compose.yml"),
-            &[]
-        )
+        compose_ps(Some("nobs-t-one"), &env_one.join("docker-compose.yml"), &[])
     );
 }
 
@@ -396,8 +392,8 @@ fn environment_naming_a_bare_folder_exits_1_and_names_it() {
 fn short_e_names_the_environment_folder_like_environment() {
     let bare = Bare::new("short-e");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
-    let named = workshop.to_str().unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let named = env_one.to_str().unwrap();
 
     let (code, runner) = nobs(&["-e", named, "docker", "ps"]);
     let (long_code, long_runner) = nobs(&["--environment", named, "docker", "ps"]);
@@ -406,11 +402,7 @@ fn short_e_names_the_environment_folder_like_environment() {
     assert_eq!(long_code, 0);
     assert_eq!(
         runner.calls()[0].args,
-        compose_ps(
-            Some("nobs-t-one"),
-            &workshop.join("docker-compose.yml"),
-            &[]
-        )
+        compose_ps(Some("nobs-t-one"), &env_one.join("docker-compose.yml"), &[])
     );
     assert_eq!(runner.calls()[0].args, long_runner.calls()[0].args);
 }
@@ -419,9 +411,9 @@ fn short_e_names_the_environment_folder_like_environment() {
 fn the_old_dir_flag_is_refused_with_exit_2() {
     let bare = Bare::new("old-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let output = binary(&["--dir", workshop.to_str().unwrap(), "docker", "ps"]);
+    let output = binary(&["--dir", env_one.to_str().unwrap(), "docker", "ps"]);
 
     assert_eq!(output.status.code(), Some(2));
     let stderr = stderr(&output);
@@ -451,9 +443,9 @@ fn an_empty_nobs_environment_counts_as_not_set() {
 fn the_old_nobs_dir_variable_is_ignored() {
     let bare = Bare::new("old-nobs-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let output = binary_with(&["environment", "list"], &[("NOBS_DIR", &workshop)]);
+    let output = binary_with(&["environment", "list"], &[("NOBS_DIR", &env_one)]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(output.stdout.is_empty());
@@ -481,11 +473,11 @@ fn a_missing_scenario_compose_file_in_a_book_lab_exits_1_and_names_it() {
 fn environment_list_with_environment_lists_the_named_environment_from_a_bare_folder() {
     let bare = Bare::new("environment-list-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
     let output = binary(&[
         "--environment",
-        workshop.to_str().unwrap(),
+        env_one.to_str().unwrap(),
         "environment",
         "list",
     ]);
@@ -493,7 +485,7 @@ fn environment_list_with_environment_lists_the_named_environment_from_a_bare_fol
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("nobs-t-one  Environment one  {}\n", workshop.display())
+        format!("nobs-t-one  Environment one  {}\n", env_one.display())
     );
 }
 

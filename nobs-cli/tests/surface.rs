@@ -159,8 +159,8 @@ fn the_docker_and_up_help_pages_show_the_negated_flags() {
         "{ps}"
     );
 
-    let workshop = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
-    let up = help(&["--environment", workshop, "up"]);
+    let env_one = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
+    let up = help(&["--environment", env_one, "up"]);
     assert!(
         up.contains(
             "--no-build            Start without rebuilding the images; this is the default"
@@ -256,9 +256,9 @@ fn no_help_page_of_a_plain_command_says_workshop() {
 fn the_root_help_ends_with_the_options_and_names_workshop_only_in_its_group_line() {
     let bare = Path::new(env!("CARGO_TARGET_TMPDIR")).join("root-help-bare");
     std::fs::create_dir_all(&bare).unwrap();
-    let workshop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
+    let env_one = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
-    for folder in [bare, workshop] {
+    for folder in [bare, env_one] {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
             .arg("--help")
             .current_dir(&folder)

@@ -700,6 +700,8 @@ mod tests {
             "http://127.0.0.1:8000",
             "http://127.9.9.9",
             "http://[::1]:8000",
+            "http://LOCALHOST:8000",
+            "localhost:8000",
         ] {
             assert!(is_local_address(address), "{address}");
         }
@@ -711,6 +713,7 @@ mod tests {
             "http://infra.example.com",
             "http://10.0.0.5:8000",
             "http://localhost.example.com",
+            "http://[2001:db8::1]:8000",
         ] {
             assert!(!is_local_address(address), "{address}");
         }

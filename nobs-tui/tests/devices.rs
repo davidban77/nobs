@@ -23,7 +23,7 @@ use nobs_tui::{Command, Pollers, SondaTarget, Tab, Update};
 mod stub;
 use stub::Stub;
 
-const WORKSHOP_ONE: &str = concat!(
+const ENV_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../tests/fixtures/env-one/lab_vars.yml"
 );
@@ -39,10 +39,10 @@ fn fixed(path: &str) -> Fixed {
 }
 
 fn srl1() -> Device {
-    fixed(WORKSHOP_ONE)
+    fixed(ENV_ONE)
         .device("srl1")
         .unwrap()
-        .expect("srl1 is in the workshop fixture")
+        .expect("srl1 is in the environment fixture")
 }
 
 fn values(pairs: &[(&str, f64)]) -> BTreeMap<String, f64> {
@@ -491,7 +491,7 @@ fn the_first_answers_of_the_five_device_pollers_reach_the_screen() {
             server: None,
             api_key: None,
         },
-        Some((Arc::new(fixed(WORKSHOP_ONE)), None)),
+        Some((Arc::new(fixed(ENV_ONE)), None)),
         Some(urls),
         None,
     );
@@ -578,7 +578,7 @@ fn the_services_follow_does_not_stop_the_device_logs_and_the_device_follow_does(
             server: None,
             api_key: None,
         },
-        Some((Arc::new(fixed(WORKSHOP_ONE)), None)),
+        Some((Arc::new(fixed(ENV_ONE)), None)),
         Some(urls),
         None,
     );

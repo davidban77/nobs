@@ -75,13 +75,13 @@ fn outside_a_lab_the_device_commands_exit_1_with_the_locate_line() {
 
 #[test]
 fn in_an_environment_without_a_topology_the_device_commands_exit_1_with_the_environment_line() {
-    let workshop = fixture_path("env-one");
+    let env_one = fixture_path("env-one");
     for args in four("nobs-t-srl1") {
         assert_fails_with(
-            &with_credentials(&workshop, &in_dir(&workshop, &args)),
+            &with_credentials(&env_one, &in_dir(&env_one, &args)),
             &format!(
                 "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
-                workshop.display()
+                env_one.display()
             ),
         );
     }

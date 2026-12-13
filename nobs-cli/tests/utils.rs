@@ -494,13 +494,13 @@ fn a_file_that_cannot_be_read_exits_1_and_sends_nothing() {
 }
 
 #[test]
-fn a_workshop_folder_is_refused_by_both_commands() {
+fn an_environment_folder_is_refused_by_both_commands() {
     let stub = nautobot();
-    let workshop = fixture_path("env-one").canonicalize().unwrap();
+    let env_one = fixture_path("env-one").canonicalize().unwrap();
 
     for name in COMMANDS {
         let output = nobs(
-            &workshop,
+            &env_one,
             &[
                 "utils",
                 name,
@@ -516,7 +516,7 @@ fn a_workshop_folder_is_refused_by_both_commands() {
             stderr(&output),
             format!(
                 "nobs: utils {name} needs the book lab (chapters/ and containerlab/lab.yml); {} is an environment with a nobs.toml\n",
-                workshop.display()
+                env_one.display()
             ),
             "{name}"
         );

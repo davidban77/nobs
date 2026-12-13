@@ -106,7 +106,7 @@ fn a_name_the_topology_does_not_hold_names_the_topology_file() {
 }
 
 #[test]
-fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
+fn outside_a_lab_or_in_an_environment_the_lines_of_today() {
     let bare = Lab::new("no-lab");
     assert_fails_with(
         &nobs(
@@ -117,12 +117,12 @@ fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
         "nobs: no environment found from here",
     );
 
-    let workshop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
+    let env_one = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
     assert_fails_with(
-        &push(&workshop, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
+        &push(&env_one, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
         &format!(
             "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
-            workshop.display()
+            env_one.display()
         ),
     );
 }

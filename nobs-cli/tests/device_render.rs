@@ -280,13 +280,13 @@ fn a_project_not_yet_rendered_gives_the_topology_line() {
 }
 
 #[test]
-fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
-    let workshop = fixture_path("env-one");
+fn in_an_environment_or_outside_a_lab_the_lines_of_today() {
+    let env_one = fixture_path("env-one");
     assert_fails_with(
-        &render(&workshop, "nobs-t-srl1"),
+        &render(&env_one, "nobs-t-srl1"),
         &format!(
             "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
-            workshop.display()
+            env_one.display()
         ),
     );
 
