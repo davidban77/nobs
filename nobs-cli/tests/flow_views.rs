@@ -52,81 +52,86 @@ const LOG_OLDER: &str =
 
 const RCA_HELP: &str = "Print the most recent AI RCA narratives from Loki
 
-Usage: nobs <workshop> rca [OPTIONS] [DEVICE] [PEER]
+Usage: nobs workshop rca [OPTIONS] [DEVICE] [PEER]
 
 Arguments:
   [DEVICE]  Device name (e.g. srl1). Optional — defaults to any device.
   [PEER]    Peer IP (e.g. 10.1.99.2). Optional — defaults to any peer.
 
 Options:
-      --last <N>        Number of most-recent records to show. [default: 1]
-      --minutes <N>     How far back to look. [default: 60]
-      --logs-url <URL>  Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
-  -h, --help            Print help
+  -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
+      --last <N>            Number of most-recent records to show. [default: 1]
+      --minutes <N>         How far back to look. [default: 60]
+      --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
+  -h, --help                Print help
 ";
 const EVIDENCE_HELP: &str = "Print the source-of-truth gate, BGP metrics snapshot, recent log lines, and a policy hint for one device and peer
 
-Usage: nobs <workshop> evidence [OPTIONS] <DEVICE> <PEER>
+Usage: nobs workshop evidence [OPTIONS] <DEVICE> <PEER>
 
 Arguments:
   <DEVICE>  Device name (e.g. srl1).
   <PEER>    Peer IP address (e.g. 10.1.99.2).
 
 Options:
-      --afi-safi <NAME>    Address family of the BGP session [default: ipv4-unicast]
-      --instance <NAME>    Name of the network instance of the BGP session [default: default]
-      --log-minutes <N>    How many minutes back to look for log lines [default: 10]
-      --log-limit <N>      How many log lines to show at most [default: 20]
-      --metrics-url <URL>  Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
-      --logs-url <URL>     Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
-      --sot-url <URL>      Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
-      --token <TOKEN>      Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN
-  -h, --help               Print help
+      --afi-safi <NAME>     Address family of the BGP session [default: ipv4-unicast]
+  -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
+      --instance <NAME>     Name of the network instance of the BGP session [default: default]
+      --log-minutes <N>     How many minutes back to look for log lines [default: 10]
+      --log-limit <N>       How many log lines to show at most [default: 20]
+      --metrics-url <URL>   Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
+      --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
+      --sot-url <URL>       Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
+      --token <TOKEN>       Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN
+  -h, --help                Print help
 ";
 const CYCLE_HELP: &str = "Capture the workflow's full cycle state for one device and peer; optionally re-drive it
 
-Usage: nobs <workshop> cycle [OPTIONS] <DEVICE> <PEER>
+Usage: nobs workshop cycle [OPTIONS] <DEVICE> <PEER>
 
 Arguments:
   <DEVICE>  Device name (e.g. srl1).
   <PEER>    Peer IP (e.g. 10.1.99.2).
 
 Options:
-      --trigger            Post a fresh alert payload through the webhook before rendering.
-      --status <STATUS>    Alert status to post with --trigger: 'firing' (default) or 'resolved'. [possible values: firing, resolved]
-      --minutes <N>        Lookback window for recent panels. [default: 30]
-      --alerts-url <URL>   Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
-      --logs-url <URL>     Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
-      --flows-url <URL>    Address of the flows service; nobs looks at --flows-url, then PREFECT_API_URL, then http://localhost:4200 (old name, still works: --prefect-url)
-      --webhook-url <URL>  Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
-  -h, --help               Print help
+  -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
+      --trigger             Post a fresh alert payload through the webhook before rendering.
+      --status <STATUS>     Alert status to post with --trigger: 'firing' (default) or 'resolved'. [possible values: firing, resolved]
+      --minutes <N>         Lookback window for recent panels. [default: 30]
+      --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
+      --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
+      --flows-url <URL>     Address of the flows service; nobs looks at --flows-url, then PREFECT_API_URL, then http://localhost:4200 (old name, still works: --prefect-url)
+      --webhook-url <URL>   Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
+  -h, --help                Print help
 ";
 const PAGE_HELP: &str = "Render a fake on-call page from a live alert
 
-Usage: nobs <workshop> page [OPTIONS]
+Usage: nobs workshop page [OPTIONS]
 
 Options:
-  -a, --alert <ALERT>     Alertname to filter by; the default is BgpSessionNotUp
-  -d, --device <DEVICE>   Filter to alerts on this device.
-  -p, --peer <PEER>       Filter to alerts on this peer_address.
-      --now <HH:MM>       Override the wall-clock printed in the page (HH:MM). Default: the current time in UTC.
-      --alerts-url <URL>  Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
-  -h, --help              Print help
+  -a, --alert <ALERT>       Alertname to filter by; the default is BgpSessionNotUp
+  -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
+  -d, --device <DEVICE>     Filter to alerts on this device.
+  -p, --peer <PEER>         Filter to alerts on this peer_address.
+      --now <HH:MM>         Override the wall-clock printed in the page (HH:MM). Default: the current time in UTC.
+      --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
+  -h, --help                Print help
 ";
 const TRY_IT_HELP: &str = "Walk the four canonical alert paths one at a time and prove each in Loki
 
-Usage: nobs <workshop> try-it [OPTIONS]
+Usage: nobs workshop try-it [OPTIONS]
 
 Options:
-      --auto               Skip the between-step prompts (CI mode).
-      --timeout <SECONDS>  How many seconds to wait for the Loki match of each path [default: 60]
-      --metrics-url <URL>  Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
-      --logs-url <URL>     Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
-      --alerts-url <URL>   Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
-      --sot-url <URL>      Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
-      --webhook-url <URL>  Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
-      --token <TOKEN>      Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN
-  -h, --help               Print help
+      --auto                Skip the between-step prompts (CI mode).
+  -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
+      --timeout <SECONDS>   How many seconds to wait for the Loki match of each path [default: 60]
+      --metrics-url <URL>   Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
+      --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
+      --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
+      --sot-url <URL>       Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
+      --webhook-url <URL>   Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
+      --token <TOKEN>       Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN
+  -h, --help                Print help
 ";
 
 struct Copy(PathBuf);
@@ -259,7 +264,7 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
 
 fn run_with(copy: &Copy, args: &[&str], variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(copy.dir());
+    command.arg("workshop").args(args).current_dir(copy.dir());
     for name in [
         "LOKI_URL",
         "PROMETHEUS_URL",
@@ -310,7 +315,7 @@ fn window_minutes(parameters: &[&str]) -> i64 {
 
 fn help(command: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", command, "--help"])
+        .args(["workshop", command, "--help"])
         .current_dir(fixture())
         .env_remove("NOBS_ENVIRONMENT")
         .output()
@@ -355,7 +360,7 @@ fn rca_with_no_arguments_asks_loki_for_any_device_and_peer_and_says_when_it_find
     assert_eq!(
         stdout(&output),
         format!(
-            "No AI RCA records found in the last 60m for any device/peer. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs nobs-t-one up`.\n",
+            "No AI RCA records found in the last 60m for any device/peer. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs up`.\n",
             copy.shown()
         )
     );
@@ -873,11 +878,11 @@ const FLOW_RUNS_HEADER: &str = "Started   State      Flow";
 const HINT: [&str; 3] = [
     "",
     "  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):",
-    "    nobs nobs-t-one cycle srl1 10.1.99.2 --trigger",
+    "    nobs workshop cycle srl1 10.1.99.2 --trigger",
 ];
 const POSTED: &str = "posted firing payload for srl1 → 10.1.99.2; waiting for new flow run …";
 const BOOM_WEBHOOK: &str = "nobs: could not POST to webhook: the webhook answered 500: boom\n";
-const NO_MATCH: &str = "nobs: no firing alert matched the filters. Run `nobs nobs-t-one alerts` to see what's currently firing.\n";
+const NO_MATCH: &str = "nobs: no firing alert matched the filters. Run `nobs alerts` to see what's currently firing.\n";
 
 fn clock_of(seconds: i64) -> String {
     rfc3339(seconds)[11..19].to_string()
@@ -1691,7 +1696,7 @@ fn page_prints_the_on_call_page_and_names_the_alerts_command_and_the_guides_fold
             "",
             "You're awake. The dashboard is your only friend.",
             "",
-            "  Confirm the alert: nobs nobs-t-one alerts",
+            "  Confirm the alert: nobs alerts",
             &format!("  Open the runbook:  {}/guides/", copy.shown()),
             "",
         ]
@@ -1894,7 +1899,7 @@ fn try_it_run_with_input(copy: &Copy, args: &[&str], input: &str) -> Output {
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command
-        .arg("nobs-t-one")
+        .arg("workshop")
         .args(args)
         .current_dir(copy.dir())
         .stdin(Stdio::piped())
@@ -2097,7 +2102,7 @@ fn try_it_names_the_service_that_is_not_reachable_and_sends_nothing() {
     assert_eq!(
         stderr(&output),
         format!(
-            "nobs: alerts (Alertmanager) NOT reachable at {closed}/-/ready - bring the stack up first (nobs nobs-t-one up)\n"
+            "nobs: alerts (Alertmanager) NOT reachable at {closed}/-/ready - bring the stack up first (nobs up)\n"
         )
     );
     assert_eq!(stdout(&output), format!("{}\n", PREFLIGHT[..5].join("\n")));
@@ -2263,7 +2268,7 @@ fn try_it_asks_infrahub_on_health_when_the_healthcheck_fails_and_names_it_when_b
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "nobs: sot (Infrahub) NOT reachable - bring the stack up first (nobs nobs-t-one up)\n"
+        "nobs: sot (Infrahub) NOT reachable - bring the stack up first (nobs up)\n"
     );
     assert_eq!(stdout(&output), format!("{}\n", PREFLIGHT[..6].join("\n")));
 }

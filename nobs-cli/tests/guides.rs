@@ -9,11 +9,10 @@ mod tree;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
-use nobs_cli::{Cli, Command, WorkshopCli};
+use nobs_cli::Cli;
 use tree::commands;
 
 const STAND_IN: &str = "1";
-const WORKSHOP_NAMES: [&str; 2] = [STAND_IN, "nobs-t-one"];
 const SHOWN_AS_RUN: [ErrorKind; 2] = [ErrorKind::DisplayHelp, ErrorKind::DisplayVersion];
 const LAUNCHERS: [&str; 2] = ["orb -m clab <path>", "./nobs"];
 
@@ -216,14 +215,10 @@ fn parsed<T>(result: Result<T, clap::Error>) -> Result<Option<T>, String> {
 }
 
 fn command_paths() -> Vec<String> {
-    let cli = Cli::command();
-    let workshop = WorkshopCli::command();
-    let mut found = commands(&cli, "nobs");
-    found.extend(commands(&workshop, "nobs"));
-    for name in WORKSHOP_NAMES {
-        found.extend(commands(&workshop, &format!("nobs {name}")));
-    }
-    found.into_iter().map(|(path, _)| path).collect()
+    commands(&Cli::command(), "nobs")
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
 }
 
 fn is_help(word: &OsString) -> bool {
@@ -248,23 +243,7 @@ fn accepted(words: &[OsString], typed: bool) -> Result<(), String> {
 }
 
 fn parses(words: &[OsString]) -> Result<(), String> {
-    let Some(cli) = parsed(Cli::try_parse_from(words))? else {
-        return Ok(());
-    };
-    let Some(Command::External(rest)) = cli.command else {
-        return Ok(());
-    };
-    let first = rest[0].to_string_lossy();
-    let args = if WORKSHOP_NAMES.contains(&first.as_ref()) {
-        &rest[1..]
-    } else if WorkshopCli::command().find_subcommand(&*first).is_some() {
-        &rest[..]
-    } else {
-        return Err(format!(
-            "{first} is no command of nobs and no workshop name the guides use"
-        ));
-    };
-    parsed(WorkshopCli::try_parse_from(args)).map(|_| ())
+    parsed(Cli::try_parse_from(words)).map(|_| ())
 }
 
 fn has_extension(path: &Path, extension: &str) -> bool {

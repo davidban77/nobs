@@ -360,12 +360,12 @@ fn an_empty_shell_key_lets_dot_env_give_the_key() {
 }
 
 #[test]
-fn the_dot_env_of_the_workshop_folder_reaches_docker_from_below_it() {
+fn the_dot_env_of_the_environment_folder_reaches_docker_from_below_it() {
     let copy = workshop_copy("workshop-below");
     let bin = probe_docker("probe-docker-below");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "ps"])
+        .arg("ps")
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
@@ -386,12 +386,12 @@ fn the_dot_env_of_the_workshop_folder_reaches_docker_from_below_it() {
 }
 
 #[test]
-fn nobs_environment_names_the_workshop_folder_from_a_bare_folder() {
+fn nobs_environment_names_the_environment_folder_from_a_bare_folder() {
     let copy = workshop_copy("workshop-nobs-environment");
     let bin = probe_docker("probe-docker-nobs-environment");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "ps"])
+        .arg("ps")
         .current_dir(empty_folder())
         .env("PATH", path_with(&bin))
         .env("NOBS_ENVIRONMENT", &copy)
@@ -437,12 +437,13 @@ fn the_dot_env_of_the_lab_folder_reaches_docker_compose_from_below_it() {
 }
 
 #[test]
-fn the_dot_env_of_a_workshop_found_below_the_current_folder_reaches_docker() {
+fn the_dot_env_of_an_environment_named_below_the_current_folder_reaches_docker() {
     let copy = workshop_copy("workshop-scan/nobs-t-one");
     let bin = probe_docker("probe-docker-scan");
+    let named = std::fs::canonicalize(&copy).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "ps"])
+        .args(["-e", named.to_str().unwrap(), "ps"])
         .current_dir(copy.parent().unwrap())
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
@@ -463,11 +464,11 @@ fn the_dot_env_of_a_workshop_found_below_the_current_folder_reaches_docker() {
 }
 
 #[test]
-fn workshops_lists_the_workshop_below_the_current_folder() {
+fn environment_list_lists_the_environment_below_the_current_folder() {
     let repo = fixture_path("workshops-repo");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .arg("workshops")
+        .args(["environment", "list"])
         .current_dir(&repo)
         .env_remove("NOBS_ENVIRONMENT")
         .output()
@@ -483,9 +484,9 @@ fn workshops_lists_the_workshop_below_the_current_folder() {
 }
 
 #[test]
-fn a_workshop_help_page_lists_ps() {
+fn the_help_page_in_an_environment_lists_ps() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "--help"])
+        .arg("--help")
         .current_dir(fixture_path("workshop-one"))
         .env_remove("NOBS_ENVIRONMENT")
         .output()
@@ -499,33 +500,6 @@ fn a_workshop_help_page_lists_ps() {
             .any(|line| line.trim_start().starts_with("ps ")),
         "{stdout}"
     );
-}
-
-#[test]
-fn workshop_setup_copies_the_example_once_and_then_keeps_the_env_file() {
-    let copy = example_copy("setup-copy");
-    let folder = std::fs::canonicalize(&copy).unwrap();
-
-    let first = nobs_in(&copy, &["nobs-t-one", "setup"]);
-
-    assert_eq!(first.status.code(), Some(0), "{}", stderr_of(&first));
-    assert_eq!(
-        String::from_utf8_lossy(&first.stdout),
-        format!("created {}/.env from .env.example\n", folder.display())
-    );
-    assert_eq!(
-        std::fs::read(copy.join(".env")).unwrap(),
-        std::fs::read(fixture_path("workshop-one").join(".env.example")).unwrap()
-    );
-
-    let second = nobs_in(&copy, &["nobs-t-one", "setup"]);
-
-    assert_eq!(second.status.code(), Some(0), "{}", stderr_of(&second));
-    assert_eq!(
-        String::from_utf8_lossy(&second.stdout),
-        format!("kept {}/.env\n", folder.display())
-    );
-    std::fs::remove_dir_all(&copy).unwrap();
 }
 
 #[test]
@@ -560,7 +534,7 @@ fn restart_with_no_service_prints_the_seven_labelled_addresses() {
     let bin = probe_docker("probe-docker-restart");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "restart"])
+        .arg("restart")
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_T_PROBE")
@@ -578,7 +552,7 @@ fn a_failing_docker_makes_up_exit_with_its_code_and_print_no_address() {
     let bin = fake_docker("fake-docker-up-fails");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "up"])
+        .arg("up")
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
         .env("NOBS_T_CODE", "3")
@@ -620,9 +594,10 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let named = std::fs::canonicalize(&one).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "up"])
+        .args(["-e", named.to_str().unwrap(), "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_ENVIRONMENT")
@@ -690,9 +665,10 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let named = std::fs::canonicalize(&one).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "up"])
+        .args(["-e", named.to_str().unwrap(), "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
         .env_remove("NOBS_ENVIRONMENT")
@@ -790,16 +766,6 @@ fn nobs_in(dir: &Path, args: &[&str]) -> Output {
         .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
-}
-
-fn example_copy(name: &str) -> PathBuf {
-    let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&copy);
-    std::fs::create_dir_all(copy.join("sub")).unwrap();
-    for file in ["nobs.toml", "docker-compose.yml", ".env.example"] {
-        std::fs::copy(fixture_path("workshop-one").join(file), copy.join(file)).unwrap();
-    }
-    copy
 }
 
 fn nobs_from_a_bare_folder(args: &[&str]) -> Output {

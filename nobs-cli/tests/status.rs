@@ -25,8 +25,7 @@ const SERVICES: [(&str, &str); 7] = [
     ("sonda", "--sonda-url"),
 ];
 
-const CLOSING: &str =
-    "Some services are not ready yet: give them a minute, or check nobs nobs-t-one logs.";
+const CLOSING: &str = "Some services are not ready yet: give them a minute, or check nobs logs.";
 
 struct Copy(PathBuf);
 
@@ -64,7 +63,7 @@ fn flags_at(url: &str, except: &[&str]) -> Vec<String> {
 fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command
-        .args(["nobs-t-one", "status"])
+        .arg("status")
         .args(args)
         .env_remove("PROMETHEUS_URL")
         .env_remove("LOKI_URL")

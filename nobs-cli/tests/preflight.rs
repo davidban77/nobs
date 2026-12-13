@@ -73,7 +73,7 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
 fn preflight(copy: &Copy, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command
-        .args(["nobs-t-one", "preflight"])
+        .args(["workshop", "preflight"])
         .args(args)
         .current_dir(copy.dir())
         .stdout(Stdio::piped())

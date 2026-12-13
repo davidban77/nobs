@@ -105,8 +105,7 @@ const HOSTS: [&str; 5] = [
 #[command(
     name = "nobs",
     version,
-    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen",
-    after_help = "Each workshop has its own commands: nobs <workshop> <command>.\nnobs workshops lists the workshops; nobs <workshop> --help lists the commands of a workshop."
+    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen"
 )]
 pub struct Cli {
     #[arg(
@@ -191,43 +190,23 @@ pub enum Command {
         #[command(subcommand)]
         command: ExtraCommand,
     },
-    #[command(about = "List the workshops nobs can find")]
-    Workshops,
+    #[command(name = "environment", about = "The environments nobs can find")]
+    Environments {
+        #[command(subcommand)]
+        command: EnvironmentsCommand,
+    },
     #[command(
         about = "Check this machine, then create the .env file of this environment, or of every environment nobs finds nearby"
     )]
     Setup,
     #[command(about = "Check that this machine can run an environment")]
     Preflight,
-    #[command(external_subcommand)]
-    External(Vec<OsString>),
-}
-
-#[derive(Debug, Parser)]
-#[command(bin_name = "nobs <workshop>", no_binary_name = true)]
-pub struct WorkshopCli {
-    #[command(subcommand)]
-    pub command: WorkshopCommand,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum WorkshopCommand {
-    #[command(about = "Create the .env file of the workshop from .env.example when it is missing")]
-    Setup,
-    #[command(flatten)]
-    Environment(EnvironmentCommand),
-    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
-    LoadInfrahub {
-        #[command(flatten)]
-        flags: LoadInfrahubFlags,
-    },
-    #[command(about = "Manage the Infrahub schema")]
-    Schema {
-        #[command(subcommand)]
-        command: SchemaCommand,
-    },
-    #[command(flatten)]
-    Extra(ExtraCommand),
+pub enum EnvironmentsCommand {
+    #[command(about = "List the environments nobs can find")]
+    List,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1046,15 +1025,6 @@ pub struct DevicesFlags {
     token: Option<String>,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum SchemaCommand {
-    #[command(about = "Apply a schema file to Infrahub")]
-    Load {
-        #[command(flatten)]
-        schema: SchemaArgs,
-    },
-}
-
 #[derive(Debug, Args)]
 pub struct SchemaArgs {
     #[arg(help = "Schema file; a relative path is taken from the environment folder")]
@@ -1691,12 +1661,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
     }
     if matches!(
         cli.command,
-        Some(
-            Command::External(_)
-                | Command::Environment(_)
-                | Command::Sot { .. }
-                | Command::Workshop { .. }
-        )
+        Some(Command::Environment(_) | Command::Sot { .. } | Command::Workshop { .. })
     ) {
         let names: Vec<&str> = SERVICES
             .iter()
@@ -1764,7 +1729,9 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 run_extra_command(command, located, runner)
             })
         }
-        Command::Workshops => return with_env(Path::new("."), || list_workshops(given)),
+        Command::Environments {
+            command: EnvironmentsCommand::List,
+        } => return with_env(Path::new("."), || list_environments(given)),
         Command::Setup => {
             return with_env(Path::new("."), || {
                 in_current_folder(|here| run_setup(runner, here, given, &HOSTS))
@@ -1775,7 +1742,6 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 in_current_folder(|here| run_preflight(runner, here, &HOSTS))
             })
         }
-        Command::External(words) => return run_workshop(&words, given, runner),
     };
     match command {
         DockerCommand::Build { flags, services } => run_compose(flags, given, runner, |compose| {
@@ -1897,6 +1863,10 @@ fn in_environment(
             return 1;
         }
     };
+    if let Some(error) = bad_settings_upward(&here) {
+        eprintln!("nobs: {error}");
+        return 1;
+    }
     match locate(&here, given) {
         Ok(
             located @ Located {
@@ -1943,7 +1913,7 @@ fn in_current_folder(arm: impl FnOnce(&Path) -> i32) -> i32 {
     }
 }
 
-fn workshop_list(
+fn environment_list(
     here: &Path,
     given: Option<&Path>,
 ) -> Result<Vec<(String, String, PathBuf)>, String> {
@@ -1964,8 +1934,8 @@ fn workshop_list(
     Ok(found)
 }
 
-fn list_workshops(given: Option<&Path>) -> i32 {
-    in_current_folder(|here| match workshop_list(here, given) {
+fn list_environments(given: Option<&Path>) -> i32 {
+    in_current_folder(|here| match environment_list(here, given) {
         Ok(found) => {
             for (name, title, folder) in found {
                 println!("{name}  {title}  {}", folder.display());
@@ -2027,7 +1997,7 @@ fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&s
             return 1;
         }
     }
-    let environments = match workshop_list(here, given) {
+    let environments = match environment_list(here, given) {
         Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
@@ -2061,7 +2031,7 @@ fn bootstrap_and_say(dir: &Path, say_kept: bool) -> Option<i32> {
 }
 
 fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runner) -> Option<i32> {
-    let environments = match workshop_list(here, given) {
+    let environments = match environment_list(here, given) {
         Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
@@ -2103,90 +2073,6 @@ fn print_urls() {
         "{}",
         pad_lines(&SERVICES.map(|row| [row.label(), row.default.to_string()]))
     );
-}
-
-fn run_workshop(words: &[OsString], given: Option<&Path>, runner: &dyn Runner) -> i32 {
-    let name = words[0].to_string_lossy();
-    let rest = &words[1..];
-    let here = match current_folder() {
-        Ok(here) => here,
-        Err(message) => {
-            eprintln!("nobs: {message}");
-            return 1;
-        }
-    };
-    if let Some(error) = bad_settings_upward(&here) {
-        eprintln!("nobs: {error}");
-        return 1;
-    }
-    let mut known = Vec::new();
-    let mut current = None;
-    match locate(&here, given) {
-        Ok(located) => {
-            if let Kind::Workshop(workshop) = &located.kind {
-                if workshop.name == name {
-                    return with_env(&located.dir, || {
-                        run_workshop_command(&located, rest, &here, given, runner)
-                    });
-                }
-                current = Some(located);
-            }
-        }
-        Err(LocateError::NotFound) => {}
-        Err(error) => {
-            eprintln!("nobs: {error}");
-            return 1;
-        }
-    }
-    for (found, _, dir) in find_workshops(&here) {
-        if found == name {
-            return in_lab(Some(&dir), |located| {
-                run_workshop_command(located, rest, &here, given, runner)
-            });
-        }
-        known.push(found);
-    }
-    if let Some(located) = current {
-        return with_env(&located.dir, || {
-            run_workshop_command(&located, words, &here, given, runner)
-        });
-    }
-    known.sort();
-    known.dedup();
-    eprintln!("nobs: no workshop named {name}");
-    if !known.is_empty() {
-        eprintln!("known: {}", known.join(", "));
-    }
-    2
-}
-
-fn run_workshop_command(
-    located: &Located,
-    args: &[OsString],
-    here: &Path,
-    given: Option<&Path>,
-    runner: &dyn Runner,
-) -> i32 {
-    let cli = match WorkshopCli::try_parse_from(args) {
-        Ok(cli) => cli,
-        Err(error) => {
-            let _ = error.print();
-            return error.exit_code();
-        }
-    };
-    match cli.command {
-        WorkshopCommand::Setup => bootstrap_and_say(&located.dir, true).unwrap_or(0),
-        WorkshopCommand::Environment(command) => {
-            run_environment_command(command, located, here, given, runner)
-        }
-        WorkshopCommand::LoadInfrahub { flags } => {
-            run_sot_command(SotCommand::Load { flags }, located)
-        }
-        WorkshopCommand::Schema {
-            command: SchemaCommand::Load { schema },
-        } => run_sot_command(SotCommand::Schema { schema }, located),
-        WorkshopCommand::Extra(command) => run_extra_command(command, located, runner),
-    }
 }
 
 impl EnvironmentCommand {
@@ -2326,12 +2212,7 @@ fn run_environment_command(
                 ]
             })
         }
-        EnvironmentCommand::Status { flags } => {
-            let Kind::Workshop(workshop) = &located.kind else {
-                unreachable!("an environment command runs where nobs.toml is");
-            };
-            run_status(flags, &workshop.name)
-        }
+        EnvironmentCommand::Status { flags } => run_status(flags),
         EnvironmentCommand::Alerts { flags } => run_alerts(flags),
         EnvironmentCommand::Silences { flags } => run_silences(flags),
         EnvironmentCommand::Devices { flags } => run_devices(flags, located),
@@ -4423,9 +4304,6 @@ fn service_address(
 }
 
 fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let device = given(flags.device);
     let peer = given(flags.peer);
     let mut query = loki::rca_selector(device.as_deref());
@@ -4457,10 +4335,9 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
             (None, None) => "any device/peer".to_string(),
         };
         println!(
-            "No AI RCA records found in the last {}m for {scope}. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs {} up`.",
+            "No AI RCA records found in the last {}m for {scope}. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs up`.",
             flags.minutes,
-            located.dir.display(),
-            workshop.name
+            located.dir.display()
         );
         return 0;
     }
@@ -4955,8 +4832,7 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     );
     if !trigger {
         println!(
-            "\n  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):\n    nobs {} cycle {device} {peer} --trigger",
-            workshop.name
+            "\n  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):\n    nobs workshop cycle {device} {peer} --trigger"
         );
     }
     0
@@ -4982,9 +4858,6 @@ fn utc_clock() -> String {
 }
 
 fn run_page(flags: PageFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let process = |name: &str| std::env::var(name).ok();
     let alertmanager = Alertmanager::new(flags.alerts.address(&[&process]));
     let alerts = match alertmanager.alerts(true, true) {
@@ -5010,8 +4883,7 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
     });
     let Some(alert) = chosen else {
         eprintln!(
-            "nobs: no firing alert matched the filters. Run `nobs {} alerts` to see what's currently firing.",
-            workshop.name
+            "nobs: no firing alert matched the filters. Run `nobs alerts` to see what's currently firing."
         );
         return 1;
     };
@@ -5034,10 +4906,9 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
         .filter(|text| !text.is_empty())
         .unwrap_or_else(utc_clock);
     println!(
-        "on-call\nPAGED {clock}\n{title}\n{summary}\nfiring for: {}\nseverity: {}\n\nYou're awake. The dashboard is your only friend.\n\n  Confirm the alert: nobs {} alerts\n  Open the runbook:  {}/guides/",
+        "on-call\nPAGED {clock}\n{title}\n{summary}\nfiring for: {}\nseverity: {}\n\nYou're awake. The dashboard is your only friend.\n\n  Confirm the alert: nobs alerts\n  Open the runbook:  {}/guides/",
         time::age_rough(&alert.starts_at, now_seconds()),
         label("severity").unwrap_or("unknown"),
-        workshop.name,
         located.dir.display()
     );
     0
@@ -5057,13 +4928,7 @@ fn pause(auto: bool) -> bool {
     matches!(std::io::stdin().read_line(&mut String::new()), Ok(read) if read > 0)
 }
 
-fn stack_ready(
-    workshop: &str,
-    prometheus: &str,
-    loki: &str,
-    alertmanager: &str,
-    infrahub: &str,
-) -> bool {
+fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str) -> bool {
     print_panel("Pre-flight", "Checking the stack is reachable...");
     for (service, base) in [
         (Service::Metrics, prometheus),
@@ -5080,7 +4945,7 @@ fn stack_ready(
         });
         if !ready {
             eprintln!(
-                "nobs: {} NOT reachable at {url} - bring the stack up first (nobs {workshop} up)",
+                "nobs: {} NOT reachable at {url} - bring the stack up first (nobs up)",
                 row.label()
             );
             return false;
@@ -5095,7 +4960,7 @@ fn stack_ready(
     if healthy {
         println!("{sot} reachable");
     } else {
-        eprintln!("nobs: {sot} NOT reachable - bring the stack up first (nobs {workshop} up)");
+        eprintln!("nobs: {sot} NOT reachable - bring the stack up first (nobs up)");
     }
     healthy
 }
@@ -5127,7 +4992,6 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
         return 1;
     };
     if !stack_ready(
-        &workshop.name,
         &prometheus,
         &loki_address,
         &alertmanager,
@@ -5547,7 +5411,7 @@ fn reset_infrahub_data(
             "  re-loaded Infrahub schema + data ({} device(s) seeded)",
             devices_seeded(&seed)
         ),
-        Err(error) => warnings.add(format!("load-infrahub failed: {error}")),
+        Err(error) => warnings.add(format!("sot load failed: {error}")),
     }
 }
 
@@ -5845,14 +5709,14 @@ fn restart_sonda_logs_if_wedged(
     }
 }
 
-fn run_status(flags: StatusFlags, workshop: &str) -> i32 {
+fn run_status(flags: StatusFlags) -> i32 {
     let urls = urls(flags, |name| std::env::var(name).ok());
     let probes = probe_all(&urls);
     println!("{}", status_table(&probes));
     if probes.iter().all(|probe| probe.state == State::Ok) {
         return 0;
     }
-    println!("Some services are not ready yet: give them a minute, or check nobs {workshop} logs.");
+    println!("Some services are not ready yet: give them a minute, or check nobs logs.");
     1
 }
 
@@ -5895,8 +5759,8 @@ fn screen_start_with(
                 dir: here.join(&located.dir),
                 ..located
             };
-            let workshops = workshop_list(here, given_dir)?;
-            let stacks = nobs_tui::shell::stacks(Some(&located), workshops)?;
+            let environments = environment_list(here, given_dir)?;
+            let stacks = nobs_tui::shell::stacks(Some(&located), environments)?;
             let lab_env = stacks
                 .iter()
                 .find(|stack| stack.path == located.dir)
@@ -5956,8 +5820,8 @@ fn screen_start_with(
             })
         }
         Err(LocateError::NotFound) if chooser => {
-            let workshops = workshop_list(here, given_dir)?;
-            let mut stacks = nobs_tui::shell::stacks(None, workshops)?;
+            let environments = environment_list(here, given_dir)?;
+            let mut stacks = nobs_tui::shell::stacks(None, environments)?;
             stacks.push(nobs_tui::shell::sonda_only(here)?);
             Ok(nobs_tui::Start {
                 lab: None,
@@ -6581,11 +6445,11 @@ mod tests {
     #[test]
     fn the_new_and_the_old_flag_of_one_kind_parse_on_one_line_and_the_new_one_is_given() {
         for line in [
-            ["status", "--metrics-url", NEW, "--prom-url", OLD],
-            ["status", "--prom-url", OLD, "--metrics-url", NEW],
+            ["nobs", "status", "--metrics-url", NEW, "--prom-url", OLD],
+            ["nobs", "status", "--prom-url", OLD, "--metrics-url", NEW],
         ] {
-            let parsed = WorkshopCli::try_parse_from(line).unwrap();
-            let WorkshopCommand::Environment(EnvironmentCommand::Status { flags }) = parsed.command
+            let parsed = Cli::try_parse_from(line).unwrap();
+            let Some(Command::Environment(EnvironmentCommand::Status { flags })) = parsed.command
             else {
                 panic!("{line:?} is not status");
             };
@@ -6612,39 +6476,40 @@ mod tests {
             ),
             (&["alerts"], &["--am-url"]),
             (&["silences"], &["--am-url"]),
-            (&["page"], &["--am-url"]),
-            (&["rca"], &["--loki-url"]),
+            (&["workshop", "page"], &["--am-url"]),
+            (&["workshop", "rca"], &["--loki-url"]),
             (
-                &["cycle", "srl1", "10.1.99.2"],
+                &["workshop", "cycle", "srl1", "10.1.99.2"],
                 &["--am-url", "--loki-url", "--prefect-url"],
             ),
             (
-                &["evidence", "srl1", "10.1.99.2"],
+                &["workshop", "evidence", "srl1", "10.1.99.2"],
                 &["--prom-url", "--loki-url", "--infrahub-url"],
             ),
             (
-                &["try-it"],
+                &["workshop", "try-it"],
                 &["--prom-url", "--loki-url", "--am-url", "--infrahub-url"],
             ),
             (
-                &["preflight"],
+                &["workshop", "preflight"],
                 &["--prom-url", "--loki-url", "--infrahub-url"],
             ),
             (
-                &["reset"],
+                &["workshop", "reset"],
                 &["--alertmanager-url", "--loki-url", "--infrahub-url"],
             ),
             (&["devices"], &["--infrahub-url"]),
-            (&["load-infrahub"], &["--address"]),
+            (&["sot", "load"], &["--address"]),
             (&["maintenance", "-d", "srl1"], &["--address"]),
         ];
-        let schema: (&[&str], &[&str]) = (&["schema", "load", "schema.yml"], &["--address"]);
+        let schema: (&[&str], &[&str]) = (&["sot", "schema", "schema.yml"], &["--address"]);
 
         for (command, words) in commands.into_iter().chain([schema]) {
             for word in words {
-                let mut line: Vec<&str> = command.to_vec();
+                let mut line: Vec<&str> = vec!["nobs"];
+                line.extend(command);
                 line.extend([*word, OLD]);
-                assert!(WorkshopCli::try_parse_from(&line).is_ok(), "{line:?}");
+                assert!(Cli::try_parse_from(&line).is_ok(), "{line:?}");
             }
         }
     }
@@ -6678,7 +6543,7 @@ mod tests {
                 ["flows-url", "prefect-url", ""],
             ),
         ];
-        let command = WorkshopCli::command();
+        let command = Cli::command();
         let status = command.find_subcommand("status").unwrap();
         let argument = |id: &str| {
             status
@@ -6752,10 +6617,10 @@ mod tests {
     #[test]
     fn the_last_of_build_and_no_build_wins() {
         for (flags, expected) in pair_cases("build") {
-            let mut line = vec!["up".to_string()];
+            let mut line = vec!["nobs".to_string(), "up".into()];
             line.extend(flags);
-            let build = match WorkshopCli::try_parse_from(&line).unwrap().command {
-                WorkshopCommand::Environment(EnvironmentCommand::Up { build, .. }) => build,
+            let build = match Cli::try_parse_from(&line).unwrap().command {
+                Some(Command::Environment(EnvironmentCommand::Up { build, .. })) => build,
                 other => panic!("{other:?}"),
             };
 
@@ -7034,6 +6899,27 @@ mod tests {
             assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
             assert!(!scratch.0.join("workshops/two/.env").exists());
         }
+    }
+
+    #[test]
+    fn setup_copies_the_example_once_and_then_keeps_the_env_file() {
+        let scratch = two_workshops("setup-once");
+        let host = closed_host();
+        let one = scratch.0.join("workshops/one");
+
+        assert_eq!(run_setup(&passing(), &one, None, &[&host]), 0);
+        assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
+        fs::write(one.join(".env"), "KEPT=yes\n").unwrap();
+        assert_eq!(run_setup(&passing(), &one, None, &[&host]), 0);
+        assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "KEPT=yes\n");
+        assert_eq!(
+            bootstrap_message(&one, Bootstrap::Copied),
+            format!("created {}/.env from .env.example", one.display())
+        );
+        assert_eq!(
+            bootstrap_message(&one, Bootstrap::Kept),
+            format!("kept {}/.env", one.display())
+        );
     }
 
     #[test]

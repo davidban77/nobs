@@ -125,7 +125,7 @@ impl Stubs {
 fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
     command
-        .args(["nobs-t-one", "reset"])
+        .args(["workshop", "reset"])
         .args(args)
         .current_dir(copy.dir());
     for name in [
@@ -674,7 +674,7 @@ fn a_failed_load_warns_with_the_load_error_and_prints_no_reloaded_line() {
     assert_eq!(
         stderr(&output),
         format!(
-            "nobs: load-infrahub failed: lab_vars file not found: {}/lab_vars.yml\n",
+            "nobs: sot load failed: lab_vars file not found: {}/lab_vars.yml\n",
             copy.dir().display()
         )
     );
@@ -844,7 +844,7 @@ fn a_missing_compose_file_warns_for_every_docker_step_and_the_http_steps_still_r
 #[test]
 fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "reset", "--help"])
+        .args(["workshop", "reset", "--help"])
         .current_dir(fixture())
         .env_remove("NOBS_ENVIRONMENT")
         .output()

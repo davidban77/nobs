@@ -59,7 +59,7 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
 
 fn run_with(copy: &Copy, args: &[&str], variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(copy.dir());
+    command.args(args).current_dir(copy.dir());
     for name in [
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",

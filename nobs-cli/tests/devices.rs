@@ -88,7 +88,7 @@ impl NoSource {
 
 fn run(copy: &Copy, args: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(copy.dir());
+    command.args(args).current_dir(copy.dir());
     for name in [
         "INFRAHUB_ADDRESS",
         "INFRAHUB_API_TOKEN",
@@ -170,7 +170,7 @@ fn devices_under_no_source_prints_the_header_alone_and_asks_infrahub_nothing() {
 fn evidence_under_no_source_prints_the_no_source_form_and_asks_infrahub_nothing() {
     let lab = NoSource::new("none-evidence");
 
-    let output = lab.run(&["evidence", "srl1", "10.1.99.2"]);
+    let output = lab.run(&["workshop", "evidence", "srl1", "10.1.99.2"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");

@@ -6,6 +6,7 @@ use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
+use clap::error::ErrorKind;
 use clap::Parser;
 use common::{copy_tree, enter, fixture_path};
 use nobs_cli::{run, Cli};
@@ -166,29 +167,18 @@ fn every_plain_stack_command_makes_its_compose_calls_from_here_and_with_environm
 }
 
 #[test]
-fn every_workshop_command_makes_its_compose_calls() {
+fn every_stack_command_after_a_workshop_name_is_a_usage_error() {
     let (_scratch, dir) = workshop_copy("lists");
-    let here = enter(&dir);
-    let file = here.join("docker-compose.yml");
+    enter(&dir);
 
-    for (args, expected) in compose_cases() {
-        let mut line = vec!["nobs-t-one"];
+    for (args, _) in compose_cases() {
+        let mut line = vec!["nobs", "nobs-t-one"];
         line.extend(&args);
 
-        let (code, runner) = nobs(&line);
+        let error = Cli::try_parse_from(&line).unwrap_err();
 
-        assert_eq!(code, 0, "{args:?}");
-        let calls = runner.calls();
-        assert!(
-            calls.iter().all(|call| call.program == "docker"),
-            "{args:?}"
-        );
-        let made: Vec<&[OsString]> = calls.iter().map(|call| call.args.as_slice()).collect();
-        let expected: Vec<Vec<OsString>> = expected
-            .iter()
-            .map(|action| compose(&file, action))
-            .collect();
-        assert_eq!(made, expected, "{args:?}");
+        assert_eq!(error.kind(), ErrorKind::InvalidSubcommand, "{args:?}");
+        assert_eq!(error.exit_code(), 2, "{args:?}");
     }
 }
 
@@ -197,7 +187,7 @@ fn restart_with_no_services_stops_after_a_failing_down() {
     let (_scratch, dir) = workshop_copy("restart-fails");
     let here = enter(&dir);
 
-    let (code, runner) = nobs_with(FakeRunner::returning(1), &["nobs-t-one", "restart"]);
+    let (code, runner) = nobs_with(FakeRunner::returning(1), &["restart"]);
 
     assert_eq!(code, 1);
     let calls = runner.calls();
@@ -213,7 +203,7 @@ fn build_stops_after_a_failing_build() {
     let (_scratch, dir) = workshop_copy("build-fails");
     let here = enter(&dir);
 
-    let (code, runner) = nobs_with(FakeRunner::returning(1), &["nobs-t-one", "build"]);
+    let (code, runner) = nobs_with(FakeRunner::returning(1), &["build"]);
 
     assert_eq!(code, 1);
     let calls = runner.calls();
@@ -229,21 +219,21 @@ fn up_exits_with_the_code_of_docker() {
     let (_scratch, dir) = workshop_copy("up-code");
     enter(&dir);
 
-    let (code, runner) = nobs_with(FakeRunner::returning(3), &["nobs-t-one", "up"]);
+    let (code, runner) = nobs_with(FakeRunner::returning(3), &["up"]);
 
     assert_eq!(code, 3);
     assert_eq!(runner.calls().len(), 1);
 }
 
 #[test]
-fn setup_makes_no_call_and_copies_the_example() {
+fn up_copies_the_example_and_makes_its_one_call() {
     let (_scratch, dir) = workshop_copy("setup");
     enter(&dir);
 
-    let (code, runner) = nobs(&["nobs-t-one", "setup"]);
+    let (code, runner) = nobs(&["up"]);
 
     assert_eq!(code, 0);
-    assert!(runner.calls().is_empty());
+    assert_eq!(runner.calls().len(), 1);
     assert!(runner.outputs().is_empty());
     assert_eq!(
         fs::read(dir.join(".env")).unwrap(),
@@ -258,7 +248,7 @@ fn up_with_an_example_that_cannot_be_copied_exits_1_without_a_call() {
     fs::create_dir(dir.join(".env.example")).unwrap();
     enter(&dir);
 
-    let (code, runner) = nobs(&["nobs-t-one", "up"]);
+    let (code, runner) = nobs(&["up"]);
 
     assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
@@ -268,6 +258,8 @@ fn up_with_an_example_that_cannot_be_copied_exits_1_without_a_call() {
 fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
     let (_scratch, repo) = repo_copy("guard-stops");
     enter(&repo);
+    let named = repo.join("workshops/nobs-t-one");
+    let named = named.to_str().unwrap();
     let asked = Call {
         program: "docker".to_string(),
         args: [
@@ -289,7 +281,7 @@ fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
         &["restart"][..],
         &["restart", "grafana"][..],
     ] {
-        let mut line = vec!["nobs-t-one"];
+        let mut line = vec!["-e", named];
         line.extend(command);
 
         let (code, runner) = nobs_with(FakeRunner::answering("sonda-server\n"), &line);
@@ -308,8 +300,12 @@ fn a_foreign_stack_stops_up_build_and_restart_before_anything_else() {
 fn a_guard_question_docker_answers_with_an_error_code_counts_as_no_containers() {
     let (_scratch, repo) = repo_copy("guard-code");
     enter(&repo);
+    let named = repo.join("workshops/nobs-t-one");
 
-    let (code, runner) = nobs_with(FakeRunner::returning(3), &["nobs-t-one", "up"]);
+    let (code, runner) = nobs_with(
+        FakeRunner::returning(3),
+        &["-e", named.to_str().unwrap(), "up"],
+    );
 
     assert_eq!(code, 3);
     let calls = runner.calls();
@@ -327,8 +323,12 @@ fn a_guard_question_docker_answers_with_an_error_code_counts_as_no_containers() 
 fn a_docker_that_cannot_start_for_the_guard_stops_up_with_exit_1() {
     let (_scratch, repo) = repo_copy("guard-cannot-run");
     enter(&repo);
+    let named = repo.join("workshops/nobs-t-one");
 
-    let (code, runner) = nobs_with(FakeRunner::failing(), &["nobs-t-one", "up"]);
+    let (code, runner) = nobs_with(
+        FakeRunner::failing(),
+        &["-e", named.to_str().unwrap(), "up"],
+    );
 
     assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
@@ -338,10 +338,11 @@ fn a_docker_that_cannot_start_for_the_guard_stops_up_with_exit_1() {
 fn down_does_not_ask_about_foreign_stacks() {
     let (_scratch, repo) = repo_copy("guard-down");
     enter(&repo);
+    let named = repo.join("workshops/nobs-t-one");
 
     let (code, runner) = nobs_with(
         FakeRunner::answering("sonda-server\n"),
-        &["nobs-t-one", "down"],
+        &["-e", named.to_str().unwrap(), "down"],
     );
 
     assert_eq!(code, 0);
@@ -358,14 +359,14 @@ fn down_does_not_ask_about_foreign_stacks() {
 }
 
 #[test]
-fn a_bare_command_inside_a_workshop_is_that_workshops_command() {
+fn a_bare_command_inside_an_environment_is_that_environments_command() {
     let (_scratch, dir) = workshop_copy("bare-rule");
     let here = enter(&dir);
     let expected = compose(&here.join("docker-compose.yml"), &["up", "-d"]);
 
-    let (code, named) = nobs(&["nobs-t-one", "up"]);
-    assert_eq!(code, 0);
-    assert_eq!(named.calls()[0].args, expected);
+    let error = Cli::try_parse_from(["nobs", "nobs-t-one", "up"]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidSubcommand);
+    assert_eq!(error.exit_code(), 2);
 
     for folder in [here.clone(), here.join("sub")] {
         enter(&folder);
@@ -380,15 +381,17 @@ fn a_bare_command_inside_a_workshop_is_that_workshops_command() {
 }
 
 #[test]
-fn workshops_inside_a_workshop_is_still_the_root_command() {
+fn environment_list_inside_an_environment_is_still_the_root_command() {
     let (_scratch, dir) = workshop_copy("bare-workshops");
     enter(&dir);
 
-    let (code, runner) = nobs(&["workshops"]);
+    let (code, runner) = nobs(&["environment", "list"]);
 
     assert_eq!(code, 0);
     assert!(runner.calls().is_empty());
     assert!(runner.outputs().is_empty());
+    let error = Cli::try_parse_from(["nobs", "workshops"]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidSubcommand);
 }
 
 #[test]

@@ -19,7 +19,7 @@ mod tree;
 
 use clap::CommandFactory;
 use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
-use nobs_cli::{Cli, WorkshopCli};
+use nobs_cli::Cli;
 use product_code::product_code;
 use stub::Stub;
 use stubs::healthy_stub;
@@ -87,7 +87,7 @@ impl Drop for Copy {
 
 fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(copy.dir());
+    command.args(args).current_dir(copy.dir());
     for name in NAMES {
         command.env_remove(name);
     }
@@ -330,19 +330,23 @@ fn silences_asks_every_alerts_word() {
 
 #[test]
 fn page_asks_every_alerts_word() {
-    command_asks_each_word("page", &["page"], &ALERTS_WORDS);
+    command_asks_each_word("page", &["workshop", "page"], &ALERTS_WORDS);
 }
 
 #[test]
 fn rca_asks_every_logs_word() {
-    command_asks_each_word("rca", &["rca"], &[&["--logs-url"], &["--loki-url"]]);
+    command_asks_each_word(
+        "rca",
+        &["workshop", "rca"],
+        &[&["--logs-url"], &["--loki-url"]],
+    );
 }
 
 #[test]
 fn cycle_asks_every_alerts_logs_and_flows_word() {
     command_asks_each_word(
         "cycle",
-        &["cycle", "srl1", "10.1.99.2"],
+        &["workshop", "cycle", "srl1", "10.1.99.2"],
         &[
             &["--alerts-url", "--logs-url", "--flows-url"],
             &["--am-url", "--loki-url", "--prefect-url"],
@@ -355,7 +359,7 @@ fn cycle_asks_every_alerts_logs_and_flows_word() {
 fn evidence_asks_every_metrics_logs_and_sot_word() {
     command_asks_each_word(
         "evidence",
-        &["evidence", "srl1", "10.1.99.2"],
+        &["workshop", "evidence", "srl1", "10.1.99.2"],
         &[
             &["--metrics-url", "--logs-url", "--sot-url"],
             &["--prom-url", "--loki-url", "--infrahub-url"],
@@ -368,7 +372,7 @@ fn evidence_asks_every_metrics_logs_and_sot_word() {
 fn try_it_asks_every_metrics_logs_alerts_and_sot_word() {
     command_asks_each_word(
         "try-it",
-        &["try-it"],
+        &["workshop", "try-it"],
         &[
             &["--metrics-url", "--logs-url", "--alerts-url", "--sot-url"],
             &["--prom-url", "--loki-url", "--am-url", "--infrahub-url"],
@@ -388,8 +392,8 @@ fn devices_asks_every_sot_word() {
 }
 
 #[test]
-fn load_infrahub_asks_every_sot_word() {
-    command_asks_each_word("load-infrahub", &["load-infrahub"], &SOT_WORDS);
+fn sot_load_asks_every_sot_word() {
+    command_asks_each_word("sot-load", &["sot", "load"], &SOT_WORDS);
 }
 
 #[test]
@@ -398,10 +402,10 @@ fn maintenance_asks_every_sot_word() {
 }
 
 #[test]
-fn schema_load_asks_every_sot_word() {
+fn sot_schema_asks_every_sot_word() {
     command_asks_each_word(
-        "schema-load",
-        &["schema", "load", "infrahub/schema.yml"],
+        "sot-schema",
+        &["sot", "schema", "infrahub/schema.yml"],
         &SOT_WORDS,
     );
 }
@@ -463,7 +467,6 @@ fn each_flag_word_of_a_kind_comes_from_its_struct() {
     let sonda_targets = [("flap-interface", "loki-url"), ("incident", "prom-url")];
     let mut found = Vec::new();
     long_words(&Cli::command(), "nobs", &mut found);
-    long_words(&WorkshopCli::command(), "nobs <workshop>", &mut found);
 
     let strays: Vec<&(String, String, String)> = found
         .iter()

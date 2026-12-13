@@ -42,7 +42,6 @@ impl Drop for Copy {
 
 fn nobs(copy: &Copy, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .arg("nobs-t-one")
         .args(args)
         .env_remove("ALERTMANAGER_URL")
         .env_remove("ALERTS_URL")

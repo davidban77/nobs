@@ -28,49 +28,34 @@ const CLEARED: [&str; 6] = [
     "SONDA_PROM_REMOTE_WRITE_URL",
 ];
 
-const PAIRS: [(&[&str], &[&str]); 27] = [
-    (&["up"], &["up"]),
-    (&["up", "--build", "grafana"], &["up", "--build", "grafana"]),
-    (&["down"], &["down"]),
-    (&["destroy"], &["destroy"]),
-    (&["restart"], &["restart"]),
-    (&["restart", "grafana"], &["restart", "grafana"]),
-    (&["ps", "grafana"], &["ps", "grafana"]),
-    (
-        &["logs", "--no-follow", "--tail", "5"],
-        &["logs", "--no-follow", "--tail", "5"],
-    ),
-    (&["exec", "grafana", "id"], &["exec", "grafana", "id"]),
-    (&["build", "webhook"], &["build", "webhook"]),
-    (&["status"], &["status"]),
-    (&["alerts"], &["alerts"]),
-    (&["silences"], &["silences"]),
-    (&["devices"], &["devices"]),
-    (
-        &["maintenance", "-d", "srl1", "--state"],
-        &["maintenance", "-d", "srl1", "--state"],
-    ),
-    (&["flap-interface"], &["flap-interface"]),
-    (&["incident"], &["incident"]),
-    (&["scenarios"], &["scenarios"]),
-    (&["load-infrahub"], &["sot", "load"]),
-    (
-        &["schema", "load", "infrahub/schema.yml"],
-        &["sot", "schema", "infrahub/schema.yml"],
-    ),
-    (&["rca"], &["workshop", "rca"]),
-    (
-        &["evidence", "srl1", "10.1.99.2"],
-        &["workshop", "evidence", "srl1", "10.1.99.2"],
-    ),
-    (
-        &["cycle", "srl1", "10.1.99.2"],
-        &["workshop", "cycle", "srl1", "10.1.99.2"],
-    ),
-    (&["page"], &["workshop", "page"]),
-    (&["try-it"], &["workshop", "try-it"]),
-    (&["reset"], &["workshop", "reset"]),
-    (&["preflight"], &["workshop", "preflight"]),
+const COMMANDS: [&[&str]; 27] = [
+    &["up"],
+    &["up", "--build", "grafana"],
+    &["down"],
+    &["destroy"],
+    &["restart"],
+    &["restart", "grafana"],
+    &["ps", "grafana"],
+    &["logs", "--no-follow", "--tail", "5"],
+    &["exec", "grafana", "id"],
+    &["build", "webhook"],
+    &["status"],
+    &["alerts"],
+    &["silences"],
+    &["devices"],
+    &["maintenance", "-d", "srl1", "--state"],
+    &["flap-interface"],
+    &["incident"],
+    &["scenarios"],
+    &["sot", "load"],
+    &["sot", "schema", "infrahub/schema.yml"],
+    &["workshop", "rca"],
+    &["workshop", "evidence", "srl1", "10.1.99.2"],
+    &["workshop", "cycle", "srl1", "10.1.99.2"],
+    &["workshop", "page"],
+    &["workshop", "try-it"],
+    &["workshop", "reset"],
+    &["workshop", "preflight"],
 ];
 
 struct Copy(PathBuf);
@@ -119,30 +104,30 @@ fn nobs(copy: &Copy, folder: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn every_plain_command_runs_the_same_code_as_its_old_form() {
+fn every_plain_command_runs_the_same_code_from_here_and_with_environment() {
     let copy = Copy::new("same");
-    for (old, new) in PAIRS {
-        let named: Vec<&str> = ["nobs-t-one"].iter().chain(old).copied().collect();
-        let before = nobs(&copy, &copy.dir(), &named);
+    for command in COMMANDS {
+        let here = nobs(&copy, &copy.dir(), command);
         assert!(
-            !before.stdout.is_empty() || !before.stderr.is_empty(),
-            "{old:?} printed nothing"
+            !here.stdout.is_empty() || !here.stderr.is_empty(),
+            "{command:?} printed nothing"
         );
 
-        let after = nobs(&copy, &copy.dir(), new);
         let dir = copy.dir().display().to_string();
-        let given: Vec<&str> = ["-e", dir.as_str()].iter().chain(new).copied().collect();
+        let given: Vec<&str> = ["-e", dir.as_str()]
+            .iter()
+            .chain(command)
+            .copied()
+            .collect();
         let elsewhere = nobs(&copy, &copy.0, &given);
 
-        for (form, output) in [("plain", &after), ("-e", &elsewhere)] {
-            assert_eq!(
-                output.status.code(),
-                before.status.code(),
-                "{new:?} {form}\n{}",
-                stderr(output)
-            );
-            assert_eq!(stdout(output), stdout(&before), "{new:?} {form}");
-            assert_eq!(stderr(output), stderr(&before), "{new:?} {form}");
-        }
+        assert_eq!(
+            elsewhere.status.code(),
+            here.status.code(),
+            "{command:?} -e\n{}",
+            stderr(&elsewhere)
+        );
+        assert_eq!(stdout(&elsewhere), stdout(&here), "{command:?} -e");
+        assert_eq!(stderr(&elsewhere), stderr(&here), "{command:?} -e");
     }
 }
