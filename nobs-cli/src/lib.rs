@@ -9,7 +9,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use nobs_core::alertmanager::{Alert, Alertmanager, Silence};
 use nobs_core::cascade;
 use nobs_core::check;
-use nobs_core::compose::{network_args, Compose, NetworkAction};
+use nobs_core::compose::{network_args, Compose, NetworkAction, NETWORK_ACTIONS};
 use nobs_core::containerlab::{env_names, sudo_refused_line, Containerlab};
 use nobs_core::count::{counted, noun};
 use nobs_core::cycle::{self, decision_record, Group};
@@ -469,8 +469,8 @@ pub struct IncidentFlags {
         short,
         long,
         value_name = "KIND",
-        default_value = "link-failover",
-        help = "Kind of incident; link-failover is the only one"
+        default_value = INCIDENT_KIND,
+        help = format!("Kind of incident; {INCIDENT_KIND} is the only one")
     )]
     kind: String,
     #[arg(
@@ -1613,8 +1613,9 @@ pub enum DockerCommand {
     #[command(about = "Manage Docker networks")]
     Network {
         #[arg(
-            value_parser = parse_network_action,
-            help = "One of connect, create, disconnect, inspect, ls, prune, rm"
+            value_parser = NetworkActionParser,
+            hide_possible_values = true,
+            help = network_actions_help()
         )]
         action: NetworkAction,
         #[arg(short, long, help = "Name of the network")]
@@ -1773,7 +1774,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         } => with_env(Path::new("."), || {
             let needs_name = !matches!(action, NetworkAction::Ls | NetworkAction::Prune);
             if needs_name && name.is_none() {
-                eprintln!("nobs: network {} needs --name", network_word(action));
+                eprintln!("nobs: network {} needs --name", action.word());
                 return 2;
             }
             run_docker(
@@ -5156,10 +5157,12 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     0
 }
 
+const INCIDENT_KIND: &str = "link-failover";
+
 fn run_incident(flags: IncidentFlags) -> i32 {
-    if flags.kind != "link-failover" {
+    if flags.kind != INCIDENT_KIND {
         eprintln!(
-            "nobs: unknown kind {}; supported: link-failover",
+            "nobs: unknown kind {}; supported: {INCIDENT_KIND}",
             flags.kind
         );
         return 1;
@@ -6047,16 +6050,6 @@ fn run_docker(runner: &dyn Runner, args: &[OsString]) -> i32 {
     }
 }
 
-const NETWORK_ACTIONS: [(&str, NetworkAction); 7] = [
-    ("connect", NetworkAction::Connect),
-    ("create", NetworkAction::Create),
-    ("disconnect", NetworkAction::Disconnect),
-    ("inspect", NetworkAction::Inspect),
-    ("ls", NetworkAction::Ls),
-    ("prune", NetworkAction::Prune),
-    ("rm", NetworkAction::Rm),
-];
-
 fn parse_network_action(word: &str) -> Result<NetworkAction, String> {
     NETWORK_ACTIONS
         .iter()
@@ -6065,11 +6058,35 @@ fn parse_network_action(word: &str) -> Result<NetworkAction, String> {
         .ok_or_else(|| format!("unknown network action: {word}"))
 }
 
-fn network_word(action: NetworkAction) -> &'static str {
-    NETWORK_ACTIONS
-        .iter()
-        .find(|(_, known)| *known == action)
-        .map_or("", |(word, _)| word)
+fn network_actions_help() -> String {
+    let words: Vec<&str> = NETWORK_ACTIONS.iter().map(|(word, _)| *word).collect();
+    format!("One of {}", words.join(", "))
+}
+
+#[derive(Clone)]
+struct NetworkActionParser;
+
+impl clap::builder::TypedValueParser for NetworkActionParser {
+    type Value = NetworkAction;
+
+    fn parse_ref(
+        &self,
+        command: &clap::Command,
+        argument: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<NetworkAction, clap::Error> {
+        parse_network_action.parse_ref(command, argument, value)
+    }
+
+    fn possible_values(
+        &self,
+    ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
+        Some(Box::new(
+            NETWORK_ACTIONS
+                .iter()
+                .map(|(word, _)| clap::builder::PossibleValue::new(*word)),
+        ))
+    }
 }
 
 #[cfg(test)]
