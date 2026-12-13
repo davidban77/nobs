@@ -9,7 +9,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use nobs_core::alertmanager::{Alert, Alertmanager, Silence};
 use nobs_core::cascade;
 use nobs_core::check;
-use nobs_core::compose::{network_args, Compose, NetworkAction, NETWORK_ACTIONS};
+use nobs_core::compose::{network_args, Compose, NetworkAction};
 use nobs_core::containerlab::{env_names, sudo_refused_line, Containerlab};
 use nobs_core::count::{counted, noun};
 use nobs_core::cycle::{self, decision_record, Group};
@@ -6051,16 +6051,17 @@ fn run_docker(runner: &dyn Runner, args: &[OsString]) -> i32 {
 }
 
 fn parse_network_action(word: &str) -> Result<NetworkAction, String> {
-    NETWORK_ACTIONS
-        .iter()
-        .find(|(known, _)| *known == word)
-        .map(|(_, action)| *action)
+    NetworkAction::ALL
+        .into_iter()
+        .find(|action| action.word() == word)
         .ok_or_else(|| format!("unknown network action: {word}"))
 }
 
 fn network_actions_help() -> String {
-    let words: Vec<&str> = NETWORK_ACTIONS.iter().map(|(word, _)| *word).collect();
-    format!("One of {}", words.join(", "))
+    format!(
+        "One of {}",
+        NetworkAction::ALL.map(NetworkAction::word).join(", ")
+    )
 }
 
 #[derive(Clone)]
@@ -6081,11 +6082,9 @@ impl clap::builder::TypedValueParser for NetworkActionParser {
     fn possible_values(
         &self,
     ) -> Option<Box<dyn Iterator<Item = clap::builder::PossibleValue> + '_>> {
-        Some(Box::new(
-            NETWORK_ACTIONS
-                .iter()
-                .map(|(word, _)| clap::builder::PossibleValue::new(*word)),
-        ))
+        Some(Box::new(NetworkAction::ALL.into_iter().map(|action| {
+            clap::builder::PossibleValue::new(action.word())
+        })))
     }
 }
 

@@ -183,22 +183,27 @@ pub enum NetworkAction {
     Rm,
 }
 
-pub const NETWORK_ACTIONS: &[(&str, NetworkAction)] = &[
-    ("connect", NetworkAction::Connect),
-    ("create", NetworkAction::Create),
-    ("disconnect", NetworkAction::Disconnect),
-    ("inspect", NetworkAction::Inspect),
-    ("ls", NetworkAction::Ls),
-    ("prune", NetworkAction::Prune),
-    ("rm", NetworkAction::Rm),
-];
-
 impl NetworkAction {
+    pub const ALL: [NetworkAction; 7] = [
+        Self::Connect,
+        Self::Create,
+        Self::Disconnect,
+        Self::Inspect,
+        Self::Ls,
+        Self::Prune,
+        Self::Rm,
+    ];
+
     pub fn word(self) -> &'static str {
-        NETWORK_ACTIONS
-            .iter()
-            .find(|(_, known)| *known == self)
-            .map_or("", |(word, _)| word)
+        match self {
+            Self::Connect => "connect",
+            Self::Create => "create",
+            Self::Disconnect => "disconnect",
+            Self::Inspect => "inspect",
+            Self::Ls => "ls",
+            Self::Prune => "prune",
+            Self::Rm => "rm",
+        }
     }
 }
 
