@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use nobs_core::alertmanager::Alert;
 use nobs_core::lab_vars;
 use nobs_core::loki::Line;
+use nobs_core::names::Names;
 use nobs_core::prefect::FlowRun;
 use nobs_core::prometheus::Sample;
 use nobs_core::runner::{Output, Runner};
@@ -15,7 +16,8 @@ use nobs_core::sot::{Device, Fixed, SourceOfTruth};
 use nobs_core::status::{Service, Urls};
 use nobs_core::time;
 use nobs_tui::devices::{
-    alert_count, counts, has_bgp_series, health, join, list_rows, merge, oper_states, Health, Kind,
+    alert_count, alert_device, counts, has_bgp_series, health, join, list_rows, merge, oper_states,
+    Health, Kind,
 };
 use nobs_tui::{Command, Pollers, SondaTarget, Tab, Update};
 
@@ -114,6 +116,10 @@ fn run(name: &str, device: &str, start_time: &str) -> FlowRun {
     }
 }
 
+fn names() -> Names {
+    Names::default()
+}
+
 fn nanoseconds(time_text: &str) -> i64 {
     time::parse_rfc3339(time_text).unwrap() * 1_000_000_000
 }
@@ -123,7 +129,7 @@ fn the_list_rows_follow_the_source_order_with_the_marker_and_the_dash_kind() {
     let source = fixed(BOOK_LAB);
     source.set_maintenance("nobs-t-srl1", true).unwrap();
 
-    let rows = list_rows(&source.devices().unwrap(), None, None);
+    let rows = list_rows(&names(), &source.devices().unwrap(), None, None);
 
     let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
@@ -142,18 +148,19 @@ fn the_health_rule_gives_ok_warn_down_and_unknown_from_values() {
     let one_active = values(&[("10.1.2.2", 1.0), ("10.1.7.2", 1.0), ("10.1.99.2", 5.0)]);
     let one_missing = values(&[("10.1.2.2", 1.0), ("10.1.7.2", 1.0)]);
 
-    let ok = health(&sessions, Some(&all_up), true);
-    let not_up = health(&sessions, Some(&one_active), true);
-    let missing = health(&sessions, Some(&one_missing), true);
-    let down = health(&sessions, Some(&BTreeMap::new()), false);
-    let unknown = health(&sessions, None, false);
-    let none = health(&[], Some(&all_up), true);
+    let ok = health(&names(), &sessions, Some(&all_up), true);
+    let not_up = health(&names(), &sessions, Some(&one_active), true);
+    let missing = health(&names(), &sessions, Some(&one_missing), true);
+    let down = health(&names(), &sessions, Some(&BTreeMap::new()), false);
+    let unknown = health(&names(), &sessions, None, false);
+    let none = health(&names(), &[], Some(&all_up), true);
 
     let health_from = |samples: &[Sample]| {
         health(
+            &names(),
             &sessions,
-            Some(&oper_states("srl1", &sessions, samples)),
-            has_bgp_series("srl1", samples),
+            Some(&oper_states(&names(), "srl1", &sessions, samples)),
+            has_bgp_series(&names(), "srl1", samples),
         )
     };
     let other_family = sample(
@@ -224,11 +231,13 @@ fn the_session_state_comes_from_the_series_of_its_address_family_and_instance() 
         session
     };
 
-    let default_family = oper_states("srl1", &[session(None)], &samples);
-    let ipv6 = oper_states("srl1", &[session(Some("ipv6-unicast"))], &samples);
-    let other_only = oper_states("srl1", &[session(None)], &samples[1..2]);
+    let ipv4 = oper_states(&names(), "srl1", &[session(Some("ipv4-unicast"))], &samples);
+    let any_family = oper_states(&names(), "srl1", &[session(None)], &samples[..1]);
+    let ipv6 = oper_states(&names(), "srl1", &[session(Some("ipv6-unicast"))], &samples);
+    let other_only = oper_states(&names(), "srl1", &[session(None)], &samples[1..2]);
 
-    assert_eq!(default_family, values(&[("10.1.2.2", 1.0)]));
+    assert_eq!(ipv4, values(&[("10.1.2.2", 1.0)]));
+    assert_eq!(any_family, values(&[("10.1.2.2", 5.0)]));
     assert_eq!(ipv6, values(&[("10.1.2.2", 5.0)]));
     assert!(other_only.is_empty());
 }
@@ -244,9 +253,9 @@ fn the_alert_count_is_per_device_active_only_and_red_for_a_critical() {
         alert("srl1", "warning", "active", true, at),
     ];
 
-    assert_eq!(alert_count(&alerts, "srl1"), (2, false));
-    assert_eq!(alert_count(&alerts, "srl2"), (1, false));
-    assert_eq!(alert_count(&alerts, "srl9"), (0, false));
+    assert_eq!(alert_count(&names(), &alerts, "srl1"), (2, false));
+    assert_eq!(alert_count(&names(), &alerts, "srl2"), (1, false));
+    assert_eq!(alert_count(&names(), &alerts, "srl9"), (0, false));
     assert_eq!(alerts[3].state_word(), "silenced");
     assert_eq!(alerts[4].state_word(), "silenced");
     assert_eq!(alerts[0].state_word(), "firing");
@@ -255,8 +264,8 @@ fn the_alert_count_is_per_device_active_only_and_red_for_a_critical() {
         .labels
         .insert("severity".to_string(), "critical".to_string());
 
-    assert_eq!(alert_count(&alerts, "srl1"), (2, true));
-    assert_eq!(alert_count(&alerts, "srl2"), (1, false));
+    assert_eq!(alert_count(&names(), &alerts, "srl1"), (2, true));
+    assert_eq!(alert_count(&names(), &alerts, "srl2"), (1, false));
 }
 
 #[test]
@@ -274,7 +283,13 @@ fn the_join_matches_the_peer_by_subnet_and_decodes_the_live_columns() {
         peer_sample("10.1.99.2", 5.0),
     ];
 
-    let rows = join("srl1", &device.interfaces, &device.sessions, Some(&samples));
+    let rows = join(
+        &names(),
+        "srl1",
+        &device.interfaces,
+        &device.sessions,
+        Some(&samples),
+    );
 
     assert_eq!(rows.len(), 4);
     let first = &rows[0];
@@ -298,7 +313,7 @@ fn the_join_matches_the_peer_by_subnet_and_decodes_the_live_columns() {
     assert_eq!(loopback.peer, "");
     assert!(!loopback.differs);
 
-    let unknown = join("srl1", &device.interfaces, &device.sessions, None);
+    let unknown = join(&names(), "srl1", &device.interfaces, &device.sessions, None);
 
     assert!(unknown
         .iter()
@@ -307,12 +322,12 @@ fn the_join_matches_the_peer_by_subnet_and_decodes_the_live_columns() {
     assert!(unknown.iter().all(|row| !row.differs));
     assert_eq!(unknown[2].bgp, "");
 
-    let states = oper_states("srl1", &device.sessions, &samples);
+    let states = oper_states(&names(), "srl1", &device.sessions, &samples);
     assert_eq!(
         states,
         values(&[("10.1.2.2", 1.0), ("10.1.7.2", 1.0), ("10.1.99.2", 5.0)])
     );
-    assert!(oper_states("srl2", &device.sessions, &samples).is_empty());
+    assert!(oper_states(&names(), "srl2", &device.sessions, &samples).is_empty());
 
     let without_peer: Vec<Sample> = samples
         .iter()
@@ -320,6 +335,7 @@ fn the_join_matches_the_peer_by_subnet_and_decodes_the_live_columns() {
         .cloned()
         .collect();
     let missing = join(
+        &names(),
         "srl1",
         &device.interfaces,
         &device.sessions,
@@ -386,9 +402,13 @@ fn the_merge_orders_four_kinds_newest_first_cuts_the_window_and_counts_them() {
         (nanoseconds("2026-11-09T13:20:00Z"), "older than the window"),
     ];
 
+    let srl1_alerts: Vec<&Alert> = alerts
+        .iter()
+        .filter(|alert| alert_device(&names(), alert) == Some("srl1"))
+        .collect();
     let entries = merge(
         "srl1",
-        &alerts,
+        &srl1_alerts,
         &runs,
         &rcas,
         &logs,
@@ -492,7 +512,7 @@ fn the_first_answers_of_the_five_device_pollers_reach_the_screen() {
             api_key: None,
         },
         Some((Arc::new(fixed(ENV_ONE)), None)),
-        Some(urls),
+        Some((urls, names())),
         None,
     );
     ask_the_four(&pollers);
@@ -579,7 +599,7 @@ fn the_services_follow_does_not_stop_the_device_logs_and_the_device_follow_does(
             api_key: None,
         },
         Some((Arc::new(fixed(ENV_ONE)), None)),
-        Some(urls),
+        Some((urls, names())),
         None,
     );
     ask_the_four(&pollers);

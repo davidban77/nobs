@@ -8,11 +8,13 @@ use serde::Deserialize;
 use toml::de::{DeTable, Deserializer, Error};
 use toml::Spanned;
 
+use crate::names::Names;
+
 const METRICS: &str = "prometheus";
 const LOGS: &str = "loki";
 const ALERTS: &str = "alertmanager";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Environment {
     pub name: String,
     pub title: String,
@@ -55,11 +57,12 @@ pub enum Reach {
     Ssh,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Observability {
     pub metrics: System,
     pub logs: System,
     pub alerts: System,
+    pub names: Names,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +174,8 @@ struct RawObservability {
     metrics: Option<NameOrTable>,
     logs: Option<NameOrTable>,
     alerts: Option<NameOrTable>,
+    #[serde(default)]
+    names: Names,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +252,7 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
             metrics: system("observability.metrics", raw.observability.metrics, METRICS)?,
             logs: system("observability.logs", raw.observability.logs, LOGS)?,
             alerts: system("observability.alerts", raw.observability.alerts, ALERTS)?,
+            names: raw.observability.names,
         },
         actions: Actions {
             read: allow("actions.read", raw.actions.read, Allow::Allow)?,
@@ -279,6 +285,7 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
             metrics: only(METRICS),
             logs: only(LOGS),
             alerts: only(ALERTS),
+            names: Names::default(),
         },
         actions: Actions {
             read: Allow::Allow,
@@ -490,6 +497,7 @@ fn extras(raw: RawExtras) -> Result<Extras, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::Bgp;
 
     const FULL: &str = r#"name = "packt"
 title = "Packt"
@@ -562,6 +570,7 @@ silence_hints = ["Workshop"]
                     metrics: system("prometheus"),
                     logs: system("loki"),
                     alerts: system("alertmanager"),
+                    names: Names::default(),
                 },
                 services: Services {
                     host: Host::Compose {
@@ -605,6 +614,7 @@ silence_hints = ["Workshop"]
                     metrics: system("prometheus"),
                     logs: system("loki"),
                     alerts: system("alertmanager"),
+                    names: Names::default(),
                 },
                 services: Services {
                     host: Host::Compose {
@@ -743,6 +753,53 @@ silence_hints = ["Workshop"]
                 "{SMALL}[observability]\nmetrics = {{ version = \"3\" }}\n"
             )),
             "observability.metrics.backend: missing"
+        );
+    }
+
+    #[test]
+    fn names_override_a_few_keys_and_keep_the_other_defaults() {
+        let names = environment(&format!(
+            "{SMALL}[observability.names]\ndevice = \"host\"\ntraffic_in = \"if_in_bytes\"\n[observability.names.bgp]\nmetric = \"bgp_state\"\ngood = 6\n"
+        ))
+        .observability
+        .names;
+
+        assert_eq!(
+            names,
+            Names {
+                device: "host".to_string(),
+                traffic_in: "if_in_bytes".to_string(),
+                bgp: Bgp {
+                    metric: "bgp_state".to_string(),
+                    good: 6.0,
+                    ..Bgp::default()
+                },
+                ..Names::default()
+            }
+        );
+    }
+
+    #[test]
+    fn an_unknown_names_key_is_an_error() {
+        assert_eq!(
+            error(&format!("{SMALL}[observability.names]\ncolour = \"red\"\n")),
+            "observability.names.colour: unknown key"
+        );
+        assert_eq!(
+            error(&format!(
+                "{SMALL}[observability.names.bgp]\ncolour = \"red\"\n"
+            )),
+            "observability.names.bgp.colour: unknown key"
+        );
+    }
+
+    #[test]
+    fn a_derived_environment_has_the_default_names() {
+        assert_eq!(
+            derived_environment("lab", Backend::NoFile)
+                .observability
+                .names,
+            Names::default()
         );
     }
 

@@ -1,6 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nobs_core::lab::services;
+use nobs_core::names::Names;
+use nobs_core::status::Service;
 use nobs_tui::{Command, Tab, Update, Workbench};
 
 #[path = "../../tests/support/stub.rs"]
@@ -8,7 +10,7 @@ mod stub;
 use stub::Stub;
 
 mod pollers;
-use pollers::{press, pump_until, send, shell, start_pollers};
+use pollers::{press, pump_until, send, shell, start_named_pollers, start_pollers};
 
 const PROMETHEUS_BODY: &str = r#"{"status":"success","data":{"resultType":"vector","result":[
     {"metric":{"__name__":"bgp_oper_state","device":"srl1","peer_address":"10.1.2.2"},"value":[1793960400,"1"]}
@@ -68,4 +70,35 @@ fn opening_and_leaving_the_metrics_view_sends_no_new_request() {
     );
     assert_eq!(after_the_keys, before);
     assert!(after_refresh > after_the_keys);
+}
+
+#[test]
+fn the_metrics_query_names_the_metrics_of_the_map() {
+    let stub = Stub::start(&[("GET", "/api/v1/query*", 200, PROMETHEUS_BODY)]);
+    let mut names = Names::default();
+    names.bgp.metric = "bgp_state".to_string();
+    names.interface_state = "if_oper".to_string();
+    let (pollers, updates) = start_named_pollers(&stub, names);
+    pollers.send(Command::Ask(Service::Metrics, true));
+
+    let end = Instant::now() + Duration::from_secs(5);
+    let answered = std::iter::from_fn(|| {
+        updates
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+            .ok()
+    })
+    .any(|update| matches!(update, Update::Metrics(Ok(_))));
+    pollers.send(Command::Quit);
+
+    assert!(answered);
+    let paths: Vec<String> = stub
+        .requests()
+        .into_iter()
+        .map(|request| request.path)
+        .collect();
+    assert_eq!(
+        paths.first().map(String::as_str),
+        Some("/api/v1/query?query=%7B__name__%3D~%22bgp_state%7Cinterface_admin_state%7Cif_oper%22%7D"),
+        "{paths:?}"
+    );
 }

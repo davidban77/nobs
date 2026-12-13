@@ -14,6 +14,7 @@ use nobs_core::intended::intended;
 use nobs_core::lab;
 use nobs_core::locate::Nodes;
 use nobs_core::loki::{rca_selector, Loki};
+use nobs_core::names::Names;
 use nobs_core::prefect::Prefect;
 use nobs_core::project;
 use nobs_core::prometheus::Prometheus;
@@ -41,9 +42,6 @@ const NODES_PERIOD: Duration = Duration::from_secs(5);
 const FILES_PERIOD: Duration = Duration::from_secs(5);
 const DEVICE_LOG_LIMIT: u64 = 200;
 const FLOW_RUN_LIMIT: u64 = 100;
-const METRICS_QUERY: &str =
-    r#"{__name__=~"bgp_oper_state|interface_admin_state|interface_oper_state"}"#;
-const LAB_QUERY: &str = r#"{device=~".+", ai_rca!="true"}"#;
 const FORWARD_WAIT: Duration = Duration::from_millis(50);
 const SONDA_KEY_ENV: &str = "SONDA_API_KEY";
 
@@ -132,7 +130,7 @@ impl Pollers {
         selected: usize,
         sonda: SondaTarget,
         source: Option<(Arc<dyn SourceOfTruth>, Option<Service>)>,
-        urls: Option<Urls>,
+        urls: Option<(Urls, Names)>,
         lab: Option<LabFiles>,
     ) -> (Pollers, Receiver<Update>) {
         let (updates, out) = mpsc::channel();
@@ -181,7 +179,7 @@ impl Pollers {
             &updates,
             move |inbox, out| forward_sonda(&stacks, selected, &sonda, inbox, out),
         );
-        let alertmanager = urls.as_ref().map(|urls| {
+        let alertmanager = urls.as_ref().map(|(urls, _)| {
             let client = Alertmanager::new(&urls.alertmanager);
             spawn(
                 status::row(Service::Alerts).word,
@@ -206,31 +204,29 @@ impl Pollers {
                 },
             )
         });
-        let prometheus = with_source.as_ref().map(|(urls, _)| {
+        let prometheus = with_source.as_ref().map(|((urls, names), _)| {
             let client = Prometheus::new(&urls.prometheus);
+            let query = names.selector();
             spawn(
                 status::row(Service::Metrics).word,
                 &updates,
                 move |inbox, out| {
                     every(METRICS_PERIOD, true, inbox, out, || {
-                        Update::Metrics(
-                            client
-                                .samples(METRICS_QUERY)
-                                .map_err(|error| error.to_string()),
-                        )
+                        Update::Metrics(client.samples(&query).map_err(|error| error.to_string()))
                     })
                 },
             )
         });
-        let loki = with_source.as_ref().map(|(urls, _)| {
+        let loki = with_source.as_ref().map(|((urls, names), _)| {
             let client = Loki::new(&urls.loki);
+            let device = names.device.clone();
             spawn(
                 status::row(Service::Logs).word,
                 &updates,
-                move |inbox, out| device_logs(&client, inbox, out),
+                move |inbox, out| device_logs(&client, &device, inbox, out),
             )
         });
-        let prefect = with_source.as_ref().map(|(urls, _)| {
+        let prefect = with_source.as_ref().map(|((urls, _), _)| {
             let client = Prefect::new(&urls.prefect);
             spawn(
                 status::row(Service::Flows).word,
@@ -490,7 +486,12 @@ fn every(
     }
 }
 
-fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -> bool {
+fn device_logs(
+    client: &Loki,
+    label: &str,
+    inbox: &Receiver<Command>,
+    out: &Sender<Update>,
+) -> bool {
     let mut device: Option<String> = None;
     let mut tab = Tab::Overview;
     let mut window = WINDOW_MINUTES;
@@ -542,7 +543,7 @@ fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -
         if let Some(name) = named {
             let lines = client
                 .query_range(
-                    &format!(r#"{{device="{name}", ai_rca!="true"}}"#),
+                    &format!(r#"{{{label}="{name}", ai_rca!="true"}}"#),
                     window,
                     DEVICE_LOG_LIMIT,
                     now,
@@ -565,7 +566,12 @@ fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -
         }
         if lab_wanted {
             let lines = client
-                .query_range_labelled(LAB_QUERY, window, DEVICE_LOG_LIMIT, now)
+                .query_range_labelled(
+                    &format!(r#"{{{label}=~".+", ai_rca!="true"}}"#),
+                    window,
+                    DEVICE_LOG_LIMIT,
+                    now,
+                )
                 .map_err(|error| error.to_string());
             if out.send(Update::LabLogs(lines)).is_err() {
                 return true;

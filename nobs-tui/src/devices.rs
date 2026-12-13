@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use nobs_core::alertmanager::Alert;
 use nobs_core::lab::{self, Platform};
 use nobs_core::loki::Line;
+use nobs_core::names::{self, Names};
 use nobs_core::prefect::FlowRun;
 use nobs_core::prometheus::Sample;
 use nobs_core::sot::{Device, Interface, Session};
@@ -15,11 +16,7 @@ const DASH: &str = "—";
 const UNKNOWN: &str = "?";
 const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
 const SECONDS_PER_DAY: i64 = 86_400;
-const BGP_OPER_STATE: &str = "bgp_oper_state";
-const AFI_SAFI: &str = "ipv4-unicast";
 const INSTANCE: &str = "default";
-const INTERFACE_ADMIN_STATE: &str = "interface_admin_state";
-const INTERFACE_OPER_STATE: &str = "interface_oper_state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
@@ -102,39 +99,43 @@ fn label<'a>(sample: &'a Sample, name: &str) -> Option<&'a str> {
 }
 
 fn value_of(
+    names: &Names,
     samples: &[Sample],
     metric: &str,
     device: &str,
-    key: &str,
     wanted: &str,
 ) -> Option<f64> {
     samples
         .iter()
         .find(|sample| {
             label(sample, "__name__") == Some(metric)
-                && label(sample, "device") == Some(device)
-                && label(sample, key) == Some(wanted)
+                && label(sample, &names.device) == Some(device)
+                && label(sample, &names.interface) == Some(wanted)
         })
         .map(|sample| sample.value)
 }
 
 pub fn oper_states(
+    names: &Names,
     device: &str,
     sessions: &[Session],
     samples: &[Sample],
 ) -> BTreeMap<String, f64> {
+    let bgp = &names.bgp;
     sessions
         .iter()
         .filter_map(|session| {
-            let afi_safi = session.afi_safi.as_deref().unwrap_or(AFI_SAFI);
             let value = samples
                 .iter()
                 .find(|sample| {
-                    label(sample, "__name__") == Some(BGP_OPER_STATE)
-                        && label(sample, "device") == Some(device)
-                        && label(sample, "peer_address") == Some(session.peer.as_str())
-                        && label(sample, "afi_safi_name") == Some(afi_safi)
-                        && label(sample, "name") == Some(INSTANCE)
+                    label(sample, "__name__") == Some(bgp.metric.as_str())
+                        && label(sample, &names.device) == Some(device)
+                        && label(sample, &bgp.peer) == Some(session.peer.as_str())
+                        && session
+                            .afi_safi
+                            .as_deref()
+                            .is_none_or(|family| label(sample, &bgp.family) == Some(family))
+                        && label(sample, &bgp.instance) == Some(INSTANCE)
                 })
                 .map(|sample| sample.value)?;
             Some((session.peer.clone(), value))
@@ -142,8 +143,12 @@ pub fn oper_states(
         .collect()
 }
 
-pub fn session_states(device: &Device, samples: Option<&[Sample]>) -> Vec<(Session, String)> {
-    let values = samples.map(|samples| oper_states(&device.name, &device.sessions, samples));
+pub fn session_states(
+    names: &Names,
+    device: &Device,
+    samples: Option<&[Sample]>,
+) -> Vec<(Session, String)> {
+    let values = samples.map(|samples| oper_states(names, &device.name, &device.sessions, samples));
     device
         .sessions
         .iter()
@@ -162,7 +167,7 @@ pub fn sessions_up(states: &[(Session, String)]) -> (usize, usize) {
     (established, states.len())
 }
 
-pub fn metrics_row(device: &Device, samples: Option<&[Sample]>) -> MetricsRow {
+pub fn metrics_row(names: &Names, device: &Device, samples: Option<&[Sample]>) -> MetricsRow {
     let name = device.name.clone();
     let Some(samples) = samples else {
         return MetricsRow {
@@ -173,7 +178,7 @@ pub fn metrics_row(device: &Device, samples: Option<&[Sample]>) -> MetricsRow {
             no_data: false,
         };
     };
-    if !any_series(&device.name, samples) {
+    if !any_series(names, &device.name, samples) {
         return MetricsRow {
             name,
             interfaces: "no data".to_string(),
@@ -183,12 +188,13 @@ pub fn metrics_row(device: &Device, samples: Option<&[Sample]>) -> MetricsRow {
         };
     }
     let interfaces = interfaces_up(&join(
+        names,
         &device.name,
         &device.interfaces,
         &device.sessions,
         Some(samples),
     ));
-    let sessions = sessions_up(&session_states(device, Some(samples)));
+    let sessions = sessions_up(&session_states(names, device, Some(samples)));
     MetricsRow {
         name,
         interfaces: count_text(interfaces),
@@ -207,10 +213,10 @@ fn interfaces_up(rows: &[Row]) -> (usize, usize) {
     (up, wanted.len())
 }
 
-fn any_series(device: &str, samples: &[Sample]) -> bool {
+fn any_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
     samples
         .iter()
-        .any(|sample| label(sample, "device") == Some(device))
+        .any(|sample| label(sample, &names.device) == Some(device))
 }
 
 fn count_text((up, wanted): (usize, usize)) -> String {
@@ -221,13 +227,12 @@ fn count_text((up, wanted): (usize, usize)) -> String {
     }
 }
 
-pub fn has_bgp_series(device: &str, samples: &[Sample]) -> bool {
-    samples.iter().any(|sample| {
-        label(sample, "__name__") == Some(BGP_OPER_STATE) && label(sample, "device") == Some(device)
-    })
+pub fn has_bgp_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
+    names::found(names, samples, Some(&[device])).contains(&names::Kind::Bgp)
 }
 
 pub fn health(
+    names: &Names,
     sessions: &[Session],
     values: Option<&BTreeMap<String, f64>>,
     any_series: bool,
@@ -242,7 +247,7 @@ pub fn health(
         Health::Down
     } else if sessions
         .iter()
-        .all(|session| values.get(&session.peer) == Some(&1.0))
+        .all(|session| values.get(&session.peer) == Some(&names.bgp.good))
     {
         Health::Ok
     } else {
@@ -262,6 +267,7 @@ pub fn kind_short(kind: Option<&str>) -> String {
 }
 
 pub fn list_rows(
+    names: &Names,
     devices: &[Device],
     samples: Option<&[Sample]>,
     alerts: Option<&[Alert]>,
@@ -272,24 +278,28 @@ pub fn list_rows(
             name: device.name.clone(),
             kind: kind_short(device.kind.as_deref()),
             health: health(
+                names,
                 &device.sessions,
                 samples
-                    .map(|samples| oper_states(&device.name, &device.sessions, samples))
+                    .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
                     .as_ref(),
-                samples.is_some_and(|samples| has_bgp_series(&device.name, samples)),
+                samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
             ),
-            alerts: alerts.map(|alerts| alert_count(alerts, &device.name)),
+            alerts: alerts.map(|alerts| alert_count(names, alerts, &device.name)),
             maintenance: device.maintenance,
         })
         .collect()
 }
 
-pub fn alert_count(alerts: &[Alert], device: &str) -> (usize, bool) {
+pub fn alert_device<'a>(names: &Names, alert: &'a Alert) -> Option<&'a str> {
+    alert.labels.get(&names.device).map(String::as_str)
+}
+
+pub fn alert_count(names: &Names, alerts: &[Alert], device: &str) -> (usize, bool) {
     let counted: Vec<&Alert> = alerts
         .iter()
         .filter(|alert| {
-            alert.labels.get("device").map(String::as_str) == Some(device)
-                && alert.state_word() == "firing"
+            alert_device(names, alert) == Some(device) && alert.state_word() == "firing"
         })
         .collect();
     let critical = counted
@@ -299,12 +309,13 @@ pub fn alert_count(alerts: &[Alert], device: &str) -> (usize, bool) {
 }
 
 pub fn join(
+    names: &Names,
     device: &str,
     interfaces: &[Interface],
     sessions: &[Session],
     samples: Option<&[Sample]>,
 ) -> Vec<Row> {
-    let states = samples.map(|samples| oper_states(device, sessions, samples));
+    let states = samples.map(|samples| oper_states(names, device, sessions, samples));
     interfaces
         .iter()
         .map(|interface| {
@@ -315,11 +326,11 @@ pub fn join(
             });
             let live = |metric: &str| match samples {
                 None => UNKNOWN.to_string(),
-                Some(samples) => value_of(samples, metric, device, "name", &interface.name)
-                    .map_or(DASH.to_string(), interface_word),
+                Some(samples) => value_of(names, samples, metric, device, &interface.name)
+                    .map_or(DASH.to_string(), |value| interface_word(names, value)),
             };
-            let admin = live(INTERFACE_ADMIN_STATE);
-            let oper = live(INTERFACE_OPER_STATE);
+            let admin = live(&names.interface_admin);
+            let oper = live(&names.interface_state);
             let bgp = match (session, &states) {
                 (None, _) => String::new(),
                 (Some(_), None) => UNKNOWN.to_string(),
@@ -347,8 +358,8 @@ pub fn join(
         .collect()
 }
 
-fn interface_word(value: f64) -> String {
-    if value == 1.0 {
+fn interface_word(names: &Names, value: f64) -> String {
+    if value == names.interface_up {
         "up".to_string()
     } else if value == 2.0 {
         "down".to_string()
@@ -377,31 +388,28 @@ fn contains(subnet: &str, address: &str) -> bool {
 
 pub fn merge(
     device: &str,
-    alerts: &[Alert],
+    alerts: &[&Alert],
     runs: &[FlowRun],
     rcas: &[Line],
     logs: &[(i64, &str)],
     window: Duration,
     now: SystemTime,
 ) -> Vec<Entry> {
-    let alerts = alerts
-        .iter()
-        .filter(|alert| alert.labels.get("device").map(String::as_str) == Some(device))
-        .filter_map(|alert| {
-            let mut text = format!(
-                "{}  {}",
-                alert.labels.get("alertname").map_or(DASH, String::as_str),
-                alert.state_word()
-            );
-            for (name, value) in &alert.labels {
-                text.push_str(&format!("\n{name}={value}"));
-            }
-            Some(Entry {
-                nanoseconds: nanoseconds_of(&alert.starts_at)?,
-                kind: Kind::Alert,
-                text,
-            })
-        });
+    let alerts = alerts.iter().filter_map(|alert| {
+        let mut text = format!(
+            "{}  {}",
+            alert.labels.get("alertname").map_or(DASH, String::as_str),
+            alert.state_word()
+        );
+        for (name, value) in &alert.labels {
+            text.push_str(&format!("\n{name}={value}"));
+        }
+        Some(Entry {
+            nanoseconds: nanoseconds_of(&alert.starts_at)?,
+            kind: Kind::Alert,
+            text,
+        })
+    });
     let flows = runs
         .iter()
         .filter(|run| run.device.as_deref() == Some(device))
@@ -476,6 +484,8 @@ pub fn clock_of(nanoseconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use nobs_core::names::Bgp;
+
     use super::*;
 
     const DEVICE: &str = "nobs-t-srl1";
@@ -548,7 +558,11 @@ mod tests {
     }
 
     fn row_of(interfaces: Vec<Interface>, samples: &[Sample]) -> MetricsRow {
-        metrics_row(&device(interfaces, Vec::new()), Some(samples))
+        metrics_row(
+            &Names::default(),
+            &device(interfaces, Vec::new()),
+            Some(samples),
+        )
     }
 
     #[test]
@@ -654,8 +668,8 @@ mod tests {
         );
         let samples = [peer("10.1.2.2", 1.0), peer("10.1.7.2", 3.0)];
 
-        let states = session_states(&device, Some(&samples));
-        let unanswered = session_states(&device, None);
+        let states = session_states(&Names::default(), &device, Some(&samples));
+        let unanswered = session_states(&Names::default(), &device, None);
 
         let words: Vec<&str> = states.iter().map(|(_, state)| state.as_str()).collect();
         assert_eq!(words, ["up", "idle", "—"]);
@@ -676,7 +690,7 @@ mod tests {
         );
         let samples = [peer("10.1.2.2", 1.0), peer("10.1.7.2", 3.0)];
 
-        let row = metrics_row(&device, Some(&samples));
+        let row = metrics_row(&Names::default(), &device, Some(&samples));
 
         assert_eq!(row.sessions, "1 of 3 up");
         assert!(row.short, "{row:?}");
@@ -698,6 +712,7 @@ mod tests {
     #[test]
     fn a_row_without_an_answer_shows_a_question_mark_in_both_cells() {
         let row = metrics_row(
+            &Names::default(),
             &device(
                 vec![interface("ethernet-1/1", Some("up"))],
                 vec![session("10.1.2.2")],
@@ -707,5 +722,73 @@ mod tests {
 
         assert_eq!((row.interfaces.as_str(), row.sessions.as_str()), ("?", "?"));
         assert!(!row.no_data && !row.short, "{row:?}");
+    }
+
+    #[test]
+    fn the_row_reads_the_metrics_and_labels_named_in_the_map() {
+        let names = Names {
+            device: "host".to_string(),
+            interface: "ifname".to_string(),
+            interface_state: "if_oper".to_string(),
+            interface_up: 7.0,
+            bgp: Bgp {
+                metric: "bgp_state".to_string(),
+                peer: "neighbor".to_string(),
+                good: 6.0,
+                ..Bgp::default()
+            },
+            ..Names::default()
+        };
+        let device = device(
+            vec![interface("ethernet-1/1", Some("up"))],
+            vec![session("10.1.2.2")],
+        );
+        let samples = [
+            sample(
+                &[
+                    ("__name__", "if_oper"),
+                    ("host", DEVICE),
+                    ("ifname", "ethernet-1/1"),
+                ],
+                7.0,
+            ),
+            sample(
+                &[
+                    ("__name__", "bgp_state"),
+                    ("host", DEVICE),
+                    ("neighbor", "10.1.2.2"),
+                    ("name", "default"),
+                ],
+                6.0,
+            ),
+        ];
+
+        let renamed = metrics_row(&names, &device, Some(&samples));
+        let workshop = metrics_row(&Names::default(), &device, Some(&samples));
+        let health =
+            list_rows(&names, std::slice::from_ref(&device), Some(&samples), None)[0].health;
+
+        assert_eq!(renamed.interfaces, "1 of 1 up");
+        assert!(!renamed.no_data, "{renamed:?}");
+        assert_eq!(health, Health::Ok);
+        assert!(workshop.no_data, "{workshop:?}");
+    }
+
+    #[test]
+    fn a_session_without_a_family_matches_a_sample_of_any_family() {
+        let samples = [sample(
+            &[
+                ("__name__", "bgp_oper_state"),
+                ("device", DEVICE),
+                ("peer_address", "10.1.2.2"),
+                ("afi_safi_name", "ipv6-unicast"),
+                ("name", "default"),
+            ],
+            1.0,
+        )];
+
+        let states = oper_states(&Names::default(), DEVICE, &[session("10.1.2.2")], &samples);
+
+        assert_eq!(states.get("10.1.2.2"), Some(&1.0));
     }
 }

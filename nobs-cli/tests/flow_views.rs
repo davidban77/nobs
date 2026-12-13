@@ -629,6 +629,34 @@ fn evidence_puts_the_instance_the_log_window_and_the_log_limit_into_its_requests
 }
 
 #[test]
+fn evidence_asks_prometheus_with_the_names_of_nobs_toml() {
+    let stack = Stack::healthy("evidence-names");
+    let settings = stack.copy.dir().join("nobs.toml");
+    let mut text = fs::read_to_string(&settings).unwrap();
+    text.push_str("[observability.names]\ndevice = \"host\"\n[observability.names.bgp]\nmetric = \"bgp_state\"\npeer = \"peer\"\n");
+    fs::write(&settings, text).unwrap();
+
+    let output = stack.run(&["evidence", "srl1", "10.1.99.2"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let paths: Vec<String> = stack
+        .prometheus
+        .requests()
+        .into_iter()
+        .map(|seen| seen.path)
+        .collect();
+    let labels = "%7Bhost%3D%22srl1%22%2Cpeer%3D%2210.1.99.2%22%2Cafi_safi_name%3D%22ipv4-unicast%22%2Cname%3D%22default%22%7D";
+    assert!(
+        paths.contains(&format!("/api/v1/query?query=bgp_state{labels}")),
+        "{paths:?}"
+    );
+    assert!(
+        paths.contains(&format!("/api/v1/query?query=bgp_admin_state{labels}")),
+        "{paths:?}"
+    );
+}
+
+#[test]
 fn evidence_takes_the_addresses_and_the_token_from_the_flags_before_the_env_file() {
     let stack = Stack::healthy("evidence-flags");
     let closed = closed_port_url();

@@ -30,6 +30,7 @@ use nobs_core::lab_vars;
 use nobs_core::layers;
 use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located, Nodes, FILE};
 use nobs_core::loki::{self, Loki};
+use nobs_core::names::Names;
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
 use nobs_core::prefect::{FlowRun, Prefect};
 use nobs_core::preflight::{preflight, Check, Status};
@@ -4675,22 +4676,25 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
 
 fn read_metrics(
     client: &Prometheus,
+    names: &Names,
     device: &str,
     peer: &str,
     afi_safi: &str,
     instance: &str,
 ) -> Metrics {
+    let bgp = &names.bgp;
     let labels = format!(
-        r#"{{device="{device}",peer_address="{peer}",afi_safi_name="{afi_safi}",name="{instance}"}}"#
+        r#"{{{}="{device}",{}="{peer}",{}="{afi_safi}",{}="{instance}"}}"#,
+        names.device, bgp.peer, bgp.family, bgp.instance
     );
     let ask = |metric: &str| client.instant(&format!("{metric}{labels}")).ok().flatten();
     Metrics {
-        admin: ask("bgp_admin_state"),
-        oper: ask("bgp_oper_state"),
-        received: ask("bgp_received_routes"),
-        sent: ask("bgp_sent_routes"),
-        active: ask("bgp_active_routes"),
-        suppressed: ask("bgp_suppressed_routes"),
+        admin: ask(&bgp.admin),
+        oper: ask(&bgp.metric),
+        received: ask(&bgp.received_routes),
+        sent: ask(&bgp.sent_routes),
+        active: ask(&bgp.active_routes),
+        suppressed: ask(&bgp.suppressed_routes),
     }
 }
 
@@ -4795,6 +4799,7 @@ fn run_evidence(flags: EvidenceFlags, located: &Located, extras: &Extras) -> i32
     let prometheus = Prometheus::new(flags.metrics.address(&[&process]));
     let metrics = read_metrics(
         &prometheus,
+        &located.environment().observability.names,
         &flags.device,
         &flags.peer,
         &flags.afi_safi,
@@ -4931,7 +4936,13 @@ fn cycle_alert_lines(alert: &Alert, now: i64) -> String {
     format!("{ALERTNAME} · {severity} · state={state} · age {age}\nsilencedBy: {silenced}")
 }
 
-fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) -> String {
+fn alert_panel(
+    alertmanager: &Alertmanager,
+    names: &Names,
+    device: &str,
+    peer: &str,
+    now: i64,
+) -> String {
     let body = match alertmanager.alerts(true, true) {
         Err(error) => format!("alerts query failed: {error}"),
         Ok(alerts) => {
@@ -4939,8 +4950,8 @@ fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) 
                 .iter()
                 .filter(|alert| {
                     let label = |name: &str| alert.labels.get(name).map(String::as_str);
-                    label("device") == Some(device)
-                        && label("peer_address") == Some(peer)
+                    label(&names.device) == Some(device)
+                        && label(&names.bgp.peer) == Some(peer)
                         && label("alertname") == Some(ALERTNAME)
                 })
                 .map(|alert| cycle_alert_lines(alert, now))
@@ -4955,13 +4966,14 @@ fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) 
     format!("\nAlert\n{body}")
 }
 
-fn scoped_to(silence: &Silence, device: &str, peer: &str) -> bool {
+fn scoped_to(silence: &Silence, names: &Names, device: &str, peer: &str) -> bool {
     let matchers: BTreeMap<&str, &str> = silence
         .matchers
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    matchers.get("device") == Some(&device) && matchers.get("peer_address") == Some(&peer)
+    matchers.get(names.device.as_str()) == Some(&device)
+        && matchers.get(names.bgp.peer.as_str()) == Some(&peer)
 }
 
 fn peer_silences_table(silences: &[Silence], now: i64) -> String {
@@ -4987,13 +4999,19 @@ fn peer_silences_table(silences: &[Silence], now: i64) -> String {
     pad_lines(&lines)
 }
 
-fn silences_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) -> String {
+fn silences_panel(
+    alertmanager: &Alertmanager,
+    names: &Names,
+    device: &str,
+    peer: &str,
+    now: i64,
+) -> String {
     let body = match alertmanager.silences() {
         Err(error) => format!("silences query failed: {error}"),
         Ok(silences) => {
             let mut scoped: Vec<Silence> = silences
                 .into_iter()
-                .filter(|silence| scoped_to(silence, device, peer))
+                .filter(|silence| scoped_to(silence, names, device, peer))
                 .collect();
             scoped.sort_by(|first, second| second.starts_at.cmp(&first.starts_at));
             scoped.truncate(SILENCES_SHOWN);
@@ -5126,8 +5144,15 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     let loki = Loki::new(logs.address(&[&lookup]));
     let now = SystemTime::now();
     let seconds = seconds_of(now);
-    println!("{}", alert_panel(&alertmanager, &device, &peer, seconds));
-    println!("{}", silences_panel(&alertmanager, &device, &peer, seconds));
+    let names = located.environment().observability.names;
+    println!(
+        "{}",
+        alert_panel(&alertmanager, &names, &device, &peer, seconds)
+    );
+    println!(
+        "{}",
+        silences_panel(&alertmanager, &names, &device, &peer, seconds)
+    );
     println!(
         "{}",
         flow_runs_panel(&prefect, &device, &peer, minutes, seconds)
@@ -5151,12 +5176,12 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     0
 }
 
-fn default_summary(labels: &BTreeMap<String, String>) -> String {
+fn default_summary(labels: &BTreeMap<String, String>, names: &Names) -> String {
     let label = |name: &str| labels.get(name).map_or("?", String::as_str);
     match labels.get("alertname").map_or("", String::as_str) {
         ALERTNAME => format!(
             "BGP peer {} not reaching Established",
-            label("peer_address")
+            label(&names.bgp.peer)
         ),
         "PeerInterfaceFlapping" => {
             format!("interface {} flapping above threshold", label("interface"))
@@ -5183,10 +5208,11 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
             return 1;
         }
     };
+    let names = located.environment().observability.names;
     let filters = [
         ("alertname", &flags.alert),
-        ("device", &flags.device),
-        ("peer_address", &flags.peer),
+        (names.device.as_str(), &flags.device),
+        (names.bgp.peer.as_str(), &flags.peer),
     ];
     let chosen = alerts.iter().find(|alert| {
         alert.state == "active"
@@ -5202,10 +5228,10 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
     };
     let label = |name: &str| alert.labels.get(name).map(String::as_str);
     let mut title = label("alertname").unwrap_or("unknown alert").to_string();
-    if let Some(device) = label("device").filter(|text| !text.is_empty()) {
+    if let Some(device) = label(&names.device).filter(|text| !text.is_empty()) {
         title.push_str(&format!(" on {device}"));
     }
-    if let Some(peer) = label("peer_address").filter(|text| !text.is_empty()) {
+    if let Some(peer) = label(&names.bgp.peer).filter(|text| !text.is_empty()) {
         title.push_str(&format!(" — peer {peer}"));
     }
     let summary = alert
@@ -5213,7 +5239,7 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
         .get("summary")
         .filter(|text| !text.is_empty())
         .cloned()
-        .unwrap_or_else(|| default_summary(&alert.labels));
+        .unwrap_or_else(|| default_summary(&alert.labels, &names));
     let clock = flags
         .now
         .filter(|text| !text.is_empty())
@@ -5800,6 +5826,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     let (waits, code_a) = layers::layer_a(
         &prometheus,
         &loki,
+        &located.environment().observability.names,
         layers::Steps {
             flap: || {
                 run_flap_interface(
@@ -7746,7 +7773,10 @@ mod tests {
                 .source
                 .clone()
                 .map(|source| (source, start.source_service)),
-            Some(start.urls.clone()),
+            Some((
+                start.urls.clone(),
+                located.environment().observability.names,
+            )),
             Some(files),
         );
 

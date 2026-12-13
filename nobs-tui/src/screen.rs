@@ -1612,13 +1612,14 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         Cursor::Device(_) => 0,
     };
     let wall = wall_seconds(model);
+    let names = model.names();
     let lines: Vec<Line> = shown
         .iter()
         .enumerate()
         .skip(start)
         .take(room)
         .map(|(index, alert)| {
-            let (name, device) = (label(alert, "alertname"), label(alert, "device"));
+            let (name, device) = (label(alert, "alertname"), label(alert, &names.device));
             let base = alert_style(alert, theme);
             let state = alert.state_word();
             let mut marked = marked_parts(theme, &state, state.clone())
@@ -1841,7 +1842,10 @@ fn alerts_view(
     let first = alert_table(frame, table, model, visible);
     let room = table_room(table);
     let title = cut_whole(
-        &[label(selected, "alertname"), label(selected, "device")],
+        &[
+            label(selected, "alertname"),
+            label(selected, &model.names().device),
+        ],
         "  ",
         usize::from(area.width).saturating_sub(4),
         Keep::Start,
@@ -1886,13 +1890,14 @@ fn dim_lines(frame: &mut Frame, area: Rect, texts: Vec<String>, theme: Theme) {
 fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) -> usize {
     let alerts = model.shown_alerts();
     let wall = wall_seconds(model);
+    let names = model.names();
     let rows: Vec<[String; 5]> = visible
         .iter()
         .map(|&index| {
             let alert = &alerts[index];
             [
                 label(alert, "alertname").to_string(),
-                label(alert, "device").to_string(),
+                label(alert, &names.device).to_string(),
                 label(alert, "severity").to_string(),
                 alert.state_word(),
                 time::age(&alert.starts_at, wall),
@@ -2193,8 +2198,10 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         absent(metrics, row(Service::Metrics).word)
             .map(|sentence| fitted(vec![(sentence, theme.dim())], width)),
     );
+    let names = model.names();
     let latest = model.alerts().iter().find(|alert| {
-        alert.labels.get("device") == Some(&device.name) && alert.state_word() == "firing"
+        devices::alert_device(&names, alert) == Some(device.name.as_str())
+            && alert.state_word() == "firing"
     });
     let label = |name: &str| format!("alerts   {name}");
     let alerts = model.reach(Service::Alerts);

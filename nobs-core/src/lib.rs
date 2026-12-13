@@ -19,6 +19,7 @@ pub mod layers;
 pub mod locate;
 pub mod loki;
 pub mod look;
+pub mod names;
 pub mod nautobot;
 pub mod prefect;
 pub mod preflight;

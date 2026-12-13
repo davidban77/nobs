@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::lab_vars;
 use nobs_core::locate::{Kind, Located};
+use nobs_core::names::Names;
 use nobs_core::runner::{Output, Runner};
 use nobs_core::sot::Fixed;
 use nobs_core::status::Urls;
@@ -40,6 +41,10 @@ impl Runner for Silent {
 }
 
 pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
+    start_named_pollers(stub, Names::default())
+}
+
+pub fn start_named_pollers(stub: &Stub, names: Names) -> (Pollers, Receiver<Update>) {
     let address = || stub.url().to_string();
     let urls = Urls {
         grafana: address(),
@@ -62,7 +67,7 @@ pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
             api_key: None,
         },
         Some((Arc::new(source), None)),
-        Some(urls),
+        Some((urls, names)),
         None,
     )
 }

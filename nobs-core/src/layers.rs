@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::environment::Extras;
 use crate::http::Reply;
 use crate::loki::Loki;
+use crate::names::Names;
 use crate::prometheus::Prometheus;
 use crate::status::{row, Service};
 use crate::time::rfc3339_utc;
@@ -22,8 +23,6 @@ const SERIES_AT_LEAST: i64 = 6;
 const SERIES_WINDOW_SECONDS: u64 = 300;
 const EVENT_WINDOW_MINUTES: u64 = 5;
 const EVENT_LINE_LIMIT: u64 = 200;
-const BGP_QUERY: &str = r#"count(bgp_oper_state{pipeline=~".+"})"#;
-const INTERFACE_QUERY: &str = r#"count(interface_oper_state{intf_role="peer", pipeline=~".+"})"#;
 const UPDOWN_QUERY: &str = r#"{vendor_facility_process="UPDOWN"}"#;
 const FLAP_QUERY: &str =
     r#"{device="srl1", vendor_facility_process="UPDOWN"} |~ "Interface .* changed state""#;
@@ -181,6 +180,7 @@ pub struct Timing<C, S, N> {
 pub fn layer_a<F, M, C, S, N>(
     prometheus: &Prometheus,
     loki: &Loki,
+    names: &Names,
     steps: Steps<F, M>,
     timing: Timing<C, S, N>,
     mut say: impl FnMut(String),
@@ -199,12 +199,17 @@ where
         mut now,
     } = timing;
     say("Layer A — wait for data shape".to_string());
+    let bgp_query = format!(r#"count({}{{pipeline=~".+"}})"#, names.bgp.metric);
+    let interface_query = format!(
+        r#"count({}{{intf_role="peer", pipeline=~".+"}})"#,
+        names.interface_state
+    );
     let mut waits = vec![
         wait(
             "bgp_oper_state pipeline convergence",
             ">= 6 series",
             CONVERGENCE_LIMIT,
-            || series_count(prometheus, BGP_QUERY),
+            || series_count(prometheus, &bgp_query),
             &mut sleep,
             &mut now,
             &mut say,
@@ -213,7 +218,7 @@ where
             "interface_oper_state intf_role=peer convergence",
             ">= 6 series",
             CONVERGENCE_LIMIT,
-            || series_count(prometheus, INTERFACE_QUERY),
+            || series_count(prometheus, &interface_query),
             &mut sleep,
             &mut now,
             &mut say,
@@ -861,6 +866,7 @@ mod tests {
         let (waits, code) = layer_a(
             &Prometheus::new(prometheus_stub.url()),
             &Loki::new(loki_stub.url()),
+            &Names::default(),
             Steps {
                 flap: || {
                     lines.borrow_mut().push("<flap called>".to_string());

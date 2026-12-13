@@ -126,7 +126,7 @@ fn started(
         model.selected_stack(),
         sonda,
         source,
-        urls,
+        urls.map(|urls| (urls, model.names())),
         lab,
     );
     (model, pollers, updates)
@@ -1326,7 +1326,7 @@ mod tests {
             model.selected_stack(),
             target(),
             source.map(|source| (source, None)),
-            urls,
+            urls.map(|urls| (urls, model.names())),
             None,
         );
 
@@ -1367,7 +1367,7 @@ mod tests {
             model.selected_stack(),
             target(),
             Some((Arc::new(Holding), None)),
-            Some(all_at(&stub)),
+            Some((all_at(&stub), model.names())),
             None,
         );
         pollers.send(Command::Ask(Service::Logs, true));
@@ -3465,7 +3465,7 @@ mod tests {
                 api_key: None,
             },
             begin.source.map(|source| (source, begin.source_service)),
-            Some(begin.urls),
+            Some((begin.urls, model.names())),
             None,
         );
         pollers.send(Command::SelectDevice("srl1".to_string()));

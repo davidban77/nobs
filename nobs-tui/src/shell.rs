@@ -21,6 +21,7 @@ use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::loki::Line;
+use nobs_core::names::Names;
 use nobs_core::prefect::FlowRun;
 use nobs_core::project::Rendered;
 use nobs_core::prometheus::Sample;
@@ -244,7 +245,7 @@ pub enum StackKind {
     Sonda,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stack {
     pub name: String,
     pub kind: StackKind,
@@ -1341,11 +1342,12 @@ impl Model {
             Update::LabLogs(Ok(lines)) => {
                 self.clear_error(error_source(status::Service::Logs));
                 if self.lab_logs.following {
+                    let names = self.names();
                     self.lab_logs.take(
                         lines
                             .into_iter()
                             .filter_map(|(mut labels, line)| {
-                                labels.remove("device").map(|device| (device, line))
+                                labels.remove(&names.device).map(|device| (device, line))
                             })
                             .collect(),
                     );
@@ -2553,6 +2555,7 @@ impl Model {
     pub fn device_rows(&self) -> Vec<devices::ListRow> {
         let visible = self.visible_devices();
         devices::list_rows(
+            &self.names(),
             &self.devices,
             self.metrics.as_deref(),
             self.alerts_ok.then_some(self.alerts.as_slice()),
@@ -2602,6 +2605,7 @@ impl Model {
     }
 
     pub fn visible_alerts(&self) -> Vec<usize> {
+        let names = self.names();
         self.shown_alerts()
             .iter()
             .enumerate()
@@ -2609,7 +2613,7 @@ impl Model {
                 let label = |name: &str| alert.labels.get(name).cloned().unwrap_or_default();
                 [
                     label("alertname"),
-                    label("device"),
+                    label(&names.device),
                     label("severity"),
                     alert.state_word(),
                 ]
@@ -2641,9 +2645,12 @@ impl Model {
     }
 
     pub fn metrics_rows(&self) -> Vec<devices::MetricsRow> {
+        let names = self.names();
         self.visible_metric_devices()
             .into_iter()
-            .map(|index| devices::metrics_row(&self.devices[index], self.metrics.as_deref()))
+            .map(|index| {
+                devices::metrics_row(&names, &self.devices[index], self.metrics.as_deref())
+            })
             .collect()
     }
 
@@ -2682,7 +2689,7 @@ impl Model {
     }
 
     pub fn alert_device(&self, alert: &Alert) -> Option<usize> {
-        self.device_index(alert.labels.get("device")?)
+        self.device_index(devices::alert_device(&self.names(), alert)?)
     }
 
     pub(crate) fn device_index(&self, name: &str) -> Option<usize> {
@@ -2964,6 +2971,7 @@ impl Model {
     pub fn interfaces(&self) -> Vec<devices::Row> {
         self.selected_device().map_or_else(Vec::new, |device| {
             devices::join(
+                &self.names(),
                 &device.name,
                 &device.interfaces,
                 &device.sessions,
@@ -2976,7 +2984,7 @@ impl Model {
         let Some(device) = self.selected_device() else {
             return Vec::new();
         };
-        devices::session_states(device, self.metrics.as_deref())
+        devices::session_states(&self.names(), device, self.metrics.as_deref())
     }
 
     pub fn timeline(&self) -> Vec<devices::Entry> {
@@ -2989,13 +2997,18 @@ impl Model {
         } else {
             (&[], Vec::new())
         };
+        let names = self.names();
+        let alerts: Vec<&Alert> = if answers(status::Service::Alerts) {
+            self.alerts
+                .iter()
+                .filter(|alert| devices::alert_device(&names, alert) == Some(device.name.as_str()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         devices::merge(
             &device.name,
-            if answers(status::Service::Alerts) {
-                &self.alerts
-            } else {
-                &[]
-            },
+            &alerts,
             if answers(status::Service::Flows) {
                 &self.runs
             } else {
@@ -3061,6 +3074,12 @@ impl Model {
                 .get(self.selected)
                 .and_then(|stack| stack.environment.as_ref())
         })
+    }
+
+    pub fn names(&self) -> Names {
+        self.environment()
+            .map(|environment| environment.observability.names.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn sot_backend(&self) -> Option<&Backend> {
@@ -7049,6 +7068,44 @@ pub(crate) mod tests {
 
         assert!(!model.device_logs().unwrap().2);
         assert_eq!(model.error().unwrap().0, "metrics");
+    }
+
+    #[test]
+    fn the_screen_matches_the_metric_and_the_device_label_named_in_nobs_toml() {
+        let dir = fixture("env-one");
+        let text = fs::read_to_string(dir.join("nobs.toml")).unwrap();
+        let renamed_toml = format!(
+            "{text}[observability.names]\ndevice = \"host\"\n[observability.names.bgp]\nmetric = \"bgp_state\"\n"
+        );
+        let environment =
+            nobs_core::environment::read_environment(&renamed_toml, "env-one").unwrap();
+        let mut model = devices_model(Located {
+            dir,
+            kind: Kind::Environment(environment),
+        });
+        let renamed: Vec<Sample> = peer_samples(1.0)
+            .into_iter()
+            .map(|mut sample| {
+                let device = sample.labels.remove("device").unwrap();
+                sample.labels.insert("host".to_string(), device);
+                sample
+                    .labels
+                    .insert("__name__".to_string(), "bgp_state".to_string());
+                sample
+            })
+            .collect();
+
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
+        let with_workshop_names = model.device_rows()[0].health;
+        model.apply(Update::Metrics(Ok(renamed)));
+
+        assert_eq!(with_workshop_names, devices::Health::Down);
+        assert_eq!(model.device_rows()[0].health, devices::Health::Ok);
+        assert!(model
+            .session_states()
+            .iter()
+            .all(|(_, state)| state == "up"));
+        assert_eq!(model.device_rows()[1].alerts, Some((0, false)));
     }
 
     #[test]
