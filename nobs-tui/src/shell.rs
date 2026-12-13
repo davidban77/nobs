@@ -34,6 +34,7 @@ use crate::data::{self, Prompt};
 use crate::devices;
 use crate::run::{self, End};
 use crate::terminal::{self, Closed, Sessions, SHELL};
+use crate::theme::{Depth, Theme};
 
 pub(crate) const LOG_LINES: usize = 2000;
 pub const WINDOW_MINUTES: u64 = 30;
@@ -842,6 +843,7 @@ pub struct Model {
     lookup: Lookup,
     sessions: Sessions,
     kept_tab: Tab,
+    theme: Theme,
 }
 
 impl Model {
@@ -918,6 +920,7 @@ impl Model {
             help_overflow: 0,
             run_pane: false,
             size: (80, 24),
+            theme: Theme::new(Depth::Ansi16),
             shown: 0,
             now,
             wall: UNIX_EPOCH,
@@ -2350,6 +2353,14 @@ impl Model {
 
     pub fn now(&self) -> Instant {
         self.now
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
     }
 
     pub fn clock(&self) -> &str {

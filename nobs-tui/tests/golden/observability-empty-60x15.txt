@@ -1,15 +1,15 @@
  nobs  autocon5 workshop  sot infrahub             13:42:07
  1 devices  2 services  [3 observability]    ? keys  q quit
-╔ ALERTS 0  logs  metrics ═════════════════════════════════╗
-║none                                                      ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-╚ metrics ok  logs ok  alerts ok ══════════════════════════╝
+╭ ALERTS 0  logs  metrics ─────────────────────────────────╮
+│none                                                      │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+╰ metrics ok  logs ok  alerts ok ──────────────────────────╯
  run  none                                           o open
  [ ] view  r refresh

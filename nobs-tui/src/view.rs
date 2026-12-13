@@ -2,16 +2,16 @@ use std::time::Instant;
 
 use nobs_core::sonda::pretty;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Block, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
 use crate::screen::{
-    border, border_below, cut_words, first_row, fit, rows_mark, table_room, whole_hints, widest,
+    border_below, cut_words, first_row, fit, framed, rows_mark, table_room, whole_hints, widest,
     wrapped, Keep,
 };
+use crate::theme::Theme;
 
 const SELECT: &str = "j/k select";
 const DELETE: &str = "d delete";
@@ -23,11 +23,18 @@ pub enum Part {
     Details,
 }
 
-pub fn draw_in(frame: &mut Frame, area: Rect, model: &Model, now: Instant, focus: Option<Part>) {
+pub fn draw_in(
+    frame: &mut Frame,
+    area: Rect,
+    model: &Model,
+    now: Instant,
+    focus: Option<Part>,
+    theme: Theme,
+) {
     let details_focused = focus == Some(Part::Details);
     let [top, left, right, bottom] = panes(area);
     frame.render_widget(
-        Paragraph::new(top_line(model, now, usize::from(top.width))),
+        Paragraph::new(top_line(model, now, usize::from(top.width), theme)),
         top,
     );
     let rows = Block::bordered().inner(left);
@@ -37,12 +44,12 @@ pub fn draw_in(frame: &mut Frame, area: Rect, model: &Model, now: Instant, focus
         .with_selected(model.selected_index())
         .with_offset(first);
     frame.render_stateful_widget(
-        table(model, left.width, border(focus == Some(Part::Scenarios))),
+        table(model, left.width, focus == Some(Part::Scenarios), theme),
         left,
         &mut state,
     );
     rows_mark(frame, border_below(rows), first, room, model.rows().len());
-    let block = Block::bordered().border_type(border(details_focused));
+    let block = framed(theme, details_focused);
     let inner = block.inner(right);
     frame.render_widget(block, right);
     let lines = details_lines(model, inner.width);
@@ -57,6 +64,7 @@ pub fn draw_in(frame: &mut Frame, area: Rect, model: &Model, now: Instant, focus
             now,
             usize::from(bottom.width),
             details_focused,
+            theme,
         )),
         bottom,
     );
@@ -90,7 +98,7 @@ pub(crate) fn shown_rows(area: Rect, part: Part) -> usize {
     }
 }
 
-fn top_line(model: &Model, now: Instant, width: usize) -> Line<'static> {
+fn top_line(model: &Model, now: Instant, width: usize, theme: Theme) -> Line<'static> {
     let age = match model.refreshed_at() {
         Some(at) => format!("refreshed {}s ago", seconds(now, at)),
         None => "no answer yet".to_string(),
@@ -101,7 +109,7 @@ fn top_line(model: &Model, now: Instant, width: usize) -> Line<'static> {
         .zip(model.error_at())
         .map(|(text, at)| (text, format!(" ({}s ago)", seconds(now, at))));
     let whole = error.as_ref().map(|(text, at)| format!("{text}{at}"));
-    let red = Style::new().fg(Color::Red);
+    let red = theme.bad();
     let plain = [vec![server, age.as_str()], vec![server], Vec::new()]
         .into_iter()
         .filter(|plain| !plain.is_empty() || whole.is_some())
@@ -134,7 +142,7 @@ fn seconds(now: Instant, at: Instant) -> u64 {
     now.saturating_duration_since(at).as_secs()
 }
 
-fn table(model: &Model, width: u16, border: BorderType) -> Table<'_> {
+fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
     const TITLES: [&str; 5] = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"];
     let cells: Vec<[String; 5]> = model
         .rows()
@@ -180,10 +188,10 @@ fn table(model: &Model, width: u16, border: BorderType) -> Table<'_> {
         }
     });
     Table::new(rows, constraints)
-        .header(Row::new(columns.iter().map(|column| TITLES[*column])))
-        .block(Block::bordered().border_type(border))
+        .header(Row::new(columns.iter().map(|column| TITLES[*column])).style(theme.table_header()))
+        .block(framed(theme, focused))
         .highlight_symbol("> ")
-        .row_highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+        .row_highlight_style(theme.selected_row())
 }
 
 fn details_lines(model: &Model, width: u16) -> Vec<Line<'static>> {
@@ -221,19 +229,25 @@ fn field(line: &str) -> String {
     }
 }
 
-fn bottom_line(model: &Model, now: Instant, width: usize, details_focused: bool) -> String {
+fn bottom_line(
+    model: &Model,
+    now: Instant,
+    width: usize,
+    details_focused: bool,
+    theme: Theme,
+) -> Line<'static> {
     match model.prompt() {
-        Prompt::Path(path) => format!("load: {path}"),
+        Prompt::Path(path) => Line::from(format!("load: {path}")),
         Prompt::Delete(id) => {
             let name = model
                 .rows()
                 .iter()
                 .find(|row| &row.id == id)
                 .map_or(id.as_str(), |row| row.name.as_str());
-            format!("delete {name}? y/n")
+            Line::from(format!("delete {name}? y/n"))
         }
         Prompt::None => match model.status(now) {
-            Some(status) => status.to_string(),
+            Some(status) => Line::from(status.to_string()),
             None => {
                 let keys: Vec<String> = KEYS
                     .into_iter()
@@ -244,7 +258,8 @@ fn bottom_line(model: &Model, now: Instant, width: usize, details_focused: bool)
                     })
                     .map(String::from)
                     .collect();
-                whole_hints(&keys, width).trim_start().to_string()
+                let spans = whole_hints(&keys, width, theme).spans;
+                Line::from(spans.into_iter().skip(1).collect::<Vec<_>>())
             }
         },
     }
@@ -260,6 +275,7 @@ mod tests {
 
     use super::*;
     use crate::data::Update;
+    use crate::theme::Depth;
 
     const SERVER: &str = "http://127.0.0.1:18122";
     const STATES: [&str; 7] = [
@@ -300,12 +316,25 @@ mod tests {
     fn screen(model: &Model, now: Instant, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|frame| draw_in(frame, frame.area(), model, now, Some(Part::Scenarios)))
+            .draw(|frame| {
+                draw_in(
+                    frame,
+                    frame.area(),
+                    model,
+                    now,
+                    Some(Part::Scenarios),
+                    theme(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
             .collect()
+    }
+
+    fn theme() -> Theme {
+        Theme::new(Depth::Ansi16)
     }
 
     fn press(model: &mut Model, code: KeyCode) {
@@ -368,13 +397,13 @@ mod tests {
             selected: None,
         });
 
-        let line = top_line(&model, at + Duration::from_secs(3), 60);
+        let line = top_line(&model, at + Duration::from_secs(3), 60, theme());
 
         assert_eq!(
             line,
             Line::from(Span::styled(
                 "… io: Connection refused (os error 61) (2s ago)",
-                Style::new().fg(Color::Red)
+                theme().bad()
             ))
         );
     }
@@ -389,13 +418,13 @@ mod tests {
             selected: None,
         });
 
-        let line = top_line(&model, at + Duration::from_secs(3), 40);
+        let line = top_line(&model, at + Duration::from_secs(3), 40, theme());
 
         assert_eq!(
             line,
             Line::from(vec![
                 Span::raw("http://127.0.0.1:18122"),
-                Span::styled("  refused (2s ago)", Style::new().fg(Color::Red)),
+                Span::styled("  refused (2s ago)", theme().bad()),
             ])
         );
     }
@@ -423,7 +452,7 @@ mod tests {
         let titles = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"];
         for width in 60..=100 {
             let lines = screen(&model(now), now, width, 15);
-            let table = |line: &str| line.split('║').nth(1).unwrap_or_default().to_string();
+            let table = |line: &str| line.split('│').nth(1).unwrap_or_default().to_string();
             let top = line_of(&lines, "NAME");
             let header: Vec<String> = table(&lines[top])
                 .split_whitespace()

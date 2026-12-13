@@ -21,6 +21,7 @@ use nobs_core::status::{self, Urls};
 use nobs_tui::actions::{Action, Ask, Row, ACTIONS};
 use nobs_tui::book::NodeRow;
 use nobs_tui::shell::{stacks, Health, Reach};
+use nobs_tui::theme::{Depth, Theme};
 use nobs_tui::{
     data, draw, handle, measure, view, Command, End, Focus, Shell, SondaTarget, Stack, StackKind,
     Start, Update, Workbench,
@@ -720,8 +721,42 @@ fn pinned(model: Shell, name: &str, width: u16, height: u16) {
     assert!(failure.is_none(), "{}", failure.unwrap_or_default());
 }
 
+fn theme() -> Theme {
+    Theme::new(Depth::Ansi16)
+}
+
+fn good() -> Color {
+    theme().good().fg.unwrap()
+}
+
+fn warning() -> Color {
+    theme().warning().fg.unwrap()
+}
+
+fn bad() -> Color {
+    theme().bad().fg.unwrap()
+}
+
+fn dim() -> Modifier {
+    theme().dim().add_modifier
+}
+
+fn focused_cells(buffer: &Buffer, symbol: &str) -> Vec<(u16, u16)> {
+    let focused = theme().focused_border();
+    let area = buffer.area;
+    (0..area.height)
+        .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+        .filter(|&at| {
+            let cell = &buffer[at];
+            cell.symbol() == symbol
+                && Some(cell.fg) == focused.fg
+                && cell.modifier.contains(focused.add_modifier)
+        })
+        .collect()
+}
+
 fn row_has_no_green(buffer: &Buffer, y: u16) -> bool {
-    (0..buffer.area.width).all(|x| buffer[(x, y)].fg != Color::Green)
+    (0..buffer.area.width).all(|x| buffer[(x, y)].fg != good())
 }
 
 fn render(mut model: Shell, width: u16, height: u16) -> Buffer {
@@ -915,7 +950,7 @@ fn sonda_table_at_60(names: &[&str]) -> Vec<String> {
     let rows = lines(&render(model, 60, 15));
     rows[6..7 + names.len()]
         .iter()
-        .map(|row| row.split('║').nth(1).unwrap_or_default().to_string())
+        .map(|row| row.split('│').nth(4).unwrap_or_default().to_string())
         .collect()
 }
 
@@ -1145,23 +1180,23 @@ fn a_plus_line_is_green_and_its_hint_line_is_red() {
         let buffer = render(model, 100, 30);
         let screen = lines(&buffer);
         let y = screen.iter().position(|row| row.contains(mark)).unwrap();
-        let x = u16::try_from(screen[y].chars().position(|letter| letter == '║').unwrap()).unwrap();
-        let y = u16::try_from(y).unwrap();
+        let x = screen[y][..screen[y].find(mark).unwrap()].chars().count();
+        let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
         (buffer[(x + 1, y)].fg, buffer[(x + 20, y)].fg)
     };
     let mut unmarked = on_lab_tab(2);
     unmarked.apply(intended(Ok(SRL1_INTENDED)));
 
     assert_eq!(
-        colour_of(intended_differs(), "║+set / interface"),
-        (Color::Green, Color::Green)
+        colour_of(intended_differs(), "│+set / interface"),
+        (good(), good())
     );
     assert_eq!(
-        colour_of(intended_differs(), "║-set / interface"),
-        (Color::Red, Color::Red)
+        colour_of(intended_differs(), "│-set / interface"),
+        (bad(), bad())
     );
     assert_eq!(
-        colour_of(unmarked, "║ set / system"),
+        colour_of(unmarked, "│ set / system"),
         (Color::Reset, Color::Reset)
     );
 }
@@ -1457,18 +1492,19 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let buffer = render(refused_g(intended_differs()), 100, 30);
     let screen = lines(&buffer);
     let y = screen.iter().position(|row| row.contains(said)).unwrap();
-    let x = u16::try_from(screen[y].chars().position(|letter| letter == '║').unwrap()).unwrap();
-    assert_eq!(buffer[(x + 1, u16::try_from(y).unwrap())].fg, Color::Red);
+    let x = screen[y][..screen[y].find(said).unwrap()].chars().count();
+    let x = u16::try_from(x).unwrap();
+    assert_eq!(buffer[(x, u16::try_from(y).unwrap())].fg, bad());
 
     let mut unfetched = on_lab_tab(2);
     unfetched.apply(intended(Ok(SRL1_INTENDED)));
     let screen = lines(&render(refused_g(unfetched), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("║intended "))
+        .position(|row| row.contains("│intended "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("║{said} ")),
+        screen[y + 1].contains(&format!("│{said} ")),
         "{}",
         screen.join("\n")
     );
@@ -1479,7 +1515,7 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     );
 
     let screen = lines(&render(refused_g(on_lab_tab(2)), 100, 30));
-    assert!(screen.iter().any(|row| row.contains(&format!("║{said} "))));
+    assert!(screen.iter().any(|row| row.contains(&format!("│{said} "))));
     assert!(
         !screen.concat().contains("press g"),
         "{}",
@@ -1493,10 +1529,10 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let screen = lines(&render(refused_g(bare), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("║fetched "))
+        .position(|row| row.contains("│fetched "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("║{said} ")),
+        screen[y + 1].contains(&format!("│{said} ")),
         "{}",
         screen.join("\n")
     );
@@ -1927,7 +1963,7 @@ fn places(row: &status::Row, reach: Reach) -> Vec<String> {
 }
 
 fn panes_of(line: &str) -> Vec<&str> {
-    line.split(['│', '║']).collect()
+    line.split('│').collect()
 }
 
 fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
@@ -2045,8 +2081,8 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
         .filter(|(at, tool)| {
             let (before, after) = (&lower[..*at], &lower[at + tool.len()..]);
             let after = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-            let service_row = before.trim_end_matches([' ', '>']).ends_with(['│', '║'])
-                && after.starts_with("  ");
+            let service_row =
+                before.trim_end_matches([' ', '>']).ends_with('│') && after.starts_with("  ");
             let followed = after.starts_with("  following") || after.starts_with("  paused");
             let log_line = before.contains("msg=\"");
             !(service_row || followed || log_line)
@@ -2252,7 +2288,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-srl1  running║"), "{screen}");
+    assert!(screen.contains("nobs-t-srl1  running│"), "{screen}");
     assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
@@ -2339,10 +2375,10 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
 
     let buffer = render(not_stopped(), 100, 30);
     let (x, y) = position(&buffer, " run  autocon5 up", "not stopped");
-    assert_eq!(buffer[(x, y)].fg, Color::Red);
+    assert_eq!(buffer[(x, y)].fg, bad());
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: the action did not stop", "nobs:");
-    assert_eq!(buffer[(x, y)].fg, Color::Red);
+    assert_eq!(buffer[(x, y)].fg, bad());
     assert!(lines(&buffer).iter().any(|line| line.contains("!autocon5")));
 }
 
@@ -2355,10 +2391,10 @@ fn a_failed_deploy_is_red_on_its_title_and_its_nobs_line_and_marks_its_chapter()
         " run  lab deploy --sudo-no-prompt -s ch1",
         "exit 1",
     );
-    assert_eq!(buffer[(x, y)].fg, Color::Red);
+    assert_eq!(buffer[(x, y)].fg, bad());
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: lab deploy: node containers", "nobs:");
-    assert_eq!(buffer[(x, y)].fg, Color::Red);
+    assert_eq!(buffer[(x, y)].fg, bad());
     assert!(lines(&buffer).iter().any(|line| line.contains("!ch1")));
 }
 
@@ -2429,7 +2465,7 @@ fn a_failed_maintenance_marks_its_device_row() {
     let screen = lines(&render(model, 100, 30));
 
     assert!(
-        screen.iter().any(|line| line.starts_with("║!  srl1")),
+        screen.iter().any(|line| line.starts_with("│!  srl1")),
         "{}",
         screen.join("\n")
     );
@@ -2495,7 +2531,7 @@ fn a_long_node_name_never_cuts_the_state_title() {
 
         let top = screen
             .iter()
-            .position(|line| line.contains("┌ nodes"))
+            .position(|line| line.contains("╭ nodes"))
             .unwrap();
         let pane = |row: usize| screen[row].split("││").next().unwrap().to_string();
         assert!(pane(top + 1).contains("  STATE"), "{}", screen.join("\n"));
@@ -2525,7 +2561,7 @@ fn a_long_refusal_wraps_whole_into_the_run_pane_and_is_red_on_every_row() {
             .unwrap()
             + 1;
         assert!(
-            (start..x + 5).all(|x| buffer[(x, y)].fg == Color::Red),
+            (start..x + 5).all(|x| buffer[(x, y)].fg == bad()),
             "{needle}"
         );
     }
@@ -2553,7 +2589,7 @@ fn a_sudo_without_a_password_shows_not_run_in_yellow_with_no_time() {
 
     for anchor in [" run  lab destroy --sudo-no-prompt -s ch1", " last "] {
         let (x, y) = position(&buffer, anchor, "not run");
-        assert_eq!(buffer[(x, y)].fg, Color::Yellow, "{anchor}");
+        assert_eq!(buffer[(x, y)].fg, warning(), "{anchor}");
     }
 }
 
@@ -2616,7 +2652,7 @@ fn pane_rows(model: Shell, width: u16, height: u16) -> usize {
     let screen = lines(&render(model, width, height));
     let top = screen
         .iter()
-        .position(|line| line.starts_with("┌ run"))
+        .position(|line| line.starts_with("╭ run"))
         .unwrap();
     screen.len() - 1 - top
 }
@@ -2950,12 +2986,12 @@ fn the_newest_line_is_at_the_top_with_its_device_in_front() {
     let screen = logs_screen(oldest_first);
 
     assert!(
-        screen[4].starts_with("║  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
+        screen[4].starts_with("│  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
         "{}",
         screen[4]
     );
     assert!(
-        screen[9].starts_with("║  13:41:45  srl1  system: ntp server"),
+        screen[9].starts_with("│  13:41:45  srl1  system: ntp server"),
         "{}",
         screen[9]
     );
@@ -2978,7 +3014,7 @@ fn a_kept_filter_that_keeps_every_line_says_how_many_of_how_many() {
     let header = logs_header(Some("e"));
 
     assert!(
-        header.starts_with("║ all devices   6 of 6 lines "),
+        header.starts_with("│ all devices   6 of 6 lines "),
         "{header}"
     );
 }
@@ -2987,7 +3023,7 @@ fn a_kept_filter_that_keeps_every_line_says_how_many_of_how_many() {
 fn with_no_filter_kept_the_header_says_how_many_lines() {
     let header = logs_header(None);
 
-    assert!(header.starts_with("║ all devices   6 lines "), "{header}");
+    assert!(header.starts_with("│ all devices   6 lines "), "{header}");
 }
 
 #[test]
@@ -3001,7 +3037,7 @@ fn a_line_without_a_device_does_not_show() {
     let screen = logs_screen(held).join("\n");
 
     assert!(!screen.contains("a line with no device"), "{screen}");
-    assert!(screen.contains("║ all devices   6 lines "), "{screen}");
+    assert!(screen.contains("│ all devices   6 lines "), "{screen}");
 }
 
 #[test]
@@ -3009,7 +3045,7 @@ fn a_line_of_another_device_shows_with_its_name() {
     let screen = logs_screen(lab_lines()).join("\n");
 
     assert!(
-        screen.contains("║  13:42:03  srl9  BGP neighbor 10.1.99.9: state active "),
+        screen.contains("│  13:42:03  srl9  BGP neighbor 10.1.99.9: state active "),
         "{screen}"
     );
 }
@@ -3191,7 +3227,7 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
-        .find(|line| line.starts_with("║> srl1 "))
+        .find(|line| line.starts_with("│> srl1 "))
         .unwrap();
     assert!(row.contains("  2 of 3 up "), "{row}");
 }
@@ -3203,7 +3239,7 @@ fn a_short_row_is_yellow_and_a_full_row_is_not() {
     for (device, yellow) in [("srl1", false), ("srl2", true), ("srl3", false)] {
         for needle in [device, "of"] {
             let at = position(&buffer, device, needle);
-            assert_eq!(buffer[at].fg == Color::Yellow, yellow, "{device} {needle}");
+            assert_eq!(buffer[at].fg == warning(), yellow, "{device} {needle}");
         }
     }
 }
@@ -3218,7 +3254,7 @@ fn the_metrics_view_of_a_lab_without_a_device_list_says_what_is_missing_in_grey(
     let note = "no source of truth (sot = \"none\")";
 
     let at = position(&buffer, note, note);
-    assert!(buffer[at].modifier.contains(Modifier::DIM));
+    assert!(buffer[at].modifier.contains(dim()));
 }
 
 #[test]
@@ -3227,7 +3263,7 @@ fn a_no_data_row_is_grey() {
 
     for (device, grey) in [("srl3", false), ("srl4", true)] {
         let at = position(&buffer, device, device);
-        let dim = buffer[at].modifier.contains(Modifier::DIM);
+        let dim = buffer[at].modifier.contains(dim());
         assert_eq!(dim, grey, "{device}");
     }
 }
@@ -3245,10 +3281,10 @@ fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        assert_eq!(border('╔'), "╔ ALERTS ?");
-        let bottom = screen.iter().find(|line| line.starts_with('╚')).unwrap();
+        assert_eq!(border('╭'), "╭ ALERTS ?");
+        let bottom = screen.iter().find(|line| line.starts_with('╰')).unwrap();
         assert!(
-            bottom.starts_with(&format!("╚ metrics {metrics}  logs ok  alerts ? ═")),
+            bottom.starts_with(&format!("╰ metrics {metrics}  logs ok  alerts ? ─")),
             "{bottom}"
         );
     }
@@ -3305,14 +3341,12 @@ fn the_state_colours_are_fixed() {
         buffer[(x, y)].clone()
     };
 
-    assert_eq!(cell("grafana", "running").fg, Color::Green);
-    assert_eq!(cell("loki", "down").fg, Color::Red);
-    assert_eq!(cell("infrahub", "http 503").fg, Color::Yellow);
-    assert!(cell("grafana", "41 seconds")
-        .modifier
-        .contains(Modifier::DIM));
-    assert_eq!(cell("autocon5", "up 7/7").fg, Color::Green);
-    assert!(cell("demo", "down 0/3").modifier.contains(Modifier::DIM));
+    assert_eq!(cell("grafana", "running").fg, good());
+    assert_eq!(cell("loki", "down").fg, bad());
+    assert_eq!(cell("infrahub", "http 503").fg, warning());
+    assert!(cell("grafana", "41 seconds").modifier.contains(dim()));
+    assert_eq!(cell("autocon5", "up 7/7").fg, good());
+    assert!(cell("demo", "down 0/3").modifier.contains(dim()));
 }
 
 #[test]
@@ -3323,17 +3357,17 @@ fn the_device_colours_are_fixed() {
         buffer[(x, y)].clone()
     };
 
-    assert_eq!(cell("srl1", "warn").fg, Color::Yellow);
-    assert_eq!(cell("srl2", "ok").fg, Color::Green);
-    assert_eq!(cell("M srl2", "M").fg, Color::Yellow);
-    assert!(cell("srl2", "—").modifier.contains(Modifier::DIM));
-    assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, Color::Red);
+    assert_eq!(cell("srl1", "warn").fg, warning());
+    assert_eq!(cell("srl2", "ok").fg, good());
+    assert_eq!(cell("M srl2", "M").fg, warning());
+    assert!(cell("srl2", "—").modifier.contains(dim()));
+    assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, bad());
     assert!(cell("BgpSessionNotUp  srl1", "silenced")
         .modifier
-        .contains(Modifier::DIM));
-    assert_eq!(cell("10.1.99.2", "active").fg, Color::Yellow);
-    assert_eq!(cell("10.1.99.2", "! expected").fg, Color::Yellow);
-    assert_eq!(cell("10.1.2.2", "up").fg, Color::Green);
+        .contains(dim()));
+    assert_eq!(cell("10.1.99.2", "active").fg, warning());
+    assert_eq!(cell("10.1.99.2", "! expected").fg, warning());
+    assert_eq!(cell("10.1.2.2", "up").fg, good());
 }
 
 #[test]
@@ -3401,7 +3435,7 @@ fn draw_in_draws_inside_its_area_and_nowhere_else() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
 
     terminal
-        .draw(|frame| view::draw_in(frame, area, &sonda, at, None))
+        .draw(|frame| view::draw_in(frame, area, &sonda, at, None, theme()))
         .unwrap();
 
     let buffer = terminal.backend().buffer();
@@ -3563,22 +3597,19 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
     ];
     for (state, build, corner) in states {
         for (size, (width, height)) in SIZES.into_iter().enumerate() {
-            let screen = lines(&render(build(), width, height));
+            let buffer = render(build(), width, height);
+            let screen = lines(&buffer);
             let text = screen.join("\n");
-            for symbol in ['╔', '╗', '╚', '╝'] {
-                let count = text.matches(symbol).count();
+            for symbol in ["╭", "╮", "╰", "╯"] {
+                let count = focused_cells(&buffer, symbol).len();
                 assert_eq!(count, 1, "{state} {width}x{height} {symbol}\n{text}");
             }
-            let (row, line) = screen
-                .iter()
-                .enumerate()
-                .find(|(_, line)| line.contains('╔'))
-                .unwrap();
-            let at = line.find('╔').unwrap();
-            let column = line[..at].chars().count();
+            let (x, y) = focused_cells(&buffer, "╭")[0];
+            let (column, row) = (usize::from(x), usize::from(y));
+            let after: String = screen[row].chars().skip(column + 1).collect();
             match corner {
                 Title(title) => assert!(
-                    line[at + '╔'.len_utf8()..].starts_with(title),
+                    after.starts_with(title),
                     "{state} {width}x{height} {title}\n{text}"
                 ),
                 At(places) => assert_eq!(
@@ -3592,7 +3623,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
     for (width, height) in [(59, 15), (60, 14)] {
         let text = lines(&render(model(false, false), width, height)).join("\n");
         assert!(
-            !text.contains(['╔', '╗', '╚', '╝']),
+            !text.contains(['╭', '╮', '╰', '╯']),
             "too small {width}x{height}\n{text}"
         );
     }

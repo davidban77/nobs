@@ -1,15 +1,15 @@
  nobs  book-lab book lab  sot lab_vars             13:42:07
  [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
-  ╔ keys  devices workbench ═════════════════════════════╗
-  ║1 2 3 4  switch workbench  o       run pane           ║
-  ║Tab      focus list/tabs   ?       close              ║
-  ║j k ↑ ↓  move              g       fetch              ║
-  ║[ ]      other tab         s       run                ║
-  ║t        type in terminal  G       check all          ║
-  ║x        dismiss the error P       push               ║
-  ║Esc      close/clear/back  F       flap               ║
-  ║Enter    open / pick alert q       quit; asks if busy ║
-  ║PgUp PgDn  move a page where j and k move             ║
-  ║↑3 ↓13   3 rows hidden above, 13 below                ║
-  ╚═════════════════════════════════════════════════ ↓2 ═╝
+  ╭ keys  devices workbench ─────────────────────────────╮
+  │1 2 3 4  switch workbench  o       run pane           │
+  │Tab      focus list/tabs   ?       close              │
+  │j k ↑ ↓  move              g       fetch              │
+  │[ ]      other tab         s       run                │
+  │t        type in terminal  G       check all          │
+  │x        dismiss the error P       push               │
+  │Esc      close/clear/back  F       flap               │
+  │Enter    open / pick alert q       quit; asks if busy │
+  │PgUp PgDn  move a page where j and k move             │
+  │↑3 ↓13   3 rows hidden above, 13 below                │
+  ╰───────────────────────────────────────────────── ↓2 ─╯
  j/k more  ? close  Esc close

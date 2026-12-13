@@ -1,6 +1,6 @@
  nobs  book-lab book lab  sot lab_vars                                                     13:42:07
  1 devices  2 services  [3 lab]  4 observability                                     ? keys  q quit
-┌ nodes 2 ───────────────────────────────┐┌ ch1 ───────────────────────────────────────────────────┐
+╭ nodes 2 ───────────────────────────────╮╭ ch1 ───────────────────────────────────────────────────╮
 │ NAME         KIND           STATE      ││OVERVIEW                                                │
 │ nobs-t-srl1  nokia_srlinux  running    ││ topology  containerlab/lab.yml                         │
 │ nobs-t-srl2  nokia_srlinux  —          ││ project   netobs                                       │
@@ -10,21 +10,21 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-└────────────────────────────────────────┘│                                                        │
-┌ chapters 2 ────────────────────────────┐│                                                        │
+╰────────────────────────────────────────╯│                                                        │
+╭ chapters 2 ────────────────────────────╮│                                                        │
 │>ch1  up 1/1                            ││                                                        │
 │ ch2  down 0/1                          ││                                                        │
-└────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
-╔ run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s ══════════════════════════════════ Esc fold ╗
-║$ nobs --dir /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                                 ║
-║ Step 01  done                                                                                    ║
-║ Step 02  done                                                                                    ║
-║ Step 03  done                                                                                    ║
-║ Step 04  done                                                                                    ║
-║ Step 05  done                                                                                    ║
-║ Step 06  done                                                                                    ║
-║ Step 07  done                                                                                    ║
-║ Step 08  done                                                                                    ║
-║ Step 09  done                                                                                    ║
-╚══════════════════════════════════════════════════════════════════════════════════════════════════╝
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+╭ run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s ────────────────────────────────── Esc fold ╮
+│$ nobs --dir /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                                 │
+│ Step 01  done                                                                                    │
+│ Step 02  done                                                                                    │
+│ Step 03  done                                                                                    │
+│ Step 04  done                                                                                    │
+│ Step 05  done                                                                                    │
+│ Step 06  done                                                                                    │
+│ Step 07  done                                                                                    │
+│ Step 08  done                                                                                    │
+│ Step 09  done                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  Tab focus  Esc fold

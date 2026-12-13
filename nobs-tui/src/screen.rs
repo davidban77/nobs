@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::time::{Instant, UNIX_EPOCH};
 
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::symbols::line;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
@@ -27,6 +27,7 @@ use crate::shell::{
     SERVICES_TABS,
 };
 use crate::terminal::{When, SHELL};
+use crate::theme::Theme;
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -134,7 +135,7 @@ const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
     ("Esc", "close/clear/back", &[]),
     ("?", "close", &[]),
 ];
-const KEYS_HINT: &str = "? keys  q quit";
+const KEYS_HINT: [&str; 2] = ["? keys", "q quit"];
 const STATE_WIDTH: usize = 9;
 const COUNT_WIDTH: usize = 11;
 const HELP_MORE: &str = "j/k more";
@@ -144,8 +145,6 @@ const TERMINAL_LEAST: u16 = 2;
 const NODES_LEAST: u16 = 4;
 const ALERTS_LEAST: u16 = 2;
 const BORDERS: u16 = 2;
-const REVERSE: Style = Style::new().add_modifier(Modifier::REVERSED);
-const DIM: Style = Style::new().add_modifier(Modifier::DIM);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Holder {
@@ -192,30 +191,41 @@ fn holder(model: &Model) -> Holder {
     }
 }
 
-pub(crate) fn border(focused: bool) -> BorderType {
+pub(crate) fn edge(theme: Theme, focused: bool) -> Style {
     if focused {
-        BorderType::Double
+        theme.focused_border()
     } else {
-        BorderType::Plain
+        theme.border()
     }
 }
 
-fn border_of(model: &Model, which: Holder) -> BorderType {
-    border(holder(model) == which)
+pub(crate) fn framed(theme: Theme, focused: bool) -> Block<'static> {
+    let title = if focused {
+        theme.focused_title()
+    } else {
+        theme.title()
+    };
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(edge(theme, focused))
+        .title_style(title)
 }
 
-fn line_set(border: BorderType) -> line::Set<'static> {
-    if border == BorderType::Plain {
-        line::NORMAL
-    } else {
-        line::DOUBLE
-    }
+fn boxed(model: &Model, which: Holder) -> Block<'static> {
+    framed(model.theme(), holder(model) == which)
+}
+
+fn clear(frame: &mut Frame, area: Rect, theme: Theme) {
+    frame.render_widget(Clear, area);
+    frame.buffer_mut().set_style(area, theme.base());
 }
 
 pub fn draw(frame: &mut Frame, model: &Model) {
     let area = frame.area();
+    let theme = model.theme();
+    frame.buffer_mut().set_style(area, theme.base());
     if model.too_small() {
-        too_small(frame, area);
+        too_small(frame, area, theme);
         return;
     }
     let (keys, [header_row, switcher_row, error_row, body, bottom, key_row]) = regions(model, area);
@@ -227,10 +237,7 @@ pub fn draw(frame: &mut Frame, model: &Model) {
         let room =
             usize::from(error_row.width).saturating_sub(head.chars().count() + age.chars().count());
         let line = format!("{head}{}{age}", cut_words(text, room, Keep::End));
-        frame.render_widget(
-            Paragraph::new(line).style(Style::new().fg(Color::Red)),
-            error_row,
-        );
+        frame.render_widget(Paragraph::new(line).style(theme.bad()), error_row);
     }
     workbench(frame, body, model);
     match bottom.height {
@@ -238,14 +245,14 @@ pub fn draw(frame: &mut Frame, model: &Model) {
         1 => run_line(frame, bottom, model),
         _ => run_pane(frame, bottom, model),
     }
-    frame.render_widget(Paragraph::new(keys.join("\n")), key_row);
+    frame.render_widget(Paragraph::new(keys), key_row);
     if model.help() {
         help(frame, body.union(bottom), model);
     }
 }
 
-fn regions(model: &Model, area: Rect) -> (Vec<String>, [Rect; 6]) {
-    let keys = key_line(model, usize::from(area.width));
+fn regions(model: &Model, area: Rect) -> (Vec<Line<'static>>, [Rect; 6]) {
+    let keys = key_lines(model, usize::from(area.width));
     let key_height = u16::try_from(keys.len()).unwrap_or(u16::MAX);
     let [header_row, switcher_row, error_row, middle, key_row] = Layout::vertical([
         Constraint::Length(1),
@@ -407,8 +414,8 @@ fn workbench_least(model: &Model) -> u16 {
     list.max(BORDERS + 1 + tab_rows)
 }
 
-fn too_small(frame: &mut Frame, area: Rect) {
-    frame.render_widget(Clear, area);
+fn too_small(frame: &mut Frame, area: Rect, theme: Theme) {
+    clear(frame, area, theme);
     let row = Rect::new(area.x, area.y + area.height / 2, area.width, 1).intersection(area);
     frame.render_widget(Paragraph::new(Line::from(TOO_SMALL).centered()), row);
 }
@@ -522,11 +529,11 @@ fn cut_whole(pieces: &[&str], gap: &str, width: usize, keep: Keep) -> String {
         .unwrap_or_else(|| "…".chars().take(width).collect())
 }
 
-fn highlighted(line: Line<'static>, width: u16) -> Line<'static> {
+fn highlighted(line: Line<'static>, width: u16, theme: Theme) -> Line<'static> {
     let padding = usize::from(width).saturating_sub(line.width());
     let mut spans = line.spans;
     spans.push(Span::raw(" ".repeat(padding)));
-    Line::from(spans).style(REVERSE)
+    Line::from(spans).style(theme.selected_row())
 }
 
 fn header(frame: &mut Frame, area: Rect, model: &Model) {
@@ -539,7 +546,7 @@ fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
         frame.render_widget(Paragraph::new(" choose a lab, or q to quit"), area);
         return;
     }
-    let keys = Line::from(KEYS_HINT);
+    let keys = hints_line(&KEYS_HINT, model.theme());
     let full = workbench_line(model, true);
     let fits = full.width() + 2 + keys.width() < usize::from(area.width);
     let line = if fits {
@@ -559,7 +566,7 @@ fn workbench_line(model: &Model, wide: bool) -> Line<'static> {
         }
         let name = format!("{key} {}", workbench.title(wide));
         spans.push(if workbench == model.workbench() {
-            Span::styled(format!("[{name}]"), REVERSE)
+            Span::styled(format!("[{name}]"), model.theme().open_workbench())
         } else {
             Span::raw(name)
         });
@@ -584,12 +591,12 @@ fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
     }
 }
 
-fn state_style(state: &StackState) -> Style {
+fn state_style(state: &StackState, theme: Theme) -> Style {
     match state {
-        StackState::Up { running, total } if running == total => Style::new().fg(Color::Green),
-        StackState::Up { .. } => Style::new().fg(Color::Yellow),
-        StackState::Unknown | StackState::Failed => Style::new().fg(Color::Red),
-        StackState::Down { .. } => DIM,
+        StackState::Up { running, total } if running == total => theme.good(),
+        StackState::Up { .. } => theme.warning(),
+        StackState::Unknown | StackState::Failed => theme.bad(),
+        StackState::Down { .. } => theme.dim(),
     }
 }
 
@@ -600,14 +607,14 @@ fn state_width(model: &Model, indices: impl Iterator<Item = usize>) -> usize {
         .unwrap_or(0)
 }
 
-fn tone(text: &str) -> Style {
+fn tone(text: &str, theme: Theme) -> Style {
     match text {
-        "running" | "ok" | "established" | "up" => Style::new().fg(Color::Green),
+        "running" | "ok" | "established" | "up" => theme.good(),
         "starting" | "pending" | "paused" | "waiting" | "restarting" | "warn" | "active"
-        | "idle" | "connect" => Style::new().fg(Color::Yellow),
-        _ if text.starts_with("http") => Style::new().fg(Color::Yellow),
-        "down" | "failed" | "firing" | "exited" | "dead" => Style::new().fg(Color::Red),
-        "finished" | "stopped" | "created" | "?" | "—" => DIM,
+        | "idle" | "connect" => theme.warning(),
+        _ if text.starts_with("http") => theme.warning(),
+        "down" | "failed" | "firing" | "exited" | "dead" => theme.bad(),
+        "finished" | "stopped" | "created" | "?" | "—" => theme.dim(),
         _ => Style::new(),
     }
 }
@@ -641,13 +648,16 @@ fn service_content(body: Rect) -> Rect {
 fn stacks(frame: &mut Frame, area: Rect, model: &Model) {
     let visible = model.visible_stacks();
     let selected = Some(model.selected_stack());
-    let block = Block::bordered()
-        .border_type(border_of(model, Holder::Stacks))
-        .title_top(format!(" stacks {} ", visible.len()));
+    let block = boxed(model, Holder::Stacks).title_top(format!(" stacks {} ", visible.len()));
     if !model.tab_line_shown() {
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        dim_line(frame, inner, "no services in this lab".to_string());
+        dim_line(
+            frame,
+            inner,
+            "no services in this lab".to_string(),
+            model.theme(),
+        );
         return;
     }
     stack_list(frame, area, model, block, &visible, selected, Target::Stack);
@@ -689,10 +699,10 @@ fn stack_list(
                     row_marker(model, selected, &target(index)),
                     fit(&model.stacks()[index].name, name_width)
                 )),
-                Span::styled(state.text(), state_style(state)),
+                Span::styled(state.text(), state_style(state, model.theme())),
             ]);
             if selected {
-                highlighted(line, inner.width)
+                highlighted(line, inner.width, model.theme())
             } else {
                 line
             }
@@ -729,12 +739,7 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     } else {
         format!(" {name}  {age} ")
     };
-    frame.render_widget(
-        Block::bordered()
-            .border_type(border_of(model, Holder::Pane))
-            .title_top(title),
-        area,
-    );
+    frame.render_widget(boxed(model, Holder::Pane).title_top(title), area);
     let [tab_row, content] = tab_content(area);
     if model.tab_line_shown() {
         tabs(frame, tab_row, model, wide);
@@ -758,14 +763,15 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
                     Holder::Sonda(part) => Some(part),
                     _ => None,
                 },
+                model.theme(),
             );
             if let Some(sentence) = model.absent_sentence(Service::Sonda) {
                 let top_row = Rect {
                     height: content.height.min(1),
                     ..content
                 };
-                frame.render_widget(Clear, top_row);
-                dim_line(frame, top_row, sentence);
+                clear(frame, top_row, model.theme());
+                dim_line(frame, top_row, sentence, model.theme());
             }
             if model.focus() == Focus::List {
                 let key_row = Rect {
@@ -773,7 +779,7 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
                     height: 1,
                     ..content
                 };
-                frame.render_widget(Clear, key_row.intersection(content));
+                clear(frame, key_row.intersection(content), model.theme());
             }
         }
     }
@@ -789,7 +795,7 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let word = model.drawn_session().map(|session| session.state.word());
     let width = usize::from(area.width)
         .saturating_sub(word.as_ref().map_or(0, |word| word.chars().count() + 2));
-    let line = tab_line(shown, model.tab(), wide, width);
+    let line = tab_line(shown, model.tab(), wide, width, model.theme());
     let room = usize::from(area.width).saturating_sub(line.width() + 2);
     frame.render_widget(Paragraph::new(line), area);
     if let Some(word) = word {
@@ -818,7 +824,7 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     }
 }
 
-fn tab_line(tabs: &[Tab], open: Tab, wide: bool, width: usize) -> Line<'static> {
+fn tab_line(tabs: &[Tab], open: Tab, wide: bool, width: usize, theme: Theme) -> Line<'static> {
     let titles: Vec<&str> = tabs.iter().map(|tab| tab.title(wide)).collect();
     let at = tabs.iter().position(|tab| *tab == open).unwrap_or(0);
     let (first, end) = tab_window(&titles, at, width);
@@ -832,7 +838,7 @@ fn tab_line(tabs: &[Tab], open: Tab, wide: bool, width: usize) -> Line<'static> 
         }
         let name = tab.title(wide);
         spans.push(if *tab == open {
-            Span::styled(name.to_uppercase(), REVERSE)
+            Span::styled(name.to_uppercase(), theme.open_tab())
         } else {
             Span::raw(name)
         });
@@ -896,13 +902,14 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed));
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = (!rows.is_empty()).then(|| model.selected_service());
+    let theme = model.theme();
     let body_rows = rows.iter().map(|row| {
         let cells = [
             Cell::from(fit(&row[0], widths[0])),
-            Cell::from(row[1].as_str()).style(tone(&row[1])),
-            Cell::from(row[2].as_str()).style(tone(&row[2])),
+            Cell::from(row[1].as_str()).style(tone(&row[1], theme)),
+            Cell::from(row[2].as_str()).style(tone(&row[2], theme)),
             Cell::from(row[3].as_str()),
-            Cell::from(row[4].as_str()).style(DIM),
+            Cell::from(row[4].as_str()).style(theme.dim()),
         ];
         Row::new(cells.into_iter().take(columns))
     });
@@ -910,11 +917,15 @@ fn overview(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .iter()
         .map(|width| Constraint::Length(u16::try_from(*width).unwrap_or(u16::MAX)));
     let table = Table::new(body_rows, constraints)
-        .header(Row::new(titles[..columns].iter().copied()))
+        .header(Row::new(titles[..columns].iter().copied()).style(theme.table_header()))
         .column_spacing(2)
         .highlight_spacing(HighlightSpacing::Always)
         .highlight_symbol(if on_tabs { ">" } else { " " })
-        .row_highlight_style(if on_tabs { REVERSE } else { Style::new() });
+        .row_highlight_style(if on_tabs {
+            theme.selected_row()
+        } else {
+            Style::new()
+        });
     let room = table_room(area);
     let first = first_row(selected.unwrap_or(0), room);
     let mut state = TableState::default()
@@ -1026,16 +1037,14 @@ fn devices(frame: &mut Frame, area: Rect, model: &Model) {
 
 fn device_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let visible = model.visible_devices();
-    let border = border_of(model, Holder::Devices);
-    let block = Block::bordered()
-        .border_type(border)
-        .title_top(format!(" devices {} ", visible.len()));
+    let focused = holder(model) == Holder::Devices;
+    let block = framed(model.theme(), focused).title_top(format!(" devices {} ", visible.len()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let [list, separator, alerts] = list_and_box(inner);
     let first = match model.device_note() {
         Some(note) => {
-            dim_line(frame, list, note);
+            dim_line(frame, list, note, model.theme());
             None
         }
         None => Some(device_rows(frame, list, model, &visible, wide)),
@@ -1044,7 +1053,8 @@ fn device_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let row = Rect::new(area.x, separator.y, area.width, 1);
     let room = table_room(list);
     let window = first.map(|first| (first, room, visible.len()));
-    alerts_separator(frame, row, &count, window, border);
+    let border = edge(model.theme(), focused);
+    separator_line(frame, row, &format!("alerts {count}"), window, border);
     alert_rows(frame, alerts, model, wide);
 }
 
@@ -1086,18 +1096,8 @@ fn cell(reach: Reach, shown: &str) -> &str {
     }
 }
 
-fn dim_line(frame: &mut Frame, area: Rect, text: String) {
-    dim_lines(frame, area, vec![text]);
-}
-
-fn alerts_separator(
-    frame: &mut Frame,
-    row: Rect,
-    count: &str,
-    window: Option<(usize, usize, usize)>,
-    border: BorderType,
-) {
-    separator_line(frame, row, &format!("alerts {count}"), window, border);
+fn dim_line(frame: &mut Frame, area: Rect, text: String, theme: Theme) {
+    dim_lines(frame, area, vec![text], theme);
 }
 
 fn separator_line(
@@ -1105,12 +1105,20 @@ fn separator_line(
     row: Rect,
     title: &str,
     window: Option<(usize, usize, usize)>,
-    border: BorderType,
+    border: Style,
 ) {
-    let set = line_set(border);
-    let head = format!("{} {title} ", set.vertical_right);
+    let set = line::ROUNDED;
+    let label = format!(" {title} ");
+    let head = format!("{}{label}", set.vertical_right);
     let fill = usize::from(row.width).saturating_sub(head.chars().count() + 1);
-    let line = format!("{head}{}{}", set.horizontal.repeat(fill), set.vertical_left);
+    let line = Line::from(vec![
+        Span::styled(set.vertical_right, border),
+        Span::raw(label),
+        Span::styled(
+            format!("{}{}", set.horizontal.repeat(fill), set.vertical_left),
+            border,
+        ),
+    ]);
     frame.render_widget(Paragraph::new(line), row);
     if let Some((first, room, total)) = window {
         let title = u16::try_from(head.chars().count() - 1).unwrap_or(u16::MAX);
@@ -1156,7 +1164,8 @@ fn device_rows(
         .position(|index| cursor == Cursor::Device(*index))
         .unwrap_or(0);
     let start = first_row(at, table_room(area));
-    let mut lines = vec![Line::from(header)];
+    let theme = model.theme();
+    let mut lines = vec![Line::styled(header, theme.table_header())];
     for (row, index) in rows.iter().zip(visible).skip(start) {
         let selected = cursor == Cursor::Device(*index);
         let open = model
@@ -1165,7 +1174,7 @@ fn device_rows(
         let mark = if open {
             Span::raw("t")
         } else if row.maintenance {
-            Span::styled("M", Style::new().fg(Color::Yellow))
+            Span::styled("M", theme.warning())
         } else {
             Span::raw(" ")
         };
@@ -1178,27 +1187,25 @@ fn device_rows(
         if wide {
             spans.push(Span::styled(
                 format!("  {}", fit(&row.kind, 4)),
-                tone(&row.kind),
+                tone(&row.kind, theme),
             ));
         }
         let health = cell(metrics, row.health.text());
-        spans.push(Span::styled(format!("  {health:<4}"), tone(health)));
+        spans.push(Span::styled(format!("  {health:<4}"), tone(health, theme)));
         if wide {
-            let (text, style) = sync_cell(model.agreement(&row.name));
+            let (text, style) = sync_cell(model.agreement(&row.name), theme);
             spans.push(Span::styled(format!("  {text:<4}"), style));
         }
         let (count, style) = match (alerts, row.alerts) {
             (Reach::Answers, Some((0, _))) => (String::new(), Style::new()),
-            (Reach::Answers, Some((count, true))) => {
-                (count.to_string(), Style::new().fg(Color::Red))
-            }
+            (Reach::Answers, Some((count, true))) => (count.to_string(), theme.bad()),
             (Reach::Answers, Some((count, false))) => (count.to_string(), Style::new()),
-            (reach, _) => (cell(reach, "?").to_string(), DIM),
+            (reach, _) => (cell(reach, "?").to_string(), theme.dim()),
         };
         spans.push(Span::styled(format!("  {count:>4}"), style));
         let line = Line::from(spans);
         lines.push(if selected {
-            highlighted(line, area.width)
+            highlighted(line, area.width, theme)
         } else {
             line
         });
@@ -1209,8 +1216,9 @@ fn device_rows(
 
 fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let reach = model.reach(Service::Alerts);
+    let theme = model.theme();
     if let Some(sentence) = absent(reach, row(Service::Alerts).word) {
-        dim_line(frame, area, sentence);
+        dim_line(frame, area, sentence, theme);
         return;
     }
     let shown = model.shown_alerts();
@@ -1228,10 +1236,10 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .take(room)
         .map(|(index, alert)| {
             let (name, device) = (label(alert, "alertname"), label(alert, "device"));
-            let base = alert_style(alert);
+            let base = alert_style(alert, theme);
             let parts = if wide {
                 let state = alert.state_word();
-                let style = base.patch(tone(&state));
+                let style = base.patch(tone(&state, theme));
                 vec![
                     (format!("{name}  {device}  "), base),
                     (state, style),
@@ -1242,7 +1250,7 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             };
             let line = fitted(parts, usize::from(area.width));
             if cursor == Cursor::Alert(index) {
-                highlighted(line, area.width)
+                highlighted(line, area.width, theme)
             } else {
                 line
             }
@@ -1256,9 +1264,9 @@ fn label<'a>(alert: &'a Alert, name: &str) -> &'a str {
     alert.labels.get(name).map_or("—", String::as_str)
 }
 
-fn alert_style(alert: &Alert) -> Style {
+fn alert_style(alert: &Alert, theme: Theme) -> Style {
     if alert.silenced || alert.inhibited {
-        DIM
+        theme.dim()
     } else {
         Style::new()
     }
@@ -1266,12 +1274,13 @@ fn alert_style(alert: &Alert) -> Style {
 
 fn observability(frame: &mut Frame, area: Rect, model: &Model) {
     let visible = model.visible_alerts();
-    let border = border_of(model, Holder::Alerts);
+    let focused = holder(model) == Holder::Alerts;
     let mut views = tab_line(
         &OBSERVABILITY_TABS,
         model.tab(),
         area.width >= WIDE,
         usize::from(area.width),
+        model.theme(),
     )
     .spans;
     let count = format!(" {}", alerts_cell(model, &visible.len().to_string()));
@@ -1287,8 +1296,7 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
         cell(model.reach(Service::Logs), "ok"),
         alerts_cell(model, "ok")
     );
-    let block = Block::bordered()
-        .border_type(border)
+    let block = framed(model.theme(), focused)
         .title_top(Line::from(top))
         .title_bottom(bottom);
     let inner = block.inner(area);
@@ -1296,18 +1304,27 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
     match model.tab() {
         Tab::Logs => logs_view(frame, inner, model),
         Tab::Metrics => metrics_view(frame, inner, model),
-        _ => alerts_view(frame, area, inner, model, border, &visible),
+        _ => alerts_view(
+            frame,
+            area,
+            inner,
+            model,
+            edge(model.theme(), focused),
+            &visible,
+        ),
     }
 }
 
 fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
     let reach = model.reach(Service::Metrics);
+    let theme = model.theme();
     if let Some(sentence) = absent(reach, row(Service::Metrics).word) {
-        dim_lines(frame, area, absent_lines(reach, sentence, Service::Metrics));
+        let lines = absent_lines(reach, sentence, Service::Metrics);
+        dim_lines(frame, area, lines, theme);
         return;
     }
     if let Some(note) = model.device_note().filter(|_| !model.metrics_listed()) {
-        dim_line(frame, area, note);
+        dim_line(frame, area, note, theme);
         return;
     }
     let rows = model.metrics_rows();
@@ -1326,22 +1343,23 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
     widths[1] = widths[1].max(COUNT_WIDTH);
     let body_rows = rows.iter().zip(&cells).map(|(row, cells)| {
         let style = if row.no_data {
-            DIM
+            theme.dim()
         } else if row.short {
-            Style::new().fg(Color::Yellow)
+            theme.warning()
         } else {
             Style::new()
         };
         Row::new(*cells).style(style)
     });
     let at = model.marked_metrics_row();
-    marked_table(frame, area, Row::new(titles), &widths, body_rows, at);
+    marked_table(frame, area, &titles, &widths, body_rows, at, theme);
 }
 
 fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
     let reach = model.reach(Service::Logs);
     if let Some(sentence) = absent(reach, row(Service::Logs).word) {
-        dim_lines(frame, area, absent_lines(reach, sentence, Service::Logs));
+        let lines = absent_lines(reach, sentence, Service::Logs);
+        dim_lines(frame, area, lines, model.theme());
         return;
     }
     if !model.lab_lines_shown() {
@@ -1387,17 +1405,19 @@ fn alerts_view(
     area: Rect,
     inner: Rect,
     model: &Model,
-    border: BorderType,
+    border: Style,
     visible: &[usize],
 ) {
     let reach = model.reach(Service::Alerts);
+    let theme = model.theme();
     if let Some(sentence) = absent(reach, row(Service::Alerts).word) {
-        dim_lines(frame, inner, absent_lines(reach, sentence, Service::Alerts));
+        let lines = absent_lines(reach, sentence, Service::Alerts);
+        dim_lines(frame, inner, lines, theme);
         return;
     }
     if model.shown_alerts().is_empty() {
         if alerts_answer(model) {
-            dim_line(frame, inner, "none".to_string());
+            dim_line(frame, inner, "none".to_string(), theme);
         }
         return;
     }
@@ -1442,11 +1462,11 @@ fn absent_lines(reach: Reach, sentence: String, service: Service) -> Vec<String>
     lines
 }
 
-fn dim_lines(frame: &mut Frame, area: Rect, texts: Vec<String>) {
+fn dim_lines(frame: &mut Frame, area: Rect, texts: Vec<String>, theme: Theme) {
     let width = usize::from(area.width);
     let lines: Vec<Line> = texts
         .into_iter()
-        .map(|text| fitted(vec![(text, DIM)], width))
+        .map(|text| fitted(vec![(text, theme.dim())], width))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -1473,36 +1493,38 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
     let fixed = 2 + widths[1..].iter().map(|width| width + 2).sum::<usize>();
     widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + 1));
     let at = model.selected_alert_row();
+    let theme = model.theme();
     let body_rows = visible.iter().zip(&rows).map(|(&index, row)| {
         Row::new([
             Cell::from(fit(&row[0], widths[0])),
             Cell::from(row[1].as_str()),
             Cell::from(row[2].as_str()),
-            Cell::from(row[3].as_str()).style(tone(&row[3])),
+            Cell::from(row[3].as_str()).style(tone(&row[3], theme)),
             Cell::from(row[4].as_str()),
         ])
-        .style(alert_style(&alerts[index]))
+        .style(alert_style(&alerts[index], theme))
     });
-    marked_table(frame, area, Row::new(titles), &widths, body_rows, at)
+    marked_table(frame, area, &titles, &widths, body_rows, at, theme)
 }
 
 fn marked_table<'a>(
     frame: &mut Frame,
     area: Rect,
-    header: Row<'a>,
+    titles: &[&'a str],
     widths: &[usize],
     body_rows: impl IntoIterator<Item = Row<'a>>,
     at: Option<usize>,
+    theme: Theme,
 ) -> usize {
     let constraints = widths
         .iter()
         .map(|width| Constraint::Length(u16::try_from(*width).unwrap_or(u16::MAX)));
     let table = Table::new(body_rows, constraints)
-        .header(header)
+        .header(Row::new(titles.iter().copied()).style(theme.table_header()))
         .column_spacing(2)
         .highlight_spacing(HighlightSpacing::Always)
         .highlight_symbol("> ")
-        .row_highlight_style(REVERSE);
+        .row_highlight_style(theme.selected_row());
     let first = first_row(at.unwrap_or(0), table_room(area));
     let mut state = TableState::default().with_selected(at).with_offset(first);
     frame.render_stateful_widget(table, area, &mut state);
@@ -1534,16 +1556,11 @@ fn device_detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         || " devices ".to_string(),
         |device| format!(" {} ", device.name),
     );
-    frame.render_widget(
-        Block::bordered()
-            .border_type(border_of(model, Holder::Pane))
-            .title_top(title),
-        area,
-    );
+    frame.render_widget(boxed(model, Holder::Pane).title_top(title), area);
     let [tab_row, content] = tab_content(area);
     tabs(frame, tab_row, model, wide);
     if let Some(note) = model.device_note() {
-        dim_line(frame, content, note);
+        dim_line(frame, content, note, model.theme());
         return;
     }
     match model.tab() {
@@ -1563,7 +1580,7 @@ fn terminal_pane(frame: &mut Frame, area: Rect, model: &Model) {
     };
     let Some(session) = model.drawn_session() else {
         let hint = format!("{TERMINAL_HINT} {}", device.name);
-        let line = fitted(vec![(hint, DIM)], usize::from(area.width));
+        let line = fitted(vec![(hint, model.theme().dim())], usize::from(area.width));
         frame.render_widget(Paragraph::new(line), area);
         return;
     };
@@ -1605,6 +1622,7 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .collect();
     let widths = widest(titles, &cells);
     let width = usize::from(area.width);
+    let theme = model.theme();
     let line = |mark: &str, row: &[&str; 6], yellow: bool, states: bool| {
         let parts = std::iter::once((mark.to_string(), Style::new()))
             .chain(columns.iter().map(|&column| {
@@ -1614,9 +1632,9 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
                     format!("{:<1$}  ", row[column], widths[column])
                 };
                 let style = if yellow {
-                    Style::new().fg(Color::Yellow)
+                    theme.warning()
                 } else if states && matches!(column, 2 | 3 | 5) {
-                    tone(row[column])
+                    tone(row[column], theme)
                 } else {
                     Style::new()
                 };
@@ -1630,13 +1648,13 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = model.interface_row();
     let first = first_row(selected, room);
-    let mut lines = vec![line(" ", &titles, false, false)];
+    let mut lines = vec![line(" ", &titles, false, false).style(theme.table_header())];
     lines.extend(cells.iter().zip(&interfaces).enumerate().skip(first).map(
         |(index, (row, source))| {
             let here = on_tabs && index == selected;
             let line = line(marker(here), row, source.differs, true);
             if here {
-                highlighted(line, table.width)
+                highlighted(line, table.width, theme)
             } else {
                 line
             }
@@ -1679,6 +1697,7 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let plain = Style::new();
+    let theme = model.theme();
     let facts = |pieces: &[String], gap: &str| {
         let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
         Line::from(cut_whole(&pieces, gap, width, Keep::Start))
@@ -1736,7 +1755,7 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
                 ),
                 plain,
             ),
-            (format!("{state:<6}"), tone(state)),
+            (format!("{state:<6}"), tone(state, theme)),
         ];
         let unmet = session.expected_state.as_deref().filter(|expected| {
             let wanted = if *expected == "established" {
@@ -1747,16 +1766,13 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             wanted != state && state != "?" && state != "—"
         });
         if let Some(expected) = unmet {
-            parts.push((
-                format!("  ! expected {expected}"),
-                Style::new().fg(Color::Yellow),
-            ));
+            parts.push((format!("  ! expected {expected}"), theme.warning()));
         }
         lines.push(fitted(parts, width));
     }
     lines.extend(
         absent(metrics, row(Service::Metrics).word)
-            .map(|sentence| fitted(vec![(sentence, DIM)], width)),
+            .map(|sentence| fitted(vec![(sentence, theme.dim())], width)),
     );
     let latest = model.alerts().iter().find(|alert| {
         alert.labels.get("device") == Some(&device.name) && alert.state_word() == "firing"
@@ -1782,11 +1798,10 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-fn kind_style(kind: devices::Kind) -> Style {
+fn kind_style(kind: devices::Kind, theme: Theme) -> Style {
     match kind {
-        devices::Kind::Alert => Style::new().fg(Color::Red),
-        devices::Kind::Flow => Style::new().fg(Color::Blue),
-        devices::Kind::Rca => Style::new().fg(Color::Magenta),
+        devices::Kind::Alert => theme.bad(),
+        devices::Kind::Flow | devices::Kind::Rca => theme.accent(),
         devices::Kind::Log => Style::new(),
     }
 }
@@ -1812,11 +1827,12 @@ fn timeline_layout(model: &Model, area: Rect) -> (Vec<String>, [Rect; 3]) {
 
 fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
     let entries = model.timeline();
+    let theme = model.theme();
     let (notes, [counts, rows, absent_rows]) = timeline_layout(model, area);
     let width = usize::from(absent_rows.width);
     let notes: Vec<Line> = notes
         .into_iter()
-        .map(|sentence| fitted(vec![(sentence, DIM)], width))
+        .map(|sentence| fitted(vec![(sentence, theme.dim())], width))
         .collect();
     frame.render_widget(Paragraph::new(notes), absent_rows);
     let [alerts, flows, rcas, logs] = devices::counts(&entries);
@@ -1848,12 +1864,15 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
                     format!("{}{}  ", marker(here), devices::clock_of(entry.nanoseconds)),
                     Style::new(),
                 ),
-                (format!("{:<5}", entry.kind.name()), kind_style(entry.kind)),
+                (
+                    format!("{:<5}", entry.kind.name()),
+                    kind_style(entry.kind, theme),
+                ),
                 (format!("  {first}"), Style::new()),
             ];
             let line = fitted(parts, usize::from(rows.width));
             if here {
-                highlighted(line, rows.width)
+                highlighted(line, rows.width, theme)
             } else {
                 line
             }
@@ -1868,13 +1887,7 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
         entries.len(),
     );
     if let Some(entry) = model.popup_entry() {
-        timeline_popup(
-            frame,
-            area,
-            entry,
-            model.popup_scroll(),
-            border_of(model, Holder::Entry),
-        );
+        timeline_popup(frame, area, entry, model.popup_scroll(), model);
     }
 }
 
@@ -1911,18 +1924,17 @@ fn timeline_popup(
     area: Rect,
     entry: &devices::Entry,
     scroll: usize,
-    border: BorderType,
+    model: &Model,
 ) {
     let popup = popup_area(area);
-    frame.render_widget(Clear, area);
-    let block = Block::bordered()
-        .border_type(border)
+    clear(frame, area, model.theme());
+    let block = boxed(model, Holder::Entry)
         .title_top(format!(
             " {}  {} ",
             entry.kind.name(),
             devices::clock_of(entry.nanoseconds)
         ))
-        .title_top(Line::from(" Esc close ").right_aligned());
+        .title_top(title_hint("Esc close", model.theme()));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     let lines = popup_lines(entry, inner.width);
@@ -1936,7 +1948,7 @@ fn timeline_popup(
 fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
     let reach = model.reach(Service::Logs);
     if let Some(sentence) = absent(reach, row(Service::Logs).word) {
-        dim_line(frame, area, sentence);
+        dim_line(frame, area, sentence, model.theme());
         return;
     }
     if reach != Reach::Answers {
@@ -1962,10 +1974,10 @@ fn log_row(nanoseconds: i64, device: Option<(&str, usize)>, text: &str, width: u
     )
 }
 
-fn sync_cell(agreement: Agreement) -> (String, Style) {
+fn sync_cell(agreement: Agreement, theme: Theme) -> (String, Style) {
     match agreement {
-        Agreement::Unknown => ("—".to_string(), DIM),
-        Agreement::Failed => ("!".to_string(), Style::new().fg(Color::Red)),
+        Agreement::Unknown => ("—".to_string(), theme.dim()),
+        Agreement::Failed => ("!".to_string(), theme.bad()),
         Agreement::InSync => ("=".to_string(), Style::new()),
         Agreement::Missing(count) if count >= 1000 => ("999+".to_string(), Style::new()),
         Agreement::Missing(count) => (format!("+{count}"), Style::new()),
@@ -1982,7 +1994,7 @@ fn fetch_failed(model: &Model, width: usize) -> Option<Line<'static>> {
     let words = selected_fetch_error(model)?;
     Some(Line::styled(
         fit(&format!("fetch failed: {words}"), width),
-        Style::new().fg(Color::Red),
+        model.theme().bad(),
     ))
 }
 
@@ -1991,7 +2003,7 @@ fn config_pane(frame: &mut Frame, area: Rect, model: &Model) {
     let width = usize::from(area.width);
     let failed = fetch_failed(model, width);
     if let Some(view) = model.intended_view() {
-        intended_pane(frame, [header, rows_area], &view, failed);
+        intended_pane(frame, [header, rows_area], &view, failed, model.theme());
         return;
     }
     if let Some(words) = model.no_template() {
@@ -2008,7 +2020,7 @@ fn config_pane(frame: &mut Frame, area: Rect, model: &Model) {
         );
         Line::from(fit(&said, width))
     });
-    let hint = || fitted(vec![(CONFIG_HINT.to_string(), DIM)], width);
+    let hint = || fitted(vec![(CONFIG_HINT.to_string(), model.theme().dim())], width);
     let first = fetched.or_else(|| failed.is_none().then(hint));
     let header_lines: Vec<Line> = first.into_iter().chain(failed).collect();
     frame.render_widget(Paragraph::new(header_lines), header);
@@ -2041,6 +2053,7 @@ fn intended_pane(
     [header, rows]: [Rect; 2],
     view: &IntendedView,
     failed: Option<Line<'static>>,
+    theme: Theme,
 ) {
     let width = usize::from(header.width);
     if let Some(error) = &view.error {
@@ -2060,7 +2073,7 @@ fn intended_pane(
             0 => Line::from(fit(&format!("fetched {fetched}  none missing"), width)),
             missing => Line::from(fit(&format!("fetched {fetched}  {missing} missing"), width)),
         });
-    let hint = || fitted(vec![(INTENDED_HINT.to_string(), DIM)], width);
+    let hint = || fitted(vec![(INTENDED_HINT.to_string(), theme.dim())], width);
     let second = fetched.or_else(|| failed.is_none().then(hint));
     let lines: Vec<Line> = [Line::from(fit(&first, width))]
         .into_iter()
@@ -2070,8 +2083,8 @@ fn intended_pane(
     frame.render_widget(Paragraph::new(lines), header);
     let shown = view.rows.iter().map(|(mark, line)| {
         let style = match mark {
-            '+' => Style::new().fg(Color::Green),
-            '-' => Style::new().fg(Color::Red),
+            '+' => theme.good(),
+            '-' => theme.bad(),
             _ => Style::new(),
         };
         Line::styled(
@@ -2111,9 +2124,7 @@ fn pane_rows<'a>(
 }
 
 fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
-    let block = Block::bordered()
-        .border_type(border_of(model, Holder::Chooser))
-        .title_top(" labs found ");
+    let block = boxed(model, Holder::Chooser).title_top(" labs found ");
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let stacks = model.stacks();
@@ -2168,12 +2179,12 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
                         fit(kind_text(stack.kind), kind_width),
                         fit(path, path_width)
                     )),
-                    Span::styled(state.text(), state_style(state)),
+                    Span::styled(state.text(), state_style(state, model.theme())),
                 ]
             };
             let line = Line::from(spans);
             if selected {
-                highlighted(line, inner.width)
+                highlighted(line, inner.width, model.theme())
             } else {
                 line
             }
@@ -2183,17 +2194,15 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
     rows_mark(frame, border_below(inner), first, room, stacks.len());
 }
 
-fn run_end(run: &Run) -> (String, Style) {
+fn run_end(run: &Run, theme: Theme) -> (String, Style) {
     match run.state {
         RunState::Running => ("running".to_string(), Style::new()),
         RunState::Stopping => ("stopping".to_string(), Style::new()),
-        RunState::Ended(End::Exited(0)) => ("exit 0".to_string(), Style::new().fg(Color::Green)),
-        RunState::Ended(End::Exited(code)) => (format!("exit {code}"), Style::new().fg(Color::Red)),
-        RunState::Ended(End::Stopped) => ("stopped".to_string(), Style::new().fg(Color::Yellow)),
-        RunState::Ended(End::NotStopped { .. }) => {
-            ("not stopped".to_string(), Style::new().fg(Color::Red))
-        }
-        RunState::NotRun => ("not run".to_string(), Style::new().fg(Color::Yellow)),
+        RunState::Ended(End::Exited(0)) => ("exit 0".to_string(), theme.good()),
+        RunState::Ended(End::Exited(code)) => (format!("exit {code}"), theme.bad()),
+        RunState::Ended(End::Stopped) => ("stopped".to_string(), theme.warning()),
+        RunState::Ended(End::NotStopped { .. }) => ("not stopped".to_string(), theme.bad()),
+        RunState::NotRun => ("not run".to_string(), theme.warning()),
     }
 }
 
@@ -2201,7 +2210,7 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
     let Some(run) = model.run() else {
         return vec![Span::raw(" run  none")];
     };
-    let (end, style) = run_end(run);
+    let (end, style) = run_end(run, model.theme());
     let state = match (run.state, run.ended) {
         (RunState::Stopping | RunState::NotRun, _) => end,
         (_, Some(ended)) => {
@@ -2219,7 +2228,10 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
 }
 
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = Line::from(if model.run_pane() { FOLD } else { "o open" });
+    let hint = hints_line(
+        &[if model.run_pane() { FOLD } else { "o open" }],
+        model.theme(),
+    );
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 1);
     frame.render_widget(
         Paragraph::new(Line::from(run_title(model, before_hint))),
@@ -2229,12 +2241,11 @@ fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = Line::from(format!(" {FOLD} ")).right_aligned();
+    let hint = title_hint(FOLD, model.theme());
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 2);
     let mut title = run_title(model, before_hint);
     title.push(Span::raw(" "));
-    let block = Block::bordered()
-        .border_type(border_of(model, Holder::Run))
+    let block = boxed(model, Holder::Run)
         .title_top(Line::from(title))
         .title_top(hint);
     let inner = block.inner(area);
@@ -2253,15 +2264,24 @@ fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
         );
         return;
     }
-    let lines = run_rows(run, usize::from(inner.width), usize::from(inner.height));
+    let lines = run_rows(
+        run,
+        usize::from(inner.width),
+        usize::from(inner.height),
+        model.theme(),
+    );
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn run_all_rows(model: &Model, width: usize) -> Rc<[Line<'static>]> {
+    let theme = model.theme();
     model
         .run_rows(width, |run, width| {
-            let output = run.lines.iter().flat_map(|line| line_rows(line, width));
-            command_lines(run, width)
+            let output = run
+                .lines
+                .iter()
+                .flat_map(|line| line_rows(line, width, theme));
+            command_lines(run, width, theme)
                 .into_iter()
                 .chain(output)
                 .collect()
@@ -2269,16 +2289,20 @@ fn run_all_rows(model: &Model, width: usize) -> Rc<[Line<'static>]> {
         .unwrap_or_default()
 }
 
-fn command_lines(run: &Run, width: usize) -> Vec<Line<'static>> {
+fn command_lines(run: &Run, width: usize, theme: Theme) -> Vec<Line<'static>> {
     command_rows(run, width)
         .into_iter()
-        .map(|row| Line::styled(row, DIM))
+        .map(|row| Line::styled(row, theme.dim()))
         .collect()
 }
 
-fn line_rows(line: &str, width: usize) -> impl DoubleEndedIterator<Item = Line<'static>> {
+fn line_rows(
+    line: &str,
+    width: usize,
+    theme: Theme,
+) -> impl DoubleEndedIterator<Item = Line<'static>> {
     let style = if line.starts_with("nobs:") {
-        Style::new().fg(Color::Red)
+        theme.bad()
     } else {
         Style::new()
     };
@@ -2287,8 +2311,8 @@ fn line_rows(line: &str, width: usize) -> impl DoubleEndedIterator<Item = Line<'
         .map(move |row| Line::styled(row, style))
 }
 
-fn run_rows(run: &Run, width: usize, height: usize) -> Vec<Line<'static>> {
-    let command = command_lines(run, width);
+fn run_rows(run: &Run, width: usize, height: usize, theme: Theme) -> Vec<Line<'static>> {
+    let command = command_lines(run, width, theme);
     let last = run
         .lines
         .last()
@@ -2304,7 +2328,7 @@ fn run_rows(run: &Run, width: usize, height: usize) -> Vec<Line<'static>> {
         if tail.len() >= room {
             break;
         }
-        tail.extend(line_rows(line, width).rev());
+        tail.extend(line_rows(line, width, theme).rev());
     }
     tail.truncate(room);
     tail.reverse();
@@ -2324,9 +2348,8 @@ fn lab(frame: &mut Frame, area: Rect, model: &Model) {
     node_list(frame, top, model, wide);
     if model.has_chapters_box() {
         let selected = model.selected_chapter();
-        let block = Block::bordered()
-            .border_type(border_of(model, Holder::Chapters))
-            .title_top(format!(" chapters {} ", chapters.len()));
+        let block =
+            boxed(model, Holder::Chapters).title_top(format!(" chapters {} ", chapters.len()));
         stack_list(
             frame,
             bottom,
@@ -2355,9 +2378,8 @@ fn lab_panes(model: &Model, left: Rect) -> [Rect; 2] {
 
 fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let rows = model.nodes();
-    let block = Block::bordered()
-        .border_type(border_of(model, Holder::Nodes))
-        .title_top(format!(" nodes {} ", rows.len()));
+    let block = boxed(model, Holder::Nodes).title_top(format!(" nodes {} ", rows.len()));
+    let theme = model.theme();
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let width = |texts: Vec<&str>| {
@@ -2371,10 +2393,10 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let states: Vec<(&str, Style)> = rows
         .iter()
         .map(|row| match row.state.as_deref() {
-            _ if !model.nodes_ok() => ("?", tone("?")),
-            None => ("—", tone("—")),
-            Some("running") => ("running", tone("running")),
-            Some(other) => (other, Style::new().fg(Color::Red)),
+            _ if !model.nodes_ok() => ("?", tone("?", theme)),
+            None => ("—", tone("—", theme)),
+            Some("running") => ("running", tone("running", theme)),
+            Some(other) => (other, theme.bad()),
         })
         .collect();
     let kind_width = width(rows.iter().map(|row| row.kind.as_str()).collect());
@@ -2400,12 +2422,13 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = model.node_row();
     let first = first_row(selected, room);
-    let mut lines = vec![line(" ", "NAME", "KIND", ("STATE", Style::new()))];
+    let header = line(" ", "NAME", "KIND", ("STATE", Style::new()));
+    let mut lines = vec![header.style(theme.table_header())];
     for (index, (row, state)) in rows.iter().zip(states).enumerate().skip(first) {
         let here = on_tabs && index == selected;
         let line = line(marker(here), &row.name, &row.kind, state);
         lines.push(if here {
-            highlighted(line, inner.width)
+            highlighted(line, inner.width, theme)
         } else {
             line
         });
@@ -2415,14 +2438,17 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
 }
 
 fn lab_overview(frame: &mut Frame, area: Rect, model: &Model) {
-    let block = Block::bordered().border_type(border_of(model, Holder::Overview));
+    let block = boxed(model, Holder::Overview);
     let Some(title) = overview_title(model) else {
         frame.render_widget(block, area);
         return;
     };
     frame.render_widget(block.title_top(format!(" {title} ")), area);
     let [tab_row, content] = tab_content(area);
-    frame.render_widget(Paragraph::new(Span::styled("OVERVIEW", REVERSE)), tab_row);
+    frame.render_widget(
+        Paragraph::new(Span::styled("OVERVIEW", model.theme().open_tab())),
+        tab_row,
+    );
     let lines = lab_lines(model, usize::from(content.width));
     let (room, total) = (usize::from(content.height), lines.len());
     let first = model.lab_scroll().min(total.saturating_sub(room));
@@ -2492,7 +2518,7 @@ fn lab_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     let last = model.run().filter(|run| run.target == target);
     let (last, end) = match last {
         Some(run) => {
-            let (end, style) = run_end(run);
+            let (end, style) = run_end(run, model.theme());
             let used = row("last", String::new()).chars().count() + "  ".len();
             let room = width.saturating_sub(used + end.chars().count());
             (
@@ -2529,7 +2555,16 @@ fn action_hints(model: &Model) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn key_line(model: &Model, width: usize) -> Vec<String> {
+    key_lines(model, width)
+        .iter()
+        .map(Line::to_string)
+        .collect()
+}
+
+fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
+    let theme = model.theme();
     if let Some(entry) = model.login_entry() {
         let (label, text, hint) = match entry {
             LoginEntry::User { text, hint } => {
@@ -2539,28 +2574,33 @@ pub(crate) fn key_line(model: &Model, width: usize) -> Vec<String> {
                 (format!("password for {user}"), "•".repeat(dots), hint)
             }
         };
-        return entry_line(&label, &text, [hint, "Esc cancel"], width);
+        return entry_line(&label, &text, [hint, "Esc cancel"], width, theme);
     }
     if let Some((device, text)) = model.entry() {
         let label = format!("run on {device}");
-        return entry_line(&label, text, ["Enter run", "Esc cancel"], width);
+        return entry_line(&label, text, ["Enter run", "Esc cancel"], width, theme);
     }
     if let Some(text) = model.typed_filter() {
-        return entry_line("filter", text, ["Enter keep", "Esc clear"], width);
+        return entry_line("filter", text, ["Enter keep", "Esc clear"], width, theme);
     }
     if let Some(question) = model.question() {
         return question
             .text()
             .split('\n')
             .flat_map(|line| wrapped(&format!(" {line}"), width))
+            .map(Line::from)
             .collect();
     }
     if let Some(notice) = model.notice() {
-        return wrapped(&format!(" {notice}"), width);
+        return wrapped(&format!(" {notice}"), width)
+            .into_iter()
+            .map(Line::from)
+            .collect();
     }
     vec![whole_hints(
         &key_hints(model, width >= usize::from(WIDE)),
         width,
+        theme,
     )]
 }
 
@@ -2842,35 +2882,83 @@ fn pane_hints(model: &Model, filters: bool, scrolls: bool) -> [(bool, &'static s
     ]
 }
 
-pub(crate) fn whole_hints(hints: &[String], width: usize) -> String {
-    let mut line = String::new();
+pub(crate) fn whole_hints(hints: &[String], width: usize, theme: Theme) -> Line<'static> {
+    let mut line = Line::default();
     for hint in hints {
-        if !push_whole(&mut line, hint, width) {
+        if !push_whole(&mut line, hint, width, theme) {
             break;
         }
     }
     line
 }
 
-fn push_whole(line: &mut String, hint: &str, width: usize) -> bool {
-    let gap = if line.is_empty() { " " } else { "  " };
-    if line.chars().count() + gap.len() + hint.chars().count() > width {
+fn push_whole(line: &mut Line<'static>, hint: &str, width: usize, theme: Theme) -> bool {
+    let used: usize = line
+        .spans
+        .iter()
+        .map(|span| span.content.chars().count())
+        .sum();
+    let gap = if used == 0 { " " } else { "  " };
+    if used + gap.len() + hint.chars().count() > width {
         return false;
     }
-    line.push_str(gap);
-    line.push_str(hint);
+    line.push_span(Span::raw(gap));
+    line.spans.extend(hint_spans(hint, theme));
     true
 }
 
-fn entry_line(label: &str, text: &str, keys: [&str; 2], width: usize) -> Vec<String> {
-    let mut rows = wrapped(&format!(" {label}: {text}"), width);
+fn hint_spans(hint: &str, theme: Theme) -> [Span<'static>; 2] {
+    let mut words = hint.split(' ');
+    let first = words.next().unwrap_or_default();
+    let mut end = first.len();
+    if first.chars().count() == 1 {
+        for word in words.take_while(|word| word.chars().count() == 1) {
+            end += 1 + word.len();
+        }
+    }
+    let (key, label) = hint.split_at(end);
+    [
+        Span::styled(key.to_string(), theme.key()),
+        Span::styled(label.to_string(), theme.key_label()),
+    ]
+}
+
+fn hints_line(hints: &[&str], theme: Theme) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (index, hint) in hints.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.extend(hint_spans(hint, theme));
+    }
+    Line::from(spans)
+}
+
+fn title_hint(hint: &str, theme: Theme) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(hint_spans(hint, theme));
+    spans.push(Span::raw(" "));
+    Line::from(spans).right_aligned()
+}
+
+fn entry_line(
+    label: &str,
+    text: &str,
+    keys: [&str; 2],
+    width: usize,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let mut rows: Vec<Line<'static>> = wrapped(&format!(" {label}: {text}"), width)
+        .into_iter()
+        .map(Line::from)
+        .collect();
     for hint in keys {
         let fits = rows
             .last_mut()
-            .is_some_and(|row| push_whole(row, hint, width));
+            .is_some_and(|row| push_whole(row, hint, width, theme));
         if !fits {
-            let mut row = String::new();
-            push_whole(&mut row, hint, width);
+            let mut row = Line::default();
+            push_whole(&mut row, hint, width, theme);
             rows.push(row);
         }
     }
@@ -3014,11 +3102,9 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         note_rows,
         note_row,
     } = help_layout(model, area);
-    frame.render_widget(Clear, area);
+    clear(frame, area, model.theme());
     let name = model.workbench().title(true);
-    let block = Block::bordered()
-        .border_type(border_of(model, Holder::Keys))
-        .title_top(format!(" keys  {name} workbench "));
+    let block = boxed(model, Holder::Keys).title_top(format!(" keys  {name} workbench "));
     frame.render_widget(block, popup);
     let column = |x: u16, y: u16, width: u16, height: u16| {
         Rect::new(inner.x + x, inner.y + y, width, height).intersection(inner)
@@ -3064,7 +3150,7 @@ fn help_column(entries: &[(String, &str)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -3072,6 +3158,7 @@ mod tests {
     use nobs_core::locate::locate;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
+    use ratatui::style::Color;
     use ratatui::Terminal;
 
     use super::*;
@@ -3084,6 +3171,7 @@ mod tests {
         workshop_located,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
+    use crate::theme::Depth;
 
     #[test]
     fn a_cell_is_four_wide_and_a_count_of_a_thousand_or_more_says_999_plus() {
@@ -3096,17 +3184,21 @@ mod tests {
             Agreement::Missing(1000),
             Agreement::Missing(123_456),
         ]
-        .map(|agreement| format!("  {:<4}", sync_cell(agreement).0));
+        .map(|agreement| format!("  {:<4}", sync_cell(agreement, theme()).0));
 
         assert_eq!(
             cells,
             ["  —   ", "  !   ", "  =   ", "  +1  ", "  +999", "  999+", "  999+"]
         );
-        assert_eq!(sync_cell(Agreement::Failed).1, Style::new().fg(Color::Red));
+        assert_eq!(sync_cell(Agreement::Failed, theme()).1, theme().bad());
+    }
+
+    fn theme() -> Theme {
+        Theme::new(Depth::Ansi16)
     }
 
     fn tab_text(tabs: &[Tab], open: Tab) -> String {
-        tab_line(tabs, open, false, 35)
+        tab_line(tabs, open, false, 35, theme())
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -3175,14 +3267,15 @@ mod tests {
         filter: Option<&'static str>,
         detail: &'static str,
         tabs: &'static [(Tab, &'static str)],
-        other: Option<(&'static str, &'static str, BorderType)>,
+        other: Option<(&'static str, &'static str, bool)>,
         fill: fn(&mut Model),
     }
 
     struct Walked {
         label: String,
         selected: &'static str,
-        shown: Vec<(&'static str, &'static str, BorderType)>,
+        shown: Vec<(&'static str, &'static str, bool)>,
+        buffer: Buffer,
         model: Model,
         width: u16,
         height: u16,
@@ -3354,7 +3447,7 @@ mod tests {
             filter: None,
             detail,
             tabs: &[(Tab::Overview, "topology")],
-            other: Some((" nodes ", "nobs-t-srl1", border(false))),
+            other: Some((" nodes ", "nobs-t-srl1", false)),
             fill: |_| {},
         };
         [
@@ -3371,7 +3464,7 @@ mod tests {
                     (Tab::Timeline, "link flap"),
                     (Tab::Logs, "link flap"),
                 ],
-                other: Some((" devices ", "BgpSessionNotUp", border(true))),
+                other: Some((" devices ", "BgpSessionNotUp", true)),
                 fill: |_| {},
             },
             Bench {
@@ -3427,17 +3520,29 @@ mod tests {
     }
 
     fn drawn(model: &mut Model, width: u16, height: u16) -> Vec<String> {
+        rows_of(&drawn_buffer(model, width, height))
+    }
+
+    fn drawn_buffer(model: &mut Model, width: u16, height: u16) -> Buffer {
         model.tick(model.now(), UNIX_EPOCH, (width, height));
-        painted(width, height, |frame| draw(frame, model))
+        painted_on(width, height, |frame| draw(frame, model))
     }
 
     fn painted(width: u16, height: u16, paint: impl FnOnce(&mut Frame)) -> Vec<String> {
+        rows_of(&painted_on(width, height, paint))
+    }
+
+    fn painted_on(width: u16, height: u16, paint: impl FnOnce(&mut Frame)) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(paint).unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..height)
+        terminal.backend().buffer().clone()
+    }
+
+    fn rows_of(buffer: &Buffer) -> Vec<String> {
+        let area = buffer.area;
+        (0..area.height)
             .map(|y| {
-                let row: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+                let row: String = (0..area.width).map(|x| buffer[(x, y)].symbol()).collect();
                 row.trim_end().to_string()
             })
             .collect()
@@ -3455,14 +3560,16 @@ mod tests {
                             }
                             for pane in [false, true] {
                                 let mut model = staged(&bench, tab, error, keys, pane);
-                                let rows = drawn(&mut model, width, height);
+                                let buffer = drawn_buffer(&mut model, width, height);
+                                let rows = rows_of(&buffer);
                                 walked.push(Walked {
                                     label: format!(
                                         "{} {tab:?} {width}x{height} error {error} {keys:?} pane {pane}",
                                         bench.selected
                                     ),
                                     selected: bench.selected,
-                                    shown: [(bench.detail, row, border(false))].into_iter().chain(bench.other).collect(),
+                                    shown: [(bench.detail, row, false)].into_iter().chain(bench.other).collect(),
+                                    buffer,
                                     model,
                                     width,
                                     height,
@@ -3477,22 +3584,28 @@ mod tests {
         walked
     }
 
-    fn boxed(rows: &[String], title: &str, border: BorderType) -> Vec<String> {
-        let set = border.to_border_set();
-        let corner = |symbol: &str| symbol.chars().next();
-        let grid: Vec<Vec<char>> = rows.iter().map(|row| row.chars().collect()).collect();
-        let top: Vec<char> = format!("{}{title}", set.top_left).chars().collect();
+    fn boxed(buffer: &Buffer, title: &str, focused: bool) -> Vec<String> {
+        let corners = focused_cells(buffer, "╭");
+        let grid: Vec<Vec<char>> = rows_of(buffer)
+            .iter()
+            .map(|row| row.chars().collect())
+            .collect();
+        let top: Vec<char> = format!("╭{title}").chars().collect();
         for (y, row) in grid.iter().enumerate() {
             let Some(left) = row.windows(top.len()).position(|seen| seen == top) else {
                 continue;
             };
+            let at = (u16::try_from(left).unwrap(), u16::try_from(y).unwrap());
+            if corners.contains(&at) != focused {
+                continue;
+            }
             let right = row[left..]
                 .iter()
-                .position(|cell| Some(*cell) == corner(set.top_right))
+                .position(|cell| *cell == '╮')
                 .map_or(row.len(), |at| left + at);
             return grid[y + 1..]
                 .iter()
-                .take_while(|row| row.get(left).copied() != corner(set.bottom_left))
+                .take_while(|row| row.get(left).copied() != Some('╰'))
                 .map(|row| {
                     let end = right.min(row.len());
                     row.get(left + 1..end).unwrap_or_default().iter().collect()
@@ -3508,10 +3621,10 @@ mod tests {
     }
 
     fn pane_inside(rows: &[String]) -> Option<Vec<String>> {
-        let top = rows.iter().position(|row| row.starts_with("┌ run"))?;
+        let top = rows.iter().position(|row| row.starts_with("╭ run"))?;
         let inside = rows[top + 1..]
             .iter()
-            .take_while(|row| !row.starts_with('└'))
+            .take_while(|row| !row.starts_with('╰'))
             .map(|row| {
                 let row = row.strip_prefix('│').unwrap_or(row);
                 row.strip_suffix('│').unwrap_or(row).trim_end().to_string()
@@ -3552,6 +3665,7 @@ mod tests {
                 label,
                 selected,
                 shown,
+                buffer,
                 model,
                 width,
                 height,
@@ -3578,8 +3692,8 @@ mod tests {
                 rows.iter().any(|row| row.contains(selected)),
                 "{label}\n{screen}"
             );
-            for (title, row, border) in shown {
-                let inside = boxed(rows, title, *border);
+            for (title, row, focused) in shown {
+                let inside = boxed(buffer, title, *focused);
                 assert!(
                     inside.iter().any(|line| line.contains(row)),
                     "{label}: {row} in{title}\n{screen}"
@@ -3605,17 +3719,17 @@ mod tests {
             press(&mut model, '/');
             filter.chars().for_each(|typed| press(&mut model, typed));
 
-            let rows = drawn(&mut model, 60, 15);
+            let buffer = drawn_buffer(&mut model, 60, 15);
 
-            let screen = rows.join("\n");
-            let marked: Vec<String> = boxed(&rows, list, border(true))
+            let screen = rows_of(&buffer).join("\n");
+            let marked: Vec<String> = boxed(&buffer, list, true)
                 .into_iter()
                 .filter(|row| row.starts_with('>'))
                 .collect();
             assert_eq!(marked.len(), 1, "{screen}");
             assert!(marked[0].contains(name), "{screen}");
             assert!(
-                !boxed(&rows, &format!(" {name} "), border(false)).is_empty(),
+                !boxed(&buffer, &format!(" {name} "), false).is_empty(),
                 "{screen}"
             );
         }
@@ -3628,8 +3742,8 @@ mod tests {
         for tab in [Tab::Overview, Tab::Timeline] {
             let mut model = devices_bench();
             open_tab(&mut model, tab);
-            wide.extend(boxed(&drawn(&mut model, 100, 30), " srl1 ", border(false)));
-            narrow.extend(boxed(&drawn(&mut model, 60, 15), " srl1 ", border(false)));
+            wide.extend(boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false));
+            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false));
         }
         let mut cut = 0;
         for start in ["kind ", "maintenance ", "bgp sessions", "last "] {
@@ -3915,8 +4029,8 @@ mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "║>packt").contains(">packt  down 0/22"));
-        assert!(row_with(&screen, "╔ stacks").contains("┌ packt  22 services  "));
+        assert!(row_with(&screen, "│>packt").contains(">packt  down 0/22"));
+        assert!(row_with(&screen, "╭ stacks").contains("╭ packt  22 services  "));
 
         let three = vec![row("a", "running"), row("b", "running"), row("c", "exited")];
         model.apply(Update::Services(
@@ -3926,8 +4040,8 @@ mod tests {
         ));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "║>packt").contains(">packt  ?"));
-        assert!(row_with(&screen, "╔ stacks").contains("┌ packt  ?  "));
+        assert!(row_with(&screen, "│>packt").contains(">packt  ?"));
+        assert!(row_with(&screen, "╭ stacks").contains("╭ packt  ?  "));
     }
 
     #[test]
@@ -3936,7 +4050,7 @@ mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "║>nobs").contains("  down 0/22║"));
+        assert!(row_with(&screen, "│>nobs").contains("  down 0/22│"));
     }
 
     #[test]
@@ -3949,7 +4063,7 @@ mod tests {
         model.apply(Update::Services(0, names(13), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "║>packt").contains("…  down 0/13"));
+        assert!(row_with(&screen, "│>packt").contains("…  down 0/13"));
     }
 
     #[test]
@@ -3958,8 +4072,8 @@ mod tests {
             let mut model = opened(&"a".repeat(length));
             model.apply(Update::Services(0, names(22), Ok(Vec::new())));
             let screen = drawn(&mut model, 100, 30);
-            let top = row_with(&screen, "╔ stacks");
-            let title = &top[top.find("╗┌").unwrap()..];
+            let top = row_with(&screen, "╭ stacks");
+            let title = &top[top.find("╮╭").unwrap()..];
 
             assert!(
                 title.contains(" 22 services") || !title.contains('2'),
@@ -3989,7 +4103,7 @@ mod tests {
         press(&mut model, '?');
         let bottom = |rows: &[String]| {
             rows.iter()
-                .find(|row| row.trim_start().starts_with('╚'))
+                .find(|row| row.trim_start().starts_with('╰'))
                 .unwrap()
                 .clone()
         };
@@ -3999,7 +4113,7 @@ mod tests {
             let screen = rows.join("\n");
 
             assert!(
-                bottom(&rows).ends_with(&format!("═ {mark} ═╝")),
+                bottom(&rows).ends_with(&format!("─ {mark} ─╯")),
                 "{mark}\n{screen}"
             );
             assert!(screen.contains(HELP_MORE), "{mark}\n{screen}");
@@ -4012,7 +4126,7 @@ mod tests {
             bottom(&rows)
                 .trim_start()
                 .chars()
-                .all(|c| "╚═╝".contains(c)),
+                .all(|c| "╰─╯".contains(c)),
             "{}",
             rows.join("\n")
         );
@@ -4091,7 +4205,7 @@ mod tests {
         let in_the_box = alert_names(&left, &names);
         let table = |model: &mut Model| {
             let screen = drawn(model, 100, 30);
-            let end = screen.iter().position(|row| row.starts_with('╠')).unwrap();
+            let end = screen.iter().position(|row| row.starts_with('├')).unwrap();
             alert_names(&screen[..end], &names)
         };
 
@@ -4140,10 +4254,10 @@ mod tests {
             .collect())));
         let after_newer = lower_box_title(&mut model);
 
-        assert!(at_first.starts_with("╠ nobs-t-first  srl1 ═"), "{at_first}");
-        assert!(after_j.starts_with("╠ nobs-t-second  srl2 ═"), "{after_j}");
+        assert!(at_first.starts_with("├ nobs-t-first  srl1 ─"), "{at_first}");
+        assert!(after_j.starts_with("├ nobs-t-second  srl2 ─"), "{after_j}");
         assert!(
-            after_newer.starts_with("╠ nobs-t-second  srl2 ═"),
+            after_newer.starts_with("├ nobs-t-second  srl2 ─"),
             "{after_newer}"
         );
     }
@@ -4151,7 +4265,7 @@ mod tests {
     fn lower_box_title(model: &mut Model) -> String {
         drawn(model, 100, 30)
             .into_iter()
-            .find(|row| row.starts_with('╠'))
+            .find(|row| row.starts_with('├'))
             .unwrap_or_default()
     }
 
@@ -4187,7 +4301,7 @@ mod tests {
     fn under_a_filter_the_lower_box_keeps_its_alert_across_a_failed_poll_and_a_newer_alert() {
         let (before, after) = titles_across_a_failed_poll_and_a_newer_alert("srl2");
 
-        assert!(before.starts_with("╠ nobs-t-third  srl2 ═"), "{before}");
+        assert!(before.starts_with("├ nobs-t-third  srl2 ─"), "{before}");
         assert_eq!(after, before);
     }
 
@@ -4195,7 +4309,7 @@ mod tests {
     fn the_lower_box_keeps_its_alert_across_a_failed_poll_and_a_newer_alert() {
         let (before, after) = titles_across_a_failed_poll_and_a_newer_alert("");
 
-        assert!(before.starts_with("╠ nobs-t-second  srl2 ═"), "{before}");
+        assert!(before.starts_with("├ nobs-t-second  srl2 ─"), "{before}");
         assert_eq!(after, before);
     }
 
@@ -4354,7 +4468,7 @@ mod tests {
         let command = command_rows(&run, 58);
         let refusal = wrapped(REFUSAL, 58);
         let rows = |height| -> Vec<String> {
-            run_rows(&run, 58, height)
+            run_rows(&run, 58, height, theme())
                 .iter()
                 .map(ToString::to_string)
                 .collect()
@@ -4410,7 +4524,7 @@ mod tests {
         assert_eq!(pane_height(Some(&running), 98, 26, 7, None), 9);
         assert_eq!(pane_height(Some(&last_line(7)), 58, 12, 7, None), 5);
         assert_eq!(pane_height(None, 58, 11, 9, None), 2);
-        let newest: Vec<String> = run_rows(&last_line(7), 58, 7)
+        let newest: Vec<String> = run_rows(&last_line(7), 58, 7, theme())
             .iter()
             .map(ToString::to_string)
             .collect();
@@ -4635,7 +4749,7 @@ mod tests {
         for (key, times, mark, line, shown) in steps {
             let screen = turn(&mut model, key, times);
 
-            let edge = format!("═ {mark} ═╝");
+            let edge = format!("─ {mark} ─╯");
             assert!(screen.contains(&edge), "{key} {times}: {edge}\n{screen}");
             assert_eq!(
                 screen.contains(line),
@@ -4939,7 +5053,7 @@ mod tests {
 
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "║fetched ").contains("  none missing "));
+        assert!(row_with(&screen, "│fetched ").contains("  none missing "));
     }
 
     #[test]
@@ -4956,10 +5070,10 @@ mod tests {
         looped(&mut model, area);
 
         let screen = drawn(&mut model, 60, 15);
-        let listed = screen.iter().filter(|row| row.contains("║ line ")).count();
+        let listed = screen.iter().filter(|row| row.contains("│ line ")).count();
         assert!(screen
             .iter()
-            .any(|row| row.contains("║press g to compare with the device")));
+            .any(|row| row.contains("│press g to compare with the device")));
         assert_eq!(shown_rows(&model, area), listed);
 
         handle(
@@ -5036,8 +5150,8 @@ mod tests {
         let mut frames = Vec::new();
         let mut compared = Vec::new();
         for state in states {
-            let base = drawn(&mut reach(&state, &[]), 60, 15);
-            let moves = |typed| drawn(&mut reach(&state, &[row(typed)]), 60, 15) != base;
+            let base = drawn_buffer(&mut reach(&state, &[]), 60, 15);
+            let moves = |typed| drawn_buffer(&mut reach(&state, &[row(typed)]), 60, 15) != base;
             if frames.contains(&base) || !(moves('j') || moves('k')) {
                 continue;
             }
@@ -5215,7 +5329,7 @@ mod tests {
     }
 
     fn box_title(rows: &[String]) -> String {
-        let row = rows.iter().find(|row| row.contains("╔ log")).unwrap();
+        let row = rows.iter().find(|row| row.contains("╭ log")).unwrap();
         row.chars().skip(usize::from(LEFT_NARROW)).collect()
     }
 
@@ -5248,7 +5362,7 @@ mod tests {
         for (key, times, mark, shown, hidden) in steps {
             let screen = turn(&mut model, key, times);
 
-            let edge = format!("═ {mark} ═╝  ");
+            let edge = format!("─ {mark} ─╯  ");
             assert!(screen.contains(&edge), "{key} {times}: {edge}\n{screen}");
             assert!(screen.contains(shown), "{key} {times}: {shown}\n{screen}");
             assert!(
@@ -5288,7 +5402,7 @@ mod tests {
     fn log_marked(model: &mut Model, mark: &str) -> String {
         let rows = drawn(model, 60, 15);
         let screen = rows.join("\n");
-        let edge = format!("═ {mark} ═╝");
+        let edge = format!("─ {mark} ─╯");
         assert!(
             rows.iter().any(|row| row.ends_with(&edge)),
             "{edge}\n{screen}"
@@ -5347,7 +5461,7 @@ mod tests {
         let rows = drawn(&mut model, 60, 15);
 
         let row = row_with(&rows, "word word");
-        assert!(row.ends_with("…║"), "{}", rows.join("\n"));
+        assert!(row.ends_with("…│"), "{}", rows.join("\n"));
     }
 
     #[test]
@@ -5413,7 +5527,7 @@ mod tests {
                 "stacks",
                 || stacks_of(20),
                 'j',
-                "╝",
+                "╯",
                 &[
                     (0, "↓11", ">s01"),
                     (10, "↑2 ↓9", ">s11"),
@@ -5424,56 +5538,56 @@ mod tests {
                 "chapters",
                 || lab_bench(10),
                 'k',
-                "╝",
+                "╯",
                 &[(0, "↑5", ">ch10"), (3, "↑2 ↓3", ">ch7"), (9, "↓5", ">ch1 ")],
             ),
             (
                 "services",
                 || services_of(22),
                 'j',
-                "╝",
+                "╯",
                 &[(0, "↓15", "s01"), (10, "↑4 ↓11", "s11"), (21, "↑15", "s22")],
             ),
             (
                 "devices",
                 || devices_of(30),
                 'j',
-                "╣",
+                "┤",
                 &[(0, "↓25", "d01"), (10, "↑6 ↓19", "d11"), (29, "↑25", "d30")],
             ),
             (
                 "alerts",
                 || alerts_of(10),
                 'j',
-                "╝",
+                "╯",
                 &[(0, "↓8", "a00"), (5, "↑4 ↓4", "a05"), (9, "↑8", "a09")],
             ),
             (
                 "timeline",
                 || timeline_of(20),
                 'j',
-                "╝",
+                "╯",
                 &[(0, "↓13", ">"), (10, "↑4 ↓9", ">"), (19, "↑13", ">")],
             ),
             (
                 "sonda",
                 || sonda_of(10),
                 'j',
-                "╝",
+                "╯",
                 &[(0, "↓7", "n00"), (5, "↑3 ↓4", "n05"), (9, "↑7", "n09")],
             ),
             (
                 "nodes",
                 || nodes_of(10),
                 'j',
-                "╝",
+                "╯",
                 &[(0, "↓5", ">n01"), (5, "↑1 ↓4", ">n06"), (9, "↑5", ">n10")],
             ),
             (
                 "interfaces",
                 || interfaces_of(20),
                 'j',
-                "╝",
+                "╯",
                 &[
                     (0, "↓14", ">e01"),
                     (10, "↑5 ↓9", ">e11"),
@@ -5484,7 +5598,7 @@ mod tests {
                 "chooser",
                 || Model::new(start(many_stacks(20))),
                 'j',
-                "╝",
+                "╯",
                 &[
                     (0, "↓10", ">s01"),
                     (10, "↑1 ↓9", ">s11"),
@@ -5496,10 +5610,10 @@ mod tests {
             for &(times, mark, shown) in steps {
                 let mut model = moved(build(), key, times);
                 let screen = drawn(&mut model, 60, 15).join("\n");
-                let edge = if corner == "╣" {
-                    format!(" {mark} ═╣")
+                let edge = if corner == "┤" {
+                    format!(" {mark} ─┤")
                 } else {
-                    format!("═ {mark} ═╝")
+                    format!("─ {mark} ─╯")
                 };
 
                 assert!(screen.contains(&edge), "{label} {times}: {edge}\n{screen}");
@@ -5512,17 +5626,17 @@ mod tests {
     fn j_on_the_lab_overview_draws_the_hidden_line_and_marks_the_lines_above() {
         let mut model = long_lines_pane();
 
-        let before = drawn(&mut model, 60, 15);
+        let before = drawn_buffer(&mut model, 60, 15);
         model.set_lab_overflow(lab_overflow(&model, Rect::new(0, 0, 60, 15)));
         press(&mut model, 'j');
-        let after = drawn(&mut model, 60, 15);
+        let after = drawn_buffer(&mut model, 60, 15);
 
-        let screens = [before.join("\n"), after.join("\n")];
+        let screens = [rows_of(&before).join("\n"), rows_of(&after).join("\n")];
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
-        assert!(!screens[0].contains("║ last"), "{}", screens[0]);
-        assert!(bottom(&before).ends_with("═ ↓1 ═╝"), "{}", screens[0]);
-        assert!(screens[1].contains("║ last"), "{}", screens[1]);
-        assert!(bottom(&after).ends_with("═ ↑1 ═╝"), "{}", screens[1]);
+        assert!(!screens[0].contains("│ last"), "{}", screens[0]);
+        assert!(bottom(&before).ends_with("─ ↓1 ─╯"), "{}", screens[0]);
+        assert!(screens[1].contains("│ last"), "{}", screens[1]);
+        assert!(bottom(&after).ends_with("─ ↑1 ─╯"), "{}", screens[1]);
     }
 
     #[test]
@@ -5570,11 +5684,21 @@ mod tests {
         }
     }
 
-    fn bottom(rows: &[String]) -> String {
-        rows.iter()
-            .find(|row| row.contains('╚'))
-            .cloned()
-            .unwrap_or_default()
+    fn focused_box(buffer: &Buffer) -> Option<Rect> {
+        let (left, top) = *focused_cells(buffer, "╭").first()?;
+        let (right, _) = focused_cells(buffer, "╮")
+            .into_iter()
+            .find(|&(x, y)| y == top && x > left)?;
+        let (_, end) = focused_cells(buffer, "╰")
+            .into_iter()
+            .find(|&(x, y)| x == left && y > top)?;
+        Some(Rect::new(left, top, right - left + 1, end - top + 1))
+    }
+
+    fn bottom(buffer: &Buffer) -> String {
+        focused_box(buffer).map_or_else(String::new, |area| {
+            rows_of(buffer)[usize::from(area.bottom() - 1)].clone()
+        })
     }
 
     fn sonda_details(stats: &str, show: &str) -> Model {
@@ -5591,11 +5715,17 @@ mod tests {
         model
     }
 
-    fn details_rows(rows: &[String]) -> Vec<String> {
-        rows.iter()
-            .filter(|row| !row.contains('╔') && !row.contains('╚'))
-            .filter_map(|row| row.split('║').nth(1))
-            .map(|row| row.trim_end().to_string())
+    fn details_rows(buffer: &Buffer) -> Vec<String> {
+        let Some(area) = focused_box(buffer) else {
+            return Vec::new();
+        };
+        (area.top() + 1..area.bottom() - 1)
+            .map(|y| {
+                let row: String = (area.left() + 1..area.right() - 1)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect();
+                row.trim_end().to_string()
+            })
             .collect()
     }
 
@@ -5604,26 +5734,26 @@ mod tests {
         let mut model = sonda_details(r#"{"state":"running"}"#, r#"{"name":"cpu"}"#);
         focus_tabs(&mut model);
 
-        let before = drawn(&mut model, 60, 15);
+        let before = drawn_buffer(&mut model, 60, 15);
         model.set_details_overflow(sonda_overflow(&model, Rect::new(0, 0, 60, 15)));
         press(&mut model, 'j');
-        let after = drawn(&mut model, 60, 15);
+        let after = drawn_buffer(&mut model, 60, 15);
 
-        let screens = [before.join("\n"), after.join("\n")];
+        let screens = [rows_of(&before).join("\n"), rows_of(&after).join("\n")];
         assert_eq!(
             details_rows(&before),
             ["state", "\"running\"", "{", "  \"name\":"],
             "{}",
             screens[0]
         );
-        assert!(bottom(&before).contains("═ ↓2 ═╝"), "{}", screens[0]);
+        assert!(bottom(&before).contains("─ ↓2 ─╯"), "{}", screens[0]);
         assert_eq!(
             details_rows(&after),
             ["\"running\"", "{", "  \"name\":", "\"cpu\""],
             "{}",
             screens[1]
         );
-        assert!(bottom(&after).contains("═ ↑1 ↓1 ═╝"), "{}", screens[1]);
+        assert!(bottom(&after).contains("─ ↑1 ↓1 ─╯"), "{}", screens[1]);
     }
 
     #[test]
@@ -5634,12 +5764,12 @@ mod tests {
             &format!(r#"{{"file":"{path}"}}"#),
         );
         focus_tabs(&mut model);
-        let mut rows = details_rows(&drawn(&mut model, 60, 15));
+        let mut rows = details_rows(&drawn_buffer(&mut model, 60, 15));
         let overflow = sonda_overflow(&model, Rect::new(0, 0, 60, 15));
         model.set_details_overflow(overflow);
         for _ in 0..overflow {
             press(&mut model, 'j');
-            rows.extend(details_rows(&drawn(&mut model, 60, 15)).pop());
+            rows.extend(details_rows(&drawn_buffer(&mut model, 60, 15)).pop());
         }
 
         let joined = rows.concat().replace(' ', "");
@@ -5648,22 +5778,176 @@ mod tests {
         }
     }
 
-    fn doubles(rows: &[String]) -> Vec<String> {
-        rows.iter()
-            .flat_map(|row| row.split('╔').skip(1))
-            .map(|after| {
-                after
-                    .split('═')
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
+    fn focused_cells(buffer: &Buffer, symbol: &str) -> Vec<(u16, u16)> {
+        let focused = theme().focused_border();
+        let area = buffer.area;
+        (0..area.height)
+            .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+            .filter(|&at| {
+                let cell = &buffer[at];
+                cell.symbol() == symbol
+                    && Some(cell.fg) == focused.fg
+                    && cell.modifier.contains(focused.add_modifier)
             })
             .collect()
     }
 
-    fn one_double(rows: &[String], title: &str) -> bool {
-        matches!(&doubles(rows)[..], [shown] if shown.starts_with(title))
+    fn doubles(buffer: &Buffer) -> Vec<String> {
+        focused_cells(buffer, "╭")
+            .into_iter()
+            .map(|(x, y)| {
+                let title: String = (x + 1..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .take_while(|symbol| *symbol != "─" && *symbol != "╮")
+                    .collect();
+                title.trim().to_string()
+            })
+            .collect()
+    }
+
+    pub(crate) fn one_double(buffer: &Buffer, title: &str) -> bool {
+        matches!(&doubles(buffer)[..], [shown] if shown.starts_with(title))
+    }
+
+    const DEPTHS: [Depth; 4] = [
+        Depth::TrueColor,
+        Depth::Ansi256,
+        Depth::Ansi16,
+        Depth::NoColor,
+    ];
+
+    fn themed(depth: Depth) -> Model {
+        let mut model = services_bench();
+        model.set_theme(Theme::new(depth));
+        model
+    }
+
+    fn cell_style(buffer: &Buffer, needle: &str) -> Style {
+        let rows = rows_of(buffer);
+        let y = rows
+            .iter()
+            .position(|row| row.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} not in\n{}", rows.join("\n")));
+        let x = rows[y][..rows[y].find(needle).unwrap()].chars().count();
+        buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].style()
+    }
+
+    #[test]
+    fn with_no_colour_no_cell_of_a_drawn_screen_has_a_colour() {
+        let mut help = services_bench();
+        press(&mut help, '?');
+        for mut model in [services_bench(), help, devices_bench(), lab_bench(2)] {
+            model.set_theme(Theme::new(Depth::NoColor));
+            for (width, height) in [(60, 15), (100, 30)] {
+                let buffer = drawn_buffer(&mut model, width, height);
+                let coloured: Vec<_> = buffer
+                    .content()
+                    .iter()
+                    .filter(|cell| cell.fg != Color::Reset || cell.bg != Color::Reset)
+                    .map(|cell| cell.symbol().to_string())
+                    .collect();
+                assert!(coloured.is_empty(), "{coloured:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn full_colour_paints_the_background_of_an_empty_cell_and_16_colours_do_not() {
+        let empty = |depth| {
+            let buffer = drawn_buffer(&mut themed(depth), 100, 30);
+            let at = buffer
+                .content()
+                .iter()
+                .position(|cell| cell.symbol() == " ")
+                .unwrap();
+            buffer.content()[at].bg
+        };
+        assert_eq!(
+            Some(empty(Depth::TrueColor)),
+            Theme::new(Depth::TrueColor).background().bg
+        );
+        assert_eq!(empty(Depth::Ansi16), Color::Reset);
+    }
+
+    #[test]
+    fn a_selected_row_the_open_tab_and_the_open_workbench_are_drawn_three_ways_in_every_depth() {
+        for depth in DEPTHS {
+            let buffer = drawn_buffer(&mut themed(depth), 100, 30);
+            let row = cell_style(&buffer, ">stack-12");
+            let tab = cell_style(&buffer, "OVERVIEW");
+            let bench = cell_style(&buffer, "[2 services]");
+
+            assert_ne!(row, tab, "{depth:?}");
+            assert_ne!(row, bench, "{depth:?}");
+            assert_ne!(tab, bench, "{depth:?}");
+            let theme = Theme::new(depth);
+            for (cell, style) in [
+                (row, theme.selected_row()),
+                (tab, theme.open_tab()),
+                (bench, theme.open_workbench()),
+                (cell_style(&buffer, "SERVICE"), theme.table_header()),
+                (cell_style(&buffer, "stacks 12"), theme.focused_title()),
+            ] {
+                assert!(shows(cell, style), "{depth:?} {cell:?} {style:?}");
+            }
+        }
+    }
+
+    fn shows(cell: Style, style: Style) -> bool {
+        style.fg.is_none_or(|fg| cell.fg == Some(fg))
+            && style.bg.is_none_or(|bg| cell.bg == Some(bg))
+            && cell.add_modifier.contains(style.add_modifier)
+            && !cell.add_modifier.intersects(style.sub_modifier)
+    }
+
+    #[test]
+    fn the_key_of_a_key_hint_is_styled_apart_from_its_label() {
+        let theme = Theme::new(Depth::TrueColor);
+        let [key, label] = hint_spans("[ ] tab", theme);
+        assert_eq!((key.content.as_ref(), key.style), ("[ ]", theme.key()));
+        assert_eq!(
+            (label.content.as_ref(), label.style),
+            (" tab", theme.key_label())
+        );
+        let [key, _] = hint_spans("Enter open the device", theme);
+        assert_eq!(key.content, "Enter");
+
+        let mut model = themed(Depth::TrueColor);
+        let buffer = drawn_buffer(&mut model, 100, 30);
+        let key_row = rows_of(&buffer).last().unwrap().clone();
+        assert!(key_row.starts_with(" Tab focus"), "{key_row}");
+        let row = u16::try_from(rows_of(&buffer).len() - 1).unwrap();
+        assert_eq!(buffer[(1, row)].style().fg, theme.key().fg);
+        assert_eq!(buffer[(5, row)].style().fg, theme.key_label().fg);
+    }
+
+    #[test]
+    fn a_focused_box_and_an_unfocused_box_are_rounded_and_differ_in_border_style() {
+        let mut model = services_bench();
+        let buffer = drawn_buffer(&mut model, 100, 30);
+        let rows = rows_of(&buffer);
+        let y = rows
+            .iter()
+            .position(|row| row.contains("╭ stacks"))
+            .unwrap();
+        let corner = |nth: usize| {
+            let (x, _) = rows[y]
+                .chars()
+                .enumerate()
+                .filter(|(_, letter)| *letter == '╭')
+                .nth(nth)
+                .unwrap();
+            let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            (buffer[at].symbol().to_string(), buffer[at].style())
+        };
+        let (focused_symbol, focused) = corner(0);
+        let (other_symbol, other) = corner(1);
+
+        assert_eq!(focused_symbol, "╭");
+        assert_eq!(other_symbol, "╭");
+        assert_eq!(focused.fg, theme().focused_border().fg);
+        assert_eq!(other.add_modifier, theme().border().add_modifier);
+        assert_ne!(focused, other);
     }
 
     #[test]
@@ -5678,13 +5962,15 @@ mod tests {
             let mut model = build();
             press(&mut model, '?');
             for (width, height) in [(60, 15), (100, 30)] {
-                let rows = drawn(&mut model, width, height);
-                assert!(one_double(&rows, "keys"), "{under}\n{}", rows.join("\n"));
+                let buffer = drawn_buffer(&mut model, width, height);
+                let rows = rows_of(&buffer);
+                assert!(one_double(&buffer, "keys"), "{under}\n{}", rows.join("\n"));
             }
             handle(&mut model, escape);
             for (width, height) in [(60, 15), (100, 30)] {
-                let rows = drawn(&mut model, width, height);
-                assert!(one_double(&rows, under), "{}", rows.join("\n"));
+                let buffer = drawn_buffer(&mut model, width, height);
+                let rows = rows_of(&buffer);
+                assert!(one_double(&buffer, under), "{}", rows.join("\n"));
             }
         }
 
@@ -5696,15 +5982,16 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         );
         for (width, height) in [(60, 15), (100, 30)] {
-            let rows = drawn(&mut model, width, height);
-            let screen = rows.join("\n");
-            assert!(one_double(&rows, "log"), "{screen}");
-            assert!(screen.contains("┌ srl1 "), "{screen}");
+            let buffer = drawn_buffer(&mut model, width, height);
+            let screen = rows_of(&buffer).join("\n");
+            assert!(one_double(&buffer, "log"), "{screen}");
+            assert!(screen.contains("╭ srl1 "), "{screen}");
         }
         handle(&mut model, escape);
         for (width, height) in [(60, 15), (100, 30)] {
-            let rows = drawn(&mut model, width, height);
-            assert!(one_double(&rows, "srl1"), "{}", rows.join("\n"));
+            let buffer = drawn_buffer(&mut model, width, height);
+            let rows = rows_of(&buffer);
+            assert!(one_double(&buffer, "srl1"), "{}", rows.join("\n"));
         }
     }
 
@@ -5717,12 +6004,19 @@ mod tests {
         for _ in 0..3 {
             for width in [60, 100] {
                 let height = if width == 60 { 15 } else { 30 };
-                let rows = drawn(&mut sonda, width, height);
+                let buffer = drawn_buffer(&mut sonda, width, height);
+                let rows = rows_of(&buffer);
                 screens.push(rows.join("\n"));
                 let tab_row = sonda_row(&rows);
-                let scenarios = rows.iter().any(|row| row.contains("│╔"));
-                let details = rows.iter().any(|row| row.ends_with("═╗│"));
-                seen.push((sonda.focus(), doubles(&rows), scenarios, details, tab_row));
+                let beside = |cells: Vec<(u16, u16)>, step: i16| {
+                    cells.into_iter().any(|(x, y)| {
+                        x.checked_add_signed(step)
+                            .is_some_and(|x| buffer[(x, y)].symbol() == "│")
+                    })
+                };
+                let scenarios = beside(focused_cells(&buffer, "╭"), -1);
+                let details = beside(focused_cells(&buffer, "╮"), 1);
+                seen.push((sonda.focus(), doubles(&buffer), scenarios, details, tab_row));
             }
             if sonda.focus() == Focus::Lines {
                 assert_eq!(key_line(&sonda, 60), [" Tab focus  [ ] tab  Esc back"]);
@@ -5774,7 +6068,7 @@ mod tests {
         press(&mut sonda, '?');
         let help = drawn(&mut sonda, 60, 15).join("\n");
         assert!(
-            help.contains("║sonda tab: Tab details  l load  d delete  r refresh"),
+            help.contains("│sonda tab: Tab details  l load  d delete  r refresh"),
             "{help}"
         );
     }
@@ -5794,9 +6088,13 @@ mod tests {
             filter.chars().for_each(|typed| press(&mut filtered, typed));
             assert!(filtered.typed_filter().is_some(), "{title}");
             for mut model in [build(), asked, filtered] {
-                let rows = drawn(&mut model, 60, 15);
+                let buffer = drawn_buffer(&mut model, 60, 15);
 
-                assert!(one_double(&rows, title), "{}", rows.join("\n"));
+                assert!(
+                    one_double(&buffer, title),
+                    "{}",
+                    rows_of(&buffer).join("\n")
+                );
             }
         }
     }
@@ -5805,9 +6103,14 @@ mod tests {
     fn the_chooser_draws_the_double_border() {
         let mut model = Model::new(start(many_stacks(3)));
         for (width, height) in [(60, 15), (100, 30)] {
-            let rows = drawn(&mut model, width, height);
+            let buffer = drawn_buffer(&mut model, width, height);
 
-            assert_eq!(doubles(&rows), ["labs found"], "{}", rows.join("\n"));
+            assert_eq!(
+                doubles(&buffer),
+                ["labs found"],
+                "{}",
+                rows_of(&buffer).join("\n")
+            );
         }
     }
 
@@ -5880,17 +6183,23 @@ mod tests {
             ((999, 1, 1000), "↑999"),
         ];
         let lines = [
-            (border(false), '├', '─', '┤', "├ alerts 999 ─────────┤"),
-            (border(true), '╠', '═', '╣', "╠ alerts 999 ═════════╣"),
+            (theme().border(), '├', '─', '┤', "├ alerts 999 ─────────┤"),
+            (
+                theme().focused_border(),
+                '├',
+                '─',
+                '┤',
+                "├ alerts 999 ─────────┤",
+            ),
         ];
         for (border, left, fill, right, whole) in lines {
             for count in 0..1000 {
                 for (window, mark) in windows {
                     let rows = painted(LEFT_NARROW, 1, |frame| {
-                        alerts_separator(
+                        separator_line(
                             frame,
                             frame.area(),
-                            &count.to_string(),
+                            &format!("alerts {count}"),
                             Some(window),
                             border,
                         );
@@ -5908,17 +6217,33 @@ mod tests {
                     );
                 }
             }
-            let rows = painted(LEFT_NARROW, 1, |frame| {
-                alerts_separator(frame, frame.area(), "999", Some((100, 1, 200)), border);
+            let buffer = painted_on(LEFT_NARROW, 1, |frame| {
+                separator_line(
+                    frame,
+                    frame.area(),
+                    "alerts 999",
+                    Some((100, 1, 200)),
+                    border,
+                );
             });
-            assert_eq!(rows[0], whole);
+            assert_eq!(rows_of(&buffer)[0], whole);
+            for x in [0, LEFT_NARROW - 1] {
+                assert_eq!(buffer[(x, 0)].fg, border.fg.unwrap_or(Color::Reset));
+                assert!(buffer[(x, 0)].modifier.contains(border.add_modifier));
+            }
+            assert_eq!(buffer[(2, 0)].fg, Color::Reset);
+            assert!(!buffer[(2, 0)].modifier.contains(border.add_modifier));
         }
     }
 
     fn settled(model: &mut Model, width: u16, height: u16) -> Vec<String> {
+        rows_of(&settled_buffer(model, width, height))
+    }
+
+    fn settled_buffer(model: &mut Model, width: u16, height: u16) -> Buffer {
         model.tick(model.now(), UNIX_EPOCH, (width, height));
         crate::measure(model, Rect::new(0, 0, width, height));
-        painted(width, height, |frame| draw(frame, model))
+        painted_on(width, height, |frame| draw(frame, model))
     }
 
     fn tab_to_run(model: &mut Model, width: u16, height: u16) {
@@ -5965,8 +6290,8 @@ mod tests {
         (bottom.height, body.height)
     }
 
-    fn pane_text(rows: &[String]) -> Vec<String> {
-        details_rows(rows)
+    fn pane_text(buffer: &Buffer) -> Vec<String> {
+        details_rows(buffer)
             .into_iter()
             .map(|row| row.replace(NO_BREAK, " "))
             .collect()
@@ -5977,18 +6302,18 @@ mod tests {
         for bench in benches() {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
-                let before = settled(&mut model, width, height);
+                let before = settled_buffer(&mut model, width, height);
                 tab_to_run(&mut model, width, height);
-                let rows = settled(&mut model, width, height);
+                let after = settled_buffer(&mut model, width, height);
 
                 assert!(
                     !doubles(&before)
                         .iter()
                         .any(|shown| shown.starts_with("run")),
                     "{}",
-                    before.join("\n")
+                    rows_of(&before).join("\n")
                 );
-                assert!(one_double(&rows, "run"), "{}", rows.join("\n"));
+                assert!(one_double(&after, "run"), "{}", rows_of(&after).join("\n"));
             }
         }
     }
@@ -6104,7 +6429,7 @@ mod tests {
     fn the_marks_of_the_run_pane_count_the_rows_hidden_above_and_below() {
         let mut model = answered(&numbered(40));
         tab_to_run(&mut model, 60, 15);
-        let following = settled(&mut model, 60, 15);
+        let following = settled_buffer(&mut model, 60, 15);
         let run = model.run().unwrap();
         let total = command_rows(run, 58).len() + 40;
         let room = usize::from(heights(&model, 60, 15).0 - 2);
@@ -6112,28 +6437,29 @@ mod tests {
         for _ in 0..3 {
             press(&mut model, 'k');
         }
-        let moved = settled(&mut model, 60, 15);
+        let moved = settled_buffer(&mut model, 60, 15);
         for _ in 0..hidden {
             press(&mut model, 'k');
         }
-        let top = settled(&mut model, 60, 15);
+        let top = settled_buffer(&mut model, 60, 15);
+        let screen = |buffer: &Buffer| rows_of(buffer).join("\n");
 
         assert!(
-            bottom(&following).ends_with(&format!("═ ↑{hidden} ═╝")),
+            bottom(&following).ends_with(&format!("─ ↑{hidden} ─╯")),
             "{}",
-            following.join("\n")
+            screen(&following)
         );
         assert!(
-            bottom(&moved).ends_with(&format!("═ ↑{} ↓3 ═╝", hidden - 3)),
+            bottom(&moved).ends_with(&format!("─ ↑{} ↓3 ─╯", hidden - 3)),
             "{}",
-            moved.join("\n")
+            screen(&moved)
         );
         assert!(
-            bottom(&top).ends_with(&format!("═ ↓{hidden} ═╝")),
+            bottom(&top).ends_with(&format!("─ ↓{hidden} ─╯")),
             "{}",
-            top.join("\n")
+            screen(&top)
         );
-        assert!(!bottom(&top).contains('↑'), "{}", top.join("\n"));
+        assert!(!bottom(&top).contains('↑'), "{}", screen(&top));
     }
 
     #[test]
@@ -6174,7 +6500,7 @@ mod tests {
                     _ => assert_eq!((pane, body), (middle, 0), "{label}"),
                 }
                 if body == 0 {
-                    assert!(rows[2].starts_with('╔'), "{label}\n{}", rows.join("\n"));
+                    assert!(rows[2].starts_with('╭'), "{label}\n{}", rows.join("\n"));
                 }
                 assert_eq!(tabbed, (main, main_body), "{label}");
                 assert_eq!((folded, model.focus()), (1, Focus::List), "{label}");
@@ -6239,7 +6565,7 @@ mod tests {
 
         let mut seen = Vec::new();
         for _ in 0..expected.len() {
-            let rows = pane_text(&settled(&mut model, 60, 15));
+            let rows = pane_text(&settled_buffer(&mut model, 60, 15));
             let scroll = model.run_scroll();
             press(&mut model, 'j');
             if model.run_scroll() == scroll {
@@ -6264,11 +6590,11 @@ mod tests {
         for _ in 0..30 {
             press(&mut model, 'k');
         }
-        let before = pane_text(&settled(&mut model, 60, 15));
+        let before = pane_text(&settled_buffer(&mut model, 60, 15));
         for index in 0..3 {
             model.apply(Update::ActionLine(format!("new {index}")));
         }
-        let after = pane_text(&settled(&mut model, 60, 15));
+        let after = pane_text(&settled_buffer(&mut model, 60, 15));
 
         assert!(wrapped(&long, 58).len() > 1);
         assert_eq!(model.run().unwrap().lines[0], "line 01");
@@ -8477,11 +8803,11 @@ mod tests {
             let (width, height) = case.size;
             let frame = |model: &mut Model| {
                 looped(model, Rect::new(0, 0, width, height));
-                settled(model, width, height)
+                settled_buffer(model, width, height)
             };
             let mut model = (case.build)();
             let before = frame(&mut model);
-            let line = (case.row)(&before);
+            let line = (case.row)(&rows_of(&before));
             let commands = handle(&mut model, KeyEvent::new(case.key, case.modifiers));
             let acted = !commands.is_empty() || frame(&mut model) != before;
             assert_eq!(
@@ -8490,7 +8816,7 @@ mod tests {
                 "{}: {}\n{}",
                 case.view,
                 case.hint,
-                before.join("\n")
+                rows_of(&before).join("\n")
             );
         }
     }

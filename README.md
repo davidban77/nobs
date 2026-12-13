@@ -50,7 +50,7 @@ Five words are used in this part:
 | workbench | one view of the screen for one kind of work: `1 devices`, `2 services`, in a lab with containerlab nodes `3 lab`, and last `observability`; the number in front of a name is its key, so observability is `3`, or `4` in a lab with containerlab nodes; the observability workbench has three views of its own, `alerts`, `logs` and `metrics` |
 | action | a nobs command that the screen runs for you when you press its key; an action that changes something asks `y/n` first (see [Actions](#actions)) |
 | stack | one group of containers that Docker Compose starts together: a workshop, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
-| focus | the part of the screen that gets your keys, the stack list or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`) and the box of a timeline entry while they are open; `Tab` moves it; the box that has the focus has a double border (`╔═╗`), and no other box has one |
+| focus | the part of the screen that gets your keys, the stack list or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`) and the box of a timeline entry while they are open; `Tab` moves it; the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
 | chooser | the list of labs that plain `nobs` shows when it finds no lab |
 
 ### Starting the screen
@@ -110,7 +110,7 @@ At 60 by 15 the workbench looks like this:
 ```
  nobs  autocon5 workshop  sot infrahub             13:42:07
  [1 devices]  2 services  3 observability    ? keys  q quit
-┌ devices 2 ──────────┐┌ srl1 ─────────────────────────────┐
+╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME  HLTH  ALRT  ││OVERVIEW  ifaces  timeline  logs   │
 │>  srl1  warn     1  ││kind —   site lab   role edge      │
 │ M srl2  ok          ││maintenance no   sot infrahub   se…│
@@ -120,7 +120,7 @@ At 60 by 15 the workbench looks like this:
 ├ alerts 2 ───────────┤│ 10.1.99.2  ipv4-unicast  active  …│
 │srl1  BgpSessionNotUp││alerts   BgpSessionNotUp  warning …│
 │srl1  BgpSessionNotUp││                                   │
-└─────────────────────┘└───────────────────────────────────┘
+╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab focus  j/k move  / filter  Enter open  r refresh
 ```
@@ -288,17 +288,17 @@ In a book lab, at 60 by 15, it looks like this:
 ```
  nobs  book-lab book lab  sot lab_vars             13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
-┌ nodes 2 ────────────┐┌ ch1 ──────────────────────────────┐
+╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME         STATE  ││OVERVIEW                           │
 │ nobs-t-srl1  running││ topology  containerlab/lab.yml    │
 │ nobs-t-srl2  —      ││ project   netobs                  │
 │                     ││ nodes     1 of 2 running          │
 │                     ││ services  1 of 1 running          │
-└─────────────────────┘│ last      lab deploy --sudo-no-pr…│
-┌ chapters 2 ─────────┐│                                   │
+╰─────────────────────╯│ last      lab deploy --sudo-no-pr…│
+╭ chapters 2 ─────────╮│                                   │
 │>ch1  up 1/1         ││                                   │
 │ ch2  down 0/1       ││                                   │
-└─────────────────────┘└───────────────────────────────────┘
+╰─────────────────────╯╰───────────────────────────────────╯
  run  lab deploy --sudo-no-prompt -s c…  exit 0  41s o open
  Tab focus  j/k move  D deploy  X destroy  P purge
 ```
@@ -312,7 +312,7 @@ The left side has two boxes. The `nodes` box lists the nodes of the topology fil
 | `—` | dim | the node has no container |
 | `?` | dim | the last call failed, or no answer came yet |
 
-Under it, the `chapters` box lists the chapters of the lab, each with its state, as in the services workbench (see [The services workbench](#the-services-workbench)). A chapter counts only its own services. The workbench opens with the focus on the chapters. With the focus on the chapters, `j` and `k` move the selected chapter, which `>` marks. `Tab` moves the focus to the nodes. With the focus on the nodes, `j` and `k` move the selected node, and `>` marks it only then. The chapter keeps its `>`, and the action keys act on the selected chapter. The next `Tab` moves the focus to the overview on the right side, which then has a double border (`╔═╗`). With the focus on the overview, `j` and `k` move its text by one line, and the action keys still act on the selected chapter. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓1`. The next `Tab` moves the focus back to the chapters.
+Under it, the `chapters` box lists the chapters of the lab, each with its state, as in the services workbench (see [The services workbench](#the-services-workbench)). A chapter counts only its own services. The workbench opens with the focus on the chapters. With the focus on the chapters, `j` and `k` move the selected chapter, which `>` marks. `Tab` moves the focus to the nodes. With the focus on the nodes, `j` and `k` move the selected node, and `>` marks it only then. The chapter keeps its `>`, and the action keys act on the selected chapter. The next `Tab` moves the focus to the overview on the right side, which then has the accent border (see [Colours](#colours)). With the focus on the overview, `j` and `k` move its text by one line, and the action keys still act on the selected chapter. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓1`. The next `Tab` moves the focus back to the chapters.
 
 The right side shows the selected chapter on one tab, `OVERVIEW`:
 
@@ -362,17 +362,17 @@ A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourse
 ```
  nobs  project-two-node lab  sot none              13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
-╔ nodes 0 ════════════╗┌ project-two-node ─────────────────┐
-║ NAME  STATE         ║│OVERVIEW                           │
-║                     ║│ topology  containerlab/lab.clab.y…│
-║                     ║│ nodes     0 of 0 running          │
-║                     ║│ files     not rendered            │
-║                     ║│ last      —                       │
-║                     ║│                                   │
-║                     ║│                                   │
-║                     ║│                                   │
-║                     ║│                                   │
-╚═════════════════════╝└───────────────────────────────────┘
+╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
+│ NAME  STATE         ││OVERVIEW                           │
+│                     ││ topology  containerlab/lab.clab.y…│
+│                     ││ nodes     0 of 0 running          │
+│                     ││ files     not rendered            │
+│                     ││ last      —                       │
+│                     ││                                   │
+│                     ││                                   │
+│                     ││                                   │
+│                     ││                                   │
+╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab focus  D deploy  X destroy  R render  S show  r refresh
 ```
@@ -419,17 +419,17 @@ At 60 by 15 it looks like this:
 ```
  nobs  autocon5 workshop  sot infrahub             13:42:07
  1 devices  2 services  [3 observability]    ? keys  q quit
-╔ ALERTS 2  logs  metrics ═════════════════════════════════╗
-║  NAME             DEVICE  SEVERITY  STATE      SINCE     ║
-║> BgpSessionNotUp  srl1    warning   firing     21s       ║
-║  BgpSessionNotUp  srl1    warning   silenced   1m32s     ║
-║                                                          ║
-║                                                          ║
-║                                                          ║
-╠ BgpSessionNotUp  srl1 ═══════════════════════════════════╣
-║peer 10.1.99.2 is active, expected established            ║
-║started 13:41:46   severity warning                       ║
-╚ metrics ok  logs ok  alerts ok ══════════════════════════╝
+╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
+│  NAME             DEVICE  SEVERITY  STATE      SINCE     │
+│> BgpSessionNotUp  srl1    warning   firing     21s       │
+│  BgpSessionNotUp  srl1    warning   silenced   1m32s     │
+│                                                          │
+│                                                          │
+│                                                          │
+├ BgpSessionNotUp  srl1 ───────────────────────────────────┤
+│peer 10.1.99.2 is active, expected established            │
+│started 13:41:46   severity warning                       │
+╰ metrics ok  logs ok  alerts ok ──────────────────────────╯
  run  none                                           o open
  j/k move  / filter  [ ] view  Enter open the device
 ```
@@ -537,12 +537,12 @@ When the action starts, the run pane opens by itself, without the focus; `Tab` m
 | `stopped` | yellow | you stopped it with Ctrl-C |
 | `not stopped` | red | you stopped it, but a program it started still runs (see below) |
 
-The pane starts with the command line, `$ nobs --dir <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `Tab` moves the focus to the pane while it is open as a box, and the pane with the focus draws the double border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane the action keys do nothing. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens and folds the pane, and `Esc` folds it and gives the focus back to the list. The pane never takes the focus by itself. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
+The pane starts with the command line, `$ nobs --dir <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `Tab` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane the action keys do nothing. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens and folds the pane, and `Esc` folds it and gives the focus back to the list. The pane never takes the focus by itself. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
 
 An action that worked, at 100 columns:
 
 ```
-┌ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ┐
+╭ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --dir /home/me/ws/packt packt up                                                           │
 │metrics (Prometheus)   http://localhost:9090                                                      │
 │logs (Loki)            http://localhost:3001                                                      │
@@ -550,17 +550,17 @@ An action that worked, at 100 columns:
 │sot (Infrahub)         http://localhost:8000                                                      │
 │flows (Prefect)        http://localhost:4200                                                      │
 │sonda                  http://localhost:8085                                                      │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 An action that failed:
 
 ```
-┌ run  lab deploy --sudo-no-prompt -s ch1  exit 1  0s ─────────────────────────────────── Esc fold ┐
+╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  0s ─────────────────────────────────── Esc fold ╮
 │$ nobs --dir /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                                 │
 │nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1,                    │
 │clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first                                         │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 When an action does not end with `exit 0`, its row gets the mark `!` in front: the stack, the device or the chapter. `P` on the lab workbench, and the keys of a lab without chapters, act on the whole lab, so they mark no row. `F` acts on an interface, but it marks the row of its device, and a flap on that device that ends with `exit 0` clears the mark. On the selected row, `!` takes the place of `>`. The mark stays until an action on that row ends with `exit 0`, or until `G` gets a good answer from that device. It lasts while the screen is open.
@@ -576,6 +576,34 @@ nobs: the action did not stop: a program it started is still running in process 
 You can stop that group yourself with `sudo kill -- -<group>`.
 
 `q` while an action runs asks `an action is running: stop it and quit? y/n`. Any key but `y` keeps the action running. `y` stops it as Ctrl-C does, waits for its end, gives the terminal back and exits with 0. When the end is `not stopped`, nobs prints the `nobs: the action did not stop: …` line on stderr and exits with 1.
+
+### Colours
+
+The screen takes all its colours from one theme. The theme gives each kind of thing one role: text, dim text, the accent colour, good, warning, bad, the border of a box, the border of the box with the focus, the background, and the surface of a selected row.
+
+How many colours the screen uses depends on the terminal. nobs looks at three variables once, when the screen opens, in this order:
+
+| Variable | Value | Colours |
+|---|---|---|
+| `NO_COLOR` | set and not empty | no colour at all |
+| `COLORTERM` | `truecolor` or `24bit` | full colour |
+| `TERM` | holds `256color` | 256 colours |
+| none of these | | the 16 colours of the terminal |
+
+With full colour, the screen paints its own dark background and uses soft colours: blue for the accent, green for good, yellow for warning, red for bad. With 256 colours it paints the background too and uses the nearest of the 256. With 16 colours it keeps the terminal's own background and text colour; the accent is cyan, and dim text uses the terminal's dim style. With `NO_COLOR` the screen shows no colour; bold, underline and reverse still tell the parts apart.
+
+What you see:
+
+| Part | Look | Without colour |
+|---|---|---|
+| a box | rounded corners and a dim border | rounded corners and a dim border |
+| the box with the focus | an accent border and an accent bold title | a bold border and a bold title |
+| the selected row | a filled surface and bold text | reverse and bold |
+| the open tab | accent, bold and underlined | bold and underlined |
+| the open workbench | accent and bold | bold |
+| a table header | bold and dim | bold and dim |
+| a key hint | the key in accent and bold, its words dim | the key in bold, its words dim |
+| a state word | green, yellow or red, as the tables above say | plain |
 
 ### Keys
 
@@ -636,17 +664,17 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
 ```
  nobs  autocon5 workshop  sot infrahub             13:42:07
  1 devices  [2 services]  3 observability    ? keys  q quit
-╔ stacks 3 ═══════════╗┌ autocon5  refreshed 2s ago ───────┐
-║>autocon5  up 7/7    ║│OVERVIEW  logs  sonda              │
-║ packt     down      ║│ SERVICE    STATE    HLTH      PORT│
-║ demo      down 0/3  ║│ grafana    running  ok        3000│
-║                     ║│ promethe…  running  ok        9090│
-║                     ║│ loki       running  down      3001│
-║                     ║│ alertman…  running  ok        9093│
-║                     ║│ infrahub   running  http 503  8000│
-║                     ║│ prefect    running  ok        4200│
-║                     ║│ sonda      running  ok        8085│
-╚═════════════════════╝└───────────────────────────────────┘
+╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
+│>autocon5  up 7/7    ││OVERVIEW  logs  sonda              │
+│ packt     down      ││ SERVICE    STATE    HLTH      PORT│
+│ demo      down 0/3  ││ grafana    running  ok        3000│
+│                     ││ promethe…  running  ok        9090│
+│                     ││ loki       running  down      3001│
+│                     ││ alertman…  running  ok        9093│
+│                     ││ infrahub   running  http 503  8000│
+│                     ││ prefect    running  ok        4200│
+│                     ││ sonda      running  ok        8085│
+╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab focus  j/k move  / filter  l logs  r refresh  u up
 ```
