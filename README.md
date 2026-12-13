@@ -796,7 +796,7 @@ How many colours the styled output uses follows `NO_COLOR`, `COLORTERM` and `TER
 
 | Command | Title of the box | Marked column | Closing line, when something is not good |
 |---|---|---|---|
-| `nobs setup`, `nobs preflight` | `this machine` | every check: `✓` passed, `●` warning, `✗` failed | `Fix <checks>, then run nobs setup again.` when a check fails; after `nobs preflight`, the line names `preflight` instead of `setup` |
+| `nobs setup`, `nobs preflight` | `this machine` | every check, before its name: `✓ ok` passed, `● warn` warning, `✗ fail` failed | `Fix <checks>, then run nobs setup again.` when a check fails; after `nobs preflight`, the line names `preflight` instead of `setup` |
 | `nobs status` | the name of the environment and the number of services, for example `packt · 3 services` | `State` | `<n> of <m> services are not up yet. Run nobs status again in a few seconds.`, with `is` when only one is not up; it takes the place of the plain line `Some services are not ready yet: …` |
 | `nobs devices` | `devices` | none | none |
 | `nobs alerts` | `alerts` | `State` | `<n> alerts firing. Run nobs to follow the alerts on the screen.` |
@@ -806,7 +806,7 @@ How many colours the styled output uses follows `NO_COLOR`, `COLORTERM` and `TER
 | `nobs environment show` | `environment` and the name, for example `environment · nobs-t-one` | none | none |
 | the addresses after `nobs up` and `nobs restart` | `addresses` | none | none |
 
-For example, `nobs status` on a terminal, with Loki not up yet. This short example shows three of the seven services, and the colours are left out:
+For example, `nobs status` on a terminal, with Loki not up yet. The colours are left out:
 
 ```
 $ nobs status
@@ -2193,14 +2193,14 @@ disk     ok    201 GiB free
 network  warn  no answer from registry.opsmill.io
 ```
 
-Each line is the check name padded to 7 characters, the status padded to 4, and the detail, with two spaces between them. This is the plain output, for scripts. On a terminal, the checks stand in a box titled `this machine`, each with `✓`, `●` or `✗` in front of its name (see [Output on a terminal](#output-on-a-terminal)).
+Each line is the check name padded to 7 characters, the status padded to 4, and the detail, with two spaces between them. This is the plain output, for scripts. On a terminal, the checks stand in a box titled `this machine`, each with its mark and its status, `✓ ok`, `● warn` or `✗ fail`, in front of its name (see [Output on a terminal](#output-on-a-terminal)).
 
 `nobs setup` prepares one environment. It runs the checks of `nobs preflight` first. When a check fails, it stops with exit 1 and changes nothing. Otherwise it creates the `.env` file of the environment from its `.env.example`, when `.env` is missing. It creates at most one `.env` file.
 
 Which environment depends on where you are:
 
 - When nobs finds an environment from the current folder, or `-e`, `--environment` or `NOBS_ENVIRONMENT` names one, `nobs setup` acts on that one alone. This is any lab folder of [Where nobs runs from](#where-nobs-runs-from), not only one with a `nobs.toml`. It prints one line: `created <folder>/.env from .env.example`, `kept <folder>/.env` or `no .env.example in <folder>`.
-- When nobs finds none from here, `nobs setup` creates nothing. It lists the environments that `nobs environment list` finds, one per line: the name, the title and the folder. Its last line says that it created nothing: `no environment here, so no .env was created; run nobs setup -e <folder> to create one`. When it finds no environment at all, that line is `no environment found here or below, so no .env was created`. It exits with 0 in both cases.
+- When nobs finds none from here, `nobs setup` creates nothing. It lists the environments that `nobs environment list` finds, one per line: the name, the title and the folder. On a terminal, they stand in the same box as in `nobs environment list`. Its last line says that it created nothing: `no environment here, so no .env was created; run nobs setup -e <folder> to create one`. When it finds no environment at all, that line is `no environment found here or below, so no .env was created`. It exits with 0 in both cases.
 
 For example, from `/home/me/repo`, which holds `labs/nobs-t-one` and `labs/nobs-t-two`, `nobs setup` prints the checks, then:
 
@@ -2216,13 +2216,13 @@ On a terminal, a failed check looks like this (the colours are left out here). n
 
 ```
 $ nobs setup
-╭─ this machine ────────────────────────────╮
-│ ✓ docker   Docker version 29.8.2          │
-│ ✓ compose  Docker Compose version v2.40.0 │
-│ ✓ memory   16 GiB                         │
-│ ✗ disk     4 GiB free                     │
-│ ● network  no answer from github.com      │
-╰───────────────────────────────────────────╯
+╭─ this machine ──────────────────────────────────╮
+│ ✓ ok    docker   Docker version 29.8.2          │
+│ ✓ ok    compose  Docker Compose version v2.40.0 │
+│ ✓ ok    memory   16 GiB                         │
+│ ✗ fail  disk     4 GiB free                     │
+│ ● warn  network  no answer from github.com      │
+╰─────────────────────────────────────────────────╯
 Fix disk, then run nobs setup again.
 ```
 

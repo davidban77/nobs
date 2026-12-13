@@ -72,7 +72,7 @@ const UNKNOWN: State = State {
     role: Role::Dim,
 };
 
-pub const STATES: [(&str, Mark, Role); 31] = [
+const STATES: [(&str, Mark, Role); 31] = [
     ("ok", Mark::Dot, Role::Good),
     ("up", Mark::Dot, Role::Good),
     ("running", Mark::Dot, Role::Good),
@@ -217,13 +217,17 @@ pub fn sgr_or_faint(shade: &Shade, depth: Depth) -> String {
     }
 }
 
-pub fn role_sgr(role: Role, depth: Depth) -> String {
+pub fn shade(role: Role) -> &'static Shade {
     match role {
-        Role::Good => sgr(&GOOD, depth),
-        Role::Warning => sgr(&WARNING, depth),
-        Role::Bad => sgr(&BAD, depth),
-        Role::Dim => sgr_or_faint(&DIM, depth),
+        Role::Good => &GOOD,
+        Role::Warning => &WARNING,
+        Role::Bad => &BAD,
+        Role::Dim => &DIM,
     }
+}
+
+pub fn role_sgr(role: Role, depth: Depth) -> String {
+    sgr_or_faint(shade(role), depth)
 }
 
 #[cfg(test)]

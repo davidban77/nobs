@@ -1982,6 +1982,14 @@ fn list_environments(given: Option<&Path>) -> i32 {
 }
 
 fn show_environment(located: &Located, here: &Path) -> i32 {
+    println!(
+        "{}",
+        environment_table(located, here, styled::stdout_paint())
+    );
+    0
+}
+
+fn environment_table(located: &Located, here: &Path, paint: Option<Paint>) -> String {
     let environment = located.environment();
     let from_file = matches!(located.kind, Kind::Environment(_) | Kind::BookLab(Some(_)));
     let file = match from_file {
@@ -2034,8 +2042,7 @@ fn show_environment(located: &Located, here: &Path) -> i32 {
         states: &[],
         closing: None,
     };
-    println!("{}", styled::table(styled::stdout_paint(), frame, &rows));
-    0
+    styled::table(paint, frame, &rows)
 }
 
 fn found_as(located: &Located) -> &'static str {
@@ -2123,11 +2130,7 @@ fn check_lines(checks: &[Check]) -> Vec<String> {
     checks
         .iter()
         .map(|check| {
-            let status = match check.status {
-                Status::Ok => "ok",
-                Status::Warn => "warn",
-                Status::Fail => "fail",
-            };
+            let status = check.status.word();
             format!("{:<7}  {status:<4}  {}", check.name, check.detail)
                 .trim_end()
                 .to_string()
@@ -2189,8 +2192,15 @@ fn run_setup(
             return 1;
         }
     };
-    for (name, title, folder) in &environments {
-        let _ = writeln!(out, "{}", environment_line(name, title, folder));
+    match styled::stdout_paint() {
+        Some(paint) if !environments.is_empty() => {
+            let _ = writeln!(out, "{}", environments_box(paint, &environments));
+        }
+        _ => {
+            for (name, title, folder) in &environments {
+                let _ = writeln!(out, "{}", environment_line(name, title, folder));
+            }
+        }
     }
     let closing = if environments.is_empty() {
         "no environment found here or below, so no .env was created"
@@ -2274,20 +2284,21 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
 }
 
 fn print_urls() {
+    println!("{}", addresses_table(styled::stdout_paint()));
+}
+
+fn addresses_table(paint: Option<Paint>) -> String {
     let frame = Frame {
         title: &["addresses"],
         header: false,
         states: &[],
         closing: None,
     };
-    println!(
-        "{}",
-        styled::table(
-            styled::stdout_paint(),
-            frame,
-            &SERVICES.map(|row| [row.label(), row.default.to_string()])
-        )
-    );
+    styled::table(
+        paint,
+        frame,
+        &SERVICES.map(|row| [row.label(), row.default.to_string()]),
+    )
 }
 
 impl PlainCommand {

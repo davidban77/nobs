@@ -1,6 +1,4 @@
-use nobs_core::look::{
-    self, Named, Shade, ACCENT, BACKGROUND, BAD, BORDER, DIM, GOOD, SURFACE, TEXT, WARNING,
-};
+use nobs_core::look::{self, Named, Shade, ACCENT, BACKGROUND, BORDER, SURFACE, TEXT};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 
@@ -30,10 +28,8 @@ impl Theme {
 
     pub fn role(self, role: Role) -> Style {
         match role {
-            Role::Good => self.good(),
-            Role::Warning => self.warning(),
-            Role::Bad => self.bad(),
-            Role::Dim => self.dim(),
+            Role::Dim => self.fg_or_dim(look::shade(role)),
+            _ => self.fg(look::shade(role)),
         }
     }
 
@@ -81,7 +77,7 @@ impl Theme {
     }
 
     pub fn dim(self) -> Style {
-        self.fg_or_dim(&DIM)
+        self.role(Role::Dim)
     }
 
     pub fn border(self) -> Style {
@@ -93,15 +89,15 @@ impl Theme {
     }
 
     pub fn good(self) -> Style {
-        self.fg(&GOOD)
+        self.role(Role::Good)
     }
 
     pub fn warning(self) -> Style {
-        self.fg(&WARNING)
+        self.role(Role::Warning)
     }
 
     pub fn bad(self) -> Style {
-        self.fg(&BAD)
+        self.role(Role::Bad)
     }
 
     fn surface(self) -> Option<Color> {

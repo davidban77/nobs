@@ -80,9 +80,10 @@ pub fn checks(
             };
             vec![
                 Cell {
-                    text: format!("{} {}", glyph(mark, paint.ascii), check.name),
+                    text: format!("{} {}", glyph(mark, paint.ascii), check.status.word()),
                     start: role_sgr(role, paint.depth),
                 },
+                Cell::plain(&check.name),
                 Cell::plain(&check.detail),
             ]
         })
@@ -200,9 +201,11 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use nobs_core::alertmanager::Alert;
+    use nobs_core::alertmanager::{Alert, Silence};
+    use nobs_core::sonda::ScenarioRow;
+    use nobs_core::sot::Device;
     use nobs_core::status::{Probe, Service, State as Probed, Target};
 
     use super::*;
@@ -395,18 +398,18 @@ mod tests {
         assert_eq!(
             plain(&out),
             [
-                "╭─ this machine ──────────╮",
-                "│ ✓ docker  Docker 29.8.2 │",
-                "│ ● memory  7 GiB         │",
-                "│ ✗ disk    4 GiB free    │",
-                "╰─────────────────────────╯",
+                "╭─ this machine ────────────────╮",
+                "│ ✓ ok    docker  Docker 29.8.2 │",
+                "│ ● warn  memory  7 GiB         │",
+                "│ ✗ fail  disk    4 GiB free    │",
+                "╰───────────────────────────────╯",
                 "Fix disk.",
             ]
             .join("\n")
         );
-        assert!(out.contains("\x1b[32m✓ docker\x1b[0m"), "{out:?}");
-        assert!(out.contains("\x1b[33m● memory\x1b[0m"), "{out:?}");
-        assert!(out.contains("\x1b[31m✗ disk\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[32m✓ ok\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[33m● warn\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[31m✗ fail\x1b[0m"), "{out:?}");
     }
 
     #[test]
@@ -494,13 +497,13 @@ mod tests {
         assert_eq!(
             plain(&out),
             [
-                "╭─ this machine ────────────────────────────╮",
-                "│ ✓ docker   Docker version 29.8.2          │",
-                "│ ✓ compose  Docker Compose version v2.40.0 │",
-                "│ ✓ memory   16 GiB                         │",
-                "│ ✗ disk     4 GiB free                     │",
-                "│ ● network  no answer from github.com      │",
-                "╰───────────────────────────────────────────╯",
+                "╭─ this machine ──────────────────────────────────╮",
+                "│ ✓ ok    docker   Docker version 29.8.2          │",
+                "│ ✓ ok    compose  Docker Compose version v2.40.0 │",
+                "│ ✓ ok    memory   16 GiB                         │",
+                "│ ✗ fail  disk     4 GiB free                     │",
+                "│ ● warn  network  no answer from github.com      │",
+                "╰─────────────────────────────────────────────────╯",
                 "Fix disk, then run nobs setup again.",
             ]
             .join("\n")
@@ -551,6 +554,141 @@ mod tests {
         );
         assert!(out.contains("\x1b[31m▲ firing\x1b[0m"), "{out:?}");
         assert!(out.contains("\x1b[2m▲ silenced\x1b[0m"), "{out:?}");
+    }
+
+    #[test]
+    fn silences_mark_each_state_in_its_role_colour() {
+        let silence = |id: &str, state: &str| Silence {
+            id: id.to_string(),
+            state: state.to_string(),
+            starts_at: "2026-11-06T10:00:00.000Z".to_string(),
+            ends_at: "2026-11-06T11:00:00.000Z".to_string(),
+            matchers: vec![("device".to_string(), "srl1".to_string())],
+            created_by: "nobs".to_string(),
+            comment: String::new(),
+        };
+        let silences = [
+            silence("0123456789abcdef", "active"),
+            silence("fedcba9876543210", "expired"),
+        ];
+        let out = crate::silences_table(&silences, 1_793_959_500, COLOUR);
+        assert_eq!(
+            plain(&out),
+            [
+                "╭─ silences ──────────────────────────────────────────────────────────────────────────╮",
+                "│ ID             State      Starts (UTC)  Ends (UTC)  Remaining  Matchers     Creator │",
+                "│ 0123456789ab…  ● active   10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
+                "│ fedcba987654…  ○ expired  10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
+                "╰─────────────────────────────────────────────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+        assert!(out.contains("\x1b[33m● active\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[2m○ expired\x1b[0m"), "{out:?}");
+    }
+
+    #[test]
+    fn scenarios_mark_each_state_in_its_role_colour() {
+        let row = |id: &str, state: &str| ScenarioRow {
+            id: id.to_string(),
+            name: "bgp-flap".to_string(),
+            state: state.to_string(),
+            elapsed_secs: "12".to_string(),
+            degraded: "no".to_string(),
+        };
+        let out = crate::table(&[row("a1", "running"), row("b2", "stopped")], COLOUR);
+        assert_eq!(
+            plain(&out),
+            [
+                "╭─ scenarios ────────────────────────────────╮",
+                "│ ID  NAME      STATE      ELAPSED  DEGRADED │",
+                "│ a1  bgp-flap  ● running  12       no       │",
+                "│ b2  bgp-flap  ○ stopped  12       no       │",
+                "╰────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+        assert!(out.contains("\x1b[32m● running\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[2m○ stopped\x1b[0m"), "{out:?}");
+    }
+
+    #[test]
+    fn the_devices_are_a_box_with_a_header() {
+        let device = |name: &str, site: Option<&str>, maintenance: bool| Device {
+            name: name.to_string(),
+            kind: Some("srlinux".to_string()),
+            site: site.map(String::from),
+            role: None,
+            asn: None,
+            maintenance,
+            interfaces: Vec::new(),
+            sessions: Vec::new(),
+        };
+        let devices = [
+            device("srl1", Some("lab"), false),
+            device("srl2", None, true),
+        ];
+        let out = crate::devices_table(&devices, COLOUR);
+        assert_eq!(
+            plain(&out),
+            [
+                "╭─ devices ────────────────────────╮",
+                "│ NAME  KIND     SITE  ROLE  MAINT │",
+                "│ srl1  srlinux  lab   —     no    │",
+                "│ srl2  srlinux  —     —     yes   │",
+                "╰──────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn the_addresses_are_a_box_without_a_header() {
+        let out = plain(&crate::addresses_table(COLOUR));
+        assert_eq!(
+            out,
+            [
+                "╭─ addresses ──────────────────────────────────╮",
+                "│ grafana                http://localhost:3000 │",
+                "│ metrics (Prometheus)   http://localhost:9090 │",
+                "│ logs (Loki)            http://localhost:3001 │",
+                "│ alerts (Alertmanager)  http://localhost:9093 │",
+                "│ sot (Infrahub)         http://localhost:8000 │",
+                "│ flows (Prefect)        http://localhost:4200 │",
+                "│ sonda                  http://localhost:8085 │",
+                "╰──────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn environment_show_is_a_box_named_after_the_environment() {
+        let dir = Path::new("../tests/fixtures/env-one");
+        let located = nobs_core::locate::locate(dir, Some(dir)).unwrap();
+        let out = plain(&crate::environment_table(
+            &located,
+            Path::new("/labs"),
+            COLOUR,
+        ));
+        assert_eq!(
+            out,
+            [
+                "╭─ environment · nobs-t-one ──────────────────────────────────────────────────────────────────────────────────╮",
+                "│ name           nobs-t-one                                                                                   │",
+                "│ title          Environment one                                                                              │",
+                "│ folder         /labs/../tests/fixtures/env-one                                                              │",
+                "│ file           nobs.toml                                                                                    │",
+                "│ sot            infrahub; schema infrahub/schema.yml                                                         │",
+                "│ devices        simulated (read and checked; used by a later part); network env-nobs-t-one                   │",
+                "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; found by a later part) │",
+                "│ services       compose; file docker-compose.yml; project nobs-t-one                                         │",
+                "│ actions        read allow, write ask (read and checked; honoured by a later part)                           │",
+                "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight         │",
+                "╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
     }
 
     #[test]
