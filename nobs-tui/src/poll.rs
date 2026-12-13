@@ -81,10 +81,12 @@ impl LabFiles {
             dir: lab.dir.clone(),
             topology: start.topology.clone()?,
             project: (nodes == Nodes::Project).then(|| lab.dir.clone()),
-            source: start
-                .source
-                .clone()
-                .ok_or_else(|| start.source_error.clone().unwrap_or_default()),
+            source: start.source.clone().ok_or_else(|| {
+                start
+                    .source_error
+                    .clone()
+                    .expect("a start with a lab has a source or the error that opening it gave")
+            }),
         })
     }
 }
@@ -827,6 +829,7 @@ mod tests {
             }),
             nodes,
             topology,
+            source_error: Some("refused".to_string()),
             ..start(Vec::new())
         }
     }

@@ -755,6 +755,37 @@ fn the_eight_stack_commands_in_a_book_lab_point_to_nobs_lab_deploy() {
     );
 }
 
+#[test]
+fn a_book_lab_with_a_nobs_toml_runs_the_commands_that_need_one() {
+    let book = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("book-lab-with-nobs-toml");
+    let _ = std::fs::remove_dir_all(&book);
+    std::fs::create_dir_all(book.join("chapters")).unwrap();
+    std::fs::create_dir_all(book.join("containerlab")).unwrap();
+    std::fs::write(book.join("containerlab/lab.yml"), "name: book\n").unwrap();
+    std::fs::write(
+        book.join("nobs.toml"),
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n",
+    )
+    .unwrap();
+
+    let output = nobs_in(&book, &["workshop", "rca"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        "nobs: workshop rca needs a [workshop] block in nobs.toml\n"
+    );
+
+    let output = nobs_in(&book, &["up"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        "nobs: up does not work in a book lab; use nobs lab deploy and the other nobs lab commands\n"
+    );
+    std::fs::remove_dir_all(&book).unwrap();
+}
+
 fn stderr_of(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }

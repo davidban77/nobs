@@ -1,10 +1,10 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::de::IgnoredAny;
-use serde::Deserialize;
 
 use crate::environment::{Backend, Environment};
 use crate::infrahub;
@@ -208,21 +208,20 @@ impl FileSource {
     }
 }
 
-#[derive(Deserialize)]
-struct Shape {
-    topology: Option<IgnoredAny>,
-    vars: Option<IgnoredAny>,
-}
+const NOT_A_SOURCE: &str = "not a source of truth file; it needs a top-level nodes (lab_vars), vars (nobs_project.yml) or topology (containerlab) key";
 
 fn fixed_from(text: &str) -> Result<Fixed, String> {
-    let shape = serde_saphyr::from_str::<Shape>(text).ok();
-    if shape.as_ref().is_some_and(|shape| shape.topology.is_some()) {
+    let keys = serde_saphyr::from_str::<HashMap<String, IgnoredAny>>(text).ok();
+    let has = |key: &str| keys.as_ref().is_some_and(|keys| keys.contains_key(key));
+    if has("topology") {
         return lab::topology_nodes(text).map(|nodes| Fixed::from_topology(&nodes));
     }
-    let vars = if shape.is_some_and(|shape| shape.vars.is_some()) {
+    let vars = if has("vars") {
         lab_vars::read(&project::read(text)?.lab_vars_yaml()?)?
-    } else {
+    } else if has("nodes") || keys.is_none() {
         lab_vars::read(text)?
+    } else {
+        return Err(NOT_A_SOURCE.to_string());
     };
     Ok(Fixed::from_lab_vars(&vars))
 }
@@ -634,6 +633,43 @@ path = "containerlab/lab_vars.yml"
             .unwrap()
             .is_some());
         assert_eq!(FileSource::new(&file.0).devices(), book_lab().devices());
+    }
+
+    fn refused(tag: &str, text: &str) {
+        let file = VarsFile::new(tag);
+        file.write(text);
+        assert_eq!(
+            FileSource::new(&file.0).devices(),
+            Err(Error::File(format!("{}: {NOT_A_SOURCE}", file.0.display())))
+        );
+    }
+
+    #[test]
+    fn a_compose_file_is_not_a_source_of_truth_file() {
+        refused(
+            "compose",
+            "services:\n  grafana:\n    image: grafana/grafana\n",
+        );
+    }
+
+    #[test]
+    fn a_topology_with_a_misspelt_topology_key_is_not_a_source_of_truth_file() {
+        refused(
+            "misspelt",
+            "name: lab\ntopolgy:\n  nodes:\n    srl1:\n      kind: nokia_srlinux\n",
+        );
+    }
+
+    #[test]
+    fn a_project_file_without_vars_is_not_a_source_of_truth_file() {
+        refused("no-vars", "name: lab\ntopology_file: lab.clab.yml\n");
+    }
+
+    #[test]
+    fn a_lab_vars_file_with_an_empty_nodes_key_gives_no_device() {
+        let file = VarsFile::new("empty-nodes");
+        file.write("nodes:\n");
+        assert_eq!(FileSource::new(&file.0).devices(), Ok(Vec::new()));
     }
 
     #[test]

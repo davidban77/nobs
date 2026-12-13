@@ -1961,7 +1961,11 @@ mod tests {
 
     #[test]
     fn the_loop_starts_the_files_poller_of_a_project_folder_and_the_model_gets_its_answer() {
-        let (mut model, pollers, updates) = started(project_start(), scripted(Vec::new()));
+        let start = Start {
+            source_error: Some("refused".to_string()),
+            ..project_start()
+        };
+        let (mut model, pollers, updates) = started(start, scripted(Vec::new()));
         let mut turns_left = 40;
 
         turns(

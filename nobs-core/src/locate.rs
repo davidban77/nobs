@@ -122,18 +122,15 @@ impl Located {
     }
 
     fn derived_backend(&self) -> Backend {
-        let topology = hand_written_topology(&self.dir);
+        let topology = topology_in(&self.dir);
         let path = if matches!(self.kind, Kind::BookLab(_)) {
             PathBuf::from(LAB_VARS)
         } else if self.has_project() {
             PathBuf::from(project::FILE)
         } else if self.dir.join(LAB_VARS).is_file() {
             PathBuf::from(LAB_VARS)
-        } else if topology.is_file() {
+        } else if self.dir.join(&topology).is_file() {
             topology
-                .strip_prefix(&self.dir)
-                .unwrap_or(&topology)
-                .to_path_buf()
         } else {
             return Backend::NoFile;
         };
@@ -164,12 +161,15 @@ const MARKERS: [Marker; 5] = [
 ];
 
 fn hand_written_topology(dir: &Path) -> PathBuf {
-    let folder = dir.join("containerlab");
-    let yaml = folder.join("lab.clab.yaml");
-    if yaml.is_file() {
-        yaml
+    dir.join(topology_in(dir))
+}
+
+fn topology_in(dir: &Path) -> PathBuf {
+    let yaml = Path::new("containerlab/lab.clab.yaml");
+    if dir.join(yaml).is_file() {
+        yaml.to_path_buf()
     } else {
-        folder.join("lab.clab.yml")
+        PathBuf::from("containerlab/lab.clab.yml")
     }
 }
 

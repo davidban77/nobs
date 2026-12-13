@@ -813,7 +813,7 @@ nobs-t-two  Workshop two  /home/me/repo/workshops/nobs-t-two
 
 The commands in the table below are plain commands of nobs. Each one works on the environment of the current folder: the lab folder nobs finds from there, as in [Where nobs runs from](#where-nobs-runs-from), or the folder that `--environment` or `NOBS_ENVIRONMENT` names. nobs reads the `.env` file of that folder first. For example, from `/home/me/repo/workshops/nobs-t-one/sub`, `nobs up` starts the stack of `nobs-t-one`. From any folder, `nobs -e /home/me/repo/workshops/nobs-t-one up` does the same.
 
-For now these commands, except `nobs devices`, need an environment with a `nobs.toml`. `nobs devices` works in every lab folder. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. In the book lab, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
+For now these commands, except `nobs devices`, need an environment with a `nobs.toml`. `nobs devices` works in every lab folder. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. A book lab with a `nobs.toml` is an environment too. In every book lab, with or without a `nobs.toml`, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
 
 Two groups hold some of the commands. `nobs sot` holds the two commands that fill the source of truth: `nobs sot load` and `nobs sot schema [PATH]`. `nobs workshop` holds the seven commands that belong to the workshop itself: `rca`, `evidence`, `cycle`, `page`, `try-it`, `reset` and `preflight`.
 
@@ -988,7 +988,9 @@ A `"file"` source may have one of three shapes. nobs finds the shape by what the
 |---|---|---|
 | a top-level `topology:` | a containerlab topology | each node under `topology:` `nodes:` is a device, with its name and its `kind`; the site, the role and the BGP sessions are empty, and the file gives no data for the templates of `nobs device render` |
 | a top-level `vars:` | a `nobs_project.yml` (see [Project](#project)) | the devices of its `vars:` part, the same ones `nobs project render` writes to `containerlab/lab_vars.yml` |
-| anything else | a `lab_vars.yml` | the devices of its `nodes:` part |
+| a top-level `nodes:` | a `lab_vars.yml` | the devices of its `nodes:` part |
+
+A file with none of these three keys is not a source of truth file, for example a compose file or a topology with the key `topology:` misspelt. A command that reads it prints `nobs: <file>: not a source of truth file; it needs a top-level nodes (lab_vars), vars (nobs_project.yml) or topology (containerlab) key` on standard error and exits with 1.
 
 When the file of `path` does not exist or cannot be read, a command that reads it prints the file and what is wrong, and exits with 1.
 
@@ -1144,10 +1146,10 @@ Infrahub is the database where the workshop keeps its devices, interfaces and BG
 
 | Command | Flag or argument | What it does |
 |---|---|---|
-| `sot load` | `--schema PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; without it, nobs prints `nobs: sot.schema: missing in nobs.toml` and exits with 1 |
+| `sot load` | `--schema PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; without it, nobs prints `nobs: sot.schema: missing in nobs.toml` and exits with 1; with a backend that is not `"infrahub"`, it prints `nobs: sot load needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
 | `sot load` | `--lab-vars PATH` | gives the lab variables file; the default is `lab_vars.yml` |
 | `sot load` | `--skip-schema` | does not apply the schema, and does not look for the schema file |
-| `sot schema` | `PATH` | gives the schema file |
+| `sot schema` | `PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; with a backend that is not `"infrahub"`, nobs needs the path and, without it, prints `nobs: sot schema needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
 | `maintenance` | `-d NAME`, `--device NAME` | gives the name of the device; this flag is required |
 | `maintenance` | `--state`, `--clear` | sets the device's `maintenance` flag to true or to false; the last one wins, and `--state` is the default |
 | `maintenance` | `--kind KIND` | gives the kind of the node; the default is `WorkshopDevice` |

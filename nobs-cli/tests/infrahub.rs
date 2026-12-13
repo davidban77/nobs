@@ -350,6 +350,32 @@ fn without_a_schema_key_sot_load_and_sot_schema_exit_1_and_send_nothing() {
 }
 
 #[test]
+fn with_a_file_backend_sot_load_and_sot_schema_say_they_need_infrahub_or_a_schema_file() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("file-backend-schema", stub.url());
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &toml.replace(
+            "backend = \"infrahub\"\nschema = \"infrahub/schema.yml\"\n",
+            "backend = \"file\"\npath = \"lab_vars.yml\"\n",
+        ),
+    );
+
+    for word in ["load", "schema"] {
+        let output = nobs(&copy, &["sot", word]);
+
+        assert_eq!(output.status.code(), Some(1), "{word}");
+        assert_eq!(
+            stderr(&output),
+            format!("nobs: sot {word} needs [sot] backend = \"infrahub\", or a schema file on the command line\n"),
+            "{word}"
+        );
+    }
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
 fn the_schema_defaults_to_the_schema_key_of_the_sot_block() {
     let stub = infrahub(&seed_answers(false));
     let copy = Copy::new("setting", stub.url());

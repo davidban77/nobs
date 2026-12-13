@@ -8,6 +8,10 @@ use serde::Deserialize;
 use toml::de::{DeTable, Deserializer, Error};
 use toml::Spanned;
 
+const METRICS: &str = "prometheus";
+const LOGS: &str = "loki";
+const ALERTS: &str = "alertmanager";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Environment {
     pub name: String,
@@ -223,45 +227,76 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
     let raw: RawEnvironment = deserialize(text, root)?;
     let name = raw.name.unwrap_or_else(|| folder.to_string());
     let services = services(raw.services)?;
-    let write_default = match services.host {
-        Host::External => Allow::Deny,
-        Host::Compose { .. } => Allow::Ask,
-    };
     Ok(Environment {
         title: raw.title.unwrap_or_else(|| name.clone()),
         name,
         sot: sot(raw.sot)?,
         devices: devices(raw.devices)?,
         observability: Observability {
-            metrics: system(
-                "observability.metrics",
-                raw.observability.metrics,
-                "prometheus",
-            )?,
-            logs: system("observability.logs", raw.observability.logs, "loki")?,
-            alerts: system(
-                "observability.alerts",
-                raw.observability.alerts,
-                "alertmanager",
+            metrics: system("observability.metrics", raw.observability.metrics, METRICS)?,
+            logs: system("observability.logs", raw.observability.logs, LOGS)?,
+            alerts: system("observability.alerts", raw.observability.alerts, ALERTS)?,
+        },
+        actions: Actions {
+            read: allow("actions.read", raw.actions.read, Allow::Allow)?,
+            write: allow(
+                "actions.write",
+                raw.actions.write,
+                write_default(&services.host),
             )?,
         },
         services,
-        actions: Actions {
-            read: allow("actions.read", raw.actions.read, Allow::Allow)?,
-            write: allow("actions.write", raw.actions.write, write_default)?,
-        },
         workshop: raw.workshop.map(extras).transpose()?,
     })
 }
 
 pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
-    let mut environment = read_environment(
-        "[sot]\nbackend = \"file\"\npath = \"\"\n[devices]\nreach = \"ssh\"\n",
-        folder,
-    )
-    .expect("the text of a derived environment is a valid nobs.toml");
-    environment.sot.backend = backend;
-    environment
+    let host = compose(None, None);
+    Environment {
+        name: folder.to_string(),
+        title: folder.to_string(),
+        sot: Sot {
+            backend,
+            version: None,
+        },
+        devices: Devices {
+            reach: Reach::Ssh,
+            topology: None,
+            network: None,
+        },
+        observability: Observability {
+            metrics: only(METRICS),
+            logs: only(LOGS),
+            alerts: only(ALERTS),
+        },
+        actions: Actions {
+            read: Allow::Allow,
+            write: write_default(&host),
+        },
+        services: Services { host },
+        workshop: None,
+    }
+}
+
+fn write_default(host: &Host) -> Allow {
+    match host {
+        Host::External => Allow::Deny,
+        Host::Compose { .. } => Allow::Ask,
+    }
+}
+
+fn compose(file: Option<PathBuf>, project: Option<String>) -> Host {
+    Host::Compose {
+        file: file.unwrap_or_else(|| PathBuf::from("docker-compose.yml")),
+        project,
+    }
+}
+
+fn only(backend: &str) -> System {
+    System {
+        backend: backend.to_string(),
+        version: None,
+    }
 }
 
 pub fn read_environment_file(path: &Path) -> Result<Environment, String> {
@@ -389,31 +424,23 @@ fn devices(raw: RawDevices) -> Result<Devices, String> {
     })
 }
 
-fn system(key: &str, raw: Option<NameOrTable>, only: &str) -> Result<System, String> {
+fn system(key: &str, raw: Option<NameOrTable>, allowed: &str) -> Result<System, String> {
     let Some(NameOrTable(RawSystem { backend, version })) = raw else {
-        return Ok(System {
-            backend: only.to_string(),
-            version: None,
-        });
+        return Ok(only(allowed));
     };
     match backend.as_deref() {
-        Some(name) if name == only => Ok(System {
+        Some(name) if name == allowed => Ok(System {
             backend: name.to_string(),
             version,
         }),
-        Some(other) => Err(must_be(key, &[only], other)),
+        Some(other) => Err(must_be(key, &[allowed], other)),
         None => Err(format!("{key}.backend: missing")),
     }
 }
 
 fn services(raw: RawServices) -> Result<Services, String> {
     let host = match raw.host.as_deref() {
-        None | Some("compose") => Host::Compose {
-            file: raw
-                .file
-                .unwrap_or_else(|| PathBuf::from("docker-compose.yml")),
-            project: raw.project,
-        },
+        None | Some("compose") => compose(raw.file, raw.project),
         Some("external") => {
             if raw.file.is_some() {
                 return Err("services.file: only for host \"compose\"".to_string());

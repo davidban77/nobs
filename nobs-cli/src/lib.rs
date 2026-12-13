@@ -17,7 +17,7 @@ use nobs_core::device::{
     self, Credentials, Flap, Flapped, NotBack, Pushed, Terminal, Transport, Turn,
 };
 use nobs_core::env::{load_env, read_env};
-use nobs_core::environment::{Backend, Environment, Extras};
+use nobs_core::environment::{Backend, Extras};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
@@ -1717,7 +1717,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             return in_environment(
                 command.word(),
                 command.needs_compose(),
-                matches!(command, PlainCommand::Devices { .. }),
+                command.runs_in_every_folder(),
                 given,
                 |located, here| run_plain_command(command, located, here, given, runner),
             )
@@ -1872,13 +1872,6 @@ fn in_environment(
         return 1;
     }
     match locate(&here, given) {
-        Ok(
-            located @ Located {
-                kind: Kind::Environment(_),
-                ..
-            },
-        ) => with_env(&located.dir, || arm(&located, &here)),
-        Ok(located) if in_every_folder => with_env(&located.dir, || arm(&located, &here)),
         Ok(Located {
             kind: Kind::BookLab(_),
             ..
@@ -1886,6 +1879,13 @@ fn in_environment(
             eprintln!("nobs: {word} does not work in a book lab; use nobs lab deploy and the other nobs lab commands");
             1
         }
+        Ok(
+            located @ Located {
+                kind: Kind::Environment(_) | Kind::BookLab(Some(_)),
+                ..
+            },
+        ) => with_env(&located.dir, || arm(&located, &here)),
+        Ok(located) if in_every_folder => with_env(&located.dir, || arm(&located, &here)),
         Ok(_) | Err(LocateError::NotFound) => {
             eprintln!("nobs: {word} needs an environment with a nobs.toml");
             1
@@ -2123,6 +2123,10 @@ impl PlainCommand {
                 | Self::Build { .. }
         )
     }
+
+    fn runs_in_every_folder(&self) -> bool {
+        matches!(self, Self::Devices { .. })
+    }
 }
 
 impl SotCommand {
@@ -2241,33 +2245,43 @@ fn run_sot_command(command: SotCommand, located: &Located) -> i32 {
         SotCommand::Load { flags } => run_load_infrahub(flags, located),
         SotCommand::Schema {
             schema: SchemaArgs { path, infrahub },
-        } => match schema_file(located, path.as_ref()) {
+        } => match schema_file(located, path.as_ref(), or_on_the_command_line("sot schema")) {
             Ok(file) => run_schema_load(&file, infrahub),
             Err(error) => infrahub_failed(error),
         },
     }
 }
 
-fn environment_of(located: &Located) -> &Environment {
-    let Kind::Environment(environment) = &located.kind else {
-        unreachable!("an environment command runs in an environment with a nobs.toml");
-    };
-    environment
+fn needs_infrahub(word: &str) -> String {
+    format!("{word} needs [sot] backend = \"infrahub\"")
 }
 
-fn schema_file(located: &Located, given: Option<&PathBuf>) -> Result<PathBuf, String> {
-    let configured = match &environment_of(located).sot.backend {
-        Backend::Infrahub { schema, .. } => schema.as_ref(),
-        Backend::File { .. } | Backend::NoFile => None,
+fn or_on_the_command_line(word: &str) -> String {
+    format!(
+        "{}, or a schema file on the command line",
+        needs_infrahub(word)
+    )
+}
+
+fn schema_file(
+    located: &Located,
+    given: Option<&PathBuf>,
+    without_infrahub: String,
+) -> Result<PathBuf, String> {
+    let missing = match located.environment().sot.backend {
+        Backend::Infrahub {
+            schema: Some(schema),
+            ..
+        } => return Ok(located.dir.join(given.unwrap_or(&schema))),
+        Backend::Infrahub { schema: None, .. } => "sot.schema: missing in nobs.toml".to_string(),
+        Backend::File { .. } | Backend::NoFile => without_infrahub,
     };
-    given
-        .or(configured)
-        .map(|file| located.dir.join(file))
-        .ok_or_else(|| "sot.schema: missing in nobs.toml".to_string())
+    given.map(|file| located.dir.join(file)).ok_or(missing)
 }
 
 fn run_extra_command(command: ExtraCommand, located: &Located, runner: &dyn Runner) -> i32 {
-    let Some(extras) = &environment_of(located).workshop else {
+    let environment = located.environment();
+    let Some(extras) = &environment.workshop else {
         eprintln!(
             "nobs: {} needs a [workshop] block in nobs.toml",
             command.word()
@@ -4161,7 +4175,11 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
     let schema_file = if flags.skip_schema {
         None
     } else {
-        match schema_file(located, flags.schema.as_ref()) {
+        match schema_file(
+            located,
+            flags.schema.as_ref(),
+            or_on_the_command_line("sot load"),
+        ) {
             Ok(file) => Some(file),
             Err(error) => return infrahub_failed(error),
         }
@@ -4866,7 +4884,7 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
         "{}",
         decision_panel(
             &loki,
-            &environment_of(located).workflow_label(),
+            &located.environment().workflow_label(),
             &device,
             &peer,
             minutes,
@@ -5023,7 +5041,7 @@ fn set_maintenance(source: &dyn SourceOfTruth, device: &str, state: bool) -> Opt
 }
 
 fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
-    let workflow_label = environment_of(located).workflow_label();
+    let workflow_label = located.environment().workflow_label();
     let lookup = |name: &str| std::env::var(name).ok();
     let prometheus = flags.metrics.address(&[&lookup]);
     let loki_address = flags.logs.address(&[&lookup]);
@@ -5135,7 +5153,7 @@ fn follow_scenarios(sonda: &Sonda, ids: &[String], done: &[&str]) {
 }
 
 fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
-    let environment = environment_of(located);
+    let environment = located.environment();
     let FlapInterfaceFlags {
         device,
         interface,
@@ -5390,7 +5408,7 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
     let mut warnings = Warnings::default();
     reset_infrahub_data(
         &infrahub,
-        schema_file(located, None),
+        schema_file(located, None, needs_infrahub("workshop reset")),
         &located.dir.join("lab_vars.yml"),
         &mut warnings,
     );
@@ -5405,7 +5423,7 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
         &sonda,
         &compose,
         runner,
-        &environment_of(located).cascade_prefix(),
+        &located.environment().cascade_prefix(),
         &mut warnings,
     );
     if !flags.skip_sonda_logs {
@@ -5575,7 +5593,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     );
     println!("{}", tail.layer_c);
     let report = layers::report(
-        &environment_of(located).title,
+        &located.environment().title,
         &layers::stamp(SystemTime::now()),
         &waits,
         &results,
