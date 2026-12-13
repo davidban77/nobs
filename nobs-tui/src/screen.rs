@@ -2137,8 +2137,8 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         .map(|stack| stack.name.chars().count())
         .max()
         .unwrap_or(0);
-    let workshops = || stacks.iter().filter(|stack| stack.kind != StackKind::Sonda);
-    let kind_width = workshops()
+    let listed = || stacks.iter().filter(|stack| stack.kind != StackKind::Sonda);
+    let kind_width = listed()
         .map(|stack| kind_text(stack.kind).len())
         .max()
         .unwrap_or(0);
@@ -2148,7 +2148,7 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
     );
     let path_room = usize::from(inner.width)
         .saturating_sub(1 + name_width + 2 + kind_width + 2 + 2 + state_width);
-    let path_width = workshops()
+    let path_width = listed()
         .map(|stack| stack.path.display().to_string().chars().count())
         .max()
         .unwrap_or(0)
@@ -3166,9 +3166,8 @@ pub(crate) mod tests {
     use crate::book::NodeRow;
     use crate::data;
     use crate::shell::tests::{
-        alert, book_model, defined, devices_model, every_service_up, filtered, fixture,
-        lab_devices_model, listing, nodes_model, row, sonda_rows, sonda_tab, stack, start,
-        workshop_located,
+        alert, book_model, defined, devices_model, environment_located, every_service_up, filtered,
+        fixture, lab_devices_model, listing, nodes_model, row, sonda_rows, sonda_tab, stack, start,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::Depth;
@@ -3232,12 +3231,12 @@ pub(crate) mod tests {
             ]
         );
 
-        let workshop_lines: Vec<String> = DEVICE_TABS
+        let environment_lines: Vec<String> = DEVICE_TABS
             .iter()
             .map(|tab| tab_text(&DEVICE_TABS, *tab))
             .collect();
         assert_eq!(
-            workshop_lines,
+            environment_lines,
             [
                 "OVERVIEW  ifaces  timeline  logs",
                 "overview  IFACES  timeline  logs",
@@ -3287,7 +3286,7 @@ pub(crate) mod tests {
     }
 
     fn devices_bench() -> Model {
-        let mut lab = workshop_located("infrahub");
+        let mut lab = environment_located("infrahub");
         lab.dir = PathBuf::from(LAB_DIR);
         let mut model = devices_model(lab);
         model.apply(Update::DeviceLogs(
@@ -4191,7 +4190,7 @@ pub(crate) mod tests {
             alert("srl1", names[0], "2026-11-09T13:53:32Z"),
             alert("srl2", names[1], "2026-11-09T13:52:32Z"),
         ];
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let answered = model.apply(Update::Alerts(Ok(first.clone())));
         let screen = drawn(&mut model, 100, 30);
         let separator = screen
@@ -4240,7 +4239,7 @@ pub(crate) mod tests {
             alert("srl1", "nobs-t-first", "2026-11-09T13:53:32Z"),
             alert("srl2", "nobs-t-second", "2026-11-09T13:52:32Z"),
         ];
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(older.to_vec())));
         press(&mut model, '3');
 
@@ -4275,7 +4274,7 @@ pub(crate) mod tests {
             alert("srl2", "nobs-t-second", "2026-11-09T13:52:32Z"),
             alert("srl2", "nobs-t-third", "2026-11-09T13:51:32Z"),
         ];
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(older.to_vec())));
         press(&mut model, '3');
         if !filter.is_empty() {
@@ -4316,7 +4315,7 @@ pub(crate) mod tests {
     #[test]
     fn the_observability_key_line_offers_enter_only_on_an_alert_of_a_device_of_the_lab_and_tab_only_beside_a_drawn_run_pane(
     ) {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(vec![
             alert(
                 "nobs-t-elsewhere",
@@ -4350,7 +4349,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_logs_view_key_line_offers_enter_only_on_a_paused_line_of_a_device_of_the_lab() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let line = |device: &str, nanoseconds: i64, text: &str| {
             (
                 [("device".to_string(), device.to_string())].into(),
@@ -4534,7 +4533,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_device_alerts_row_with_a_firing_alert_ends_at_a_whole_fact() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(vec![alert(
             "srl1",
             "BgpSessionNotUp",
@@ -4549,7 +4548,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_interfaces_summary_row_ends_at_a_whole_fact() {
-        let model = devices_model(workshop_located("infrahub"));
+        let model = devices_model(environment_located("infrahub"));
 
         let rows = painted(20, 10, |frame| {
             device_interfaces(frame, frame.area(), &model, false)
@@ -4560,7 +4559,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_interfaces_footer_of_a_device_with_one_interface_says_1_interface() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let mut list = model.devices().to_vec();
         list[0].interfaces.truncate(1);
         model.apply(Update::Devices(Ok(list)));
@@ -4610,7 +4609,7 @@ pub(crate) mod tests {
     }
 
     fn devices_of(count: usize) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let first = model.devices()[0].clone();
         let list = (1..=count)
             .map(|index| {
@@ -4624,7 +4623,7 @@ pub(crate) mod tests {
     }
 
     fn alerts_of(count: usize) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let alerts = (0..count)
             .map(|index| {
                 let starts_at = format!("2026-11-09T13:{:02}:00Z", 59 - index);
@@ -4636,7 +4635,7 @@ pub(crate) mod tests {
     }
 
     fn timeline_of(count: usize) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let lines = (0..count)
             .map(|index| nobs_core::loki::Line {
                 nanoseconds: 0,
@@ -4688,7 +4687,7 @@ pub(crate) mod tests {
     }
 
     fn interfaces_of(count: usize) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let mut list = model.devices().to_vec();
         let first = list[0].interfaces[0].clone();
         list[0].interfaces = (1..=count)
@@ -4705,7 +4704,7 @@ pub(crate) mod tests {
     }
 
     fn sessions_of(count: usize) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let mut list = model.devices().to_vec();
         let first = list[0].sessions[0].clone();
         list[0].sessions = (1..=count)
@@ -4925,7 +4924,7 @@ pub(crate) mod tests {
             home: Workbench::Devices,
             ..start(chapters)
         });
-        let template = devices_model(workshop_located("infrahub")).devices()[0].clone();
+        let template = devices_model(environment_located("infrahub")).devices()[0].clone();
         let devices = (1..=40)
             .map(|index| {
                 let mut device = template.clone();
@@ -4999,7 +4998,7 @@ pub(crate) mod tests {
     }
 
     fn lab_logs_of(count: i64) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(lab_lines("srl1", count));
         press(&mut model, '3');
         press(&mut model, ']');
@@ -5310,7 +5309,7 @@ pub(crate) mod tests {
     }
 
     fn boxed_entry() -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let text: Vec<String> = (1..=12).map(|index| format!("text {index:02}")).collect();
         model.apply(Update::DeviceLogs(
             "srl1".to_string(),
@@ -5385,7 +5384,7 @@ pub(crate) mod tests {
     }
 
     fn device_log_of(count: i64) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let lines = (0..count)
             .map(|index| log_line(index, &format!("line {index:02}")))
             .collect();
@@ -6126,7 +6125,7 @@ pub(crate) mod tests {
         assert!(screen.contains(">nobs-t-srl1"), "{screen}");
         assert!(screen.contains(">ch1"), "{screen}");
 
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         open_tab(&mut model, Tab::Interfaces);
         let screen = drawn(&mut model, 60, 15).join("\n");
         assert!(!screen.contains(">ethernet"), "{screen}");
@@ -6142,7 +6141,7 @@ pub(crate) mod tests {
             ("stacks and services", || stacks_of(3)),
             ("chooser", || Model::new(start(many_stacks(3)))),
             ("devices and alerts", || {
-                devices_model(workshop_located("infrahub"))
+                devices_model(environment_located("infrahub"))
             }),
             ("timeline", || {
                 let mut model = devices_bench();
@@ -6150,7 +6149,7 @@ pub(crate) mod tests {
                 model
             }),
             ("interfaces", || {
-                let mut model = devices_model(workshop_located("infrahub"));
+                let mut model = devices_model(environment_located("infrahub"));
                 open_tab(&mut model, Tab::Interfaces);
                 model
             }),
@@ -6718,8 +6717,8 @@ pub(crate) mod tests {
         only(Service::Alerts)
     }
 
-    fn workshop() -> Model {
-        devices_model(workshop_located("infrahub"))
+    fn environment() -> Model {
+        devices_model(environment_located("infrahub"))
     }
 
     fn topology() -> Model {
@@ -6744,8 +6743,8 @@ pub(crate) mod tests {
         templated(lab_devices_model())
     }
 
-    fn templated_workshop() -> Model {
-        templated(workshop())
+    fn templated_environment() -> Model {
+        templated(environment())
     }
 
     fn book_without_chapters() -> Model {
@@ -6767,7 +6766,7 @@ pub(crate) mod tests {
             ("no lab before an answer", unlisted),
             ("no lab with no services", no_services),
             ("no lab with only alerts", alerts_only),
-            ("a workshop", workshop),
+            ("an environment", environment),
             ("the book lab with devices", lab_devices_model),
             ("the book lab", book_model),
             ("the book lab with no chapters", book_without_chapters),
@@ -6827,20 +6826,20 @@ pub(crate) mod tests {
     fn each_entry_of_the_work_list_is_listed_only_in_a_lab_that_has_its_thing() {
         use Workbench::{Devices, Lab, Observability, Services};
         let cases: [(Workbench, &str, Build, Build); 39] = [
-            (Devices, "m  maintenance", workshop, lab_devices_model),
+            (Devices, "m  maintenance", environment, lab_devices_model),
             (Devices, "g  fetch", lab_devices_model, topology),
-            (Devices, "G  check all", topology, workshop),
+            (Devices, "G  check all", topology, environment),
             (
                 Devices,
                 "v  intended or running config",
                 templated_lab,
-                templated_workshop,
+                templated_environment,
             ),
             (
                 Devices,
                 "n N  next/previous difference",
                 templated_lab,
-                templated_workshop,
+                templated_environment,
             ),
             (Devices, "s  run", lab_devices_model, topology),
             (Devices, "t  type in terminal", lab_devices_model, topology),
@@ -6858,37 +6857,42 @@ pub(crate) mod tests {
                 alerts_only,
                 no_services,
             ),
-            (Devices, "- +  timeline window", workshop, no_services),
-            (Devices, "f  follow/pause logs", workshop, no_services),
+            (Devices, "- +  timeline window", environment, no_services),
+            (Devices, "f  follow/pause logs", environment, no_services),
             (
                 Devices,
                 "alerts box: Enter picks the device, opens its timeline",
-                workshop,
+                environment,
                 no_services,
             ),
-            (Services, "l  service logs", workshop, no_services),
-            (Services, "f  follow/pause logs", workshop, no_services),
-            (Services, "u  up", workshop, book_model),
-            (Services, "d  down", workshop, book_model),
-            (Services, "X  destroy", workshop, book_model),
-            (Services, "R  reset", workshop, book_model),
-            (Services, "p  preflight", workshop, book_model),
-            (Services, "s  status", workshop, book_model),
+            (Services, "l  service logs", environment, no_services),
+            (Services, "f  follow/pause logs", environment, no_services),
+            (Services, "u  up", environment, book_model),
+            (Services, "d  down", environment, book_model),
+            (Services, "X  destroy", environment, book_model),
+            (Services, "R  reset", environment, book_model),
+            (Services, "p  preflight", environment, book_model),
+            (Services, "s  status", environment, book_model),
             (
                 Services,
                 "sonda tab: Tab details  l load  d delete  r refresh",
                 sonda_tab,
                 no_services,
             ),
-            (Observability, "/  filter", workshop, no_services),
+            (Observability, "/  filter", environment, no_services),
             (
                 Observability,
                 "Enter  open the device",
-                workshop,
+                environment,
                 no_services,
             ),
-            (Observability, "j k ↑ ↓  move", workshop, no_services),
-            (Observability, "f  follow/pause logs", workshop, no_services),
+            (Observability, "j k ↑ ↓  move", environment, no_services),
+            (
+                Observability,
+                "f  follow/pause logs",
+                environment,
+                no_services,
+            ),
             (Lab, "D  deploy", book_model, book_without_chapters),
             (Lab, "R  prepare", book_model, book_without_chapters),
             (Lab, "U  update", book_model, book_without_chapters),
@@ -6952,7 +6956,7 @@ pub(crate) mod tests {
         assert_eq!(at_b, at_a);
         assert_eq!(only_b, at_a);
 
-        let mut devices = workshop();
+        let mut devices = environment();
         let first = every_overlay(&mut devices);
         press(&mut devices, 'j');
         let moved = every_overlay(&mut devices);
@@ -7329,7 +7333,7 @@ pub(crate) mod tests {
                 true,
             ),
             pin(
-                "devices list, a workshop",
+                "devices list, an environment",
                 || device_list(1),
                 Char('t'),
                 "t terminal",
@@ -7337,7 +7341,7 @@ pub(crate) mod tests {
                 false,
             ),
             pin(
-                "devices list, a workshop",
+                "devices list, an environment",
                 || device_list(1),
                 Char('g'),
                 "g fetch",
@@ -7353,7 +7357,7 @@ pub(crate) mod tests {
                 true,
             ),
             pin(
-                "devices list, a workshop",
+                "devices list, an environment",
                 || device_list(1),
                 Char('s'),
                 "s run",
@@ -7369,7 +7373,7 @@ pub(crate) mod tests {
                 true,
             ),
             pin(
-                "devices list, a workshop",
+                "devices list, an environment",
                 || device_list(1),
                 Char('G'),
                 "G check all",
@@ -7401,7 +7405,7 @@ pub(crate) mod tests {
                 false,
             ),
             pin(
-                "devices list, a workshop",
+                "devices list, an environment",
                 || device_list(1),
                 Char('m'),
                 "m maintenance",

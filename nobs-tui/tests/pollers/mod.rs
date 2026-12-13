@@ -78,7 +78,7 @@ pub fn shell(home: Workbench) -> Shell {
         topology: None,
         stacks: vec![Stack {
             name: "ws".to_string(),
-            kind: StackKind::Workshop,
+            kind: StackKind::Environment,
             compose: path.join("docker-compose.yml"),
             path,
             project: None,

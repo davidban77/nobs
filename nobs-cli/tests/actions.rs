@@ -116,7 +116,7 @@ fn command_line(action: &Action, workshop: &Shell, book: &Shell) -> Vec<OsString
     let (model, target) = match action.row {
         Row::Stack => (
             workshop,
-            Target::Stack(stack_index(workshop, StackKind::Workshop, None)),
+            Target::Stack(stack_index(workshop, StackKind::Environment, None)),
         ),
         Row::Device => (workshop, Target::Device(DEVICE.to_string())),
         Row::Node => (book, Target::Device(DEVICE.to_string())),

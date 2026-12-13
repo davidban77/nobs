@@ -674,7 +674,7 @@ mod tests {
         let path = PathBuf::from("/ws");
         Stack {
             name: "ws".to_string(),
-            kind: StackKind::Workshop,
+            kind: StackKind::Environment,
             compose: path.join("compose.yml"),
             path,
             project: Some("p".to_string()),
@@ -1865,10 +1865,10 @@ mod tests {
     fn y_after_an_action_key_starts_the_command_the_model_built() {
         let one = fixture("workshop-one").to_string_lossy().into_owned();
         let book = fixture("book-lab").to_string_lossy().into_owned();
-        let workshop = || Model::new(start(vec![stack(&[CLOSED])], false));
+        let environment = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
-            (workshop(), 'u', vec!["--environment", "/ws", "up"]),
-            (workshop(), 'd', vec!["--environment", "/ws", "down"]),
+            (environment(), 'u', vec!["--environment", "/ws", "up"]),
+            (environment(), 'd', vec!["--environment", "/ws", "down"]),
             (
                 devices_model(),
                 'm',
@@ -2864,7 +2864,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ps_of_a_book_lab_chapter_leaves_out_the_other_chapters_and_a_workshop_keeps_them() {
+    fn the_ps_of_a_book_lab_chapter_leaves_out_the_other_chapters_and_an_environment_keeps_them() {
         let runner = scripted(Vec::new());
         let chapter = Stack {
             name: "ch1".to_string(),

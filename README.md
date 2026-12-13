@@ -41,7 +41,7 @@ A release is made in three steps. The maintainer is the owner of this repository
 
 ## The screen
 
-Plain `nobs` opens a screen in the terminal. The screen shows the devices of a lab or workshop with their health and their alerts, and the services of the lab with their health and their logs. It also shows the test data that Sonda makes (see [Sonda](#sonda)). Every command in the rest of this file does one step without the screen, so a script can call it.
+Plain `nobs` opens a screen in the terminal. The screen shows the devices of an environment with their health and their alerts, and the services of the lab with their health and their logs. It also shows the test data that Sonda makes (see [Sonda](#sonda)). Every command in the rest of this file does one step without the screen, so a script can call it.
 
 Five words are used in this part:
 
@@ -49,7 +49,7 @@ Five words are used in this part:
 |---|---|
 | workbench | one view of the screen for one kind of work: `1 devices`, `2 services`, in a lab with containerlab nodes `3 lab`, and last `observability`; the number in front of a name is its key, so observability is `3`, or `4` in a lab with containerlab nodes; the observability workbench has three views of its own, `alerts`, `logs` and `metrics` |
 | action | a nobs command that the screen runs for you when you press its key; an action that changes something asks `y/n` first (see [Actions](#actions)) |
-| stack | one group of containers that Docker Compose starts together: a workshop, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
+| stack | one group of containers that Docker Compose starts together: an environment with a `nobs.toml`, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
 | focus | the part of the screen that gets your keys, the stack list or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`) and the box of a timeline entry while they are open; `Tab` moves it; the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
 | chooser | the list of labs that plain `nobs` shows when it finds no lab |
 
@@ -57,12 +57,12 @@ Five words are used in this part:
 
 Plain `nobs` looks for a lab folder the way every command does: from the folder you are in, upward, or in the folder that `--environment PATH` or the variable `NOBS_ENVIRONMENT` names (see [Where nobs runs from](#where-nobs-runs-from)). When it finds a lab folder, it opens the screen on that lab. When it finds none, it opens the chooser.
 
-The chooser is a list with one row per workshop nobs can find, in the same places as `nobs environment list`, and one last row, `sonda only`.
+The chooser is a list with one row per environment nobs can find, in the same places as `nobs environment list`, and one last row, `sonda only`.
 
-- A workshop row shows the name, the kind, the folder and the state of its stack (see [The services workbench](#the-services-workbench)).
+- An environment row shows the name, the kind `environment`, the folder and the state of its stack (see [The services workbench](#the-services-workbench)).
 - The `sonda only` row shows the address of the Sonda server: the variable `SONDA_SERVER_URL` in the shell, else the same variable in the `.env` file of the folder you started nobs in, else `http://localhost:8080`.
 - `j`, `k` and the arrow keys move the selection. `PgUp` and `PgDn` move one page.
-- `Enter` on a workshop opens the screen on it. `Enter` on `sonda only` opens the Sonda tab on the stack `sonda only` with the focus on the tabs, and the workshops stay in the list of stacks.
+- `Enter` on an environment opens the screen on it. `Enter` on `sonda only` opens the Sonda tab on the stack `sonda only` with the focus on the tabs, and the environments stay in the list of stacks.
 - `q` quits. nobs then prints `nobs: no environment found from here` and exits with 1, as every command does when it finds no lab.
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
@@ -77,7 +77,7 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 
 | Part | Where | What it shows |
 |---|---|---|
-| header | the first line | `nobs`, the name and the kind of the lab, and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot file` as the `backend` key of the `[sot]` block of `nobs.toml` says in a folder with a `nobs.toml`, `sot lab_vars` in the book lab and in the other lab folders without a `nobs.toml` (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
+| header | the first line | `nobs`, the name and the kind of the folder (`environment` for a folder with a `nobs.toml`, `book lab` or `lab`), and the `sot` word (`sot` is short for source of truth: the system that holds the intended state of the network): `sot infrahub` or `sot file` as the `backend` key of the `[sot]` block of `nobs.toml` says in a folder with a `nobs.toml`, `sot file` in the book lab and in the other lab folders without a `nobs.toml`, and `sot none` in a folder with no data file (see [The devices workbench](#the-devices-workbench)); the clock at the right end, in UTC (world time, not your local time); in the chooser `no lab here`; on the stack `sonda only`, `sonda only` and the server address |
 | switcher | the second line | `1 devices` and `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, or `obs` when the line has no room, with the open workbench in brackets; `? keys  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
 | run line | the line above the last | `run  none` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end; when the run pane is open, the pane takes the place of the run line, and `Tab` can move the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
@@ -89,7 +89,7 @@ When a list has more rows than its pane can show, the border under the list ends
 
 ### The devices workbench
 
-The devices workbench is workbench `1`. It shows the devices of the lab, one row for each, with their health and their alerts, and four tabs for the device you select, five in a lab with containerlab nodes, where the Config tab keeps the configuration that `g` got. It only reads, except for the action `m` and for `s`, which runs the command you type on the device (see [Actions](#actions)). A workshop opens on it. A book lab opens on the lab workbench. A labcli lab whose `containerlab/lab_vars.yml` nobs can read opens on the devices workbench. A lab made by `nobs project` has this file. Any other labcli lab, the chooser and `sonda only` open on the services workbench. A book lab and a labcli lab that has the file `containerlab/lab_vars.yml`, such as a lab made by `nobs project`, take their devices from that file, and the header says `sot lab_vars`.
+The devices workbench is workbench `1`. It shows the devices of the lab, one row for each, with their health and their alerts, and four tabs for the device you select, five in a lab with containerlab nodes, where the Config tab keeps the configuration that `g` got. It only reads, except for the action `m` and for `s`, which runs the command you type on the device (see [Actions](#actions)). An environment with a `nobs.toml` opens on it. A book lab opens on the lab workbench. A labcli lab whose `containerlab/lab_vars.yml` nobs can read opens on the devices workbench. A lab made by `nobs project` has this file. Any other labcli lab, the chooser and `sonda only` open on the services workbench. A book lab and a labcli lab that has the file `containerlab/lab_vars.yml`, such as a lab made by `nobs project`, take their devices from that file, and the header says `sot file`.
 
 The data comes from five systems. The first is the source of truth, the `sot` of the header. It holds what the lab should look like: its devices, their interfaces, their BGP sessions and the maintenance flag of each device.
 
@@ -108,7 +108,7 @@ nobs finds each address the way `status` does: the shell variable, then the `.en
 At 60 by 15 the workbench looks like this:
 
 ```
- nobs  autocon5 workshop  sot infrahub             13:42:07
+ nobs  autocon5 environment  sot infrahub          13:42:07
  [1 devices]  2 services  3 observability    ? keys  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME  HLTH  ALRT  ││OVERVIEW  ifaces  timeline  logs   │
@@ -186,13 +186,13 @@ The logs tab shows the Loki lines of the device, newest first, each with its tim
 
 With `backend = "file"` in the `[sot]` block of `nobs.toml`, the devices come from the file of `path`. A lab folder without a `nobs.toml` takes its devices from the file that [Where nobs runs from](#where-nobs-runs-from) names. When it has no such file, the list is empty and shows the dim line `no devices`, and the alerts box is filled when the lab has an alerts service.
 
-The `sot` word of the header is found like this: in a folder with a `nobs.toml`, it is the `backend` key of its `[sot]` block (`infrahub` or `file`); in the book lab and in the other lab folders without a `nobs.toml`, it is `lab_vars`, and the devices come from the file that [Where nobs runs from](#where-nobs-runs-from) names, such as `containerlab/lab_vars.yml` in the book lab. nobs reads that file again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10. A workshop that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth`. To get the devices, start plain `nobs` in the workshop folder.
+The `sot` word of the header is found like this: in a folder with a `nobs.toml`, it is the `backend` key of its `[sot]` block (`infrahub` or `file`); in the book lab and in the other lab folders without a `nobs.toml`, it is `file`, and the devices come from the file that [Where nobs runs from](#where-nobs-runs-from) names, such as `containerlab/lab_vars.yml` in the book lab. In a lab folder with no such file, it is `none`. nobs reads that file again every 10 seconds for the device list and every 5 seconds for the intended view of the Config tab, so an edit shows in the intended view within about 5 seconds and in the device list within about 10. An environment that you open from the chooser has no source of truth in the devices workbench, whatever its `nobs.toml` says. Its header shows `sot infrahub` when its `.env` file sets `INFRAHUB_ADDRESS`, else `sot none`. In both cases the workbench shows the dim line `no source of truth`. To get the devices, start plain `nobs` in the environment folder.
 
 When nobs cannot open the source of truth, for example because `INFRAHUB_API_TOKEN` is not set or `containerlab/lab_vars.yml` cannot be read, the screen still opens. The red error row under the switcher names it (`sot:` and the reason). The list has no devices. It and the body of the tab show one of these dim lines:
 
 | Dim line | When |
 |---|---|
-| `no source of truth` | a workshop opened from the chooser has no source of truth |
+| `no source of truth` | an environment opened from the chooser has no source of truth |
 | `source of truth not opened` | opening the source of truth failed |
 | `no answer yet` | the source of truth has not answered yet |
 | `no devices` | the source of truth answered with no device |
@@ -201,9 +201,9 @@ The alerts box is still filled.
 
 ### The services workbench
 
-The services workbench is workbench `2`. The screen opens on it, except in a workshop, which opens on the devices workbench, and in a lab with containerlab nodes, which opens on the lab workbench. It has two sides.
+The services workbench is workbench `2`. The screen opens on it, except in an environment with a `nobs.toml`, which opens on the devices workbench, and in a lab with containerlab nodes, which opens on the lab workbench. It has two sides.
 
-The left side is the list of stacks, titled `stacks <n>`. A book lab lists its chapters first and then the workshops nobs finds. `>` marks the selected stack, and the right side shows that stack. The state of each stack comes from two calls, run for every stack. `docker compose config --services` gives the services that the compose file of the stack defines. `docker compose ps --all --format json` gives the containers of the stack. When one of the calls fails, the red error row names it: `config <stack>` or `ps <stack>`.
+The left side is the list of stacks, titled `stacks <n>`. A book lab lists its chapters first and then the environments nobs finds. `>` marks the selected stack, and the right side shows that stack. The state of each stack comes from two calls, run for every stack. `docker compose config --services` gives the services that the compose file of the stack defines. `docker compose ps --all --format json` gives the containers of the stack. When one of the calls fails, the red error row names it: `config <stack>` or `ps <stack>`.
 
 | State | Meaning | Colour |
 |---|---|---|
@@ -273,7 +273,7 @@ A state is shown as the server sends it, for example `running`, `paused` or `fin
 
 While a question is open (the path after `l`, or the delete question after `d`), the keys answer the question: `Esc` closes it, and `q` does not close the screen (in the path, `q` is typed like any other letter; in the delete question, any key but `y` cancels). Outside a question, `q` closes the screen and `Esc` moves the focus back to the stack list.
 
-The address of the server comes from `--server URL`, then the variable `SONDA_SERVER_URL` in the shell, then the same variable in the `.env` file of the stack, then a default address: `http://localhost:8085` for a stack of a lab or workshop, and `http://localhost:8080` for `sonda only`. The key comes from `--api-key KEY`, then the variable `SONDA_API_KEY` in the shell, then the same variable in the `.env` file of the stack. An empty value counts as not set. The flags work on `nobs tui`; plain `nobs` has no flags for them.
+The address of the server comes from `--server URL`, then the variable `SONDA_SERVER_URL` in the shell, then the same variable in the `.env` file of the stack, then a default address: `http://localhost:8085` for a stack of a lab or environment, and `http://localhost:8080` for `sonda only`. The key comes from `--api-key KEY`, then the variable `SONDA_API_KEY` in the shell, then the same variable in the `.env` file of the stack. An empty value counts as not set. The flags work on `nobs tui`; plain `nobs` has no flags for them.
 
 When the server stops answering, or no reply comes within 10 seconds, the tab keeps the last good list and stats. The top line then shows how old they are, the error and how old the error is.
 
@@ -281,12 +281,12 @@ When the server stops answering, or no reply comes within 10 seconds, the tab ke
 
 ### The lab workbench
 
-The lab workbench is workbench `3`. It exists in every lab with containerlab nodes: a book lab (see [Book lab](#book-lab)), a folder with `nobs_project.yml` (see [Project](#project)), and a labcli lab with a topology file, also one with only a topology (see [Where nobs runs from](#where-nobs-runs-from)). Such a lab opens on it. In a workshop or a lab with only a compose file, the switcher shows `1 devices  2 services  3 observability`.
+The lab workbench is workbench `3`. It exists in every lab with containerlab nodes: a book lab (see [Book lab](#book-lab)), a folder with `nobs_project.yml` (see [Project](#project)), and a labcli lab with a topology file, also one with only a topology (see [Where nobs runs from](#where-nobs-runs-from)). Such a lab opens on it. In an environment with a `nobs.toml` or a lab with only a compose file, the switcher shows `1 devices  2 services  3 observability`.
 
 In a book lab, at 60 by 15, it looks like this:
 
 ```
- nobs  book-lab book lab  sot lab_vars             13:42:07
+ nobs  book-lab book lab  sot file                 13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME         STATE  ││OVERVIEW                           │
@@ -360,7 +360,7 @@ Run `sudo -v`, then the command again.
 A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourself, has no chapters. Its lab workbench has the `nodes` box on the left and the overview on the right, and it opens with the focus on the nodes. `Tab` moves the focus between the nodes and the overview. The title of the overview is the name of the lab folder. A project folder before the first render, at 60 by 15:
 
 ```
- nobs  project-two-node lab  sot lab_vars          13:42:07
+ nobs  project-two-node lab  sot file              13:42:07
  1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
 │ NAME  STATE         ││OVERVIEW                           │
@@ -417,7 +417,7 @@ The metrics view reads the values that the screen already asks for the devices w
 At 60 by 15 it looks like this:
 
 ```
- nobs  autocon5 workshop  sot infrahub             13:42:07
+ nobs  autocon5 environment  sot infrahub          13:42:07
  1 devices  2 services  [3 observability]    ? keys  q quit
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE      SINCE     │
@@ -475,13 +475,13 @@ An action is a nobs command that the screen runs for you. This table lists every
 
 | Key | Where it works | Command it runs | When you press the key |
 |---|---|---|---|
-| `u` | the services workbench, on a workshop stack, with the focus on the stack list or on the overview or logs tab | `nobs --environment <environment folder> up` | asks `y/n` |
+| `u` | the services workbench, on the stack of an environment with a `nobs.toml`, with the focus on the stack list or on the overview or logs tab | `nobs --environment <environment folder> up` | asks `y/n` |
 | `d` | the same as `u` | `nobs --environment <environment folder> down` | asks `y/n` |
 | `X` | the same as `u` | `nobs --environment <environment folder> destroy` | asks `y/n` and says `It removes the stack's volumes.` |
 | `R` | the same as `u` | `nobs --environment <environment folder> workshop reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
 | `p` | the same as `u` | `nobs --environment <environment folder> workshop preflight` | asks `y/n` and says `It flaps srl1, leaves it in maintenance and can take 13 minutes.` |
 | `s` | the same as `u` | `nobs --environment <environment folder> status` | runs at once |
-| `m` | the devices workbench of a workshop, with a device selected | `nobs --environment <environment folder> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `y/n` |
+| `m` | the devices workbench of an environment with a `nobs.toml`, with a device selected | `nobs --environment <environment folder> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `y/n` |
 | `g` | the devices workbench, in a lab with containerlab nodes, with a device selected | `nobs --environment <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
 | `s` | the same as `g` | `nobs --environment <lab folder> device run <device> "<command>"` | asks on the key line for a missing login, then for the command; `Enter` runs it, `Esc` cancels |
 | `G` | the devices workbench, in a lab with containerlab nodes | `nobs --environment <lab folder> device check` | asks for a missing login, then runs; fills the `SYNC` column and the Config tab of every device that answered |
@@ -522,13 +522,13 @@ Only `y` runs it. Any other key runs nothing, and the line says `not run:` and t
 
 Some keys refuse:
 
-- `u`, `d`, `X`, `R`, `p` or `s` in the services workbench, on a chapter, shows `<key> <hint> is for a workshop; a chapter has its actions in the lab workbench`, for example `u up is for a workshop; a chapter has its actions in the lab workbench`. On a labcli lab or on `sonda only`, it shows `<key> <hint> is for a workshop`, for example `u up is for a workshop`.
-- `m` does nothing in a book lab, nor when the device list is empty. `g` and `s` of the devices workbench do nothing in a workshop.
-- Only one action runs at a time. While an action runs, a key that could start another action shows `one action at a time: <action> is running`. A key that cannot act here does what this list says, also while an action runs.
+- `u`, `d`, `X`, `R`, `p` or `s` in the services workbench, on a chapter, shows `<key> <hint> is for an environment with a nobs.toml; a chapter has its actions in the lab workbench`, for example `u up is for an environment with a nobs.toml; a chapter has its actions in the lab workbench`. On a labcli lab or on `sonda only`, it shows `<key> <hint> is for an environment with a nobs.toml`, for example `u up is for an environment with a nobs.toml`.
+- `m` does nothing in a book lab, nor when the device list is empty. `g` and `s` of the devices workbench do nothing in an environment with a `nobs.toml`.
+- Only one action runs at a time. While an action runs, a key that could start another action shows `one action at a time: <action> is running`, for example `one action at a time: packt up is running`. A key that cannot act here does what this list says, also while an action runs.
 
 In the sonda tab, with the focus on the tabs or on the right panel, `d` does not take the stack down. It asks to delete the selected scenario (see [The Sonda tab](#the-sonda-tab)).
 
-When the action starts, the run pane opens by itself, without the focus; `Tab` moves the focus to it while it is open as a box, to read the whole output. The title of the pane shows the command without its `--environment` folder, and its state: `running 12s` while it runs, then the end and how long it took:
+When the action starts, the run pane opens by itself, without the focus; `Tab` moves the focus to it while it is open as a box, to read the whole output. The title of the pane shows the command without its `--environment` folder, after the name of the stack for `u`, `d`, `X`, `R`, `p` and `s` of the services workbench, for example `packt up`, and its state: `running 12s` while it runs, then the end and how long it took:
 
 | End | Colour | Meaning |
 |---|---|---|
@@ -542,7 +542,7 @@ The pane starts with the command line, `$ nobs --environment <folder> …`. A lo
 An action that worked, at 100 columns:
 
 ```
-╭ run  up  exit 0  39s ────────────────────────────────────────────────────────────────── Esc fold ╮
+╭ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/packt up                                                         │
 │metrics (Prometheus)   http://localhost:9090                                                      │
 │logs (Loki)            http://localhost:3001                                                      │
@@ -621,7 +621,7 @@ What you see:
 | `l` | open the logs of the selected service; in the sonda tab, ask for the path of a scenario file |
 | `f` | pause the log, or follow it again; this works in the logs tab of the devices workbench and in the logs view of the observability workbench too; with the focus in the run pane, follow the newest line again |
 | `-` `+` | in the timeline tab, halve or double the time window, between 1 minute and 24 hours; the logs tab and the logs view of the observability workbench use the same window |
-| `u` `d` `X` `R` `p` `s` | in the services workbench, on the selected workshop stack: ask to run `nobs up`, `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
+| `u` `d` `X` `R` `p` `s` | in the services workbench, on the selected stack of an environment with a `nobs.toml`: ask to run `nobs up`, `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
 | `m` | ask to set or clear the maintenance flag of the selected device |
 | `g` `s` `G` `P` `F` | in the devices workbench, in a lab with containerlab nodes: `g`, `s` and `G` ask for a missing login first; then `g` runs `nobs device fetch` on the selected device and opens the Config tab, `s` asks for a command on the key line and runs `nobs device run` on it, and `G` runs `nobs device check` on every device and fills the `SYNC` column; `P` asks a yes, then a missing login, and runs `nobs device push` on the selected device; `F` on the Interfaces tab asks a yes, then a missing login, and runs `nobs device flap` on the selected interface (see [Actions](#actions)) |
 | `v` `n` `N` | in the Config tab, when the lab has a template for the device's kind: switch the view; move to the next or the previous difference |
@@ -659,10 +659,10 @@ The screen needs a terminal of at least 60 columns and 15 rows. A smaller termin
 
 ### A capture
 
-This is the test frame of the screen at 60 columns and 15 rows, with made-up data. It shows the services workbench of a workshop named `autocon5`, with two more stacks in the stack list.
+This is the test frame of the screen at 60 columns and 15 rows, with made-up data. It shows the services workbench of an environment named `autocon5`, with two more stacks in the stack list.
 
 ```
- nobs  autocon5 workshop  sot infrahub             13:42:07
+ nobs  autocon5 environment  sot infrahub          13:42:07
  1 devices  [2 services]  3 observability    ? keys  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
 │>autocon5  up 7/7    ││OVERVIEW  logs  sonda              │

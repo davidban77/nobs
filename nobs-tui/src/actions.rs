@@ -20,7 +20,7 @@ pub(crate) const NODE_DEVICE: &[Need] = &[Need::LabNodes, Need::Devices];
 impl Row {
     pub(crate) fn needs(self) -> Vec<Need> {
         match self {
-            Row::Stack => vec![Need::WorkshopStack],
+            Row::Stack => vec![Need::EnvironmentStack],
             Row::Device => vec![Need::InfrahubSource, Need::Devices],
             Row::Node | Row::Interface => NODE_DEVICE.to_vec(),
             Row::EveryNode => vec![Need::LabNodes],
@@ -394,7 +394,7 @@ pub(crate) fn pieces(
             let stack = model
                 .stacks()
                 .get(*index)
-                .filter(|stack| stack.kind == StackKind::Workshop)?;
+                .filter(|stack| stack.kind == StackKind::Environment)?;
             (stack.path.clone().into(), words.collect())
         }
         (Row::Device, Target::Device(name)) => {

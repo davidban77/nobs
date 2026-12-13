@@ -819,7 +819,7 @@ mod tests {
     use nobs_core::locate::{Kind, Located};
 
     use super::*;
-    use crate::shell::tests::{stack, start, workshop_source};
+    use crate::shell::tests::{environment_source, stack, start};
 
     fn lab_start(nodes: Option<Nodes>, topology: Option<PathBuf>) -> Start {
         Start {
@@ -857,7 +857,7 @@ mod tests {
     #[test]
     fn lab_files_carry_the_lab_folder_and_the_one_source_of_the_start_or_its_open_error() {
         let topology = Some(PathBuf::from("/lab/containerlab/lab.clab.yml"));
-        let held = workshop_source();
+        let held = environment_source();
         let with = |source: Option<Arc<dyn SourceOfTruth>>, source_error: Option<&str>| {
             LabFiles::of(&Start {
                 source,

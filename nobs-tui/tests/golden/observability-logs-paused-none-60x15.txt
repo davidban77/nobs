@@ -1,4 +1,4 @@
- nobs  nobs-t-project lab  sot lab_vars            13:42:07
+ nobs  nobs-t-project lab  sot none                13:42:07
  1 devices  2 services  [3 observability]    ? keys  q quit
 ╭ alerts —  LOGS  metrics ─────────────────────────────────╮
 │no logs in this lab                                       │

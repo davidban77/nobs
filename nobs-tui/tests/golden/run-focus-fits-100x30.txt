@@ -1,4 +1,4 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
+ nobs  autocon5 environment  sot infrahub                                                  13:42:07
  1 devices  [2 services]  3 observability                                            ? keys  q quit
 ╭ stacks 3 ────────────────────╮╭ autocon5  7 services  refreshed 43s ago ─────────────────────────╮
 │>autocon5  up 7/7             ││OVERVIEW  logs  sonda                                             │
@@ -10,7 +10,7 @@
 │                              ││ infrahub      running  http 503  8000  38 seconds                │
 │                              ││ prefect       running  ok        4200  37 seconds                │
 ╰──────────────────────────────╯╰───────────────────────────────────────────────────────────── ↓1 ─╯
-╭ run  up  exit 0  41s ────────────────────────────────────────────────────────────────── Esc fold ╮
+╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up                                                      │
 │ Container autocon5-grafana-1  Starting                                                           │
 │ Container autocon5-grafana-1  Started                                                            │

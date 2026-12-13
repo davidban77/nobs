@@ -52,7 +52,7 @@ const LONG_LAB_DIR: &str = "/home/me/labs/network-observability/book-lab";
 const ALREADY_EXIST: &str = "nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1, clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first";
 const LONG_DIR: &str = "/Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt";
 const SIZES: [(u16, u16); 2] = [(60, 15), (100, 30)];
-const WORKSHOP: [(&str, &str, u16, &str); 7] = [
+const ENVIRONMENT: [(&str, &str, u16, &str); 7] = [
     ("grafana", "running", 3000, "41 seconds ago"),
     ("prometheus", "running", 9090, "41 seconds ago"),
     ("loki", "running", 3001, "40 seconds ago"),
@@ -80,7 +80,7 @@ fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
     let path = PathBuf::from("/home/me/ws").join(name);
     Stack {
         name: name.to_string(),
-        kind: StackKind::Workshop,
+        kind: StackKind::Environment,
         compose: path.join("docker-compose.yml"),
         path,
         project: Some(name.to_string()),
@@ -116,7 +116,7 @@ fn listing(index: usize, rows: Vec<Service>) -> Update {
 }
 
 fn health() -> Vec<Health> {
-    WORKSHOP
+    ENVIRONMENT
         .iter()
         .map(|(name, ..)| Health {
             service: name.to_string(),
@@ -245,7 +245,7 @@ fn model_with(
         ));
         model.tick(start + Duration::from_secs(10), clock(), (80, 24));
     }
-    model.apply(listing(0, ps(&WORKSHOP)));
+    model.apply(listing(0, ps(&ENVIRONMENT)));
     model.apply(Update::Health(0, health()));
     if !packt_failed {
         model.apply(Update::Services(1, defined(&PACKT), Ok(Vec::new())));
@@ -1418,7 +1418,7 @@ fn the_pushed_frame_is_pinned() {
 }
 
 #[test]
-fn p_changes_no_frame_of_a_workshop() {
+fn p_changes_no_frame_of_an_environment() {
     let located = || {
         let dir = PathBuf::from(WORKSHOP_DIR);
         let lab = locate(&dir, Some(&dir)).unwrap();
@@ -1430,7 +1430,7 @@ fn p_changes_no_frame_of_a_workshop() {
         model
     };
     for build in [located as fn() -> Shell, devices_model] {
-        let workshop = || {
+        let environment = || {
             let mut model = build();
             model.apply(Update::Intended(vec![(
                 "srl1".to_string(),
@@ -1440,11 +1440,11 @@ fn p_changes_no_frame_of_a_workshop() {
             model
         };
         for (width, height) in SIZES {
-            let mut pressed = workshop();
+            let mut pressed = environment();
             press(&mut pressed, KeyCode::Char('P'));
             assert_eq!(
                 lines(&render(pressed, width, height)),
-                lines(&render(workshop(), width, height)),
+                lines(&render(environment(), width, height)),
                 "{width}x{height}"
             );
         }
@@ -1462,7 +1462,7 @@ fn the_config_after_a_failed_g_frame_is_pinned() {
 }
 
 #[test]
-fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_a_workshop() {
+fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_an_environment() {
     let lab = || {
         let mut model = lab_devices_model();
         model.apply(intended(Ok(SRL1_INTENDED)));
@@ -1479,13 +1479,13 @@ fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_a_workshop() {
     );
 
     for (width, height) in SIZES {
-        let mut workshop = devices_model();
-        workshop.apply(checked_update(&[
+        let mut environment = devices_model();
+        environment.apply(checked_update(&[
             ("srl1", Ok(&SRL1_ON_DEVICE)),
             ("srl2", Ok(&[])),
         ]));
         assert_eq!(
-            lines(&render(workshop, width, height)),
+            lines(&render(environment, width, height)),
             lines(&render(devices_model(), width, height)),
             "{width}x{height}"
         );
@@ -1734,8 +1734,8 @@ fn the_mark_frame_is_pinned() {
     });
 }
 
-fn workshop_down() -> Shell {
-    stack_down(workshop_unpolled())
+fn environment_down() -> Shell {
+    stack_down(environment_unpolled())
 }
 
 fn stack_down(mut model: Shell) -> Shell {
@@ -1744,7 +1744,7 @@ fn stack_down(mut model: Shell) -> Shell {
     model
 }
 
-fn workshop_unpolled() -> Shell {
+fn environment_unpolled() -> Shell {
     let dir = PathBuf::from(WORKSHOP_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
@@ -1763,8 +1763,8 @@ fn workshop_unpolled() -> Shell {
 }
 
 #[test]
-fn the_workshop_with_its_stack_down_frame_is_pinned() {
-    golden("devices-workshop-down", workshop_down);
+fn the_environment_with_its_stack_down_frame_is_pinned() {
+    golden("devices-environment-down", environment_down);
 }
 
 fn without_a_compose_file() -> Shell {
@@ -2375,7 +2375,7 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
     pinned(not_stopped(), "run-not-stopped", 100, 30);
 
     let buffer = render(not_stopped(), 100, 30);
-    let (x, y) = position(&buffer, " run  up", "not stopped");
+    let (x, y) = position(&buffer, " run  autocon5 up", "not stopped");
     assert_eq!(buffer[(x, y)].fg, bad());
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: the action did not stop", "nobs:");
@@ -2776,7 +2776,7 @@ fn a_help_that_does_not_fit_says_j_k_more_and_a_help_that_fits_does_not() {
 
 #[test]
 fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
-    let workshop = pressed('3');
+    let environment = pressed('3');
     let book = || {
         let mut model = lab_model();
         model.apply(Update::Devices(Ok(Fixed::from_lab_vars(
@@ -2788,8 +2788,8 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
         model
     };
 
-    assert_eq!(workshop.workbench(), Workbench::Observability);
-    let screen = lines(&render(workshop, 100, 30));
+    assert_eq!(environment.workbench(), Workbench::Observability);
+    let screen = lines(&render(environment, 100, 30));
     assert!(!screen[1].contains("3 lab"), "{}", screen[1]);
     assert!(
         screen[1].starts_with(" 1 devices  2 services  [3 observability]"),
@@ -2838,11 +2838,11 @@ fn project_lab() -> Shell {
 }
 
 fn observability_down() -> Shell {
-    after(workshop_down(), &[KeyCode::Char('3')])
+    after(environment_down(), &[KeyCode::Char('3')])
 }
 
 fn observability_unknown() -> Shell {
-    after(workshop_unpolled(), &[KeyCode::Char('3')])
+    after(environment_unpolled(), &[KeyCode::Char('3')])
 }
 
 fn observability_no_answer() -> Shell {
@@ -2907,13 +2907,16 @@ fn logs_no_answer() -> Shell {
 
 fn logs_unknown() -> Shell {
     after(
-        workshop_unpolled(),
+        environment_unpolled(),
         &[KeyCode::Char('3'), KeyCode::Char(']')],
     )
 }
 
 fn logs_down() -> Shell {
-    after(workshop_down(), &[KeyCode::Char('3'), KeyCode::Char(']')])
+    after(
+        environment_down(),
+        &[KeyCode::Char('3'), KeyCode::Char(']')],
+    )
 }
 
 fn logs_none() -> Shell {
@@ -2925,7 +2928,7 @@ fn paused(model: Shell) -> Shell {
 }
 
 fn logs_answering(mut model: Shell) -> Shell {
-    model.apply(listing(0, ps(&WORKSHOP[2..3])));
+    model.apply(listing(0, ps(&ENVIRONMENT[2..3])));
     model.apply(Update::LabLogs(Ok(lab_lines())));
     after(model, &[KeyCode::Char('3'), KeyCode::Char(']')])
 }
@@ -2963,10 +2966,12 @@ fn the_logs_view_frames_are_pinned() {
         paused(logs_no_answer())
     });
     golden("observability-logs-paused-unknown", || {
-        still_paused(unpolled_again(paused(logs_answering(workshop_unpolled()))))
+        still_paused(unpolled_again(paused(logs_answering(
+            environment_unpolled(),
+        ))))
     });
     golden("observability-logs-paused-down", || {
-        still_paused(stack_down(paused(logs_answering(workshop_unpolled()))))
+        still_paused(stack_down(paused(logs_answering(environment_unpolled()))))
     });
     golden("observability-logs-paused-none", || {
         still_paused(without_logs(paused(logs_answering(project_lab()))))

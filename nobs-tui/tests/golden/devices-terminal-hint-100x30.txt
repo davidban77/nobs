@@ -1,4 +1,4 @@
- nobs  book-lab book lab  sot lab_vars                                                     13:42:07
+ nobs  book-lab book lab  sot file                                                         13:42:07
  [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
 │overview  interfaces  config  timeline  logs  TERMINAL                                            │

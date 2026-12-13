@@ -234,7 +234,7 @@ pub enum Cursor {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackKind {
-    Workshop,
+    Environment,
     BookLab,
     Lab,
     Sonda,
@@ -307,7 +307,7 @@ pub(crate) enum Need {
     Service(status::Service),
     AnyOf(&'static [Need]),
     ComposeServices,
-    WorkshopStack,
+    EnvironmentStack,
     InfrahubSource,
     Devices,
     LabNodes,
@@ -792,6 +792,7 @@ pub struct Model {
     source: bool,
     source_error: Option<String>,
     source_service: Option<status::Service>,
+    backend: Option<Backend>,
     devices: Vec<Device>,
     devices_at: Option<Instant>,
     device: usize,
@@ -884,6 +885,7 @@ impl Model {
             .map(|text| (error_source(status::Service::Sot).to_string(), text, now))
             .into_iter()
             .collect();
+        let backend = lab.as_ref().map(|lab| lab.environment().sot.backend);
         let mut model = Model {
             nodes_from: nodes,
             topology,
@@ -931,6 +933,7 @@ impl Model {
             source: source.is_some(),
             source_error,
             source_service,
+            backend,
             devices: Vec::new(),
             devices_at: None,
             device: 0,
@@ -1102,10 +1105,10 @@ impl Model {
                 .iter()
                 .zip(&self.states)
                 .any(|(stack, state)| watched(stack) && state.total() != Some(0)),
-            Need::WorkshopStack => self
+            Need::EnvironmentStack => self
                 .stacks
                 .iter()
-                .any(|stack| stack.kind == StackKind::Workshop),
+                .any(|stack| stack.kind == StackKind::Environment),
             Need::InfrahubSource => matches!(
                 self.lab.as_ref().map(|lab| &lab.kind),
                 Some(Kind::Environment(environment))
@@ -1642,8 +1645,16 @@ impl Model {
         login: Login,
     ) -> Vec<Command> {
         let typed = self.keep_login(&login);
+        let said = words(&args);
+        let said = match target {
+            Target::Stack(index) => match self.stacks.get(index) {
+                Some(stack) => format!("{} {said}", joined(&[vec![stack.name.clone().into()]])),
+                None => said,
+            },
+            _ => said,
+        };
         self.run = Some(Run {
-            words: words(&args),
+            words: said,
             command: joined(&args),
             target,
             lines: Vec::new(),
@@ -2014,7 +2025,10 @@ impl Model {
                 return Some(self.ask_login_then(Then::Act(action), args, target));
             }
             None if action.row == Row::Stack => {
-                let mut notice = format!("{} {} is for a workshop", action.key, action.hint);
+                let mut notice = format!(
+                    "{} {} is for an environment with a nobs.toml",
+                    action.key, action.hint
+                );
                 let chapter = matches!(target, Target::Stack(index)
                     if self.stacks.get(index).is_some_and(|stack| stack.kind == StackKind::BookLab));
                 if chapter {
@@ -2893,18 +2907,10 @@ impl Model {
     }
 
     pub fn sot(&self) -> String {
-        match self.lab.as_ref().map(|lab| &lab.kind) {
-            Some(Kind::Environment(environment)) => match environment.sot.backend {
-                Backend::Infrahub { .. } => "infrahub",
-                Backend::File { .. } | Backend::NoFile => "file",
-            }
-            .to_string(),
-            Some(Kind::BookLab(_) | Kind::LabcliLab)
-                if self.source || self.source_error.is_some() =>
-            {
-                "lab_vars".to_string()
-            }
-            Some(Kind::BookLab(_) | Kind::LabcliLab) => "none".to_string(),
+        match &self.backend {
+            Some(Backend::Infrahub { .. }) => "infrahub".to_string(),
+            Some(Backend::File { .. }) => "file".to_string(),
+            Some(Backend::NoFile) => "none".to_string(),
             None => {
                 let infrahub = self
                     .stacks
@@ -4135,7 +4141,7 @@ fn environment_stack(name: String, dir: PathBuf) -> Stack {
         .ok()
         .filter(|located| matches!(located.kind, Kind::Environment(_)));
     Stack {
-        kind: StackKind::Workshop,
+        kind: StackKind::Environment,
         compose: located.as_ref().map_or_else(
             || dir.join("docker-compose.yml"),
             |located| located.compose(None),
@@ -4188,7 +4194,7 @@ fn folder_name(dir: &Path) -> String {
 
 fn located_name(lab: &Located) -> (String, &'static str) {
     match &lab.kind {
-        Kind::Environment(environment) => (environment.name.clone(), "workshop"),
+        Kind::Environment(environment) => (environment.name.clone(), "environment"),
         Kind::BookLab(_) => (folder_name(&lab.dir), "book lab"),
         Kind::LabcliLab => (folder_name(&lab.dir), "lab"),
     }
@@ -4196,7 +4202,7 @@ fn located_name(lab: &Located) -> (String, &'static str) {
 
 pub fn kind_text(kind: StackKind) -> &'static str {
     match kind {
-        StackKind::Workshop => "workshop",
+        StackKind::Environment => "environment",
         StackKind::BookLab => "book lab",
         StackKind::Lab => "lab",
         StackKind::Sonda => "sonda only",
@@ -4333,7 +4339,7 @@ pub(crate) mod tests {
         let path = PathBuf::from("/ws").join(name);
         Stack {
             name: name.to_string(),
-            kind: StackKind::Workshop,
+            kind: StackKind::Environment,
             compose: path.join("docker-compose.yml"),
             path,
             project: Some(name.to_string()),
@@ -4789,7 +4795,7 @@ pub(crate) mod tests {
         assert_eq!(ch(&mut model, '3'), []);
         assert_eq!(model.workbench(), Workbench::Observability);
 
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         assert_eq!(ch(&mut model, '3'), [Command::OpenTab(Tab::Overview)]);
         assert_eq!(model.workbench(), Workbench::Observability);
 
@@ -4809,9 +4815,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_a_workshop_one_two_and_three_open_devices_services_and_observability_and_four_does_nothing(
+    fn in_an_environment_one_two_and_three_open_devices_services_and_observability_and_four_does_nothing(
     ) {
-        let model = devices_model(workshop_located("infrahub"));
+        let model = devices_model(environment_located("infrahub"));
         assert_eq!(
             workbenches_after(model, "23143"),
             [
@@ -4856,7 +4862,7 @@ pub(crate) mod tests {
     }
 
     fn observability_model(alerts: Vec<Alert>) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(alerts)));
         ch(&mut model, '3');
         model
@@ -5012,7 +5018,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_alert_nobody_chose_stays_marked_when_a_newer_alert_arrives_at_the_top() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, '3');
         assert_eq!(model.selected_alert_row(), Some(0));
 
@@ -5029,7 +5035,7 @@ pub(crate) mod tests {
     }
 
     fn opened_after_a_newer_alert_arrived_on_the_devices_workbench() -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(vec![
             alert("srl2", "BgpSessionNotUp", "2026-11-09T13:53:32Z"),
             alert("srl1", "LinkFlap", "2026-11-09T13:54:32Z"),
@@ -5052,7 +5058,7 @@ pub(crate) mod tests {
 
     #[test]
     fn enter_on_an_alert_clears_a_devices_filter_that_hides_the_device() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Alerts(Ok(three_alerts())));
         ch(&mut model, '/');
         for typed in "srl2".chars() {
@@ -5500,7 +5506,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_book_lab_gives_one_stack_per_chapter_then_the_workshops() {
+    fn the_book_lab_gives_one_stack_per_chapter_then_the_environments() {
         let dir = fixture("book-lab");
         let located = locate(&dir, Some(&dir)).unwrap();
         let one = fixture("workshop-one");
@@ -5513,7 +5519,7 @@ pub(crate) mod tests {
 
         let names: Vec<&str> = stacks.iter().map(|stack| stack.name.as_str()).collect();
         assert_eq!(names, ["ch1", "ch2", "one"]);
-        assert_eq!(stacks[2].kind, StackKind::Workshop);
+        assert_eq!(stacks[2].kind, StackKind::Environment);
         assert_eq!(stacks[2].path, one);
         assert_eq!(stacks[2].project.as_deref(), Some("nobs-t-one"));
         for (stack, chapter) in stacks.iter().zip(["ch1", "ch2"]) {
@@ -5528,7 +5534,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn workshops_become_workshop_stacks_in_the_given_order() {
+    fn environments_become_environment_stacks_in_the_given_order() {
         let one = fixture("workshop-one");
         let bare = fixture("book-lab");
 
@@ -5544,7 +5550,9 @@ pub(crate) mod tests {
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[0].name, "b");
         assert_eq!(stacks[1].name, "a");
-        assert!(stacks.iter().all(|stack| stack.kind == StackKind::Workshop));
+        assert!(stacks
+            .iter()
+            .all(|stack| stack.kind == StackKind::Environment));
         assert_eq!(stacks[1].path, one);
         assert_eq!(stacks[1].compose, one.join("docker-compose.yml"));
         assert_eq!(stacks[1].project.as_deref(), Some("nobs-t-one"));
@@ -5553,7 +5561,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_workshop_located_lab_still_lists_the_workshops() {
+    fn an_environment_located_lab_still_lists_the_environments() {
         let one = fixture("workshop-one");
         let located = locate(&one, Some(&one)).unwrap();
 
@@ -5564,7 +5572,7 @@ pub(crate) mod tests {
         .unwrap();
 
         assert_eq!(stacks.len(), 1);
-        assert_eq!(stacks[0].kind, StackKind::Workshop);
+        assert_eq!(stacks[0].kind, StackKind::Environment);
     }
 
     #[test]
@@ -5603,7 +5611,7 @@ pub(crate) mod tests {
 
         assert_eq!(stacks.len(), 1);
         assert_eq!(stacks[0].name, "labcli-yaml");
-        assert_eq!(stacks[0].kind, StackKind::Workshop);
+        assert_eq!(stacks[0].kind, StackKind::Environment);
         assert_eq!(stacks[0].path, dir);
         assert_eq!(stacks[0].compose, located.compose(None));
         assert_eq!(stacks[0].project.as_deref(), Some("nobs-t-yaml"));
@@ -5629,7 +5637,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_unreadable_env_is_an_error_for_the_located_lab_and_empty_for_a_workshop() {
+    fn an_unreadable_env_is_an_error_for_the_located_lab_and_empty_for_an_environment() {
         let bad = Scratch::new("bad-env", "=x\n");
         let located = Located {
             dir: bad.0.clone(),
@@ -5638,8 +5646,8 @@ pub(crate) mod tests {
         let error = stacks(Some(&located), vec![]).unwrap_err();
         assert!(error.contains("empty key"), "{error}");
 
-        let workshops = vec![("w".to_string(), "W".to_string(), bad.0.clone())];
-        let stacks = stacks(None, workshops).unwrap();
+        let environments = vec![("w".to_string(), "W".to_string(), bad.0.clone())];
+        let stacks = stacks(None, environments).unwrap();
         assert_eq!(stacks[0].env, EnvPairs::default());
 
         let error = sonda_only(&bad.0).unwrap_err();
@@ -5647,8 +5655,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_unreadable_env_of_the_located_workshop_is_an_error() {
-        let copy = Scratch::new("bad-workshop-env", "=x\n");
+    fn an_unreadable_env_of_the_located_environment_is_an_error() {
+        let copy = Scratch::new("bad-environment-env", "=x\n");
         let one = fixture("workshop-one");
         for file in ["nobs.toml", "docker-compose.yml"] {
             fs::copy(one.join(file), copy.0.join(file)).unwrap();
@@ -6101,7 +6109,7 @@ pub(crate) mod tests {
     fn a_source_that_could_not_be_opened_is_named_on_the_error_row() {
         let reason = "INFRAHUB_API_TOKEN is required (set it in .env or pass --token).";
         let mut model = Model::new(Start {
-            lab: Some(workshop_located("infrahub")),
+            lab: Some(environment_located("infrahub")),
             source: None,
             source_error: Some(reason.to_string()),
             home: Workbench::Devices,
@@ -6159,7 +6167,7 @@ pub(crate) mod tests {
             chooser: false,
             ..start(vec![ws])
         });
-        assert_eq!(model.header(), "nobs  nobs-t-one workshop  sot infrahub");
+        assert_eq!(model.header(), "nobs  nobs-t-one environment  sot infrahub");
 
         let mut own = stack("one", &[("INFRAHUB_ADDRESS", "http://i:8000")]);
         own.path = fixture("workshop-one");
@@ -6172,7 +6180,7 @@ pub(crate) mod tests {
         });
         ch(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
-        assert_eq!(model.header(), "nobs  nobs-t-one workshop  sot infrahub");
+        assert_eq!(model.header(), "nobs  nobs-t-one environment  sot infrahub");
 
         let mut plain = stack("autocon5", &[("INFRAHUB_ADDRESS", "  ")]);
         plain.path = fixture("book-lab");
@@ -6185,7 +6193,13 @@ pub(crate) mod tests {
             chooser: false,
             ..start(vec![plain])
         });
-        assert_eq!(model.header(), "nobs  book-lab book lab  sot lab_vars");
+        assert_eq!(model.header(), "nobs  book-lab book lab  sot file");
+
+        let model = Model::new(Start {
+            chooser: false,
+            ..start(vec![stack("autocon5", &[])])
+        });
+        assert_eq!(model.header(), "nobs  autocon5 environment  sot none");
 
         assert_eq!(chooser(&["a"]).header(), "nobs  no lab here");
 
@@ -6219,7 +6233,7 @@ pub(crate) mod tests {
         Arc::new(Fixed::from_lab_vars(&lab_vars::read(&text).unwrap()))
     }
 
-    pub(crate) fn workshop_source() -> Arc<dyn SourceOfTruth> {
+    pub(crate) fn environment_source() -> Arc<dyn SourceOfTruth> {
         lab_vars_source("workshop-one/lab_vars.yml")
     }
 
@@ -6233,7 +6247,7 @@ pub(crate) mod tests {
         assert_eq!(model.page(), 9);
     }
 
-    pub(crate) fn workshop_located(backend: &str) -> Located {
+    pub(crate) fn environment_located(backend: &str) -> Located {
         let dir = fixture("workshop-one");
         let mut located = locate(&dir, Some(&dir)).unwrap();
         if let (Kind::Environment(environment), "file") = (&mut located.kind, backend) {
@@ -6291,7 +6305,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn devices_model(lab: Located) -> Model {
-        let source = workshop_source();
+        let source = environment_source();
         let mut model = Model::new(Start {
             nodes: lab.nodes(),
             topology: Some(lab.topology()),
@@ -6338,7 +6352,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_device_keys_open_the_tabs_move_the_window_pause_the_logs_filter_and_pick_an_alert() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         assert_eq!(model.focus(), Focus::List);
 
         let commands = code(&mut model, KeyCode::Enter);
@@ -6440,7 +6454,7 @@ pub(crate) mod tests {
         services.apply(Update::Logs(0, "grafana".to_string(), Ok(timed(&["one"]))));
         assert_eq!(ch(&mut services, 'f'), [Command::Follow(false)]);
 
-        let mut devices = devices_model(workshop_located("infrahub"));
+        let mut devices = devices_model(environment_located("infrahub"));
         code(&mut devices, KeyCode::Enter);
         for _ in 0..3 {
             ch(&mut devices, ']');
@@ -6456,7 +6470,7 @@ pub(crate) mod tests {
 
     #[test]
     fn switching_workbench_tells_the_pollers_which_device_tab_is_open() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         code(&mut model, KeyCode::Enter);
         ch(&mut model, ']');
         ch(&mut model, ']');
@@ -6478,7 +6492,7 @@ pub(crate) mod tests {
         assert_eq!(ch(&mut model, '1'), [srl1(), Command::OpenTab(Tab::Logs)]);
 
         let mut book = book_model();
-        book.apply(Update::Devices(Ok(workshop_source().devices().unwrap())));
+        book.apply(Update::Devices(Ok(environment_source().devices().unwrap())));
         ch(&mut book, '1');
         assert_eq!(ch(&mut book, '3'), [Command::OpenTab(Tab::Overview)]);
         assert_eq!(ch(&mut book, '2'), []);
@@ -6486,7 +6500,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_dead_prometheus_thread_leaves_no_green_ok_behind() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Metrics(Ok(peer_samples(1.0))));
         assert_eq!(model.device_rows()[0].health, devices::Health::Ok);
 
@@ -6518,7 +6532,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sot_word_is_the_backend_of_the_environment_and_lab_vars_in_the_book_lab() {
+    fn the_sot_word_is_the_backend_of_every_folder_and_none_without_a_data_file() {
         let header = |located: Located, source: Option<Arc<dyn SourceOfTruth>>| {
             Model::new(Start {
                 nodes: located.nodes(),
@@ -6530,20 +6544,28 @@ pub(crate) mod tests {
             })
             .header()
         };
-        assert!(header(workshop_located("file"), None).ends_with("sot file"));
+        assert!(header(environment_located("file"), None).ends_with("sot file"));
         let lab = fixture("labcli-example");
         let located = locate(&lab, Some(&lab)).unwrap();
-        assert!(header(located, None).ends_with("sot none"));
-        assert!(header(workshop_located("infrahub"), None).ends_with("sot infrahub"));
+        assert!(header(located, None).ends_with("sot file"));
+        assert!(header(environment_located("infrahub"), None).ends_with("sot infrahub"));
         let book = fixture("book-lab");
         let located = locate(&book, Some(&book)).unwrap();
         let source = lab_vars_source("book-lab/containerlab/lab_vars.yml");
-        assert!(header(located, Some(source)).ends_with("sot lab_vars"));
+        assert!(header(located, Some(source)).ends_with("sot file"));
+        let bare = Scratch::new("no-data-file", "");
+        fs::write(bare.0.join("docker-compose.yml"), "services: {}\n").unwrap();
+        let located = locate(&bare.0, Some(&bare.0)).unwrap();
+        let empty = lab_vars::LabVars {
+            devices: Vec::new(),
+        };
+        let source: Arc<dyn SourceOfTruth> = Arc::new(Fixed::from_lab_vars(&empty));
+        assert!(header(located, Some(source)).ends_with(" lab  sot none"));
     }
 
     #[test]
     fn a_failed_prometheus_poll_shows_question_marks_and_its_success_clears_its_own_error() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         assert_eq!(model.device_rows()[1].alerts, Some((1, false)));
 
         model.apply(Update::Metrics(Ok(peer_samples(1.0))));
@@ -6572,7 +6594,7 @@ pub(crate) mod tests {
     #[test]
     fn the_session_states_follow_the_intended_sessions_and_show_question_marks_without_prometheus()
     {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let states = |model: &Model| -> Vec<(String, String)> {
             model
                 .session_states()
@@ -6612,7 +6634,7 @@ pub(crate) mod tests {
 
     #[test]
     fn moving_to_another_device_clears_its_logs_and_a_repeated_log_line_shows_once() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         assert_eq!(model.selected_device().unwrap().name, "srl1");
         let first = vec![
             log_line(1, "link down"),
@@ -6655,7 +6677,7 @@ pub(crate) mod tests {
 
     #[test]
     fn device_logs_for_a_device_that_is_not_selected_remove_the_loki_error() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::DeviceLogs(
             "srl1".to_string(),
             Err("loki down".to_string()),
@@ -6673,7 +6695,7 @@ pub(crate) mod tests {
 
     #[test]
     fn rcas_for_a_device_that_is_not_selected_remove_the_loki_error() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Rcas(
             "srl1".to_string(),
             Err("loki down".to_string()),
@@ -6687,7 +6709,7 @@ pub(crate) mod tests {
 
     #[test]
     fn rcas_for_a_device_that_is_not_selected_are_not_held() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         assert_eq!(model.selected_device().unwrap().name, "srl1");
 
         model.apply(Update::Rcas(
@@ -6737,7 +6759,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_logs_view_in_another_workbench_sends_no_follow_lab_and_leaving_it_sends_false() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.view = Tab::Logs;
         assert_eq!(follow_lab(&model.ask_changes()), [false; 0]);
 
@@ -6788,7 +6810,7 @@ pub(crate) mod tests {
     #[test]
     fn a_lab_answer_while_the_logs_service_is_not_asked_is_dropped() {
         let mut model = Model::new(Start {
-            lab: Some(workshop_located("infrahub")),
+            lab: Some(environment_located("infrahub")),
             chooser: false,
             ..start(vec![stack("a", &[])])
         });
@@ -7150,7 +7172,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_workbench_remembers_the_metrics_view() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         typed(&mut model, "3[");
         assert_eq!(model.tab(), Tab::Metrics);
 
@@ -7161,7 +7183,7 @@ pub(crate) mod tests {
     }
 
     fn named(names: &[&str]) -> Update {
-        let device = workshop_source().devices().unwrap().remove(0);
+        let device = environment_source().devices().unwrap().remove(0);
         Update::Devices(Ok(names
             .iter()
             .map(|name| Device {
@@ -7172,7 +7194,7 @@ pub(crate) mod tests {
     }
 
     fn metrics_view(names: &[&str]) -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(named(names));
         typed(&mut model, "3[");
         model
@@ -7489,7 +7511,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_observability_workbench_opens_on_the_alerts_the_first_time() {
-        let mut devices = devices_model(workshop_located("infrahub"));
+        let mut devices = devices_model(environment_located("infrahub"));
         code(&mut devices, KeyCode::Enter);
         typed(&mut devices, "]]");
         let sent = ch(&mut devices, '3');
@@ -7515,7 +7537,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_observability_workbench_opens_on_the_view_it_was_left_on() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, '3');
         ch(&mut model, ']');
         assert_eq!(follow_lab(&model.ask_changes()), [true]);
@@ -7533,7 +7555,7 @@ pub(crate) mod tests {
     #[test]
     fn a_visit_to_the_observability_workbench_keeps_the_device_tab() {
         let labs: [(fn() -> Model, char); 2] = [
-            (|| devices_model(workshop_located("infrahub")), '3'),
+            (|| devices_model(environment_located("infrahub")), '3'),
             (lab_devices_model, '4'),
         ];
         for (build, key) in labs {
@@ -7636,7 +7658,7 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, 'y'), [nobs(&["--environment", ws, word])]);
             assert!(model.run_pane());
             assert_eq!(model.question(), None);
-            assert_eq!(model.run().unwrap().words, word);
+            assert_eq!(model.run().unwrap().words, format!("nobs-t-packt {word}"));
             assert_eq!(state(&model), RunState::Running);
         }
         for (typed, word) in [('R', "reset"), ('p', "preflight")] {
@@ -7649,7 +7671,7 @@ pub(crate) mod tests {
         }
 
         let one = fixture("workshop-one").to_string_lossy().into_owned();
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'm');
         assert_eq!(
             ch(&mut model, 'y'),
@@ -7726,15 +7748,18 @@ pub(crate) mod tests {
 
         assert_eq!(ch(&mut model, 'd'), []);
         assert_eq!(model.question(), None);
-        assert_eq!(model.notice(), Some("one action at a time: up is running"));
+        assert_eq!(
+            model.notice(),
+            Some("one action at a time: nobs-t-packt up is running")
+        );
         assert_eq!(ch(&mut model, 'y'), []);
-        assert_eq!(model.run().unwrap().words, "up");
+        assert_eq!(model.run().unwrap().words, "nobs-t-packt up");
     }
 
     #[test]
     fn m_builds_clear_or_state_by_the_flag_and_nothing_in_the_book_lab_or_without_devices() {
-        let mut model = devices_model(workshop_located("infrahub"));
-        let mut devices = workshop_source().devices().unwrap();
+        let mut model = devices_model(environment_located("infrahub"));
+        let mut devices = environment_source().devices().unwrap();
         devices[0].maintenance = true;
         model.apply(Update::Devices(Ok(devices)));
         ch(&mut model, 'm');
@@ -7755,13 +7780,13 @@ pub(crate) mod tests {
             .ends_with(&format!("maintenance -d{NO_BREAK}srl2 --state? y/n")));
 
         let mut model = book_model();
-        model.apply(Update::Devices(Ok(workshop_source().devices().unwrap())));
+        model.apply(Update::Devices(Ok(environment_source().devices().unwrap())));
         ch(&mut model, '1');
         assert_eq!(ch(&mut model, 'm'), []);
         assert_eq!(model.question(), None);
         assert_eq!(ch(&mut model, 'y'), []);
 
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(Update::Devices(Ok(Vec::new())));
         assert_eq!(ch(&mut model, 'm'), []);
         assert_eq!(model.question(), None);
@@ -7779,14 +7804,16 @@ pub(crate) mod tests {
 
         assert_eq!(
             model.notice(),
-            Some("u up is for a workshop; a chapter has its actions in the lab workbench")
+            Some(
+                "u up is for an environment with a nobs.toml; a chapter has its actions in the lab workbench"
+            )
         );
         assert_eq!(model.question(), None);
         assert_eq!(model.run().unwrap().words, words);
     }
 
     #[test]
-    fn u_and_d_on_a_stack_that_is_not_a_workshop_run_nothing_and_say_why() {
+    fn u_and_d_on_a_stack_that_is_not_an_environment_run_nothing_and_say_why() {
         let mut model = book_model();
         ch(&mut model, '2');
         for (typed, hint) in [('u', "up"), ('d', "down")] {
@@ -7796,7 +7823,7 @@ pub(crate) mod tests {
                 model.notice(),
                 Some(
                     format!(
-                        "{typed} {hint} is for a workshop; a chapter has its actions in the lab workbench"
+                        "{typed} {hint} is for an environment with a nobs.toml; a chapter has its actions in the lab workbench"
                     )
                     .as_str()
                 )
@@ -7806,7 +7833,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn u_on_a_labcli_lab_or_on_sonda_only_says_only_that_it_is_for_a_workshop() {
+    fn u_on_a_labcli_lab_or_on_sonda_only_says_only_that_it_is_for_an_environment() {
         let labcli = Stack {
             kind: StackKind::Lab,
             ..stack("netlab", &[])
@@ -7822,13 +7849,17 @@ pub(crate) mod tests {
 
             assert_eq!(ch(&mut model, 'u'), [], "{kind:?}");
             assert_eq!(model.question(), None, "{kind:?}");
-            assert_eq!(model.notice(), Some("u up is for a workshop"), "{kind:?}");
+            assert_eq!(
+                model.notice(),
+                Some("u up is for an environment with a nobs.toml"),
+                "{kind:?}"
+            );
         }
     }
 
     #[test]
     fn the_first_failing_source_keeps_the_error_row_until_it_answers() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let first = Instant::now();
         let at = |seconds| first + Duration::from_secs(seconds);
         let fail_in_turn = [
@@ -8010,22 +8041,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_workshop_stack_is_had_when_any_stack_of_the_list_is_a_workshop() {
-        let workshop_stack = [Need::WorkshopStack];
+    fn an_environment_stack_is_had_when_any_stack_of_the_list_is_an_environment() {
+        let environment_need = [Need::EnvironmentStack];
 
-        assert!(Model::new(start(vec![sonda_stack(), stack("a", &[])])).has(&workshop_stack));
-        assert!(!Model::new(start(vec![sonda_stack()])).has(&workshop_stack));
-        assert!(!book_model().has(&workshop_stack));
+        assert!(Model::new(start(vec![sonda_stack(), stack("a", &[])])).has(&environment_need));
+        assert!(!Model::new(start(vec![sonda_stack()])).has(&environment_need));
+        assert!(!book_model().has(&environment_need));
     }
 
     #[test]
     fn an_infrahub_source_is_had_only_in_an_environment_whose_backend_is_infrahub() {
-        let workshop = [Need::InfrahubSource];
+        let environment = [Need::InfrahubSource];
 
-        assert!(devices_model(workshop_located("infrahub")).has(&workshop));
-        assert!(!devices_model(workshop_located("file")).has(&workshop));
-        assert!(!lab_devices_model().has(&workshop));
-        assert!(!Model::new(start(vec![stack("a", &[])])).has(&workshop));
+        assert!(devices_model(environment_located("infrahub")).has(&environment));
+        assert!(!devices_model(environment_located("file")).has(&environment));
+        assert!(!lab_devices_model().has(&environment));
+        assert!(!Model::new(start(vec![stack("a", &[])])).has(&environment));
     }
 
     #[test]
@@ -8036,7 +8067,7 @@ pub(crate) mod tests {
             ..start(vec![stack("a", &[])])
         });
 
-        assert!(devices_model(workshop_located("infrahub")).has(&devices));
+        assert!(devices_model(environment_located("infrahub")).has(&devices));
         assert!(failed.has(&devices));
         assert!(!Model::new(start(vec![stack("a", &[])])).has(&devices));
     }
@@ -8046,17 +8077,17 @@ pub(crate) mod tests {
         let lab_nodes = [Need::LabNodes];
 
         assert!(lab_devices_model().has(&lab_nodes));
-        assert!(!devices_model(workshop_located("infrahub")).has(&lab_nodes));
+        assert!(!devices_model(environment_located("infrahub")).has(&lab_nodes));
     }
 
     #[test]
     fn nodes_are_had_only_when_they_come_from_one_of_the_kinds() {
         let book = book_model();
-        let workshop = devices_model(workshop_located("infrahub"));
+        let environment = devices_model(environment_located("infrahub"));
 
         assert!(book.has(&[Need::Nodes(&[Nodes::Chapters])]));
         assert!(!book.has(&[Need::Nodes(&[Nodes::Project, Nodes::Topology])]));
-        assert!(!workshop.has(&[Need::Nodes(&[
+        assert!(!environment.has(&[Need::Nodes(&[
             Nodes::Chapters,
             Nodes::Project,
             Nodes::Topology
@@ -8066,12 +8097,12 @@ pub(crate) mod tests {
     #[test]
     fn chapters_are_had_only_with_a_book_lab_stack() {
         assert!(book_model().has(&[Need::Chapters]));
-        assert!(!devices_model(workshop_located("infrahub")).has(&[Need::Chapters]));
+        assert!(!devices_model(environment_located("infrahub")).has(&[Need::Chapters]));
     }
 
     #[test]
     fn every_need_must_be_had() {
-        let model = devices_model(workshop_located("infrahub"));
+        let model = devices_model(environment_located("infrahub"));
 
         assert!(model.has(&[]));
         assert!(model.has(&[Need::InfrahubSource, Need::Devices]));
@@ -8119,7 +8150,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_poller_that_stops_behind_another_error_shows_once_the_errors_before_it_are_gone() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let at = Instant::now();
         model.tick(at, UNIX_EPOCH, (80, 24));
 
@@ -8142,7 +8173,7 @@ pub(crate) mod tests {
     fn on_its_row(row: Row) -> Model {
         match row {
             Row::Stack => opened(&["nobs-t-packt"]),
-            Row::Device => devices_model(workshop_located("infrahub")),
+            Row::Device => devices_model(environment_located("infrahub")),
             Row::Node | Row::EveryNode => {
                 let mut model = lab_devices_model();
                 model.apply(intended_of(&[(SRL1, Ok(&WANTED)), (SRL2, Ok(&WANTED))]));
@@ -8388,15 +8419,15 @@ pub(crate) mod tests {
             }
             Row::Device => {
                 let mut model = book_model();
-                model.apply(Update::Devices(Ok(workshop_source().devices().unwrap())));
+                model.apply(Update::Devices(Ok(environment_source().devices().unwrap())));
                 ch(&mut model, '1');
                 model
             }
             Row::Node | Row::EveryNode | Row::Interface => {
-                devices_model(workshop_located("infrahub"))
+                devices_model(environment_located("infrahub"))
             }
             Row::Chapter | Row::Lab(_) => Model::new(Start {
-                lab: Some(workshop_located("infrahub")),
+                lab: Some(environment_located("infrahub")),
                 home: Workbench::Lab,
                 chooser: false,
                 ..start(vec![stack("a", &[])])
@@ -9046,7 +9077,7 @@ pub(crate) mod tests {
     #[test]
     fn tab_keeps_two_stops_where_no_pane_of_lines_stands_and_a_new_view_takes_the_focus_off_a_missing_pane(
     ) {
-        let mut devices = devices_model(workshop_located("infrahub"));
+        let mut devices = devices_model(environment_located("infrahub"));
         let mut overview = opened(&["a"]);
         with_services(&mut overview, &["grafana"]);
         let mut logs = opened(&["a"]);
@@ -9158,7 +9189,7 @@ pub(crate) mod tests {
         model.apply(nodes(&[]));
         assert_eq!(model.node_row(), 0);
 
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         let mut list = model.devices().to_vec();
         let first = list[0].interfaces[0].clone();
         let named = |count: usize| {
@@ -9188,7 +9219,7 @@ pub(crate) mod tests {
         assert_eq!(model.selected_device().unwrap().name, "srl2");
         assert_eq!(model.interface_row(), 0);
 
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(srl1_alerts(3));
         code(&mut model, KeyCode::Enter);
         ch(&mut model, ']');
@@ -9216,7 +9247,7 @@ pub(crate) mod tests {
 
     #[test]
     fn k_in_the_timeline_moves_from_the_row_shown_after_entries_leave() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(srl1_alerts(4));
         code(&mut model, KeyCode::Enter);
         ch(&mut model, ']');
@@ -9261,7 +9292,7 @@ pub(crate) mod tests {
         assert!(model.visible_stacks().is_empty());
         assert_eq!(model.selected_stack(), 1);
 
-        let devices = || devices_model(workshop_located("infrahub"));
+        let devices = || devices_model(environment_located("infrahub"));
         let mut twin = devices();
         let by_j = ch(&mut twin, 'j');
         assert_eq!(by_j, [Command::SelectDevice("srl2".to_string())]);
@@ -9293,7 +9324,7 @@ pub(crate) mod tests {
     #[test]
     fn a_new_device_list_that_hides_the_cursor_row_under_a_kept_filter_moves_it_and_tells_the_pollers(
     ) {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'j');
         ch(&mut model, '/');
         typed(&mut model, "srl2");
@@ -9314,7 +9345,7 @@ pub(crate) mod tests {
     #[test]
     fn the_last_alert_leaving_under_a_kept_filter_moves_the_cursor_where_k_moves_it() {
         let on_first_alert = || {
-            let mut model = devices_model(workshop_located("infrahub"));
+            let mut model = devices_model(environment_located("infrahub"));
             ch(&mut model, 'j');
             ch(&mut model, 'j');
             assert_eq!(model.cursor(), Cursor::Alert(0));
@@ -9339,7 +9370,7 @@ pub(crate) mod tests {
     #[test]
     fn the_last_alert_leaving_while_the_filter_shows_no_device_puts_the_cursor_on_a_shown_row_when_it_widens(
     ) {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'j');
         ch(&mut model, 'j');
         assert_eq!(model.cursor(), Cursor::Alert(0));
@@ -9381,7 +9412,7 @@ pub(crate) mod tests {
 
     #[test]
     fn with_no_alert_answer_the_cursor_leaves_the_alert_rows_and_j_cannot_reach_them() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'j');
         ch(&mut model, 'j');
         assert_eq!(model.cursor(), Cursor::Alert(0));
@@ -9400,7 +9431,7 @@ pub(crate) mod tests {
     }
 
     fn on_second_alert() -> Model {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(srl1_alerts(2));
         for _ in 0..3 {
             ch(&mut model, 'j');
@@ -9455,7 +9486,7 @@ pub(crate) mod tests {
 
     #[test]
     fn with_the_filter_hiding_every_device_enter_opens_nothing() {
-        let mut model = hidden_by_zz(devices_model(workshop_located("infrahub")));
+        let mut model = hidden_by_zz(devices_model(environment_located("infrahub")));
         assert!(model.visible_devices().is_empty());
 
         assert_eq!(code(&mut model, KeyCode::Enter), []);
@@ -9470,7 +9501,7 @@ pub(crate) mod tests {
             model.apply(listing(0, Ok(vec![row("grafana", "running")])));
             model
         };
-        let devices = || devices_model(workshop_located("infrahub"));
+        let devices = || devices_model(environment_located("infrahub"));
         let cases: [(fn() -> Model, KeyCode); 7] = [
             (services, KeyCode::Char('l')),
             (services, KeyCode::Enter),
@@ -9491,7 +9522,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_last_alert_leaving_after_enter_on_it_keeps_the_selected_device_and_the_open_box() {
-        let mut model = devices_model(workshop_located("infrahub"));
+        let mut model = devices_model(environment_located("infrahub"));
         model.apply(srl1_alerts(1));
         ch(&mut model, 'j');
         ch(&mut model, 'j');
@@ -9667,12 +9698,12 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, key), [], "{key}");
             assert_eq!(
                 model.notice(),
-                Some("one action at a time: up is running"),
+                Some("one action at a time: a up is running"),
                 "{key}"
             );
             assert_eq!(model.tab(), Tab::Overview, "{key}");
             assert_eq!(model.entry(), None, "{key}");
-            assert_eq!(model.run().unwrap().words, "up", "{key}");
+            assert_eq!(model.run().unwrap().words, "a up", "{key}");
         }
     }
 
@@ -9779,8 +9810,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_a_workshop_g_and_s_do_nothing_and_are_not_shown() {
-        let source = workshop_source();
+    fn in_an_environment_g_and_s_do_nothing_and_are_not_shown() {
+        let source = environment_source();
         let mut no_lab = Model::new(Start {
             source: Some(source.clone()),
             home: Workbench::Devices,
@@ -9791,7 +9822,10 @@ pub(crate) mod tests {
         let mut no_device = lab_devices_model();
         no_device.apply(Update::Devices(Ok(Vec::new())));
         let models = [
-            ("workshop", devices_model(workshop_located("infrahub"))),
+            (
+                "environment",
+                devices_model(environment_located("infrahub")),
+            ),
             ("no lab", no_lab),
             ("no device", no_device),
         ];
@@ -9820,7 +9854,7 @@ pub(crate) mod tests {
         let line = key_line(&lab_devices_model(), 200).concat();
         assert!(line.contains("g fetch  s run"), "{line}");
 
-        let mut busy = devices_model(workshop_located("infrahub"));
+        let mut busy = devices_model(environment_located("infrahub"));
         ch(&mut busy, 'm');
         ch(&mut busy, 'y');
         let words = busy.run().unwrap().words.clone();
@@ -9944,7 +9978,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn help_names_g_s_and_big_g_in_a_lab_with_nodes_and_m_only_in_a_workshop() {
+    fn help_names_g_s_and_big_g_in_a_lab_with_nodes_and_m_only_in_an_environment() {
         let named = |model: &Model, key: &str| {
             help_entries(model)
                 .iter()
@@ -9958,11 +9992,11 @@ pub(crate) mod tests {
         assert_eq!(named(&lab, "G"), ["check all"]);
         assert_eq!(named(&lab, "m"), Vec::<&str>::new());
 
-        let workshop = devices_model(workshop_located("infrahub"));
-        assert_eq!(named(&workshop, "g"), Vec::<&str>::new());
-        assert_eq!(named(&workshop, "s"), Vec::<&str>::new());
-        assert_eq!(named(&workshop, "G"), Vec::<&str>::new());
-        assert_eq!(named(&workshop, "m"), ["maintenance"]);
+        let environment = devices_model(environment_located("infrahub"));
+        assert_eq!(named(&environment, "g"), Vec::<&str>::new());
+        assert_eq!(named(&environment, "s"), Vec::<&str>::new());
+        assert_eq!(named(&environment, "G"), Vec::<&str>::new());
+        assert_eq!(named(&environment, "m"), ["maintenance"]);
     }
 
     #[test]
@@ -10853,11 +10887,11 @@ pub(crate) mod tests {
         let mut no_nodes = lab_devices_model();
         code(&mut no_nodes, KeyCode::Enter);
         ch(&mut no_nodes, ']');
-        let mut workshop = devices_model(workshop_located("infrahub"));
-        let name = workshop.selected_device().unwrap().name.clone();
-        workshop.apply(nodes(&[&name]));
-        code(&mut workshop, KeyCode::Enter);
-        ch(&mut workshop, ']');
+        let mut environment = devices_model(environment_located("infrahub"));
+        let name = environment.selected_device().unwrap().name.clone();
+        environment.apply(nodes(&[&name]));
+        code(&mut environment, KeyCode::Enter);
+        ch(&mut environment, ']');
         let mut overview = on_interfaces(lab_devices_model());
         ch(&mut overview, '[');
         let mut config = on_interfaces(lab_devices_model());
@@ -10868,7 +10902,7 @@ pub(crate) mod tests {
             ("no row", on_interfaces(no_row)),
             ("ceos", ceos),
             ("no nodes", no_nodes),
-            ("workshop", workshop),
+            ("environment", environment),
             ("overview", overview),
             ("config", config),
             ("list", list),
@@ -10884,9 +10918,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn in_a_workshop_g_s_big_g_big_p_and_big_f_give_no_command_and_no_notice() {
+    fn in_an_environment_g_s_big_g_big_p_and_big_f_give_no_command_and_no_notice() {
         for key in ['g', 's', 'G', 'P', 'F'] {
-            let mut model = devices_model(workshop_located("infrahub"));
+            let mut model = devices_model(environment_located("infrahub"));
             let name = model.selected_device().unwrap().name.clone();
             model.apply(nodes(&[&name]));
             model.apply(intended_of(&[(&name, Ok(&WANTED))]));
@@ -10906,8 +10940,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn p_gives_nothing_without_intended_text_in_a_workshop_with_no_lab_or_with_no_device() {
-        let source = workshop_source();
+    fn p_gives_nothing_without_intended_text_in_an_environment_with_no_lab_or_with_no_device() {
+        let source = environment_source();
         let mut no_lab = Model::new(Start {
             source: Some(source.clone()),
             home: Workbench::Devices,
@@ -10919,13 +10953,13 @@ pub(crate) mod tests {
         no_device.apply(Update::Devices(Ok(Vec::new())));
         let mut failed_text = lab_devices_model();
         failed_text.apply(intended_of(&[(SRL1, Err(Failure::Other("x".to_string())))]));
-        let mut workshop = devices_model(workshop_located("infrahub"));
-        workshop.apply(intended_of(&[("srl1", Ok(&WANTED)), ("srl2", Ok(&WANTED))]));
+        let mut environment = devices_model(environment_located("infrahub"));
+        environment.apply(intended_of(&[("srl1", Ok(&WANTED)), ("srl2", Ok(&WANTED))]));
         no_lab.apply(intended_of(&[("srl1", Ok(&WANTED)), ("srl2", Ok(&WANTED))]));
         let models = [
             ("no intended text", lab_devices_model()),
             ("an error in the text", failed_text),
-            ("workshop", workshop),
+            ("environment", environment),
             ("no lab", no_lab),
             ("no device", no_device),
         ];
@@ -10943,7 +10977,7 @@ pub(crate) mod tests {
             assert!(!line.contains("P push"), "{name}: {line}");
         }
         for model in [
-            devices_model(workshop_located("infrahub")),
+            devices_model(environment_located("infrahub")),
             lab_devices_model(),
         ] {
             let pushes = help_entries(&model)
@@ -11913,17 +11947,17 @@ pub(crate) mod tests {
     fn the_login_prompt_opens_only_where_the_key_would_act() {
         let mut no_device = asking(None, None);
         no_device.apply(Update::Devices(Ok(Vec::new())));
-        let source = workshop_source();
-        let mut workshop = Model::new(Start {
-            lab: Some(workshop_located("infrahub")),
+        let source = environment_source();
+        let mut environment = Model::new(Start {
+            lab: Some(environment_located("infrahub")),
             source: Some(source.clone()),
             home: Workbench::Devices,
             chooser: false,
             login: finding(None, None),
             ..start(vec![stack("a", &[])])
         });
-        workshop.apply(Update::Devices(Ok(source.devices().unwrap())));
-        for (name, mut model) in [("no device", no_device), ("workshop", workshop)] {
+        environment.apply(Update::Devices(Ok(source.devices().unwrap())));
+        for (name, mut model) in [("no device", no_device), ("environment", environment)] {
             for key in ['g', 's'] {
                 assert_eq!(ch(&mut model, key), [], "{name} {key}");
                 assert!(model.login_entry().is_none(), "{name} {key}");
@@ -11941,7 +11975,7 @@ pub(crate) mod tests {
 
             assert_eq!(
                 busy.notice(),
-                Some("one action at a time: up is running"),
+                Some("one action at a time: a up is running"),
                 "{key}"
             );
             assert!(busy.login_entry().is_none(), "{key}");
@@ -12057,7 +12091,7 @@ pub(crate) mod tests {
             (opened(&["a"]), &[Focus::Tabs, Focus::Run, Focus::List]),
             (sonda, &[Focus::Tabs, Focus::Lines, Focus::Run, Focus::List]),
             (
-                devices_model(workshop_located("infrahub")),
+                devices_model(environment_located("infrahub")),
                 &[Focus::Tabs, Focus::Run, Focus::List],
             ),
             (
@@ -12195,7 +12229,7 @@ pub(crate) mod tests {
     fn no_action_key_and_no_key_of_a_list_acts_while_the_run_pane_has_the_focus() {
         for mut model in [
             opened(&["nobs-t-packt"]),
-            devices_model(workshop_located("infrahub")),
+            devices_model(environment_located("infrahub")),
             book_model(),
         ] {
             let workbench = model.workbench();
@@ -12880,8 +12914,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_workshop_has_no_terminal_tab_and_t_does_nothing() {
-        let mut model = devices_model(workshop_located("infrahub"));
+    fn an_environment_has_no_terminal_tab_and_t_does_nothing() {
+        let mut model = devices_model(environment_located("infrahub"));
         assert!(!model.device_tabs().contains(&Tab::Terminal));
         let before = terminal_snapshot(&model);
         assert_eq!(ch(&mut model, 't'), []);

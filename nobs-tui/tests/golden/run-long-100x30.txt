@@ -1,4 +1,4 @@
- nobs  nobs-t-packt workshop  sot none                                                     13:42:07
+ nobs  nobs-t-packt environment  sot none                                                  13:42:07
  1 devices  [2 services]  3 observability                                            ? keys  q quit
 ╭ stacks 1 ────────────────────╮╭ nobs-t-packt  ?  no answer yet ──────────────────────────────────╮
 │>nobs-t-packt  ?              ││OVERVIEW  logs  sonda                                             │
@@ -18,7 +18,7 @@
 │                              ││                                                                  │
 │                              ││                                                                  │
 ╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
-╭ run  up  running 2s ─────────────────────────────────────────────────────────────────── Esc fold ╮
+╭ run  nobs-t-packt up  running 2s ────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --environment /Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt up   │
 │ Container nobs-t-packt-sonda-1  Starting                                                         │
 │                                                                                                  │

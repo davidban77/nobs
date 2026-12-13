@@ -7032,7 +7032,7 @@ mod tests {
         assert!(start
             .stacks
             .iter()
-            .any(|stack| stack.kind == nobs_tui::StackKind::Workshop && stack.path == lab.dir));
+            .any(|stack| stack.kind == nobs_tui::StackKind::Environment && stack.path == lab.dir));
     }
 
     #[test]
@@ -7159,7 +7159,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
         let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot lab_vars"), "{header}");
+        assert!(header.ends_with("sot file"), "{header}");
 
         let file = workshop_scratch("screen-home-file", true, None);
         let start = screen_start_with(&file.0, None, flags(None), false, &|_| None).unwrap();
@@ -7342,7 +7342,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
         let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot lab_vars"), "{header}");
+        assert!(header.ends_with("sot file"), "{header}");
     }
 
     struct NoDocker;
@@ -7521,7 +7521,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
         let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot lab_vars"), "{header}");
+        assert!(header.ends_with("sot file"), "{header}");
     }
 
     #[test]
