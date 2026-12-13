@@ -73,7 +73,7 @@ pub fn read_settings_file(path: &Path) -> Result<Settings, String> {
     read_settings(&text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn deserialize<'i, T: Deserialize<'i>>(
+pub(crate) fn deserialize<'i, T: Deserialize<'i>>(
     text: &str,
     root: Spanned<DeTable<'i>>,
 ) -> Result<T, String> {
@@ -83,7 +83,11 @@ fn deserialize<'i, T: Deserialize<'i>>(
             return format!("{key}: missing");
         }
         if let Some(key) = quoted(message, "unknown field `") {
-            return format!("{key}: unknown key");
+            let path = error
+                .span()
+                .and_then(|span| key_at(root.get_ref(), span.start))
+                .unwrap_or_else(|| key.to_string());
+            return format!("{path}: unknown key");
         }
         match error
             .span()
@@ -113,7 +117,7 @@ fn key_at(table: &DeTable, offset: usize) -> Option<String> {
     })
 }
 
-fn at_line(text: &str, error: &Error) -> String {
+pub(crate) fn at_line(text: &str, error: &Error) -> String {
     match error.span() {
         Some(span) => {
             let before = &text.as_bytes()[..span.start.min(text.len())];
@@ -197,6 +201,28 @@ sonda = "ghcr.io/davidban77/sonda:1.22.2"
         assert_eq!(
             read_settings("kind = \"lab\"\ncolour = \"red\"\n"),
             Err("colour: unknown key".to_string())
+        );
+    }
+
+    #[test]
+    fn an_unknown_nested_key_names_its_dotted_path() {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code)]
+        struct Outer {
+            inner: Inner,
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code)]
+        struct Inner {
+            known: String,
+        }
+        let text = "[inner]\nknown = \"a\"\ncolour = \"red\"\n";
+        let root = DeTable::parse(text).unwrap();
+        assert_eq!(
+            deserialize::<Outer>(text, root).unwrap_err(),
+            "inner.colour: unknown key"
         );
     }
 

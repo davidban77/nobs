@@ -7,6 +7,7 @@ pub mod count;
 pub mod cycle;
 pub mod device;
 pub mod env;
+pub mod environment;
 pub mod evidence;
 pub mod grafana;
 pub mod http;
