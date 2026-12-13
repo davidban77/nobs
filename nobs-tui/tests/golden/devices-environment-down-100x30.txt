@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                  m○— l○— a○— 13:42:07
- source of truth · Infrahub · 0 devices                                              ? keys  q quit
+ autocon5 › devices  ·  source of truth · Infrahub · 0 devices                       ? keys  q quit
 ╭ devices 0 ─────────────────────────────╮╭ devices ───────────────────────────────────────────────╮
 │the stack is down                       ││OVERVIEW  interfaces 0  timeline 0  logs                │
 │                                        ││the stack is down                                       │

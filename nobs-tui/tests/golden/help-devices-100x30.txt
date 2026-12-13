@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
- source of truth · Infrahub · 2 devices                                              ? keys  q quit
+ autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? keys  q quit
 
 
 

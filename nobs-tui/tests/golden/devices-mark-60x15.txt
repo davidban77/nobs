@@ -1,5 +1,5 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
- source of truth …                           ? keys  q quit
+ book-lab › devices › nobs-t-srl2            ? keys  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME  HLTH    ALRT││OVERVIEW  ifaces  config ›         │
 │ t nob…  ○ —      ○ —││kind —   site lab   role edge      │

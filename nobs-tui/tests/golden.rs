@@ -2302,20 +2302,31 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
 
     let services = lines(&render(services, 100, 30));
     let devices = lines(&render(devices, 100, 30));
+    let mut wide = topology_bench();
+    press(&mut wide, KeyCode::Char('1'));
+    let wide = lines(&render(wide, 120, 30));
 
     let shown = services.join("\n");
     assert!(
         services[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
     );
-    assert!(services[1].starts_with(" services · "), "{shown}");
+    assert!(
+        services[1]
+            .starts_with(" hand-written › services › hand-written › overview  ·  services · "),
+        "{shown}"
+    );
     assert!(shown.contains("no services in this lab"), "{shown}");
     let shown = devices.join("\n");
     assert!(
         devices[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
     );
-    assert!(devices[1].starts_with(" source of truth · "), "{shown}");
+    assert!(
+        wide[1].starts_with(" hand-written › devices › overview  ·  source of truth · "),
+        "{}",
+        wide[1]
+    );
     assert!(shown.contains(" devices 0 "), "{shown}");
 }
 

@@ -1,5 +1,5 @@
  nobs   autocon5   1   2   3 obs                m○— l○— a○—
- metrics Prometheus · logs Loki …            ? keys  q quit
+ autocon5 › observability › logs             ? keys  q quit
 ╭ alerts —  LOGS  metrics ─────────────────────────────────╮
 │                                                          │
 │                                                          │

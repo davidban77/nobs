@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- services · compose · 7 of 7 up              ? keys  q quit
+ autocon5 › services › autocon5              ? keys  q quit
   ╭ keys  services workbench ────────────────────────────╮
   │1 2 3    switch workbench  ?       close              │
   │Tab      next tab          Esc     close/clear/back   │

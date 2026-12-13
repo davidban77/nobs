@@ -1,5 +1,5 @@
  nobs   environment nobs-t-packt   1 devices   2 services   3 obs              m○— l○— a○— 13:42:07
- services · compose                                                                  ? keys  q quit
+ nobs-t-packt › services › nobs-t-packt  ·  services · compose                       ? keys  q quit
 ╭ stacks 1 ────────────────────╮╭ nobs-t-packt  ?  no answer yet ──────────────────────────────────╮
 │>nobs-t-packt  ○ ?            ││OVERVIEW  logs  sonda                                             │
 │                              ││ SERVICE  STATE  HEALTH  PORT  AGE                                │
@@ -27,4 +27,4 @@
 │                                                                                                  │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- Enter open  / filter  r refresh  u up  d down  X destroy  R reset  p preflight  s status
+ Tab next tab  Enter open  / filter  r refresh  u up  d down  X destroy  R reset  p preflight

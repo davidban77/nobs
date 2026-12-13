@@ -1,5 +1,5 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
- source of truth …                           ? keys  q quit
+ … devices › nobs-t-srl1 › terminal          ? keys  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │‹ ifaces  config  timeline  logs  TERMINAL  closed: exit 1│
 │A:nobs-t-x@nobs-t-srl1# show version                      │

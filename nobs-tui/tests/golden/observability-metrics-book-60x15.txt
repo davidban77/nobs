@@ -1,5 +1,5 @@
  nobs   book-lab   1   2   3   4 obs ▲1           m● l○— a●
- metrics Prometheus · logs Loki …            ? keys  q quit
+ book-lab › observability › metrics          ? keys  q quit
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
 │  DEVICE       INTERFACES   BGP SESSIONS                  │
 │> nobs-t-srl1  1 of 1 up    1 of 1 up                     │

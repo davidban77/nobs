@@ -44,6 +44,7 @@ pub enum Mark {
     Triangle,
     Tick,
     Cross,
+    Step,
 }
 
 pub fn glyph(mark: Mark, ascii: bool) -> &'static str {
@@ -58,6 +59,8 @@ pub fn glyph(mark: Mark, ascii: bool) -> &'static str {
         (Mark::Triangle, true) => "^",
         (Mark::Tick, true) => "+",
         (Mark::Cross, true) => "x",
+        (Mark::Step, false) => "›",
+        (Mark::Step, true) => ">",
     }
 }
 
@@ -234,12 +237,13 @@ pub fn role_sgr(role: Role, depth: Depth) -> String {
 mod tests {
     use super::*;
 
-    const MARKS: [Mark; 5] = [
+    const MARKS: [Mark; 6] = [
         Mark::Dot,
         Mark::Hollow,
         Mark::Triangle,
         Mark::Tick,
         Mark::Cross,
+        Mark::Step,
     ];
 
     #[test]
@@ -331,11 +335,11 @@ mod tests {
         }
         assert_eq!(
             MARKS.map(|mark| glyph(mark, false)),
-            ["●", "○", "▲", "✓", "✗"]
+            ["●", "○", "▲", "✓", "✗", "›"]
         );
         assert_eq!(
             MARKS.map(|mark| glyph(mark, true)),
-            ["*", "o", "^", "+", "x"]
+            ["*", "o", "^", "+", "x", ">"]
         );
     }
 

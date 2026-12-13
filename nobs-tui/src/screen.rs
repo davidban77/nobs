@@ -28,7 +28,7 @@ use crate::shell::{
     SERVICES_TABS,
 };
 use crate::terminal::{When, SHELL};
-use crate::theme::{state, Role, Theme};
+use crate::theme::{state, Mark, Role, Theme};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -659,6 +659,8 @@ fn health_spans(words: &[(&str, String)], short: bool, theme: Theme) -> Vec<Span
     spans
 }
 
+const TRAIL_GAP: &str = "  ·  ";
+
 fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
     if model.chooser() {
         frame.render_widget(Paragraph::new(" choose a lab, or q to quit"), area);
@@ -666,14 +668,82 @@ fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
     }
     let keys = hints_line(&KEYS_HINT, model.theme());
     let room = usize::from(area.width).saturating_sub(keys.width() + 4);
+    let path = trail(model);
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
+    let step = format!(" {} ", model.theme().glyph(Mark::Step));
+    let path = cut_whole(&path, &step, room, Keep::End);
+    let room = room.saturating_sub(path.chars().count() + TRAIL_GAP.chars().count());
     let pieces = behind(model);
     let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
-    let text = cut_whole(&pieces, " · ", room, Keep::Start);
+    let rest = cut_whole(&pieces, " · ", room, Keep::Start);
+    let text = if rest.is_empty() || rest.starts_with('…') {
+        path
+    } else {
+        format!("{path}{TRAIL_GAP}{rest}")
+    };
     frame.render_widget(
         Paragraph::new(Line::styled(format!(" {text}"), model.theme().dim())),
         area,
     );
     right(frame, area, keys, 1);
+}
+
+fn trail(model: &Model) -> Vec<String> {
+    if model.chooser() {
+        return Vec::new();
+    }
+    let mut path = vec![model.place().1, model.workbench().title(true).to_string()];
+    let inside = model.focus() != Focus::List;
+    match (model.workbench(), model.focus()) {
+        (_, Focus::Run) => path.push("run".to_string()),
+        (Workbench::Devices, _) if inside => {
+            path.extend(model.selected_device().map(|device| device.name.clone()));
+            path.push(model.tab().title(true).to_string());
+            if model.popup() {
+                path.push("entry".to_string());
+            }
+        }
+        (Workbench::Devices, _) => path.extend(match model.drawn_cursor() {
+            Some(Cursor::Device(index)) => Some(model.devices()[index].name.clone()),
+            Some(Cursor::Alert(at)) => {
+                Some(label(&model.shown_alerts()[at], "alertname").to_string())
+            }
+            None => None,
+        }),
+        (Workbench::Services, focus) => {
+            path.extend(
+                model
+                    .stack_drawn()
+                    .map(|index| model.stacks()[index].name.clone()),
+            );
+            if inside {
+                path.push(model.tab().title(true).to_string());
+            }
+            if focus == Focus::Lines {
+                path.push("details".to_string());
+            }
+        }
+        (Workbench::Lab, focus) => {
+            path.extend(
+                model
+                    .selected_chapter()
+                    .map(|index| model.stacks()[index].name.clone()),
+            );
+            match focus {
+                Focus::Tabs => path.extend(
+                    model
+                        .nodes()
+                        .get(model.node_row())
+                        .map(|node| node.name.clone()),
+                ),
+                Focus::Lines => path.push("overview".to_string()),
+                _ => {}
+            }
+        }
+        (Workbench::Observability, _) => path.push(model.tab().title(true).to_string()),
+    }
+    path.retain(|piece| !piece.is_empty());
+    path
 }
 
 fn behind(model: &Model) -> Vec<String> {
@@ -2917,6 +2987,7 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             owned(observability_hints(model)).chain(actions).collect()
         }
         (Workbench::Services, Focus::List, _) => owned(vec![
+            (model.services_list_tabs(), "Tab next tab"),
             (model.stack_drawn().is_some(), "Enter open"),
             (model.stacks_can_step(), "j/k move"),
             (true, "/ filter"),
@@ -4732,12 +4803,144 @@ pub(crate) mod tests {
         let mut model = environment_model("[sot]\nbackend = \"infrahub\"\n");
         press(&mut model, '3');
 
-        let rows = drawn(&mut model, 60, 15);
+        let rows = drawn(&mut model, 93, 15);
 
         assert_eq!(
             rows[1],
-            " metrics Prometheus · logs Loki …            ? keys  q quit"
+            " nobs-t-folder › observability › alerts  ·  metrics Prometheus · logs Loki …  ? keys  q quit"
         );
+    }
+
+    fn trail_of(model: &Model) -> String {
+        trail(model).join(" › ")
+    }
+
+    fn key(model: &mut Model, code: KeyCode) {
+        handle(model, KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn the_trail_on_the_devices_workbench_names_the_device_then_the_open_tab_then_the_entry() {
+        let mut model = devices_model(environment_located("infrahub"));
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1");
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1");
+        key(&mut model, KeyCode::Enter);
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › overview");
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › interfaces");
+
+        let mut model = popup_of(timeline_of(3));
+        assert_eq!(
+            trail_of(&model),
+            "nobs-t-one › devices › srl1 › timeline › entry"
+        );
+        key(&mut model, KeyCode::Esc);
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › timeline");
+
+        assert_eq!(trail_of(&alerts_of(3)), "nobs-t-one › devices › a00");
+    }
+
+    #[test]
+    fn the_trail_on_the_services_workbench_names_the_stack_the_tab_and_the_sonda_details() {
+        let mut model = stack_list(1, 1);
+        let start = format!("{} › services", model.place().1);
+        let stack = model.stacks()[0].name.clone();
+        assert_eq!(trail_of(&model), format!("{start} › {stack}"));
+        key(&mut model, KeyCode::Enter);
+        assert_eq!(trail_of(&model), format!("{start} › {stack} › overview"));
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), format!("{start} › {stack} › logs"));
+        press(&mut model, 'o');
+        assert_eq!(trail_of(&model), format!("{start} › run"));
+
+        let mut model = sonda_of(2);
+        let stack = model.stacks()[0].name.clone();
+        assert_eq!(trail_of(&model), format!("a › services › {stack} › sonda"));
+        key(&mut model, KeyCode::Enter);
+        assert_eq!(
+            trail_of(&model),
+            format!("a › services › {stack} › sonda › details")
+        );
+        key(&mut model, KeyCode::Esc);
+        assert_eq!(trail_of(&model), format!("a › services › {stack} › sonda"));
+    }
+
+    #[test]
+    fn the_trail_in_the_lab_names_the_chapter_then_the_node_or_the_overview() {
+        let mut model = nodes_of(2);
+        let start = format!("{} › lab", model.place().1);
+        assert_eq!(model.focus(), Focus::Tabs);
+        assert_eq!(trail_of(&model), format!("{start} › ch1 › n01"));
+        key(&mut model, KeyCode::Esc);
+        assert_eq!(trail_of(&model), format!("{start} › ch1"));
+        key(&mut model, KeyCode::Tab);
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(model.focus(), Focus::Lines);
+        assert_eq!(trail_of(&model), format!("{start} › ch1 › overview"));
+    }
+
+    #[test]
+    fn the_trail_on_the_observability_workbench_names_the_view() {
+        let mut model = moved(devices_model(environment_located("infrahub")), '3', 1);
+        assert_eq!(trail_of(&model), "nobs-t-one › observability › alerts");
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), "nobs-t-one › observability › logs");
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), "nobs-t-one › observability › metrics");
+    }
+
+    #[test]
+    fn the_chooser_has_no_trail() {
+        let mut model = chooser_of_three();
+        assert!(trail(&model).is_empty());
+        assert_eq!(drawn(&mut model, 100, 30)[1], " choose a lab, or q to quit");
+    }
+
+    #[test]
+    fn the_trail_leads_the_dim_line_and_the_rest_follows_after_a_dot() {
+        let mut model = devices_model(environment_located("infrahub"));
+        key(&mut model, KeyCode::Enter);
+        let wide = drawn(&mut model, 100, 30);
+        assert!(
+            wide[1].starts_with(
+                " nobs-t-one › devices › srl1 › overview  ·  source of truth · Infrahub · 2 devices "
+            ),
+            "{}",
+            wide[1]
+        );
+        assert!(wide[1].ends_with("? keys  q quit"), "{}", wide[1]);
+
+        model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+        let ascii = drawn(&mut model, 100, 30);
+        assert!(
+            ascii[1].starts_with(" nobs-t-one > devices > srl1 > overview  ·  source of truth"),
+            "{}",
+            ascii[1]
+        );
+    }
+
+    #[test]
+    fn at_60_columns_the_trail_wins_and_loses_whole_pieces_from_its_start_when_it_does_not_fit() {
+        let mut model = devices_model(environment_located("infrahub"));
+        key(&mut model, KeyCode::Enter);
+        let narrow = drawn(&mut model, 60, 15);
+        assert!(
+            narrow[1].starts_with(" nobs-t-one › devices › srl1 › overview "),
+            "{}",
+            narrow[1]
+        );
+        assert!(!narrow[1].contains('·'), "{}", narrow[1]);
+        assert!(narrow[1].ends_with("? keys  q quit"), "{}", narrow[1]);
+
+        let mut model = popup_of(timeline_of(3));
+        let narrow = drawn(&mut model, 60, 15);
+        assert!(
+            narrow[1].starts_with(" … devices › srl1 › timeline › entry "),
+            "{}",
+            narrow[1]
+        );
+        assert!(narrow[1].ends_with("? keys  q quit"), "{}", narrow[1]);
     }
 
     fn alert_names(rows: &[String], names: &[&'static str]) -> Vec<&'static str> {
@@ -6499,10 +6702,10 @@ pub(crate) mod tests {
         let mut model = themed(Depth::TrueColor);
         let buffer = drawn_buffer(&mut model, 100, 30);
         let key_row = rows_of(&buffer).last().unwrap().clone();
-        assert!(key_row.starts_with(" Enter open"), "{key_row}");
+        assert!(key_row.starts_with(" Tab next tab"), "{key_row}");
         let row = u16::try_from(rows_of(&buffer).len() - 1).unwrap();
         assert_eq!(buffer[(1, row)].style().fg, theme.key().fg);
-        assert_eq!(buffer[(7, row)].style().fg, theme.key_label().fg);
+        assert_eq!(buffer[(5, row)].style().fg, theme.key_label().fg);
     }
 
     #[test]
@@ -9132,7 +9335,15 @@ pub(crate) mod tests {
                     "services list",
                     || stack_list(1, 1),
                     Next,
-                    "Tab focus",
+                    "Tab next tab",
+                    true,
+                    true,
+                ),
+                pin(
+                    "services list, no services",
+                    || stack_list(1, 0),
+                    Next,
+                    "Tab next tab",
                     false,
                     false,
                 ),

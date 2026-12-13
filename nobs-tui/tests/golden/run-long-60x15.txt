@@ -1,5 +1,5 @@
  nobs   nobs-t-packt   1   2 services   3       m○— l○— a○—
- services · compose                          ? keys  q quit
+ nobs-t-packt › services › nobs-t-packt      ? keys  q quit
 ╭ stacks 1 ───────────╮╭ nobs-t-packt  no answer yet ──────╮
 │>nobs-t-packt  ○ ?   ││OVERVIEW  logs  sonda              │
 │                     ││ NAME  STATE  HLTH  PORT           │
@@ -12,4 +12,4 @@
 │slice-21-workshops/workshops/packt up                     │
 │ Container nobs-t-packt-sonda-1  Starting                 │
 ╰──────────────────────────────────────────────────────────╯
- Enter open  / filter  r refresh  u up  d down  X destroy
+ Tab next tab  Enter open  / filter  r refresh  u up  d down

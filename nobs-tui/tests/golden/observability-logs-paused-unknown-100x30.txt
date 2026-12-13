@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                  m○— l○— a○— 13:42:07
- metrics Prometheus · logs Loki · alerts Alertmanager                                ? keys  q quit
+ autocon5 › observability › logs  ·  metrics Prometheus · logs Loki …                ? keys  q quit
 ╭ alerts —  LOGS  metrics ─────────────────────────────────────────────────────────────────────────╮
 │                                                                                                  │
 │                                                                                                  │

@@ -2647,6 +2647,10 @@ impl Model {
         }
     }
 
+    pub(crate) fn services_list_tabs(&self) -> bool {
+        self.tab_line_shown() && self.stack_drawn().is_some()
+    }
+
     pub(crate) fn tab_line_shown(&self) -> bool {
         let visible = self.visible_stacks();
         self.workbench != Workbench::Services
@@ -2718,7 +2722,7 @@ impl Model {
         devices.chain(alerts).any(|row| Some(row) != cursor)
     }
 
-    fn drawn_cursor(&self) -> Option<Cursor> {
+    pub(crate) fn drawn_cursor(&self) -> Option<Cursor> {
         let drawn = match self.cursor {
             Cursor::Device(at) => self.visible_devices().contains(&at),
             Cursor::Alert(at) => at < self.shown_alerts().len(),
@@ -3438,6 +3442,14 @@ impl Model {
                 if self.terminal_shown() {
                     self.focus = Focus::Tabs;
                 }
+                commands
+            }
+            Workbench::Services if self.focus == Focus::List => {
+                if !self.services_list_tabs() {
+                    return Vec::new();
+                }
+                let commands = self.go_tab(step(&SERVICES_TABS, self.tab, forward));
+                self.focus = Focus::List;
                 commands
             }
             _ => {
@@ -9276,6 +9288,15 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::BackTab);
         code(&mut model, KeyCode::BackTab);
         assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
+
+        let mut model = web_stack();
+        let opened = code(&mut model, KeyCode::Tab);
+        assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Logs));
+        assert!(matches!(opened[..], [Command::OpenLogs { .. }]));
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Overview));
+        code(&mut model, KeyCode::BackTab);
+        assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Sonda));
 
         let mut model = observability_model(three_alerts());
         code(&mut model, KeyCode::Tab);

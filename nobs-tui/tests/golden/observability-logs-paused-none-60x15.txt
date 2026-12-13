@@ -1,5 +1,5 @@
  nobs   nobs-t-project   1   2   3 obs          m○— l○— a○—
- metrics Prometheus · logs Loki …            ? keys  q quit
+ nobs-t-project › observability › logs       ? keys  q quit
 ╭ alerts —  LOGS  metrics ─────────────────────────────────╮
 │no logs in this lab                                       │
 │                                                          │

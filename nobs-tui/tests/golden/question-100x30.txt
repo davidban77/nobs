@@ -1,5 +1,5 @@
  nobs   environment packt   1 devices   2 services   3 obs                     m○— l○— a○— 13:42:07
- services · compose · 0 of 2 up                                                      ? keys  q quit
+ packt › services › packt  ·  services · compose · 0 of 2 up                         ? keys  q quit
 ╭ stacks 3 ────────────────────╮╭ packt  2 services  no answer yet ────────────────────────────────╮
 │ autocon5  ● up 7/7           ││OVERVIEW  logs  sonda                                             │
 │>packt     ● down 0/2         ││ SERVICE  STATE  HEALTH  PORT  AGE                                │

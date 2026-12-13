@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- services · compose · 7 of 7 up              ? keys  q quit
+ autocon5 › services › autocon5              ? keys  q quit
 ╭ stacks 3 ───────────╮╭ autocon5  refreshed 43s ago ──────╮
 │!autocon5  ● up 7/7  ││OVERVIEW  logs  sonda              │
 │ packt     ● down 0/2││ NAME   STATE      HLTH        PORT│
@@ -12,4 +12,4 @@
 │$ nobs --environment /home/me/ws/autocon5 up              │
 │nobs: up: compose up failed                               │
 ╰──────────────────────────────────────────────────────────╯
- Enter open  j/k move  / filter  r refresh  u up  d down
+ Tab next tab  Enter open  j/k move  / filter  r refresh
