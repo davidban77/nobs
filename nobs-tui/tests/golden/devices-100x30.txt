@@ -4,6 +4,7 @@
 │   NAME  KIND  HLTH   SYNC   ALRT       ││OVERVIEW  interfaces 4  timeline 11  logs               │
 │>  srl1  —     ● warn ○ —     ▲ 1      ›││kind         —    site  lab        role  edge           │
 │ ● srl2  —     ● ok   ○ —              ›││maintenance  no   sot   infrahub   seen  2s ago         │
+│                                        ││reach        ssh                                        │
 │                                        ││                                                        │
 │                                        ││Alerts                                                  │
 │                                        ││▲ BgpSessionNotUp    warning    firing for 21s          │
@@ -16,7 +17,6 @@
 │                                        ││Graphs                                          last 30m│
 │                                        ││interfaces up     2 of 2   no data yet                  │
 │                                        ││BGP sessions up   2 of 3   no data yet                  │
-│                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
 │▲ BgpSessionNotUp  srl1  firing  21s   ›││                                                        │

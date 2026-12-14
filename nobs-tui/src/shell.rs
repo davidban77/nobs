@@ -30,9 +30,11 @@ use nobs_core::sot::{Device, Session, SourceOfTruth};
 use nobs_core::status::{self, Urls, SERVICES};
 use nobs_core::time;
 
+use nobs_core::actions::Verdict;
+
 use crate::actions::{
-    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, EXEC, SAVE,
-    SCENARIO, YES,
+    fits, flat, need_text, pieces, verdict, Action, Ask, HandsBack, Row, Target, ACTIONS, EXEC,
+    SAVE, SCENARIO, YES,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -1775,7 +1777,7 @@ impl Model {
     fn act(
         &mut self,
         action: &'static Action,
-        args: Vec<Vec<OsString>>,
+        mut args: Vec<Vec<OsString>>,
         target: Target,
         login: Login,
     ) -> Vec<Command> {
@@ -1784,7 +1786,12 @@ impl Model {
         } else {
             Login::default()
         };
+        let asks = verdict(action, self) == Verdict::Ask;
+        if asks && !action.writes() {
+            args.push(vec![OsString::from(YES)]);
+        }
         let text = match action.ask {
+            Ask::No if asks => format!("run nobs {}? y/n", joined(&args)),
             Ask::No => {
                 let mut commands = self.start_run(args, target, action.hands_back, login);
                 if action.hands_back == HandsBack::Lines {
@@ -1965,7 +1972,7 @@ impl Model {
     }
 
     fn type_in_terminal(&mut self) -> Vec<Command> {
-        if !self.can_type_in_terminal() {
+        if !self.can_type_in_terminal() || self.denied(&SHELL).is_some() {
             self.notice = self.blocked(&SHELL);
             return Vec::new();
         }
@@ -1979,9 +1986,23 @@ impl Model {
             return self.show_terminal();
         }
         match pieces(&SHELL, &target, self) {
-            Some(args) => self.ask_login_then(Then::Terminal, args, target),
+            Some(args) => {
+                let args = self.asked_in_terminal(&SHELL, args);
+                self.ask_login_then(Then::Terminal, args, target)
+            }
             None => Vec::new(),
         }
+    }
+
+    fn asked_in_terminal(
+        &self,
+        action: &Action,
+        mut args: Vec<Vec<OsString>>,
+    ) -> Vec<Vec<OsString>> {
+        if verdict(action, self) == Verdict::Ask {
+            args.retain(|piece| *piece != [OsString::from(YES)]);
+        }
+        args
     }
 
     fn show_terminal(&mut self) -> Vec<Command> {
@@ -2179,6 +2200,10 @@ impl Model {
         if action.row == Row::Service && !self.service_actions_reach() {
             return None;
         }
+        if let Some(text) = self.denied(action) {
+            self.notice = Some(text);
+            return Some(Vec::new());
+        }
         let Some(target) = self.action_target(action.row) else {
             self.notice = Some(works_on(action));
             return Some(Vec::new());
@@ -2187,6 +2212,7 @@ impl Model {
         match pieces(action, &target, self) {
             Some(args) if action.words() == EXEC => {
                 self.notice = None;
+                let args = self.asked_in_terminal(action, args);
                 return Some(self.open_service_shell(args, target));
             }
             Some(_) if running.is_some() => {
@@ -2442,7 +2468,9 @@ impl Model {
             let unselected = self.sonda.selected().is_none();
             return SONDA_ACTIONS
                 .map(|action| {
-                    let reason = (action.key == 'd' && unselected).then(|| SCENARIO.to_string());
+                    let reason = self.denied(&action).or_else(|| {
+                        (action.key == 'd' && unselected).then(|| SCENARIO.to_string())
+                    });
                     (action, reason)
                 })
                 .into();
@@ -2464,7 +2492,8 @@ impl Model {
             .map(|action| {
                 let reason = (action.key != FOLLOW.key)
                     .then(|| self.blocked(&action))
-                    .flatten();
+                    .flatten()
+                    .or_else(|| self.denied(&action));
                 (action, reason)
             })
             .collect()
@@ -2512,7 +2541,17 @@ impl Model {
         self.title_row
     }
 
+    fn denied(&self, action: &Action) -> Option<String> {
+        match verdict(action, self) {
+            Verdict::Deny(text) => Some(text),
+            Verdict::Run | Verdict::Ask => None,
+        }
+    }
+
     fn blocked(&self, action: &Action) -> Option<String> {
+        if let Some(text) = self.denied(action) {
+            return Some(text);
+        }
         let Some(target) = self.action_target(action.row) else {
             return Some(works_on(action));
         };
@@ -4042,6 +4081,15 @@ impl Model {
     }
 
     fn sonda_key(&mut self, key: KeyEvent) -> Vec<Command> {
+        let denied = SONDA_ACTIONS
+            .iter()
+            .find(|action| KeyCode::Char(action.key) == key.code)
+            .filter(|_| self.sonda.prompt() == &Prompt::None)
+            .and_then(|action| self.denied(action));
+        if let Some(text) = denied {
+            self.notice = Some(text);
+            return Vec::new();
+        }
         self.sonda
             .handle(key)
             .into_iter()
@@ -9247,7 +9295,7 @@ pub(crate) mod tests {
         assert_eq!(model.error(), None);
     }
 
-    const READING: [&str; 6] = ["status", "show", "fetch", "inspect", "render", "check"];
+    const READING: [&str; 5] = ["status", "show", "fetch", "inspect", "check"];
 
     fn on_its_row(row: Row) -> Model {
         match row {
@@ -9421,7 +9469,7 @@ pub(crate) mod tests {
                 other => panic!("{key} {other:?}"),
             };
             let expected = words.map(|words| {
-                let way = if matches!(key, 'D' | 'X') {
+                let way = if matches!(key, 'D' | 'X' | 'R') {
                     "asks"
                 } else {
                     "runs"
@@ -10890,14 +10938,7 @@ pub(crate) mod tests {
         assert_eq!(
             shell_opened(&commands),
             Some((
-                os(&[
-                    "--environment",
-                    "/ws/nobs-t-packt",
-                    "exec",
-                    "--yes",
-                    "grafana",
-                    "sh"
-                ]),
+                os(&["--environment", "/ws/nobs-t-packt", "exec", "grafana", "sh"]),
                 PathBuf::from("/ws/nobs-t-packt")
             ))
         );
@@ -10914,7 +10955,6 @@ pub(crate) mod tests {
                 "/ws/ch1",
                 "docker",
                 "exec",
-                "--yes",
                 "-s",
                 "ch1",
                 "grafana",
@@ -10928,26 +10968,23 @@ pub(crate) mod tests {
     ) {
         let mut environment = environment_located("infrahub").environment();
         environment.actions.write = nobs_core::environment::Allow::Deny;
+        let restart = nobs_core::actions::action("restart").unwrap();
+        let Verdict::Deny(text) = nobs_core::actions::rule(Some(&environment), restart) else {
+            panic!("restart is not denied");
+        };
+        assert!(text.starts_with("denied by nobs.toml: [actions] write = \"deny\""));
         let denied = Stack {
             environment: Some(environment),
             ..stack("nobs-t-packt", &[])
         };
         let mut model = on_services(denied);
         assert_eq!(ch(&mut model, 'b'), []);
-        assert_eq!(model.notice(), Some(crate::actions::WRITES_DENIED));
-        assert!(menu_keys(&model).contains(&(
-            'b',
-            true,
-            Some(crate::actions::WRITES_DENIED.to_string())
-        )));
+        assert_eq!(model.notice(), Some(text.as_str()));
+        assert!(menu_keys(&model).contains(&('b', true, Some(text.clone()))));
         assert_eq!(ch(&mut model, 't'), []);
-        assert_eq!(model.notice(), Some(crate::actions::WRITES_DENIED));
+        assert_eq!(model.notice(), Some(text.as_str()));
         assert_ne!(model.tab(), Tab::Terminal);
-        assert!(menu_keys(&model).contains(&(
-            't',
-            true,
-            Some(crate::actions::WRITES_DENIED.to_string())
-        )));
+        assert!(menu_keys(&model).contains(&('t', true, Some(text.clone()))));
 
         let mut model = Model::new(start(vec![sonda_stack()]));
         code(&mut model, KeyCode::Enter);
@@ -10988,6 +11025,92 @@ pub(crate) mod tests {
         menu_keys(model)
             .iter()
             .any(|(shown, _, reason)| *shown == key && reason.is_none())
+    }
+
+    fn screen_text(model: &Model) -> String {
+        let buffer = model.drawn_now(ratatui::layout::Rect::new(0, 0, 100, 30));
+        (0..30)
+            .map(|y| {
+                (0..100)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn written(write: nobs_core::environment::Allow) -> Environment {
+        let mut environment = environment_located("infrahub").environment();
+        environment.actions.write = write;
+        environment.actions.written = true;
+        environment
+    }
+
+    #[test]
+    fn each_menu_row_says_what_the_rule_of_nobs_toml_does_with_it() {
+        use nobs_core::environment::Allow;
+        for (write, word) in [
+            (Allow::Allow, "write "),
+            (Allow::Ask, "write · asks first "),
+            (Allow::Deny, "write · denied by nobs.toml "),
+        ] {
+            let mut model = on_services(Stack {
+                environment: Some(written(write)),
+                ..stack("nobs-t-packt", &[])
+            });
+            ch(&mut model, 'a');
+            let screen = screen_text(&model);
+            let restart = screen
+                .lines()
+                .find(|line| line.contains("restart grafana"))
+                .unwrap_or_else(|| panic!("{screen}"));
+            assert!(restart.contains(&format!("  {word}")), "{screen}");
+            let denied = screen.contains("    denied by nobs.toml: [actions] write = \"deny\"");
+            assert_eq!(denied, write == Allow::Deny, "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_denied_sonda_load_or_delete_shows_the_rule_and_sends_nothing() {
+        let mut model = sonda_tab();
+        sonda_rows(&mut model);
+        model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Deny));
+        let Verdict::Deny(text) = crate::actions::verdict(&SONDA_ACTIONS[0], &model) else {
+            panic!("scenario-load is not denied");
+        };
+        for key in ['n', 'd'] {
+            assert_eq!(ch(&mut model, key), [], "{key}");
+            assert_eq!(model.sonda().prompt(), &Prompt::None, "{key}");
+            assert_eq!(model.notice(), Some(text.as_str()), "{key}");
+        }
+        assert_eq!(
+            ch(&mut model, 'r'),
+            [Command::Sonda(data::Command::Refresh)]
+        );
+    }
+
+    #[test]
+    fn a_change_the_rule_asks_for_asks_first_with_its_whole_command() {
+        let mut model = nodes_model(&fixture("project-two-node"));
+        assert_eq!(ch(&mut model, 'R'), []);
+        let text = model.question().unwrap().text();
+        assert!(text.starts_with("run nobs "), "{text}");
+        assert!(text.ends_with(" project render --yes? y/n"), "{text}");
+    }
+
+    #[test]
+    fn the_overview_names_the_reach_of_the_environment_and_nothing_without_one() {
+        let simulated = devices_model(environment_located("infrahub"));
+        assert!(screen_text(&simulated).contains("reach        simulated"));
+        let mut lab = environment_located("infrahub");
+        let Kind::Environment(environment) = &mut lab.kind else {
+            panic!("not an environment");
+        };
+        environment.devices.reach = nobs_core::environment::Reach::Ssh;
+        let mut ssh = devices_model(lab);
+        assert!(screen_text(&ssh).contains("reach        ssh"));
+        ssh.environment = None;
+        assert!(!screen_text(&ssh).contains("reach "));
     }
 
     fn menu_keys(model: &Model) -> Vec<(char, bool, Option<String>)> {
@@ -14849,7 +14972,7 @@ pub(crate) mod tests {
         let id = opened_id(&commands).unwrap();
         let args: Vec<OsString> = ["--environment".into(), dir.clone().into_os_string()]
             .into_iter()
-            .chain(["device", "shell", "--yes", SRL1].map(OsString::from))
+            .chain(["device", "shell", SRL1].map(OsString::from))
             .collect();
         assert_eq!(
             commands.last(),

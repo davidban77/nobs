@@ -4,7 +4,7 @@ use nobs_core::locate::{Kind, Nodes};
 
 use nobs_core::actions::{self as table, Verdict};
 
-use crate::shell::{check_folder, runs_service_actions, Model, Need, Stack, StackKind, Workbench};
+use crate::shell::{check_folder, runs_service_actions, Model, Need, StackKind, Workbench};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
@@ -416,21 +416,14 @@ pub(crate) const DRIVER: &str = "needs a device of a kind nobs has a driver for"
 pub(crate) const CHAPTER: &str = "needs a chapter of a book lab";
 pub(crate) const LAB_FOLDER: &str = "needs a lab folder that nobs found";
 pub(crate) const SCENARIO: &str = "needs a scenario selected in the list";
-pub(crate) const WRITES_DENIED: &str =
-    "needs an environment that allows writes; its nobs.toml sets [actions] write = \"deny\"";
 
 pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model) -> &'static str {
     let environment = model
         .located()
         .is_some_and(|lab| matches!(lab.kind, Kind::Environment(_)));
     let lab = model.located().is_some() && fits(action, model);
-    let denied = model
-        .stacks()
-        .get(model.selected_stack())
-        .is_some_and(|stack| writes_denied(action, stack));
     match action.row {
         Row::Stack => ENVIRONMENT,
-        Row::Service if denied => WRITES_DENIED,
         Row::Service => ENVIRONMENT,
         Row::Device if environment => SOURCE_DEVICE,
         Row::Device => ENVIRONMENT,
@@ -504,8 +497,7 @@ pub(crate) fn pieces(
             let stack = model
                 .stacks()
                 .get(model.selected_stack())
-                .filter(|stack| runs_service_actions(stack))
-                .filter(|stack| !writes_denied(action, stack))?;
+                .filter(|stack| runs_service_actions(stack))?;
             let chapter = (stack.kind == StackKind::BookLab).then(|| pair("-s", &stack.name));
             let docker = chapter.as_ref().map(|_| vec![OsString::from("docker")]);
             let shell = (action.words() == EXEC).then(|| vec![OsString::from("sh")]);
@@ -581,12 +573,24 @@ pub(crate) fn pieces(
     )
 }
 
-fn writes_denied(action: &Action, stack: &Stack) -> bool {
-    action.writes()
-        && matches!(
-            table::rule(stack.environment.as_ref(), action.entry()),
-            Verdict::Deny(_)
-        )
+pub(crate) fn verdict(action: &Action, model: &Model) -> Verdict {
+    let environment = match action.row {
+        Row::Stack | Row::Service => model
+            .stacks()
+            .get(model.selected_stack())
+            .and_then(|stack| stack.environment.as_ref()),
+        _ => model.environment(),
+    };
+    table::rule(environment, action.entry())
+}
+
+pub(crate) fn kind_words(action: &Action, model: &Model) -> String {
+    let kind = if action.writes() { "write" } else { "read" };
+    match verdict(action, model) {
+        Verdict::Run => kind.to_string(),
+        Verdict::Ask => format!("{kind} · asks first"),
+        Verdict::Deny(_) => format!("{kind} · denied by nobs.toml"),
+    }
 }
 
 #[cfg(test)]

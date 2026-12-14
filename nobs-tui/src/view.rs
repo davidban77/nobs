@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use nobs_core::sonda::pretty;
+use nobs_core::sonda::{plays, pretty};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
@@ -225,7 +225,8 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
 }
 
 fn details_lines(model: &Model, width: u16) -> Vec<Line<'static>> {
-    let mut lines = model.stats_body().map(stats_lines).unwrap_or_default();
+    let mut lines: Vec<String> = model.show_body().map(plays).into_iter().collect();
+    lines.extend(model.stats_body().map(stats_lines).unwrap_or_default());
     if let Some(show) = model.show_body() {
         lines.extend(pretty(show).lines().map(String::from));
     }
@@ -553,6 +554,7 @@ mod tests {
         for text in ["current_rate  1.0", "errors  0", "state  \"running\""] {
             line_of(&lines, text);
         }
+        assert!(line_of(&lines, nobs_core::sonda::UNREAD) < total);
         assert!(total < line_of(&lines, "\"config\": {"));
     }
 

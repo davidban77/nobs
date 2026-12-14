@@ -4,12 +4,12 @@
 │   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  logs  SCENARIOS                   │
 │ ● grafana       running  ● ok        3000  41s    ›││http://localhost:8085  refreshed 2s ago     │
 │ ● prometheus    running  ● ok        9090  41s    ›││╭──────────────────────╮╭──────────────────╮│
-│ ● loki          running  ● down      3001  40s    ›│││  NAME     STATE      ││state  "running"  ││
-│ ● alertmanager  running  ● ok        9093  40s    ›│││> cpu      ● running ›││{                 ││
-│ ● infrahub      running  ● http 503  8000  38s    ›│││                      ││  "name": "cpu"   ││
-│ ● prefect       running  ● ok        4200  37s    ›│││                      ││}                 ││
-│>● sonda-server  running  ○ —         8085  36s    ›│││                      ││                  ││
-│                                                    │││                      ││                  ││
+│ ● loki          running  ● down      3001  40s    ›│││  NAME     STATE      ││plays a scenario  ││
+│ ● alertmanager  running  ● ok        9093  40s    ›│││> cpu      ● running ›││nobs cannot read  ││
+│ ● infrahub      running  ● http 503  8000  38s    ›│││                      ││state  "running"  ││
+│ ● prefect       running  ● ok        4200  37s    ›│││                      ││{                 ││
+│>● sonda-server  running  ○ —         8085  36s    ›│││                      ││  "name": "cpu"   ││
+│                                                    │││                      ││}                 ││
 │                                                    │││                      ││                  ││
 │                                                    │││                      ││                  ││
 │                                                    │││                      ││                  ││

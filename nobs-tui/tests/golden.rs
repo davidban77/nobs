@@ -2611,7 +2611,7 @@ fn the_lab_frames_of_a_project_folder_are_pinned() {
     golden("lab-project-new", project_new);
     golden("lab-project", || {
         let rendered = [two_nodes(None), Update::Files(Rendered::AsRendered)];
-        acted(project_new(), &[Char('R')], 2, rendered)
+        acted(project_new(), &[Char('R'), Char('y')], 2, rendered)
     });
     golden("lab-project-differ", || {
         project_with(Rendered::Differ { count: 1, of: 4 }, None)
@@ -3957,7 +3957,7 @@ fn graph_rows(model: Shell) -> (Buffer, String) {
 fn graph_row<'a>(screen: &'a str, label: &str) -> Option<&'a str> {
     screen
         .lines()
-        .find(|line| line.contains(&format!("││{label} ")))
+        .find(|line| line.contains(&format!("│{label} ")))
 }
 
 #[test]

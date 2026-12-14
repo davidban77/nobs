@@ -2843,13 +2843,17 @@ fn table_and_footer(area: Rect) -> [Rect; 2] {
 pub(crate) fn overview_overflow(model: &Model, area: Rect) -> usize {
     let (_, [_, _, _, body, _, _]) = regions(model, area);
     let content = device_content(body);
-    overview_lines(model, usize::from(content.width))
-        .len()
-        .saturating_sub(usize::from(content.height))
+    overview_lines(
+        model,
+        usize::from(content.width),
+        usize::from(content.height),
+    )
+    .len()
+    .saturating_sub(usize::from(content.height))
 }
 
 fn device_overview(frame: &mut Frame, area: Rect, model: &Model) {
-    let lines = overview_lines(model, usize::from(area.width));
+    let lines = overview_lines(model, usize::from(area.width), usize::from(area.height));
     let (room, total) = (usize::from(area.height), lines.len());
     let first = model.overview_scroll().min(total.saturating_sub(room));
     let shown: Vec<Line> = lines.into_iter().skip(first).collect();
@@ -2857,7 +2861,7 @@ fn device_overview(frame: &mut Frame, area: Rect, model: &Model) {
     rows_mark(frame, border_below(area), first, room, total);
 }
 
-fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
+fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'static>> {
     let Some(device) = model.selected_device() else {
         return Vec::new();
     };
@@ -2939,6 +2943,18 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         lines.extend(graphs);
         lines.extend(sessions);
         lines.extend(alert_lines);
+    }
+    if let Some(environment) = model.environment().filter(|_| lines.len() < height) {
+        let reach = match environment.devices.reach {
+            nobs_core::environment::Reach::Simulated => "simulated",
+            nobs_core::environment::Reach::Ssh => "ssh",
+        };
+        let label = "maintenance".len();
+        let fact = vec![
+            (format!("{:<label$}  ", "reach"), theme.dim()),
+            (reach.to_string(), plain),
+        ];
+        lines.insert(2, whole_parts(vec![fact], "   ", width));
     }
     lines
 }
@@ -3348,7 +3364,7 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .unwrap_or(0);
     let mut lines = Vec::new();
     for (index, (action, reason)) in rows.iter().enumerate() {
-        let kind = if action.writes() { "write" } else { "read" };
+        let kind = crate::actions::kind_words(action, model);
         let words = model.menu_words(action);
         let text = format!(" {}  {words:<hint_width$}  {kind} ", action.key);
         let style = match (index == row, reason.is_some()) {
@@ -5447,7 +5463,7 @@ pub(crate) mod tests {
         let rows = boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false);
 
         let at = |start: &str| rows.iter().position(|row| row.starts_with(start));
-        assert_eq!(at("Graphs"), Some(4), "{}", rows.join("\n"));
+        assert_eq!(at("Graphs"), Some(5), "{}", rows.join("\n"));
         assert!(at("Graphs") < at("BGP sessions"), "{}", rows.join("\n"));
     }
 
@@ -8173,18 +8189,18 @@ pub(crate) mod tests {
         let screens = [rows_of(&before).join("\n"), rows_of(&after).join("\n")];
         assert_eq!(
             details_rows(&before),
-            ["state", "\"running\"", "{", "  \"name\":"],
+            ["plays a", "scenario nobs", "cannot read", "state"],
             "{}",
             screens[0]
         );
-        assert!(bottom(&before).contains("─ ↓2 ─╯"), "{}", screens[0]);
+        assert!(bottom(&before).contains("─ ↓5 ─╯"), "{}", screens[0]);
         assert_eq!(
             details_rows(&after),
-            ["\"running\"", "{", "  \"name\":", "\"cpu\""],
+            ["scenario nobs", "cannot read", "state", "\"running\""],
             "{}",
             screens[1]
         );
-        assert!(bottom(&after).contains("─ ↑1 ↓1 ─╯"), "{}", screens[1]);
+        assert!(bottom(&after).contains("─ ↑1 ↓4 ─╯"), "{}", screens[1]);
     }
 
     #[test]

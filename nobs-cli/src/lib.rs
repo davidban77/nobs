@@ -1956,6 +1956,10 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
             DockerCommand::Update { services, .. } => {
                 ("update", services_named(services), BY_COMPOSE)
             }
+            DockerCommand::Network {
+                action: NetworkAction::Ls | NetworkAction::Inspect,
+                ..
+            } => return None,
             DockerCommand::Network { action, name, .. } => (
                 "network",
                 name.clone().unwrap_or_else(|| text(action.word())),
@@ -2007,7 +2011,8 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
             }
         },
         Command::Project { command, .. } => match command {
-            ProjectCommand::Render { .. } => (
+            ProjectCommand::Render { check: true } => return None,
+            ProjectCommand::Render { check: false } => (
                 "project-render",
                 text("the containerlab files"),
                 ON_THIS_MACHINE,

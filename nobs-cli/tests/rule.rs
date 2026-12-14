@@ -279,6 +279,27 @@ fn under_read_deny_a_read_is_refused_with_the_deciding_line() {
 }
 
 #[test]
+fn under_write_deny_the_reads_of_network_and_project_render_are_not_refused() {
+    let lab = Lab::new("deny-reads", "write = \"deny\"");
+    for args in [
+        &["docker", "network", "ls"][..],
+        &["docker", "network", "inspect", "--name", "nobs-t-net"],
+        &["project", "render", "--check"],
+    ] {
+        let output = lab.nobs(args);
+        assert!(
+            !stderr(&output).contains("denied"),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+    assert_eq!(
+        lab.calls(),
+        "docker network ls\ndocker network inspect nobs-t-net\n"
+    );
+}
+
+#[test]
 fn under_write_allow_a_write_runs_without_a_question() {
     let lab = Lab::new("allow", "write = \"allow\"");
     let output = lab.nobs(&["docker", "network", "ls"]);
