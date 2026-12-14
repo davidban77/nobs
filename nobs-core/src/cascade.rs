@@ -59,6 +59,10 @@ pub struct Peer {
     pub asn: String,
 }
 
+pub const FLAP_DURATION: &str = "4m";
+pub const FLAP_UP: &str = "30s";
+pub const FLAP_DOWN: &str = "60s";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cycle<'a> {
     pub duration: &'a str,

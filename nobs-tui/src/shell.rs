@@ -11,6 +11,7 @@ use std::vec::Drain;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nobs_core::alertmanager::{Alert, Silence};
+use nobs_core::cascade;
 use nobs_core::check;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
@@ -698,6 +699,12 @@ pub(crate) struct FlapForm {
     times: String,
     field: usize,
     login: Login,
+}
+
+fn simulated_flap() -> (u64, u32) {
+    let [total, up, down] = [cascade::FLAP_DURATION, cascade::FLAP_UP, cascade::FLAP_DOWN]
+        .map(|duration| cascade::seconds(duration).unwrap_or(0.0));
+    (down as u64, (total / (up + down)) as u32)
 }
 
 impl FlapForm {
@@ -1951,6 +1958,11 @@ impl Model {
                     self.notice = Some(device::unfit_line(&device, &unfit));
                     return Vec::new();
                 }
+                let (form_down, form_times) = if simulated(self) {
+                    simulated_flap()
+                } else {
+                    (device::FLAP_DELAY, device::FLAP_COUNT)
+                };
                 let interfaces = if self.on_interface_row() {
                     vec![interface]
                 } else {
@@ -1961,8 +1973,8 @@ impl Model {
                     field: if interfaces.len() > 1 { 0 } else { 1 },
                     interfaces,
                     chosen: 0,
-                    down: device::FLAP_DELAY.to_string(),
-                    times: device::FLAP_COUNT.to_string(),
+                    down: form_down.to_string(),
+                    times: form_times.to_string(),
                     login,
                 });
                 return Vec::new();
@@ -2402,11 +2414,13 @@ impl Model {
             return Vec::new();
         };
         if simulated(self) {
-            args.extend([
-                pair("--up-duration", format!("{down}s")),
-                pair("--down-duration", format!("{down}s")),
-                pair("--duration", format!("{}s", 2 * down * u64::from(times))),
-            ]);
+            if (down, times) != simulated_flap() {
+                args.extend([
+                    pair("--up-duration", format!("{down}s")),
+                    pair("--down-duration", format!("{down}s")),
+                    pair("--duration", format!("{}s", 2 * down * u64::from(times))),
+                ]);
+            }
         } else {
             if down != device::FLAP_DELAY {
                 args.push(pair("--delay", down.to_string()));
@@ -13464,6 +13478,7 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::Right);
         code(&mut model, KeyCode::Tab);
         code(&mut model, KeyCode::Backspace);
+        code(&mut model, KeyCode::Backspace);
         ch(&mut model, '9');
         let commands = code(&mut model, KeyCode::Enter);
 
@@ -13486,7 +13501,7 @@ pub(crate) mod tests {
                     "--down-duration",
                     "9s",
                     "--duration",
-                    "18s",
+                    "36s",
                 ]),
                 login: Login::default(),
                 allowed: granted(),
@@ -13499,6 +13514,58 @@ pub(crate) mod tests {
             .map(|(action, reason)| (action.name, reason.as_deref()))
             .collect();
         assert_eq!(shown, [("silences", Some("type nobs silences"))]);
+    }
+
+    #[test]
+    fn the_flap_form_in_the_simulator_shows_the_command_defaults_and_sends_only_changed_fields() {
+        let mut model = devices_model(environment_located("infrahub"));
+        ch(&mut model, 'F');
+        let fields: Vec<String> = model
+            .flap_form()
+            .unwrap()
+            .fields()
+            .iter()
+            .map(|(text, _)| text.to_string())
+            .collect();
+        assert_eq!(fields, ["ethernet-1/1", "60", "2"]);
+        let base = [
+            "--environment".to_string(),
+            fixture("env-one").display().to_string(),
+            "flap-interface".to_string(),
+            "--yes".to_string(),
+            "-d".to_string(),
+            "srl1".to_string(),
+            "-i".to_string(),
+            "ethernet-1/1".to_string(),
+        ];
+        let run = |args: Vec<String>| Command::Run {
+            program: PathBuf::from("/bin/nobs"),
+            args: os(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            login: Login::default(),
+            allowed: granted(),
+        };
+
+        assert_eq!(code(&mut model, KeyCode::Enter), [run(base.to_vec())]);
+
+        let mut changed = devices_model(environment_located("infrahub"));
+        ch(&mut changed, 'F');
+        code(&mut changed, KeyCode::Tab);
+        code(&mut changed, KeyCode::Tab);
+        code(&mut changed, KeyCode::Backspace);
+        ch(&mut changed, '3');
+        let mut flags = base.to_vec();
+        flags.extend(
+            [
+                "--up-duration",
+                "60s",
+                "--down-duration",
+                "60s",
+                "--duration",
+                "360s",
+            ]
+            .map(String::from),
+        );
+        assert_eq!(code(&mut changed, KeyCode::Enter), [run(flags)]);
     }
 
     #[test]

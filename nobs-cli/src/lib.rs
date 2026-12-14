@@ -480,21 +480,21 @@ pub struct FlapInterfaceFlags {
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "4m",
+        default_value = cascade::FLAP_DURATION,
         help = "How long the flap runs, as a Sonda duration such as 4m"
     )]
     duration: String,
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "30s",
+        default_value = cascade::FLAP_UP,
         help = "How long the interface stays up before each down phase, as a Sonda duration"
     )]
     up_duration: String,
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "60s",
+        default_value = cascade::FLAP_DOWN,
         help = "Time the interface stays down in each cycle; the default is long enough for the alert BgpSessionNotUp to fire"
     )]
     down_duration: String,
