@@ -13,6 +13,7 @@ use crate::screen::{
 };
 use crate::theme::Theme;
 
+const PLAYS: &str = "plays";
 const SELECT: &str = "j/k select";
 const DELETE: &str = "d delete";
 const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "n load", DELETE];
@@ -44,7 +45,15 @@ pub fn draw_in(
     let block = framed(theme, details_focused);
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = details_lines(model, inner.width);
+    let mut lines = details_lines(model, inner.width);
+    if let Some(first) = lines.first_mut().filter(|_| model.show_body().is_some()) {
+        if let Some(rest) = first.to_string().strip_prefix(PLAYS) {
+            *first = Line::from(vec![
+                Span::styled(PLAYS, theme.dim()),
+                Span::raw(rest.to_string()),
+            ]);
+        }
+    }
     let (room, total) = (usize::from(inner.height), lines.len());
     let first = model.details_scroll().min(total.saturating_sub(room));
     let shown: Vec<Line> = lines.into_iter().skip(first).collect();

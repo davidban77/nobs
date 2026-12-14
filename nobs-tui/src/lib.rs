@@ -1527,7 +1527,11 @@ mod tests {
             ]
         );
         let (_, lines, _, _) = model.logs().unwrap();
-        assert_eq!(lines, ["one", "two", "three"]);
+        let texts: Vec<&str> = lines
+            .iter()
+            .map(|line| crate::shell::stamped(line).1)
+            .collect();
+        assert_eq!(texts, ["one", "two", "three"]);
     }
 
     #[test]

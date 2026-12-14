@@ -1642,7 +1642,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         return (Vec::new(), Vec::new());
     };
     let theme = model.theme();
-    let heading = bold(theme, false);
+    let heading = theme.heading();
     let known = SERVICES.iter().find(|row| row.compose == service.name);
     let tag = service
         .image
@@ -1654,7 +1654,10 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         .and_then(|row| model.version(row.service))
         .or(tag)
         .unwrap_or("—");
-    let mut state_parts = marked_parts(theme, &service.state, state_text(service));
+    let mut state_parts = vec![(
+        format!(" {} ", state_text(service)),
+        theme.chip(state(&service.state).role),
+    )];
     if let Some(age) = service.age.as_deref() {
         state_parts.push((format!("  since {}", short_age(age)), theme.dim()));
     }
@@ -1704,7 +1707,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             *line = row_style(
                 Line::from(spans.collect::<Vec<_>>()),
                 u16::try_from(width).unwrap_or(u16::MAX),
-                theme.chip(role),
+                theme.attention(role),
             );
         }
     }
@@ -1791,11 +1794,13 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             lines.push(Line::styled("no lines yet", theme.dim()));
         }
         let start = log.len().saturating_sub(LAST_LINES);
-        lines.extend(
-            log[start..]
-                .iter()
-                .map(|line| Line::from(fit(line, width).trim_end().to_string())),
-        );
+        lines.extend(log[start..].iter().map(|line| {
+            Line::from(
+                fit(crate::shell::stamped(line).1, width)
+                    .trim_end()
+                    .to_string(),
+            )
+        }));
     }
     (lines, links)
 }
@@ -1868,7 +1873,12 @@ fn logs(frame: &mut Frame, area: Rect, model: &Model) {
     let start = end.saturating_sub(usize::from(area.height));
     let shown: Vec<Line> = lines[start..end]
         .iter()
-        .map(|line| Line::from(fit(line, usize::from(area.width))))
+        .map(|line| {
+            let (stamp, text) = crate::shell::stamped(line);
+            let time = stamp.split_once('T').map_or(stamp, |(_, time)| time);
+            let clock = time.get(..8).unwrap_or(time);
+            log_line(clock, text, usize::from(area.width), model.theme())
+        })
         .collect();
     frame.render_widget(Paragraph::new(shown), area);
     rows_mark(frame, border_below(area), start, end - start, lines.len());

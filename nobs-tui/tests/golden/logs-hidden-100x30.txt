@@ -2,29 +2,29 @@
  autocon5 › services › loki › logs  ·  services · compose · 7 of 7 up                ? help  q quit
 ╭ services 7 of 7 up ────────────────────────────────╮╭ loki ──────────────────────────────────────╮
 │    SERVICE       STATE      HEALTH      PORT  AGE  ││Overview   Logs                 loki  paused│
-│  ● grafana        running   ● ok        3000  41s ›││level=info msg="line 10"                    │
-│  ● prometheus     running   ● ok        9090  41s ›││level=info msg="line 11"                    │
-│▌ ● loki           running   ● down      3001  40s ›││level=info msg="line 12"                    │
-│  ● alertmanager   running   ● ok        9093  40s ›││level=info msg="line 13"                    │
-│  ● infrahub       running   ● http 503  8000  38s ›││level=info msg="line 14"                    │
-│  ● prefect        running   ● ok        4200  37s ›││level=info msg="line 15"                    │
-│  ● sonda          running   ● ok        8085  36s ›││level=info msg="line 16"                    │
-│                                                    ││level=info msg="line 17"                    │
-│                                                    ││level=info msg="line 18"                    │
-│                                                    ││level=info msg="line 19"                    │
-│                                                    ││level=info msg="line 20"                    │
-│                                                    ││level=info msg="line 21"                    │
-│                                                    ││level=info msg="line 22"                    │
-│                                                    ││level=info msg="line 23"                    │
-│                                                    ││level=info msg="line 24"                    │
-│                                                    ││level=info msg="line 25"                    │
-│                                                    ││level=info msg="line 26"                    │
-│                                                    ││level=info msg="line 27"                    │
-│                                                    ││level=info msg="line 28"                    │
-│                                                    ││level=info msg="line 29"                    │
-│                                                    ││level=info msg="line 30"                    │
-│                                                    ││level=info msg="line 31"                    │
-│                                                    ││level=info msg="line 32"                    │
+│  ● grafana        running   ● ok        3000  41s ›││13:42:03  level=info msg="line 10"          │
+│  ● prometheus     running   ● ok        9090  41s ›││13:42:03  level=info msg="line 11"          │
+│▌ ● loki           running   ● down      3001  40s ›││13:42:03  level=info msg="line 12"          │
+│  ● alertmanager   running   ● ok        9093  40s ›││13:42:03  level=info msg="line 13"          │
+│  ● infrahub       running   ● http 503  8000  38s ›││13:42:03  level=info msg="line 14"          │
+│  ● prefect        running   ● ok        4200  37s ›││13:42:03  level=info msg="line 15"          │
+│  ● sonda          running   ● ok        8085  36s ›││13:42:03  level=info msg="line 16"          │
+│                                                    ││13:42:03  level=info msg="line 17"          │
+│                                                    ││13:42:03  level=info msg="line 18"          │
+│                                                    ││13:42:03  level=info msg="line 19"          │
+│                                                    ││13:42:03  level=info msg="line 20"          │
+│                                                    ││13:42:03  level=info msg="line 21"          │
+│                                                    ││13:42:03  level=info msg="line 22"          │
+│                                                    ││13:42:03  level=info msg="line 23"          │
+│                                                    ││13:42:03  level=info msg="line 24"          │
+│                                                    ││13:42:03  level=info msg="line 25"          │
+│                                                    ││13:42:03  level=info msg="line 26"          │
+│                                                    ││13:42:03  level=info msg="line 27"          │
+│                                                    ││13:42:03  level=info msg="line 28"          │
+│                                                    ││13:42:03  level=info msg="line 29"          │
+│                                                    ││13:42:03  level=info msg="line 30"          │
+│                                                    ││13:42:03  level=info msg="line 31"          │
+│                                                    ││13:42:03  level=info msg="line 32"          │
 ╰────────────────────────────────────────────────────╯╰─────────────────────────────────── ↑14 ↓3 ─╯
  run  none                                                                                   o open
  [ ] tab  Esc back to list  f follow  / filter  a actions  ? help

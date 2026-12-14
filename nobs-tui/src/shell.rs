@@ -776,7 +776,7 @@ impl LogsState {
     fn shown(&self) -> usize {
         self.lines
             .iter()
-            .filter(|line| self.filter.matches(line))
+            .filter(|line| self.filter.matches(stamped(line).1))
             .count()
     }
 }
@@ -1289,8 +1289,7 @@ impl Model {
                 let Some(logs) = self.logs.as_mut().filter(|logs| logs.service == service) else {
                     return Vec::new();
                 };
-                logs.lines
-                    .extend(lines.iter().map(|line| untimed(line).to_string()));
+                logs.lines.extend(lines.iter().cloned());
                 keep_last(&mut logs.lines);
             }
             Update::Logs(_, service, Err(text)) => {
@@ -2429,7 +2428,7 @@ impl Model {
             let lines = logs
                 .lines
                 .iter()
-                .filter(|line| logs.filter.matches(line))
+                .filter(|line| logs.filter.matches(stamped(line).1))
                 .map(String::as_str)
                 .collect();
             (logs.service.as_str(), lines, logs.following, logs.scroll)
@@ -5156,8 +5155,8 @@ fn push_line(run: &mut Run, view: &mut RunView, line: String) {
     }
 }
 
-fn untimed(line: &str) -> &str {
-    line.split_once(' ').map_or(line, |(_, text)| text)
+pub(crate) fn stamped(line: &str) -> (&str, &str) {
+    line.split_once(' ').unwrap_or(("", line))
 }
 
 fn clock(wall: SystemTime) -> String {
@@ -6930,7 +6929,10 @@ pub(crate) mod tests {
 
     fn shown(model: &Model) -> Vec<String> {
         let (_, lines, _, _) = model.logs().unwrap();
-        lines.into_iter().map(str::to_string).collect()
+        lines
+            .into_iter()
+            .map(|line| stamped(line).1.to_string())
+            .collect()
     }
 
     #[test]

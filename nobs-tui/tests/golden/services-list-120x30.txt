@@ -4,7 +4,7 @@
 │   SERVICE             STATE        HEALTH      PORT AGE ROLE       ││ Overview   Logs                                │
 │▌● grafana              running     ● ok        3000 41s grafana   ›││image    —                                      │
 │ ● prometheus           running     ● ok        9090 41s metrics   ›││role     grafana                                │
-│ ● loki                 running     ● down      3100 40s logs      ›││state    ● running  since 41s                   │
+│ ● loki                 running     ● down      3100 40s logs      ›││state     running   since 41s                   │
 │ ● alertmanager         running     ● ok        9093 40s alerts    ›││version  —                                      │
 │ ● infrahub-server      running     ● unhealthy 8000  1m sot       ›││health   ● last result ok · /api/health         │
 │ ● prefect-server       running     ● healthy   4200  2m flows     ›││                                                │

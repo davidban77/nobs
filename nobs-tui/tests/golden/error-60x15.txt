@@ -5,7 +5,7 @@
 │   SERVICE  STATE    ││ Overview   Logs                   │
 │▌● grafana  running ›││image    —                         │
 │ ● prometh… running ›││role     grafana                   │
-│ ● loki     running ›││state    ● running  since 41s      │
+│ ● loki     running ›││state     running   since 41s      │
 │ ● alertma… running ›││version  —                         │
 │ ● infrahub running ›││health   ● last result ok · /api/h…│
 │ ● prefect  running ›││                                   │

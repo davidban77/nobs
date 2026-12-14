@@ -948,6 +948,46 @@ fn the_services_logs_frame_is_pinned() {
 }
 
 #[test]
+fn the_service_overview_has_bold_headings_dim_labels_and_the_state_as_a_chip() {
+    let buffer = render(services_overview(), 120, 30);
+
+    for heading in ["Ports", "Depends on", "Last lines"] {
+        let at = position(&buffer, &format!("││{heading}"), heading);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
+    }
+    for label in ["image", "role", "state", "version", "health"] {
+        let at = position(&buffer, &format!("││{label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+    }
+    let chip = theme().chip(Role::Good).bg;
+    let state = position(&buffer, "││state", "running");
+    assert_eq!(Some(buffer[state].bg), chip);
+    assert_eq!(Some(buffer[(state.0 - 1, state.1)].bg), chip);
+}
+
+#[test]
+fn a_service_log_line_has_a_dim_time_and_its_level_word_in_its_role() {
+    let buffer = render(logs_model(false), 120, 30);
+
+    let time = position(&buffer, "││", "13:42:02");
+    assert!(buffer[time].modifier.contains(dim()));
+    let warn = position(&buffer, "13:42:02  level=", "warn");
+    assert_eq!(buffer[warn].fg, warning());
+    let info = position(&buffer, "msg=\"Loki started", "Loki");
+    assert_eq!(buffer[info].fg, Color::Reset);
+}
+
+#[test]
+fn the_scenario_details_show_plays_as_a_dim_label() {
+    let buffer = render(sonda_model(), 120, 30);
+
+    let label = position(&buffer, "plays a", "plays");
+    assert!(buffer[label].modifier.contains(dim()));
+    let value = position(&buffer, "plays a", "a scenario");
+    assert!(!buffer[value].modifier.contains(dim()));
+}
+
+#[test]
 fn the_services_shell_frame_is_pinned() {
     let mut model = services_overview();
     let id = opened(&mut model);
@@ -4226,8 +4266,8 @@ fn paused_logs_scroll_back_by_the_offset() {
 
     let screen = lines(&render(model, 120, 30)).join("\n");
 
-    assert!(screen.contains("ring state ACTIVE"), "{screen}");
-    assert!(!screen.contains("Loki started"), "{screen}");
+    assert!(screen.contains("ts=13:42:01 msg=\"ring"), "{screen}");
+    assert!(!screen.contains("msg=\"Loki"), "{screen}");
 }
 
 #[test]
@@ -4286,7 +4326,6 @@ fn mark_and_word(buffer: &Buffer, anchor: &str, marked: &str) -> [ratatui::buffe
 #[test]
 fn a_state_is_a_coloured_mark_and_its_word() {
     let devices = render(devices_model(), 100, 30);
-    let services = render(model(false, false), 120, 30);
     let mut chooser = model(false, false);
     press(&mut chooser, KeyCode::Char('e'));
     let chooser = render(chooser, 100, 30);
@@ -4297,7 +4336,6 @@ fn a_state_is_a_coloured_mark_and_its_word() {
         (&devices, "srl1", "● warn", warning()),
         (&devices, "srl1  ", "▲ 1", warning()),
         (&chooser, "demo", "● down 0/3", bad()),
-        (&services, "state  ", "● running", good()),
         (&chooser, "autocon5", "● up 7/7", good()),
         (&observed, "BgpSessionNotUp", "▲ firing", bad()),
     ] {

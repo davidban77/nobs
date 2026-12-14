@@ -4,7 +4,7 @@
 │   SERVICE      STATE        HEALTH       ││ Overview   Logs                  │
 │▌● grafana       running     ● ok        ›││image    —                        │
 │ ● prometheus    running     ● ok        ›││role     grafana                  │
-│ ● loki          running     ● down      ›││state    ● running  since 41s     │
+│ ● loki          running     ● down      ›││state     running   since 41s     │
 │ ● alertmanager  running     ● ok        ›││version  —                        │
 │ ● infrahub-se…  running     ● unhealthy ›││health   ● last result ok · /api/…│
 │ ● prefect-ser…  running     ● healthy   ›││                                  │
