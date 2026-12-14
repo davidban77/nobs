@@ -617,8 +617,8 @@ fn scenarios_prints_the_table_of_the_list_command() {
     assert_eq!(
         stdout(&output),
         "ID    NAME    STATE     ELAPSED  DEGRADED\n\
-         a1    cpu     running   12s      false\n\
-         bb22  memory  finished  3s       true\n"
+         a1    cpu     running   12.5     false\n\
+         bb22  memory  finished  3        true\n"
     );
 }
 

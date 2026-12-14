@@ -777,8 +777,8 @@ mod tests {
             [
                 "╭─ alerts ──────────────────────────────────────────────────────╮",
                 "│ ALERTNAME        SEVERITY  DEVICE / TARGET  STATE       AGE   │",
-                "│ BgpSessionNotUp  critical  srl1             ▲ firing    5m00s │",
-                "│ InterfaceDown    warning   srl2             ▲ silenced  5m00s │",
+                "│ BgpSessionNotUp  critical  srl1             ▲ firing    5m 0s │",
+                "│ InterfaceDown    warning   srl2             ▲ silenced  5m 0s │",
                 "╰───────────────────────────────────────────────────────────────╯",
                 "1 alert firing. Run nobs to follow the alerts on the screen.",
             ]
@@ -809,8 +809,8 @@ mod tests {
             [
                 "╭─ silences ──────────────────────────────────────────────────────────────────────────╮",
                 "│ ID             STATE      STARTS (UTC)  ENDS (UTC)  REMAINING  MATCHERS     CREATOR │",
-                "│ 0123456789ab…  ● active   10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
-                "│ fedcba987654…  ○ expired  10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
+                "│ 0123456789ab…  ● active   10:00:00      11:00:00    55m 0s     device=srl1  nobs    │",
+                "│ fedcba987654…  ○ expired  10:00:00      11:00:00    55m 0s     device=srl1  nobs    │",
                 "╰─────────────────────────────────────────────────────────────────────────────────────╯",
             ]
             .join("\n")

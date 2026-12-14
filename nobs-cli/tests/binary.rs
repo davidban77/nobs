@@ -769,7 +769,10 @@ fn restart_with_no_service_prints_the_seven_labelled_addresses() {
         .unwrap();
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout), ADDRESSES);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("building the images; nobs --verbose shows the build log\nbuild done; 0 lines of build log folded\n{ADDRESSES}")
+    );
 }
 
 #[test]

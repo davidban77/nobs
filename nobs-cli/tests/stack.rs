@@ -106,7 +106,7 @@ fn compose_cases() -> Vec<(Vec<&'static str>, Vec<Vec<&'static str>>)> {
         (vec!["restart", "grafana"], vec![vec!["restart", "grafana"]]),
         (
             vec!["restart"],
-            vec![vec!["down"], vec!["up", "-d", "--build"]],
+            vec![vec!["down"], vec!["build"], vec!["up", "-d"]],
         ),
         (vec!["logs"], vec![vec!["logs", "-f", "--tail=200"]]),
         (

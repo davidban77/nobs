@@ -1752,6 +1752,8 @@ fn rebuild_stops_builds_and_starts_the_service_then_waits_for_it() {
         run.stdout,
         "lab rebuild: stopping builder\n\
          lab rebuild: building builder\n\
+         building the images; nobs --verbose shows the build log\n\
+         build done; 0 lines of build log folded\n\
          lab rebuild: starting builder\n\
          lab rebuild: waiting for 1 service (up to 1s)\n\
          lab rebuild: ready after 0s\n\

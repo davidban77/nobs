@@ -168,6 +168,24 @@ fn a_build_log_is_folded_to_a_count_unless_verbose() {
 }
 
 #[test]
+fn restart_folds_its_build_log_too() {
+    let copy = Copy::new("restart-fold");
+    fake_docker(&copy, 0);
+
+    let output = nobs(&copy, &copy.dir(), &["--yes", "restart"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with(
+            "building the images; nobs --verbose shows the build log\nbuild done; 3 lines of build log folded\n"
+        ),
+        "{}",
+        stdout(&output)
+    );
+    assert!(!stderr(&output).contains("step three"));
+}
+
+#[test]
 fn a_failed_build_shows_its_whole_log_without_verbose() {
     let copy = Copy::new("build-fail");
     fake_docker(&copy, 4);

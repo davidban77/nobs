@@ -50,7 +50,7 @@ Five words are used in this part:
 | workbench | one view of the screen for one kind of work: `1 devices`, `2 services`, in a lab with containerlab nodes `3 lab`, and last `observability`; the number in front of a name is its key, so observability is `3`, or `4` in a lab with containerlab nodes; the observability workbench has three views of its own, `alerts`, `logs` and `metrics` |
 | action | a nobs command that the screen runs for you when you press its key; an action that changes something asks `y/n` first (see [Actions](#actions)) |
 | stack | one group of containers that Docker Compose starts together: an environment with a `nobs.toml`, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
-| focus | the part of the screen that gets your keys, the stack list or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`), the action menu (`a`) and the box of a timeline entry while they are open; `→` and `Enter` move it into the selected thing, `←` and `Esc` move it back out (see [Moving around](#moving-around)); the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
+| focus | the part of the screen that gets your keys, the list on the left (the devices or the services) or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`), the action menu (`a`) and the box of a timeline entry while they are open; `→` and `Enter` move it into the selected thing, `←` and `Esc` move it back out (see [Moving around](#moving-around)); the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
 | chooser | the list of labs that plain `nobs` shows when it finds no lab |
 
 ### Starting the screen
@@ -62,7 +62,7 @@ The chooser is a list with one row per environment nobs can find, in the same pl
 - An environment row shows the name, the kind `environment`, the folder and the state of its stack (see [The services workbench](#the-services-workbench)).
 - The `sonda only` row shows the address of the Sonda server: the variable `SONDA_SERVER_URL` in the shell, else the same variable in the `.env` file of the folder you started nobs in, else `http://localhost:8080`.
 - `j`, `k` and the arrow keys move the selection. `PgUp` and `PgDn` move one page.
-- `→`, `l` or `Enter` on an environment opens the screen on it. The same keys on `sonda only` open the Sonda tab on the stack `sonda only` with the focus on the tabs, and the environments stay in the list of stacks.
+- `→`, `l` or `Enter` on an environment opens the screen on it. The same keys on `sonda only` open the Sonda tab of the services workbench on `sonda only`, with the focus on the tabs. On the screen, `e` opens the chooser again, to change the environment.
 - `q` quits. nobs then prints `nobs: no environment found from here` and exits with 1, as every command does when it finds no lab.
 - `?` shows these keys. `a` opens an empty action menu, because a row of the chooser has no actions.
 
@@ -390,11 +390,11 @@ The sonda tab shows the scenarios of a running `sonda-server` (see [Sonda](#sond
 | top line | the server address; `refreshed <n>s ago`, the age of the last good answer, or `no answer yet`; the last error and its age, `(<n>s ago)`, when there is one. When the line is too short, whole parts leave: first `refreshed <n>s ago` or `no answer yet`, then the server address. An error that is still too long keeps its end and its age, for example `… refused (os error 61) (2s ago)`. With no error, a server address longer than the line ends in `…` |
 | left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; `>` marks the selected scenario |
 | right panel | the details of the selected scenario (`details` in the keys of `?`): first one line in words of what it plays, for example `plays srl1 ethernet-1/1: the usual values for 30s, then srl_interface_oper_state 2 for 10s`, or `plays a scenario nobs cannot read` for a shape nobs does not know; then what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
-| bottom line | the keys of the tab, empty while the focus is on the stack list, and without `j/k select` while the focus is on the right panel; or the open question, `load: <path>`, `load <path> into the simulator at <address>? y/n` when the rule asks first, or `delete <name>? y/n`; or, for three seconds, the answer to a load or a delete |
+| bottom line | the keys of the tab, empty while the focus is on the services list, and without `j/k select` while the focus is on the right panel; or the open question, `load: <path>`, `load <path> into the simulator at <address>? y/n` when the rule asks first, or `delete <name>? y/n`; or, for three seconds, the answer to a load or a delete |
 
 A state is shown as the server sends it, for example `running`, `paused` or `finished`. When the table is too narrow for all columns, whole columns leave in this order: `ID`, then `DEGRADED`, then `ELAPSED`, then `STATE`. `STATE` leaves only when the longest name does not fit beside it. `NAME` never leaves, and its column is at least as wide as its title; a name too long for the table ends in `…`. For example, inside a stack the table shows `NAME`, `STATE` and `ELAPSED` at 100 columns; at 60 columns it shows `NAME` and `STATE` for short names such as `cpu`, and only `NAME` for a name such as `interface-flapping`.
 
-`→`, `l` or `Enter` on a scenario moves the focus from the tabs to the right panel. `←`, `h` or `Esc` moves it back: from the right panel to the tabs, then to the stack list. With the focus on the right panel, `j`, `k` and the arrow keys move the text of the panel by one line, and do not select another scenario. These keys work when the focus is on the tabs or on the right panel:
+`→`, `l` or `Enter` on a scenario moves the focus from the tabs to the right panel. `←`, `h` or `Esc` moves it back: from the right panel to the tabs, then to the services list. With the focus on the right panel, `j`, `k` and the arrow keys move the text of the panel by one line, and do not select another scenario. These keys work when the focus is on the tabs or on the right panel:
 
 | Key | What it does |
 |---|---|
@@ -564,7 +564,7 @@ At 60 by 15 it looks like this:
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE    │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
-│  BgpSessionNotUp  srl1    warning   ▲ silenced  1m32s  › │
+│  BgpSessionNotUp  srl1    warning   ▲ silenced  1m 32s › │
 │                                                          │
 │                                                          │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────┤
@@ -624,7 +624,7 @@ An action is a nobs command that the screen runs for you. This table lists every
 
 | Key | Where it works | Command it runs | When you press the key |
 |---|---|---|---|
-| `u` | the services workbench, on the stack of an environment with a `nobs.toml`, with the focus on the stack list or on the overview or logs tab | `nobs --environment <environment folder> up` | asks `y/n` |
+| `u` | the services workbench, on the stack of an environment with a `nobs.toml`, with the focus on the services list or on the overview or logs tab | `nobs --environment <environment folder> up` | asks `y/n` |
 | `d` | the same as `u` | `nobs --environment <environment folder> down` | asks `y/n` |
 | `X` | the same as `u` | `nobs --environment <environment folder> destroy` | asks `y/n` and says `It removes the stack's volumes.` |
 | `R` | the same as `u` | `nobs --environment <environment folder> workshop reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
@@ -773,7 +773,7 @@ Every state word has a mark. One table in nobs gives each word its mark and its 
 
 A word that the table does not know gets `○`. The locale is the setting that tells programs which language and which characters the terminal uses. nobs reads the first of `LC_ALL`, `LC_CTYPE` and `LANG` that is set and not empty. When that value holds `UTF-8` or `utf8`, in any case, nobs uses the marks of the first column. Otherwise, and when none of the three is set, it uses the ASCII marks.
 
-With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` before a firing alert and `🔧` for a device in maintenance; set `NOBS_EMOJI=0` to turn them off.
+With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` before a firing alert in the alerts view of the observability workbench, and `🔧` for a device in maintenance; set `NOBS_EMOJI=0` to turn them off.
 
 ### Keys
 
@@ -803,7 +803,7 @@ With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` 
 | `a` or space | open the action menu of the selected thing (see [Moving around](#moving-around)) |
 | `x` | dismiss the red error line |
 | `?` | show the keys that work now, in the groups `move`, `open` and `act`; a second `?` shows every key and action this lab can use, and a third `?` closes them; while they are open they cover the run pane too, a running action keeps going, and the pane is back when they close; when every key does not fit, `j`, `k`, the arrow keys, `PgUp` and `PgDn` scroll them, also after the terminal changes size, and the key line says `j/k more`; the bottom border counts the hidden rows |
-| `←` `h` `Esc` | go out: close the keys or the action menu, fold the run pane, and give the focus back to the list if the pane had it, close a question or clear the filter you are typing; else close the full text of a timeline row; else close the logs, or move the focus back to the stack list; in the lab workbench, back one box; at the top the key line says `already at the top`; a question or a filter you are typing keeps its own keys, and there `Esc` closes it |
+| `←` `h` `Esc` | go out: close the keys or the action menu, fold the run pane, and give the focus back to the list if the pane had it, close a question or clear the filter you are typing; else close the full text of a timeline row; else close the logs, or move the focus back to the list; in the lab workbench, back one box; at the top the key line says `already at the top`; a question or a filter you are typing keeps its own keys, and there `Esc` closes it |
 | `q` and Ctrl-C | close the screen and give the terminal back as it was; while an action runs, Ctrl-C stops it and `q` asks first; while a terminal session is open, `q` asks first and Ctrl-C closes it with the screen; while you type in the terminal tab, both go to the device |
 
 While a question or a filter is open, `q` is typed or answers the question, and Ctrl-C still closes the screen, or stops the action that runs.
@@ -926,6 +926,8 @@ How many colours the styled output uses follows `NO_COLOR`, `COLORTERM` and `TER
 | `nobs environment list` | `environments`, with the header `NAME  TITLE  FOLDER` | none | none |
 | `nobs environment show` | `environment` and the name, for example `environment · nobs-t-one` | none | none |
 | the addresses after `nobs up` and `nobs restart` | `addresses` | none | none |
+
+On a terminal, a time reads as a person says it: `12s`, `1m 37s`, `1h 2m` or `1d 3h`. This holds for the `Age` column of `nobs alerts`, the `Remaining` column of `nobs silences` and the `ELAPSED` column of `nobs scenarios` and `nobs sonda list`, and for the same times on the screen. The plain output keeps the forms its own sections give, for scripts.
 
 For example, `nobs status` on a terminal, with Loki not up yet. The colours are left out:
 
@@ -1171,7 +1173,7 @@ There are twenty-five commands. Sixteen of them make no Docker call, and the sec
 | `nobs up [--build] [--no-build] [SERVICES]` | `up -d [--build] [SERVICES]` | starts in the background; creates `.env` when it is missing; prints the seven addresses after it succeeds; `--build` rebuilds the images built from the environment's files; `--no-build` does not, and is the default; when you give both, the last one wins |
 | `nobs down` | `down` | removes the containers; the volumes stay |
 | `nobs destroy` | `down --volumes --remove-orphans` | removes the containers and the volumes |
-| `nobs restart [SERVICES]` | `restart SERVICES`; with no services, `down`, then `up -d --build` | with no services, prints the seven addresses after it succeeds |
+| `nobs restart [SERVICES]` | `restart SERVICES`; with no services, `down`, then `build`, then `up -d` | with no services, prints the seven addresses after it succeeds |
 | `nobs ps [SERVICES]` | `ps --all [SERVICES]` | lists the containers, stopped ones included |
 | `nobs logs [--tail N] [--no-follow] [SERVICE]` | `logs -f --tail=N [SERVICE]` | shows the last 200 lines of each service by default and keeps following them until you press Ctrl-C; `--no-follow` shows the lines and stops, and leaves out `-f` |
 | `nobs exec SERVICE [COMMAND]` | `exec [-T] SERVICE COMMAND` | runs `sh` when you give no command; adds `-T` when the input is not a terminal; put words that start with a dash after `--` |
@@ -1196,7 +1198,7 @@ There are twenty-five commands. Sixteen of them make no Docker call, and the sec
 
 The rules in this paragraph hold for every command except `nobs workshop reset`, which goes on after a step that fails; its warnings and exit codes are in [workshop reset](#workshop-reset). When a command makes two calls, nobs stops at the first one that fails. A failed `docker` call makes nobs exit with the code of that call, and `up` and `restart` print no addresses then. When `docker` cannot start, nobs prints `nobs: cannot run docker: <error>` and exits with 1. When the compose file does not exist, nobs prints `nobs: compose file not found: <path>` and exits with 1.
 
-`--verbose` works with every command and makes nobs print more. Without it, nobs leaves out two kinds of lines. The first is the rewrite line of the source of truth (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)). The second is the build log: when `nobs build` or `nobs docker build` builds the images, nobs prints `building the images; nobs --verbose shows the build log` and, when the build succeeds, `build done; <n> lines of build log folded`. When the build fails, nobs prints the whole log. With `--verbose`, nobs prints both kinds of lines, and the `nobs docker` commands also pass `--verbose` to Docker Compose. `--no-verbose` is the default; when you give both, the last one wins.
+`--verbose` works with every command and makes nobs print more. Without it, nobs leaves out two kinds of lines. The first is the rewrite line of the source of truth (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)). The second is the build log: when `nobs build`, `nobs docker build`, `nobs restart` or `nobs lab rebuild` builds the images, nobs prints `building the images; nobs --verbose shows the build log` and, when the build succeeds, `build done; <n> lines of build log folded`. When the build fails, nobs prints the whole log. `nobs up --build` prints the whole log, because Docker Compose builds and starts in one call there. With `--verbose`, nobs prints both kinds of lines, and the `nobs docker` commands also pass `--verbose` to Docker Compose. `--no-verbose` is the default; when you give both, the last one wins.
 
 `nobs up` creates the `.env` file of the environment from `.env.example` when `.env` is missing, and prints `created <folder>/.env from .env.example`. It never changes a `.env` that exists, and then says nothing. When there is neither a `.env` nor a `.env.example`, it prints `no .env.example in <folder>` and goes on. When the copy fails, it prints `nobs: <folder>/.env: <error>` and exits with 1. `nobs setup` creates the same file, and prints `kept <folder>/.env` when it exists (see [Setup and preflight](#setup-and-preflight)).
 
@@ -2084,7 +2086,7 @@ registered 10 scenario(s) in 2 flap(s); duration 4m
   Stop early: nobs sonda delete <id>
 ```
 
-Each cascade pauses a baseline scenario and sends the down values in its place. In the `Posting` line, `peers:` lists the healthy peers that flap with the interface; it says `not flapped` with `--no-cascade`, and `interface only` when no peer fits. The table has one row for each body that nobs posted. `ENTRIES` holds the first 8 characters of the ID of each scenario that Sonda started for that body, or `—` when it started none. The `registered` line counts the scenarios and the bodies. The last two hint lines name the nobs commands that list the scenarios and stop one (see [Sonda](#sonda)); `<id>` is printed as it is, for you to fill in.
+Each cascade pauses a baseline scenario and sends the down values in its place. In the `Posting` line, `peers:` lists the healthy peers that flap with the interface; it says `not flapped` with `--no-cascade`, and `interface only` when no peer fits. The table has one row for each body that nobs posted. `ENTRIES` holds the first 8 characters of the ID of each scenario that Sonda started for that body, or `—` when it started none. The `registered` line counts the scenarios and the flaps (one flap for each body): `registered <n> scenario(s) in <n> flap(s); duration <duration>`. The last two hint lines name the nobs commands that list the scenarios and stop one (see [Sonda](#sonda)); `<id>` is printed as it is, for you to fill in.
 
 And this is `incident`:
 
@@ -2852,7 +2854,7 @@ Other cases, for `prepare`, `update`, `rebuild` and the image check:
 - nobs stops at the first failed step and never says the lab is deployed after a failure. netobs went on and always printed "Lab environment deployed".
 - nobs waits until the lab is ready. netobs did not wait.
 - nobs checks for clashes before `deploy` changes anything.
-- nobs does not pass the `--verbose` flag of Docker Compose.
+- nobs does not pass the `--verbose` flag of Docker Compose, even with `nobs --verbose`. In `rebuild`, `nobs --verbose` only shows the whole build log, which nobs otherwise folds to a count of lines.
 - `show` lists stopped containers too, because it runs `ps --all`.
 - `purge` destroys the topology once, not once for each scenario. It goes on after a failed stack and reports it.
 - `purge` takes `--topology`.
@@ -3609,7 +3611,7 @@ A scenario is a YAML file that tells Sonda what to make, how fast, for how long 
 |---|---|---|
 | `nobs sonda health` | `GET /health` | the reply |
 | `nobs sonda ready` | `GET /ready` | the reply |
-| `nobs sonda list` | `GET /scenarios` | a table with the columns `ID`, `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; only the header line when there are no scenarios; `-` for a field the server left out |
+| `nobs sonda list` | `GET /scenarios` | a table with the columns `ID`, `NAME`, `STATE`, `ELAPSED` (the seconds since the scenario started, as the server gives them, such as `12.5`; on a terminal `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; only the header line when there are no scenarios; `-` for a field the server left out |
 | `nobs sonda show ID` | `GET /scenarios/ID` | the reply |
 | `nobs sonda stats ID` | `GET /scenarios/ID/stats` | the reply |
 | `nobs sonda delete ID` | `DELETE /scenarios/ID` | the reply |

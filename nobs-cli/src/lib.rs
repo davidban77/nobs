@@ -141,7 +141,7 @@ pub struct Cli {
         global = true,
         display_order = 102,
         overrides_with = "no_verbose",
-        help = "Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose"
+        help = "Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose"
     )]
     pub verbose: bool,
     #[arg(
@@ -1398,7 +1398,7 @@ pub enum ProjectCommand {
 
 const SUDO_NO_PROMPT_HELP: &str = "Fail instead of asking for a password when sudo needs one";
 
-const LAB_TOPOLOGY_HELP: &str = "Topology file, a relative path starts at the lab folder; the topology setting of nobs.toml, else containerlab/lab.yml in the lab folder, when none is given";
+const LAB_TOPOLOGY_HELP: &str = "Topology file, a relative path starts at the environment folder; the topology setting of nobs.toml, else containerlab/lab.yml in the environment folder, when none is given";
 
 const LAB_SCENARIO_HELP: &str =
     "Scenario to use, a folder of chapters/ in the lab folder; LAB_SCENARIO when none is given";
@@ -1537,11 +1537,7 @@ pub enum UtilsCommand {
     LoadNautobot {
         #[command(flatten)]
         nautobot: NautobotFlags,
-        #[arg(
-            long,
-            value_name = "FILE",
-            help = "Topology file, a relative path starts at the environment folder; the topology setting of nobs.toml, else containerlab/lab.yml in the environment folder, when none is given"
-        )]
+        #[arg(long, value_name = "FILE", help = LAB_TOPOLOGY_HELP)]
         topology: Option<PathBuf>,
         #[arg(
             long,
@@ -2927,7 +2923,11 @@ fn run_plain_command(
                 });
             }
             let code = run_compose_file(stack(), runner, |compose| {
-                vec![compose.down_args(), compose.up_args(&[], true)]
+                vec![
+                    compose.down_args(),
+                    compose.build_args(&[]),
+                    compose.up_args(&[], false),
+                ]
             });
             if code == 0 {
                 print_urls();
@@ -3092,9 +3092,8 @@ fn run_compose_file(
         return 1;
     }
     for args in lists(&compose) {
-        let code = if !VERBOSE.load(Ordering::Relaxed) && args.starts_with(&compose.build_args(&[]))
-        {
-            run_docker_folded(runner, &args)
+        let code = if args.starts_with(&compose.build_args(&[])) {
+            docker_code(build_folded(runner, &args))
         } else {
             run_docker(runner, &args)
         };
@@ -3105,24 +3104,20 @@ fn run_compose_file(
     0
 }
 
-fn run_docker_folded(runner: &dyn Runner, args: &[OsString]) -> i32 {
-    println!("building the images; nobs --verbose shows the build log");
-    match runner.run_captured(Compose::PROGRAM, args) {
-        Ok(output) if output.code == 0 => {
-            let lines = output.stdout.lines().count() + output.stderr.lines().count();
-            println!("build done; {lines} lines of build log folded");
-            0
-        }
-        Ok(output) => {
-            print!("{}", output.stdout);
-            eprint!("{}", output.stderr);
-            output.code
-        }
-        Err(error) => {
-            eprintln!("nobs: cannot run {}: {error}", Compose::PROGRAM);
-            1
-        }
+fn build_folded(runner: &dyn Runner, args: &[OsString]) -> io::Result<i32> {
+    if VERBOSE.load(Ordering::Relaxed) {
+        return runner.run(Compose::PROGRAM, args);
     }
+    println!("building the images; nobs --verbose shows the build log");
+    let output = runner.run_captured(Compose::PROGRAM, args)?;
+    if output.code == 0 {
+        let lines = output.stdout.lines().count() + output.stderr.lines().count();
+        println!("build done; {lines} lines of build log folded");
+    } else {
+        print!("{}", output.stdout);
+        eprint!("{}", output.stderr);
+    }
+    Ok(output.code)
 }
 
 fn run_containerlab_command(
@@ -4351,10 +4346,10 @@ impl<'a, Topo> LabRun<'a, Topo> {
             "compose stop",
         )?;
         println!("lab rebuild: building {names}");
-        self.step(
-            Compose::PROGRAM,
-            &compose.build_args(services),
+        self.finished(
             "compose build",
+            Compose::PROGRAM,
+            build_folded(self.runner, &compose.build_args(services)),
         )?;
         println!("lab rebuild: starting {names}");
         self.step(
@@ -5449,7 +5444,7 @@ fn cycle_alert_lines(alert: &Alert, now: i64) -> String {
         other => other,
     };
     let age = if time::parse_rfc3339(&alert.starts_at).is_some() {
-        time::age(&alert.starts_at, now)
+        time::age_plain(&alert.starts_at, now)
     } else {
         "?".to_string()
     };
@@ -5518,7 +5513,7 @@ fn peer_silences_table(silences: &[Silence], now: i64) -> String {
             },
             time::clock(&silence.starts_at),
             time::clock(&silence.ends_at),
-            time::remaining(&silence.ends_at, now),
+            time::remaining_plain(&silence.ends_at, now),
         ]
     }));
     pad_lines(&lines)
@@ -6869,7 +6864,10 @@ fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
             row.id.clone(),
             row.name.clone(),
             row.state.clone(),
-            time::elapsed(&row.elapsed_secs),
+            match paint {
+                Some(_) => time::elapsed(&row.elapsed_secs),
+                None => row.elapsed_secs.clone(),
+            },
             row.degraded.clone(),
         ]
     }));
@@ -6926,7 +6924,11 @@ fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
 fn alerts_table(alerts: &[Alert], names: &Names, now: i64, paint: Option<Paint>) -> String {
     let header = ["Alertname", "Severity", "Device / target", "State", "Age"].map(String::from);
     let mut lines = vec![header];
-    lines.extend(alerts.iter().map(|alert| alert_row(alert, names, now)));
+    lines.extend(
+        alerts
+            .iter()
+            .map(|alert| alert_row(alert, names, now, paint.is_some())),
+    );
     let firing = alerts
         .iter()
         .filter(|alert| alert.state_word() == "firing")
@@ -6946,7 +6948,7 @@ fn alerts_table(alerts: &[Alert], names: &Names, now: i64, paint: Option<Paint>)
     styled::table(paint, frame, &lines)
 }
 
-fn alert_row(alert: &Alert, names: &Names, now: i64) -> [String; 5] {
+fn alert_row(alert: &Alert, names: &Names, now: i64, styled: bool) -> [String; 5] {
     let label = |name: &str| alert.labels.get(name).map_or("", String::as_str);
     let or_dash = |text: &str| String::from(if text.is_empty() { DASH } else { text });
     let device = or_dash(label(&names.device));
@@ -6967,7 +6969,11 @@ fn alert_row(alert: &Alert, names: &Names, now: i64) -> [String; 5] {
         or_dash(label("severity")),
         target,
         alert.state_word(),
-        time::age(&alert.starts_at, now),
+        if styled {
+            time::age(&alert.starts_at, now)
+        } else {
+            time::age_plain(&alert.starts_at, now)
+        },
     ]
 }
 
@@ -6983,7 +6989,11 @@ fn silences_table(silences: &[Silence], now: i64, paint: Option<Paint>) -> Strin
     ]
     .map(String::from);
     let mut lines = vec![header];
-    lines.extend(silences.iter().map(|silence| silence_row(silence, now)));
+    lines.extend(
+        silences
+            .iter()
+            .map(|silence| silence_row(silence, now, paint.is_some())),
+    );
     let frame = Frame {
         title: &["silences"],
         header: true,
@@ -6994,7 +7004,7 @@ fn silences_table(silences: &[Silence], now: i64, paint: Option<Paint>) -> Strin
     styled::table(paint, frame, &lines)
 }
 
-fn silence_row(silence: &Silence, now: i64) -> [String; 7] {
+fn silence_row(silence: &Silence, now: i64, styled: bool) -> [String; 7] {
     let first = |text: &str, count: usize| text.chars().take(count).collect::<String>();
     [
         format!("{}…", first(&silence.id, 12)),
@@ -7005,7 +7015,11 @@ fn silence_row(silence: &Silence, now: i64) -> [String; 7] {
         },
         time::clock(&silence.starts_at),
         time::clock(&silence.ends_at),
-        time::remaining(&silence.ends_at, now),
+        if styled {
+            time::remaining(&silence.ends_at, now)
+        } else {
+            time::remaining_plain(&silence.ends_at, now)
+        },
         silence
             .matchers
             .iter()
@@ -7060,7 +7074,11 @@ fn pad_lines<const N: usize>(lines: &[[String; N]]) -> String {
 }
 
 fn run_docker(runner: &dyn Runner, args: &[OsString]) -> i32 {
-    match runner.run(Compose::PROGRAM, args) {
+    docker_code(runner.run(Compose::PROGRAM, args))
+}
+
+fn docker_code(result: io::Result<i32>) -> i32 {
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("nobs: cannot run {}: {error}", Compose::PROGRAM);
@@ -7702,6 +7720,7 @@ mod tests {
                 &alert(labels, state, silenced, inhibited),
                 &Names::default(),
                 NOW,
+                false,
             )
         };
 
@@ -7759,7 +7778,10 @@ mod tests {
             false,
         );
 
-        assert_eq!(alert_row(&renamed, &names, NOW)[2], "srl1 → 10.0.0.2");
+        assert_eq!(
+            alert_row(&renamed, &names, NOW, false)[2],
+            "srl1 → 10.0.0.2"
+        );
     }
 
     #[test]
@@ -7778,7 +7800,7 @@ mod tests {
         };
 
         assert_eq!(
-            silence_row(&silence, NOW - 42),
+            silence_row(&silence, NOW - 42, false),
             [
                 format!("{}…", "é".repeat(12)),
                 "?".to_string(),

@@ -48,7 +48,26 @@ pub fn parse_rfc3339(text: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - offset)
 }
 
+pub fn duration(seconds: i64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else if seconds < 86400 {
+        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    } else {
+        format!("{}d {}h", seconds / 86400, seconds % 86400 / 3600)
+    }
+}
+
 pub fn age(start: &str, now: i64) -> String {
+    match parse_rfc3339(start) {
+        Some(start) => duration(now - start),
+        None => DASH.to_string(),
+    }
+}
+
+pub fn age_plain(start: &str, now: i64) -> String {
     let Some(start) = parse_rfc3339(start) else {
         return DASH.to_string();
     };
@@ -65,16 +84,9 @@ pub fn age(start: &str, now: i64) -> String {
 }
 
 pub fn elapsed(seconds: &str) -> String {
-    let Ok(seconds) = seconds.parse::<f64>() else {
-        return seconds.to_string();
-    };
-    let seconds = seconds as i64;
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else if seconds < 3600 {
-        format!("{}m {}s", seconds / 60, seconds % 60)
-    } else {
-        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    match seconds.parse::<f64>() {
+        Ok(seconds) => duration(seconds as i64),
+        Err(_) => seconds.to_string(),
     }
 }
 
@@ -93,6 +105,14 @@ pub fn age_rough(start: &str, now: i64) -> String {
 }
 
 pub fn remaining(end: &str, now: i64) -> String {
+    match parse_rfc3339(end) {
+        Some(end) if end > now => duration(end - now),
+        Some(_) => DASH.to_string(),
+        None => "?".to_string(),
+    }
+}
+
+pub fn remaining_plain(end: &str, now: i64) -> String {
     let Some(end) = parse_rfc3339(end) else {
         return "?".to_string();
     };
@@ -177,6 +197,7 @@ mod tests {
         assert_eq!(elapsed("97"), "1m 37s");
         assert_eq!(elapsed("3725"), "1h 2m");
         assert_eq!(elapsed("-"), "-");
+        assert_eq!(duration(97200), "1d 3h");
     }
 
     #[test]
@@ -210,9 +231,19 @@ mod tests {
     fn age_prints_seconds_minutes_hours_and_days() {
         let start = "2026-11-06T10:15:30Z";
         assert_eq!(age(start, NOW + 42), "42s");
-        assert_eq!(age(start, NOW + 185), "3m05s");
-        assert_eq!(age(start, NOW + 7620), "2h07m");
-        assert_eq!(age(start, NOW + 97200), "1d3h");
+        assert_eq!(age(start, NOW + 185), "3m 5s");
+        assert_eq!(age(start, NOW + 7620), "2h 7m");
+        assert_eq!(age(start, NOW + 97200), "1d 3h");
+    }
+
+    #[test]
+    fn age_plain_keeps_the_form_scripts_read() {
+        let start = "2026-11-06T10:15:30Z";
+        assert_eq!(age_plain(start, NOW + 42), "42s");
+        assert_eq!(age_plain(start, NOW + 185), "3m05s");
+        assert_eq!(age_plain(start, NOW + 7620), "2h07m");
+        assert_eq!(age_plain(start, NOW + 97200), "1d3h");
+        assert_eq!(age_plain("soon", NOW), "—");
     }
 
     #[test]
@@ -258,10 +289,20 @@ mod tests {
     #[test]
     fn remaining_counts_minutes_and_seconds_until_the_end_and_flags_the_rest() {
         let end = "2026-11-06T10:15:30Z";
-        assert_eq!(remaining(end, NOW - 125), "2m5s");
+        assert_eq!(remaining(end, NOW - 125), "2m 5s");
+        assert_eq!(remaining(end, NOW - 3600), "1h 0m");
         assert_eq!(remaining(end, NOW), "—");
         assert_eq!(remaining(end, NOW + 1), "—");
         assert_eq!(remaining("soon", NOW), "?");
+    }
+
+    #[test]
+    fn remaining_plain_keeps_the_form_scripts_read() {
+        let end = "2026-11-06T10:15:30Z";
+        assert_eq!(remaining_plain(end, NOW - 125), "2m5s");
+        assert_eq!(remaining_plain(end, NOW - 3600), "60m0s");
+        assert_eq!(remaining_plain(end, NOW), "—");
+        assert_eq!(remaining_plain("soon", NOW), "?");
     }
 
     #[test]

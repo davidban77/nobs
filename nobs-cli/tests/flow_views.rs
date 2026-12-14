@@ -64,7 +64,7 @@ Options:
       --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
   -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
-      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --verbose             Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose
       --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";
@@ -87,7 +87,7 @@ Options:
       --token <TOKEN>       Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN
   -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
-      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --verbose             Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose
       --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";
@@ -109,7 +109,7 @@ Options:
       --webhook-url <URL>   Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
   -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
-      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --verbose             Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose
       --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";
@@ -125,7 +125,7 @@ Options:
       --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
   -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
-      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --verbose             Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose
       --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";
@@ -144,7 +144,7 @@ Options:
       --token <TOKEN>       Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN
   -e, --environment <PATH>  Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
-      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --verbose             Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose
       --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";

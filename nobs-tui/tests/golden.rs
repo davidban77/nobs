@@ -2553,7 +2553,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                     assert_eq!(shown, Some(value(reach, "BgpSessionNotUp")), "{label}");
                     let alert_row = list.lines().any(|line| {
                         panes_of(line).get(1).is_some_and(|pane| {
-                            pane.contains("BgpSessionNotUp ") && pane.contains(" srl1 ")
+                            pane.contains("BgpSessionNot… ") && pane.contains(" srl1 ")
                         })
                     });
                     assert_eq!(alert_row, answered, "{label}");
@@ -4623,8 +4623,8 @@ fn the_device_colours_are_fixed() {
     assert_eq!(cell("srl2", "ok").fg, good());
     assert_eq!(cell("● srl2", "●").fg, warning());
     assert!(cell("srl2", "○ —").modifier.contains(dim()));
-    assert_eq!(cell("BgpSessionNotUp srl1", "firing").fg, bad());
-    assert!(cell("BgpSessionNotUp srl1", "silenced")
+    assert_eq!(cell("BgpSessionNot… srl1", "firing").fg, bad());
+    assert!(cell("BgpSessionNot… srl1", "silenced")
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
@@ -4721,8 +4721,8 @@ fn every_alert_row_starts_with_the_triangle_of_its_state() {
         (
             100,
             30,
-            "│ ▲ BgpSessionNotUp srl1 firing     21s ›",
-            "│ ▲ BgpSessionNotUp srl1 silenced 1m32s ›",
+            "│ ▲ BgpSessionNot… srl1 firing      21s ›",
+            "│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›",
         ),
         (60, 15, "│ ▲ srl1  BgpSessio", "│ ▲ srl1  BgpSessio"),
     ] {
