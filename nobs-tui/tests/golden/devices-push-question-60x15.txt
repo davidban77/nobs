@@ -4,12 +4,12 @@
 │   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
 │   nob… ○ —     ○ — ›││ kind         —    site  lab …     │
 │▌  nob… ○ —     ○ — ›││ maintenance  no   sot   file …    │
-│                     ││ reach        ssh                  │
-├ alerts — ───────────┤│ Graphs                    last 30m│
-│no alerts in this en…││ no metrics in this environment    │
-│                     ││ Alerts                            │
-╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
+├ alerts — ───────────┤│ reach        ssh                  │
+│no alerts in this en…││ Graphs                    last 30m│
+│                     ││ no metrics in this environment    │
+╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
  run  none                                           o open
- push the intended configuration to nobs-t-srl2? 6 lines, 2
-missing; it changes the running configuration of the device.
-y/n
+ Push the intended configuration (6 lines, 2 missing) to
+nobs-t-srl2, which changes its running configuration? y/n
+ nobs --environment nobs-t-project device push --yes
+nobs-t-srl2

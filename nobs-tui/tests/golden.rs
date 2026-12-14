@@ -1500,13 +1500,13 @@ fn the_action_menu_has_a_padding_row_accent_keys_and_the_kind_as_a_chip() {
         .map(|x| buffer[(x, title.1 + 1)].symbol())
         .collect();
     assert!(padding.trim().is_empty(), "{padding}");
-    let key = position(&buffer, "│ │ ", "m  maintenance");
+    let key = position(&buffer, "││ ", "m  maintenance");
     assert!(is_key(&buffer, key));
     let kind = position(&buffer, "maintenance", "write");
     let chip = theme().chip(Role::Warning);
     assert_eq!(Some(buffer[kind].bg), chip.bg);
     assert_eq!(Some(buffer[(kind.0 - 1, kind.1)].bg), chip.bg);
-    let rest = position(&buffer, "maintenance", "· blocked");
+    let rest = position(&buffer, "maintenance", "· cannot run here");
     assert_ne!(Some(buffer[rest].bg), chip.bg);
 }
 
@@ -1533,7 +1533,7 @@ fn the_question_shows_its_yes_and_no_keys_in_the_accent() {
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Char('X'));
     let buffer = render(model, 100, 30);
-    let keys = position(&buffer, "volumes.", "y/n");
+    let keys = position(&buffer, "volumes?", "y/n");
     assert!(is_key(&buffer, keys));
 }
 
@@ -1760,6 +1760,60 @@ fn the_flap_question_frame_is_pinned() {
     golden("devices-flap-question", || {
         let mut model = on_lab_interfaces();
         press(&mut model, KeyCode::Char('F'));
+        press(&mut model, KeyCode::Enter);
+        model
+    });
+}
+
+#[test]
+fn the_flap_form_frame_is_pinned() {
+    golden("devices-flap-form", || {
+        let mut model = on_lab_interfaces();
+        press(&mut model, KeyCode::Char('F'));
+        model
+    });
+}
+
+#[test]
+fn the_action_menu_leaves_the_rows_it_acts_on_shown_and_bars_its_chosen_row_across_its_width() {
+    for (tab, row) in [(false, "▌  nobs-t-srl1"), (true, "▌ ethernet-1/1")] {
+        let mut model = if tab {
+            on_lab_interfaces()
+        } else {
+            let mut model = on_lab_interfaces();
+            press(&mut model, KeyCode::Esc);
+            model
+        };
+        press(&mut model, KeyCode::Char('a'));
+        let buffer = render(model, 100, 30);
+        let screen = lines(&buffer).join("\n");
+
+        let device = position(&buffer, "", "▌  nobs-t-srl1");
+        assert_eq!(buffer[device].symbol(), "▌", "{screen}");
+        let selected = position(&buffer, "", row);
+        let (left, top) = position(&buffer, "", "╭ actions");
+        assert!(left > device.0 + 14, "{screen}");
+        assert!(top > selected.1, "{row}\n{screen}");
+
+        let chosen = top + 2;
+        let bar = theme().selected_row();
+        let right = (left + 1..100)
+            .find(|x| buffer[(*x, chosen)].symbol() == "│")
+            .unwrap();
+        for x in [left + 1, right - 2, right - 1] {
+            let cell = &buffer[(x, chosen)];
+            assert_eq!(cell.symbol(), " ", "{x}\n{screen}");
+            assert!(cell.modifier.contains(bar.add_modifier), "{x}\n{screen}");
+            assert!(bar.bg.is_none_or(|bg| cell.bg == bg), "{x}\n{screen}");
+        }
+    }
+}
+
+#[test]
+fn the_action_menu_of_an_interface_row_frame_is_pinned() {
+    golden("action-menu-interface", || {
+        let mut model = on_lab_interfaces();
+        press(&mut model, KeyCode::Char('a'));
         model
     });
 }
@@ -3041,16 +3095,19 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
         (
             'D',
             "deploy",
-            " It takes the other chapters' services down.",
+            "Deploy chapter ch1, which takes the other chapters' services down?",
         ),
         (
             'X',
             "destroy",
-            " It removes the chapter's volumes, every node and the other chapters' services.",
+            "Destroy chapter ch1, which removes the chapter's volumes, every node and the other chapters' services?",
         ),
     ] {
         let command =
             format!("nobs --environment {LAB_DIR} lab {word} --yes --sudo-no-prompt -s ch1");
+        let folder = PathBuf::from(LAB_DIR);
+        let folder = folder.file_name().unwrap().to_string_lossy();
+        let shown = format!("nobs --environment {folder} lab {word} --yes --sudo-no-prompt -s ch1");
         let asking = || {
             let mut model = lab_model();
             press(&mut model, KeyCode::Char(key));
@@ -3062,16 +3119,17 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
         let asked = lines(&render(asking(), 100, 30));
         let start = asked
             .iter()
-            .position(|line| line.starts_with(" run nobs"))
+            .position(|line| line.starts_with(&format!(" {}", &clause[..6])))
             .unwrap();
         let rows: Vec<&str> = asked[start..].iter().map(|line| line.trim()).collect();
         let question = rows.join(" ");
         let pane = lines(&render(running, 100, 30)).join("\n");
 
         assert!(
-            question.contains(&format!("run {command}?{clause} y/n")),
+            question.contains(&format!("{clause} y/n {shown}")),
             "{question}"
         );
+        assert!(!question.contains(LAB_DIR), "{question}");
         assert!(pane.contains(&format!("$ {command}")), "{pane}");
     }
 }
@@ -3387,7 +3445,8 @@ fn asked(action: &Action) -> Shell {
 fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
     let length = |model: &Shell| model.question().map_or(0, |question| question.text().len());
     let longest = ACTIONS.iter().map(asked).max_by_key(length).unwrap();
-    let text = longest.question().unwrap().text();
+    let question = longest.question().unwrap();
+    let text = format!("{} {}", question.text(), question.command().unwrap());
     let first = text.split_whitespace().next();
 
     let screen = lines(&render(longest, 60, 15));
@@ -3398,7 +3457,7 @@ fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
         .unwrap();
     let shown = &screen[start..];
     let squeezed = |text: &str| text.split_whitespace().collect::<String>();
-    assert!(text.contains(". y/n"), "{text}");
+    assert!(text.contains("? y/n"), "{text}");
     assert_eq!(
         squeezed(&shown.concat()),
         squeezed(&text),

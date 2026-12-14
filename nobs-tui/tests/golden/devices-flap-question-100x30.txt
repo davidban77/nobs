@@ -26,5 +26,5 @@
 │                                        ││ 1 interface  0 differs                                 │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- flap ethernet-1/1 of nobs-t-srl1? It goes down for 5 seconds, 1 time; the device brings it back.
-y/n
+ Flap ethernet-1/1 on nobs-t-srl1: down for 5 seconds, 1 time? y/n
+ nobs --environment book-lab device flap --yes nobs-t-srl1 ethernet-1/1

@@ -3,13 +3,13 @@
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │ ╭ actions ─────────────────────────────────────────────╮ │
 │▌│                                                      │ │
-│ │ m  maintenance           write · blocked             │ │
+│ │ m  maintenance: set on srl1  write · cannot run here │ │
 │ │    needs an environment with a nobs.toml             │…│
-│ │ t  type in the terminal  write · blocked             │ │
+│ │ g  fetch                     read · cannot run here  │ │
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
-├ ╰──────────────────────────────────────────────────────╯ │
-│ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
-│ ▲ srl1  BgpSessio… ›││ ● 10.1.99.2  active  expected est…│
-╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
+├ │ s  run                       write · cannot run here │ │
+│ │    needs a lab with nodes that nobs reaches over SSH │ │
+│ │ G  check all                 read · cannot run here  │…│
+╰─╰──────────────────────────────────────────────────────╯─╯
  run  none                                           o open
  j/k select  Enter run  Esc close

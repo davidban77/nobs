@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 
+use nobs_core::environment::Reach;
 use nobs_core::locate::{Kind, Nodes};
 
 use nobs_core::actions::{self as table, Verdict};
@@ -19,13 +20,18 @@ pub enum Row {
 }
 
 pub(crate) const NODE_DEVICE: &[Need] = &[Need::LabNodes, Need::Devices];
+const FLAPPED_DEVICE: &[Need] = &[
+    Need::AnyOf(&[Need::LabNodes, Need::SimulatedDevices]),
+    Need::Devices,
+];
 
 impl Row {
     pub(crate) fn needs(self) -> Vec<Need> {
         match self {
             Row::Stack | Row::Service => vec![Need::EnvironmentStack],
             Row::Device => vec![Need::InfrahubSource, Need::Devices],
-            Row::Node | Row::Interface => NODE_DEVICE.to_vec(),
+            Row::Node => NODE_DEVICE.to_vec(),
+            Row::Interface => FLAPPED_DEVICE.to_vec(),
             Row::EveryNode => vec![Need::LabNodes],
             Row::Chapter => vec![Need::Nodes(&[Nodes::Chapters]), Need::Chapters],
             Row::Lab(nodes) => vec![Need::Nodes(nodes)],
@@ -35,7 +41,7 @@ impl Row {
     fn lab_needs(self) -> Vec<Need> {
         self.needs()
             .into_iter()
-            .filter(|need| matches!(need, Need::LabNodes | Need::Nodes(_)))
+            .filter(|need| matches!(need, Need::LabNodes | Need::Nodes(_) | Need::AnyOf(_)))
             .collect()
     }
 }
@@ -90,6 +96,7 @@ const OTHER_CHAPTERS_DOWN: &str = "takes the other chapters' services down";
 pub(crate) const SAVE: &str = "--save";
 pub(crate) const YES: &str = "--yes";
 pub(crate) const EXEC: &[&str] = &["exec"];
+pub(crate) const FLAP_SIMULATED: &[&str] = &["flap-interface"];
 const WITH_NODES: &[Nodes] = &[Nodes::Project, Nodes::Topology];
 
 pub const ACTIONS: [Action; 26] = [
@@ -460,15 +467,20 @@ impl Target {
 }
 
 fn command_words(action: &Action) -> impl Iterator<Item = Vec<OsString>> {
-    action
-        .words()
-        .into_iter()
+    command_words_on(action, action.words())
+}
+
+fn command_words_on(
+    action: &Action,
+    path: Vec<&'static str>,
+) -> impl Iterator<Item = Vec<OsString>> {
+    path.into_iter()
         .chain(action.writes().then_some(YES))
         .chain(action.sudo.then_some("--sudo-no-prompt"))
         .map(|word| vec![OsString::from(word)])
 }
 
-fn pair(flag: &str, value: impl Into<OsString>) -> Vec<OsString> {
+pub(crate) fn pair(flag: &str, value: impl Into<OsString>) -> Vec<OsString> {
     vec![OsString::from(flag), value.into()]
 }
 
@@ -534,6 +546,15 @@ pub(crate) fn pieces(
             let args = words.chain([vec![OsString::from(name)]]).collect();
             (lab.dir.clone().into(), args)
         }
+        (Row::Interface, Target::Interface { device, interface }) if simulated(model) => {
+            let lab = model
+                .located()
+                .filter(|lab| matches!(lab.kind, Kind::Environment(_)))?;
+            let args = command_words_on(action, FLAP_SIMULATED.to_vec())
+                .chain([pair("-d", device), pair("-i", interface)])
+                .collect();
+            (lab.dir.clone().into(), args)
+        }
         (Row::Interface, Target::Interface { device, interface }) => {
             let lab = model
                 .located()
@@ -582,7 +603,13 @@ pub(crate) fn verdict(action: &Action, model: &Model) -> Verdict {
             .and_then(|stack| stack.environment.as_ref()),
         _ => model.environment(),
     };
-    table::rule(environment, action.entry())
+    table::rule_over(environment, action.entry(), !simulated(model))
+}
+
+pub(crate) fn simulated(model: &Model) -> bool {
+    model
+        .environment()
+        .is_some_and(|environment| environment.devices.reach == Reach::Simulated)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -601,13 +628,77 @@ pub(crate) fn granted() -> Allowed {
     allowed(&ACTIONS[0], &Model::new(start(vec![stack("a", &[])]))).unwrap()
 }
 
-pub(crate) fn kind_words(action: &Action, blocked: bool, model: &Model) -> String {
-    let kind = if action.writes() { "write" } else { "read" };
+pub(crate) fn menu_word(action: &Action, blocked: bool, model: &Model) -> &'static str {
+    let screen_asks = matches!(action.ask, Ask::Always | Ask::Push | Ask::Text | Ask::Flap);
     match (verdict(action, model), blocked) {
-        (Verdict::Deny(_), _) => format!("{kind} · denied by nobs.toml"),
-        (_, true) => format!("{kind} · blocked"),
-        (Verdict::Run, false) => kind.to_string(),
-        (Verdict::Ask, false) => format!("{kind} · asks first"),
+        (Verdict::Deny(_), _) => "denied",
+        (_, true) => "cannot run here",
+        (Verdict::Ask, false) => "asks first",
+        (Verdict::Run, false) if screen_asks => "asks first",
+        (Verdict::Run, false) => "runs at once",
+    }
+}
+
+pub(crate) fn question(action: &Action, target: &Target, model: &Model, detail: &str) -> String {
+    let stack = |index: &usize| {
+        model
+            .stacks()
+            .get(*index)
+            .map_or("", |stack| stack.name.as_str())
+    };
+    let thing = match target {
+        Target::Stack(index) | Target::Chapter(index) => stack(index).to_string(),
+        Target::Service(name) | Target::Device(name) => name.clone(),
+        Target::Interface { device, interface } => format!("{interface} on {device}"),
+        Target::Lab => model
+            .located()
+            .and_then(|lab| lab.dir.file_name())
+            .map_or_else(
+                || "the lab".to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+    };
+    let maintained = model
+        .devices()
+        .iter()
+        .any(|device| target.device() == Some(device.name.as_str()) && device.maintenance);
+    let lead = match action.name {
+        "up" => format!("Start every service of {thing}"),
+        "down" => format!("Stop every service of {thing}"),
+        "destroy" => format!("Destroy every service of {thing}"),
+        "reset" => format!("Reset {thing}"),
+        "workshop-preflight" => format!("Run the workshop check on {thing}"),
+        "status" => format!("Ask each service of {thing} if it is up"),
+        "restart" => format!("Restart {thing}"),
+        "exec" => format!("Open a shell in {thing}"),
+        "logs" => format!("Follow the logs of {thing}"),
+        "maintenance" if maintained => format!("Clear maintenance on {thing}"),
+        "maintenance" => format!("Set maintenance on {thing}"),
+        "fetch" => format!("Read the running configuration of {thing}"),
+        "run" => format!("Run \"{detail}\" on {thing}"),
+        "check" => "Compare every device with its intended configuration".to_string(),
+        "push" => format!(
+            "Push the intended configuration ({detail}) to {thing}, which changes its running configuration"
+        ),
+        "flap" => format!("Flap {thing}: {detail}"),
+        "shell" => format!("Open a terminal on {thing}"),
+        "lab-deploy" => format!("Deploy chapter {thing}"),
+        "lab-destroy" => format!("Destroy chapter {thing}"),
+        "lab-purge" => format!("Purge the book lab {thing}"),
+        "lab-prepare" => format!("Prepare chapter {thing}"),
+        "lab-update" => format!("Update chapter {thing}"),
+        "lab-rebuild" => format!("Rebuild chapter {thing}"),
+        "lab-show" => format!("List what runs in the book lab {thing}"),
+        "project-deploy" => format!("Deploy the lab {thing}"),
+        "containerlab-deploy" => format!("Deploy the containerlab topology of {thing}"),
+        "containerlab-destroy" => format!("Destroy the containerlab topology of {thing}"),
+        "project-render" => format!("Write the containerlab files of {thing}"),
+        "containerlab-inspect" => format!("List the nodes of {thing}"),
+        name => format!("Run {name} on {thing}"),
+    };
+    match action.ask {
+        Ask::Saying(saying) => format!("{lead}, which {saying}?"),
+        _ => format!("{lead}?"),
     }
 }
 

@@ -31,8 +31,8 @@ use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
 use crate::history::{window_start, Key, Series};
 use crate::run::End;
 use crate::shell::{
-    absent, kind_text, Agreement, Cursor, Focus, IntendedView, LoginEntry, Model, Need, Reach, Run,
-    RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL, NO_BREAK,
+    absent, kind_text, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry, Model, Need,
+    Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL, NO_BREAK,
     OBSERVABILITY_TABS, RUNNING,
 };
 use crate::terminal::{When, SHELL};
@@ -3607,26 +3607,27 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .max()
         .unwrap_or(0);
     let mut lines = Vec::new();
+    let mut chosen = 0;
     for (index, (action, reason)) in rows.iter().enumerate() {
-        let kind = crate::actions::kind_words(action, reason.is_some(), model);
-        let (verb, rest) = kind.split_once(" · ").unwrap_or((&kind, ""));
-        let role = if action.writes() {
-            Role::Warning
+        let word = crate::actions::menu_word(action, reason.is_some(), model);
+        let (kind, role) = if action.writes() {
+            ("write", Role::Warning)
         } else {
-            Role::Good
+            ("read", Role::Good)
         };
         let words = model.menu_words(action);
-        let mut spans = vec![
+        let spans = vec![
             Span::raw(" "),
             Span::styled(action.key.to_string(), theme.key()),
             Span::raw(format!("  {words:<hint_width$} ")),
-            chip(verb, theme.chip(role)),
+            chip(kind, theme.chip(role)),
+            Span::raw(format!("· {word} ")),
         ];
-        if !rest.is_empty() {
-            spans.push(Span::raw(format!("· {rest} ")));
-        }
         let style = match (index == row, reason.is_some()) {
-            (true, _) => theme.selected_row(),
+            (true, _) => {
+                chosen = lines.len();
+                theme.selected_row()
+            }
             (false, true) => theme.dim(),
             (false, false) => theme.base(),
         };
@@ -3647,13 +3648,15 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .unwrap_or(0)
         + 2;
     let bounds = popup_area(area);
+    let width = u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width);
+    let height = u16::try_from(lines.len() + 3)
+        .unwrap_or(u16::MAX)
+        .min(bounds.height);
     let popup = Rect::new(
-        bounds.x,
-        bounds.y,
-        u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width),
-        u16::try_from(lines.len() + 3)
-            .unwrap_or(u16::MAX)
-            .min(bounds.height),
+        bounds.right() - width,
+        bounds.bottom() - height,
+        width,
+        height,
     );
     clear(frame, popup, theme);
     let block = boxed(model, Holder::Menu)
@@ -3661,6 +3664,12 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .padding(Padding::top(1));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    if !rows.is_empty() {
+        let line = u16::try_from(chosen).unwrap_or(u16::MAX);
+        let bar =
+            Rect::new(inner.x, inner.y.saturating_add(line), inner.width, 1).intersection(inner);
+        frame.buffer_mut().set_style(bar, theme.selected_row());
+    }
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -4449,8 +4458,11 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     if let Some(text) = model.typed_filter() {
         return entry_line("filter", text, ["Enter keep", "Esc clear"], width, theme);
     }
+    if let Some(form) = model.flap_form() {
+        return flap_form_lines(form, width, theme);
+    }
     if let Some(question) = model.question() {
-        return question
+        let mut lines: Vec<Line<'static>> = question
             .text()
             .split('\n')
             .flat_map(|line| wrapped(&format!(" {line}"), width))
@@ -4462,6 +4474,14 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
                 None => Line::from(row),
             })
             .collect();
+        if let Some(command) = question.command() {
+            lines.extend(
+                wrapped(&format!(" {command}"), width)
+                    .into_iter()
+                    .map(|row| Line::styled(row, theme.dim())),
+            );
+        }
+        return lines;
     }
     if let Some(notice) = model.notice() {
         return wrapped(&format!(" {notice}"), width)
@@ -4955,6 +4975,38 @@ fn entry_line(
     rows
 }
 
+fn flap_form_lines(form: &FlapForm, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    let [(interface, on_interface), (down, on_down), (times, on_times)] = form.fields();
+    let field = |text: &str, chosen: bool| {
+        let style = if chosen {
+            theme.selected_row()
+        } else {
+            theme.key()
+        };
+        Span::styled(format!("[{text}]"), style)
+    };
+    let interface = if form.picks() {
+        field(interface, on_interface)
+    } else {
+        Span::raw(interface.to_string())
+    };
+    let first = Line::from(vec![
+        Span::raw(" Flap "),
+        interface,
+        Span::raw(format!(" on {}: down for ", form.device())),
+        field(down, on_down),
+        Span::raw(" seconds, "),
+        field(times, on_times),
+        Span::raw(" times"),
+    ]);
+    let mut keys = vec!["Tab next".to_string()];
+    if form.picks() {
+        keys.push("←/→ interface".to_string());
+    }
+    keys.extend(["Enter run", "Esc cancel"].map(String::from));
+    vec![first, whole_hints(&keys, width, theme)]
+}
+
 fn help_table(workbench: Workbench) -> &'static [(&'static str, &'static str, &'static [Need])] {
     match workbench {
         Workbench::Devices => &HELP_DEVICES,
@@ -5194,7 +5246,7 @@ fn help_column(entries: &[(String, &str)], theme: Theme) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::UNIX_EPOCH;
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -5869,13 +5921,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        assert_eq!(
-            given_way,
-            [
-                "▌ ● sonda Sonda 60x15 error true Question pane false",
-                "▌ ● sonda Sonda 60x15 error true Question pane true",
-            ]
-        );
+        assert_eq!(given_way, Vec::<String>::new());
     }
 
     #[test]
@@ -5985,11 +6031,12 @@ pub(crate) mod tests {
             let rows = key_line(&model, usize::from(width));
             let joined: Vec<&str> = rows.iter().map(|row| row.trim()).collect();
 
-            assert_eq!(
-                joined.join(" "),
-                question.text().replace(NO_BREAK, " "),
-                "{label}"
-            );
+            let asked = [question.text()]
+                .into_iter()
+                .chain(question.command().map(str::to_string))
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert_eq!(joined.join(" "), asked.replace(NO_BREAK, " "), "{label}");
             assert!(rows.iter().any(|row| row.contains("y/n")), "{label}");
         }
     }
@@ -6060,7 +6107,19 @@ pub(crate) mod tests {
                 let question = key_line(&model, width);
                 press(&mut model, 'y');
                 let run = model.run().unwrap();
-                for (rows, room) in [(question, width), (command_rows(run, width - 2), width - 2)] {
+                let short = |pair: &&str| match pair.strip_prefix("--environment ") {
+                    Some(dir) => format!(
+                        "--environment {}",
+                        Path::new(dir).file_name().unwrap().to_string_lossy()
+                    ),
+                    None => pair.to_string(),
+                };
+                let asked: Vec<String> = pairs.iter().map(short).collect();
+                let ran: Vec<String> = pairs.iter().map(|pair| pair.to_string()).collect();
+                for (rows, room, pairs) in [
+                    (question, width, asked),
+                    (command_rows(run, width - 2), width - 2, ran),
+                ] {
                     for pair in &pairs {
                         let whole_word = |word: &str| {
                             word.chars().count() > room
