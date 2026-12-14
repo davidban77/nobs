@@ -1,6 +1,6 @@
  nobs   book-lab   1   2   3   4 obs ▲1          m○— l○— a●
  book-lab › observability › alerts           ? help  q quit
- alerts 1 firing · silences 0 · metrics — · logs —
+ alerts 2 firing · silences 0 · metrics — · logs —
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME         DEVICE       SEVERITY  STATE       SINCE   │
 │> BgpSession…  nobs-t-srl1  warning   ▲ firing    21s   › │

@@ -5,11 +5,11 @@
 │>  srl1 ● warn  ▲ 1 ›││kind         —    site  lab …      │
 │ ● srl2 ● ok        ›││maintenance  no   sot   infrahub … │
 │                     ││                                   │
-│                     ││Graphs                     last 30m│
-│                     ││interfaces up     2 of 2   no data…│
-├ alerts 2 ───────────┤│BGP sessions up   2 of 3   no data…│
-│▲ srl1  BgpSession… ›││                                   │
+│                     ││Alerts                             │
+│                     ││▲ BgpSessionNotUp    warning …     │
+├ alerts 2 ───────────┤│                                   │
 │▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
+│▲ srl1  BgpSession… ›││● 10.1.99.2  active  expected esta…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help

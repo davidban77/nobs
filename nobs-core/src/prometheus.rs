@@ -74,6 +74,13 @@ impl Prometheus {
         }
     }
 
+    pub fn with_timeout(self, timeout: Duration) -> Self {
+        Self {
+            agent: http::agent(timeout),
+            ..self
+        }
+    }
+
     pub fn url(&self) -> &str {
         &self.url
     }

@@ -3424,7 +3424,7 @@ fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
     let (buffer, [first, second]) = panel_rows(graphs());
 
     for shown in [
-        "│ 1 firing  1 silenced ",
+        "│ 2 firing  1 silenced ",
         "│ 0 active ",
         "│ 41 series  3 of 4 devices ",
         "│ 200 lines in 30m ",
@@ -3433,7 +3433,7 @@ fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
     }
     assert!(!second.contains("no data yet"), "{second}");
     assert!(second.contains('▁') && second.contains('█'), "{second}");
-    let at = position(&buffer, "1 firing", "1");
+    let at = position(&buffer, "2 firing", "2");
     assert_eq!(buffer[at].fg, bad());
     assert!(buffer[at].modifier.contains(Modifier::BOLD));
 }
@@ -3442,7 +3442,7 @@ fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
 fn a_panel_without_data_says_so_in_words() {
     let (_, [first, second]) = panel_rows(observability());
 
-    assert!(first.contains("│ 1 firing "), "{first}");
+    assert!(first.contains("│ 2 firing "), "{first}");
     assert_eq!(first.matches("│ no data yet ").count(), 2, "{first}");
     assert_eq!(second.matches("│ no data yet ").count(), 2, "{second}");
 }
@@ -3539,7 +3539,7 @@ fn without_colour_and_with_ascii_marks_the_panels_and_rows_still_read() {
     }
     let all = drawn.join("\n");
     for shown in [
-        "1 firing",
+        "2 firing",
         "41 series",
         "200 lines",
         ">* srl1",
@@ -3558,7 +3558,7 @@ fn a_narrow_screen_folds_the_panels_into_one_line_with_bold_numbers() {
 
     assert_eq!(
         screen[2],
-        " alerts 1 firing · silences 0 · 41 series · logs 200 in 30m"
+        " alerts 2 firing · silences 0 · 41 series · logs 200 in 30m"
     );
     let at = position(&buffer, "logs", "200");
     assert!(buffer[at].modifier.contains(Modifier::BOLD));

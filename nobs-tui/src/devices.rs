@@ -154,12 +154,20 @@ pub fn session_states(
         .iter()
         .map(|session| {
             let state = match &values {
-                Some(values) => evidence::decode_oper(values.get(&session.peer).copied()),
+                Some(values) => session_word(names, values.get(&session.peer).copied()),
                 None => UNKNOWN.to_string(),
             };
             (session.clone(), state)
         })
         .collect()
+}
+
+fn session_word(names: &Names, value: Option<f64>) -> String {
+    match value {
+        Some(value) if value == names.bgp.good => "up".to_string(),
+        Some(_) if names.bgp.good != Names::default().bgp.good => "not up".to_string(),
+        value => evidence::decode_oper(value),
+    }
 }
 
 pub fn sessions_up(states: &[(Session, String)]) -> (usize, usize) {
@@ -706,6 +714,24 @@ mod tests {
         assert_eq!(sessions_up(&states), (1, 3));
         let words: Vec<&str> = unanswered.iter().map(|(_, state)| state.as_str()).collect();
         assert_eq!(words, ["?", "?", "?"]);
+    }
+
+    #[test]
+    fn a_session_word_follows_the_good_value_of_the_map() {
+        let device = device(Vec::new(), vec![session("10.1.2.2"), session("10.1.7.2")]);
+        let samples = [peer("10.1.2.2", 6.0), peer("10.1.7.2", 1.0)];
+        let names = Names {
+            bgp: names::Bgp {
+                good: 6.0,
+                ..names::Bgp::default()
+            },
+            ..Names::default()
+        };
+
+        let states = session_states(&names, &device, Some(&samples));
+
+        let words: Vec<&str> = states.iter().map(|(_, state)| state.as_str()).collect();
+        assert_eq!(words, ["up", "not up"]);
     }
 
     #[test]

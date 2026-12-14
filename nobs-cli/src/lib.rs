@@ -78,6 +78,8 @@ const TRIGGER_PAUSE: Duration = Duration::from_secs(2);
 
 const AUTO_PAUSE: Duration = Duration::from_secs(2);
 
+const FOUND_WAIT: Duration = Duration::from_secs(2);
+
 const SILENCES_SHOWN: usize = 5;
 
 const GROUPS_SHOWN: usize = 5;
@@ -1984,7 +1986,8 @@ fn list_environments(given: Option<&Path>) -> i32 {
 
 fn show_environment(located: &Located, here: &Path) -> i32 {
     let process = |name: &str| std::env::var(name).ok();
-    let prometheus = Prometheus::new(status::address(Service::Metrics, &[], &[&process]));
+    let prometheus = Prometheus::new(status::address(Service::Metrics, &[], &[&process]))
+        .with_timeout(FOUND_WAIT);
     let environment = located.environment();
     let devices = match &environment.sot.backend {
         Backend::File { path } => FileSource::new(&located.dir.join(path)).devices().ok(),

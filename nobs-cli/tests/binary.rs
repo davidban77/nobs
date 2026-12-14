@@ -1,6 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 #[path = "../../tests/support/stub.rs"]
 mod stub;
@@ -525,6 +526,21 @@ fn environment_show_lists_the_kinds_of_data_the_metrics_have() {
     assert!(shown(&interfaces).contains("\nfound          interfaces\n"));
     assert!(shown(&answer("")).contains("\nfound          nothing yet\n"));
     assert!(environment_show_in(&folder).contains("\nfound          metrics not reached\n"));
+}
+
+#[test]
+fn environment_show_waits_at_most_two_seconds_for_the_metrics() {
+    let folder = std::fs::canonicalize(fixture_path("env-one")).unwrap();
+    let stub = Stub::start_silent(Duration::from_secs(20));
+    let started = Instant::now();
+
+    let shown = environment_show_with(&folder, stub.url());
+
+    assert!(
+        shown.contains("\nfound          metrics not reached\n"),
+        "{shown}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

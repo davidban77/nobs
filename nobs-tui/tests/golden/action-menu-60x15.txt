@@ -5,11 +5,11 @@
 │>│ m  maintenance           write                       │ │
 │ │    needs an environment with a nobs.toml             │ │
 │ │ t  type in the terminal  read                        │ │
-│ │    needs a lab with nodes that nobs reaches over SSH │m│
-│ ╰──────────────────────────────────────────────────────╯…│
-├ alerts 2 ───────────┤│BGP sessions up   2 of 3   no data…│
-│▲ srl1  BgpSession… ›││                                   │
+│ │    needs a lab with nodes that nobs reaches over SSH │ │
+│ ╰──────────────────────────────────────────────────────╯ │
+├ alerts 2 ───────────┤│                                   │
 │▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
+│▲ srl1  BgpSession… ›││● 10.1.99.2  active  expected esta…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
  run  none                                           o open
  j/k select  Enter run  Esc close

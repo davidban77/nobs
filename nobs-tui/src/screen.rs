@@ -1752,7 +1752,16 @@ fn panels(model: &Model) -> [Panel; 4] {
                 Service::Alerts,
                 alerts,
                 Some(Shown::Count {
-                    number: firing_count(model) as f64,
+                    number: model
+                        .alerts()
+                        .iter()
+                        .filter(|alert| {
+                            matches!(
+                                alert.state_word().as_str(),
+                                "firing" | "silenced" | "inhibited"
+                            )
+                        })
+                        .count() as f64,
                     bad: firing_count(model) > 0,
                     unit: "firing".to_string(),
                     extra: Some(format!("{silenced} silenced")),
@@ -2483,8 +2492,8 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     let window = model.window();
     let last = format!("last {}", devices::window_text(window));
     let room = width.saturating_sub(GRAPHS.len() + last.chars().count());
-    lines.push(Line::raw(""));
-    lines.push(if room > 0 {
+    let mut graphs = vec![Line::raw("")];
+    graphs.push(if room > 0 {
         Line::from(vec![
             Span::styled(GRAPHS, heading),
             Span::raw(" ".repeat(room)),
@@ -2494,10 +2503,10 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         Line::styled(GRAPHS, heading)
     });
     match absent(metrics, row(Service::Metrics).word) {
-        Some(sentence) => lines.push(fitted(vec![(sentence, theme.dim())], width)),
-        None => lines.extend(graph_lines(model, &device.name, width)),
+        Some(sentence) => graphs.push(fitted(vec![(sentence, theme.dim())], width)),
+        None => graphs.extend(graph_lines(model, &device.name, width)),
     }
-    let states: Vec<(Session, String)> = model
+    let mut states: Vec<(Session, String)> = model
         .session_states()
         .into_iter()
         .map(|(session, state)| {
@@ -2505,20 +2514,21 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             (session, shown)
         })
         .collect();
+    states.sort_by_key(|(_, state)| state == "up");
     let bgp = names::Kind::Bgp;
+    let mut sessions = Vec::new();
     if model.found().contains(&bgp) && !states.is_empty() {
-        lines.push(Line::raw(""));
-        lines.extend(session_lines(&states, bgp.title(), width, theme));
+        sessions.push(Line::raw(""));
+        sessions.extend(session_lines(&states, bgp.title(), width, theme));
     }
-    lines.push(Line::raw(""));
-    lines.push(Line::styled("Alerts", heading));
     let names = model.names();
     let latest = model.alerts().iter().find(|alert| {
         devices::alert_device(&names, alert) == Some(device.name.as_str())
             && alert.state_word() == "firing"
     });
     let alerts = model.reach(Service::Alerts);
-    lines.push(match latest {
+    let mut alert_lines = vec![Line::raw(""), Line::styled("Alerts", heading)];
+    alert_lines.push(match latest {
         _ if !alerts_answer(model) => Line::styled(cell(alerts, "?").to_string(), theme.dim()),
         Some(alert) => {
             let severity = alert.labels.get("severity");
@@ -2539,6 +2549,20 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         }
         None => Line::styled("none", theme.dim()),
     });
+    let not_good = !sessions.is_empty()
+        && metrics == Reach::Answers
+        && states
+            .iter()
+            .any(|(_, state)| !matches!(state.as_str(), "up" | "?" | "—"));
+    if not_good || (latest.is_some() && alerts_answer(model)) {
+        lines.extend(alert_lines);
+        lines.extend(sessions);
+        lines.extend(graphs);
+    } else {
+        lines.extend(graphs);
+        lines.extend(sessions);
+        lines.extend(alert_lines);
+    }
     lines
 }
 
@@ -4990,6 +5014,42 @@ pub(crate) mod tests {
             );
         }
         assert!(cut > 0);
+    }
+
+    #[test]
+    fn a_firing_alert_and_a_session_not_up_stand_above_the_graphs_at_60_columns() {
+        let mut model = devices_bench();
+        let mut samples = peer_samples(1.0);
+        samples[1].value = 3.0;
+        model.apply(Update::Metrics(Ok(samples)));
+        model.apply(Update::Alerts(Ok(vec![alert(
+            "srl1",
+            "a00",
+            "2026-11-09T13:59:00Z",
+        )])));
+        open_tab(&mut model, Tab::Overview);
+
+        let rows = boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false);
+
+        let screen = rows.join("\n");
+        assert!(rows.iter().any(|row| row.contains("a00")), "{screen}");
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("10.1.7.2") && row.contains("idle")),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn with_every_session_up_and_no_alert_the_graphs_come_first() {
+        let mut model = devices_bench();
+        open_tab(&mut model, Tab::Overview);
+
+        let rows = boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false);
+
+        let at = |start: &str| rows.iter().position(|row| row.starts_with(start));
+        assert_eq!(at("Graphs"), Some(4), "{}", rows.join("\n"));
+        assert!(at("Graphs") < at("BGP sessions"), "{}", rows.join("\n"));
     }
 
     #[test]

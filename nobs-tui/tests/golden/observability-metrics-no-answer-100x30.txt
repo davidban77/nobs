@@ -2,7 +2,7 @@
  autocon5 › observability › metrics  ·  metrics Prometheus · logs Loki …             ? help  q quit
  metrics: refused  2s ago
 ╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
-│ 1 firing  1 silenced  ││ 0 active              ││ ○ no answer           ││ no data yet           │
+│ 2 firing  1 silenced  ││ 0 active              ││ ○ no answer           ││ no data yet           │
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ alerts 2  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮

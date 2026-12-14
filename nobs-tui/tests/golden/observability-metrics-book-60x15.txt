@@ -1,6 +1,6 @@
  nobs   book-lab   1   2   3   4 obs ▲1           m● l○— a●
  book-lab › observability › metrics          ? help  q quit
- alerts 1 firing · silences 0 · metrics — · logs —
+ alerts 2 firing · silences 0 · metrics — · logs —
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
 │   DEVICE       INTERFACES UP  BGP SESSIONS UP  TRAFFIC…  │
 │▌● nobs-t-srl1  █████████ 1/1  ███████████ 1/1  —        ›│

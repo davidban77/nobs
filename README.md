@@ -230,11 +230,11 @@ At 60 by 15 the workbench looks like this:
 │>  srl1 ● warn  ▲ 1 ›││kind         —    site  lab …      │
 │ ● srl2 ● ok        ›││maintenance  no   sot   infrahub … │
 │                     ││                                   │
-│                     ││Graphs                     last 30m│
-│                     ││interfaces up     2 of 2   no data…│
-├ alerts 2 ───────────┤│BGP sessions up   2 of 3   no data…│
-│▲ srl1  BgpSession… ›││                                   │
+│                     ││Alerts                             │
+│                     ││▲ BgpSessionNotUp    warning …     │
+├ alerts 2 ───────────┤│                                   │
 │▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
+│▲ srl1  BgpSession… ›││● 10.1.99.2  active  expected esta…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help
@@ -281,7 +281,9 @@ The overview tab shows these lines, from the top:
 | one per session | `10.1.99.2  ipv4-unicast  active  expected established` | the peer, the address family (the kind of routes the session carries, here IPv4) and the live state |
 | alert | `▲ BgpSessionNotUp    warning    firing for 21s` | under the heading `Alerts`, the newest firing alert of the device, with its severity as a coloured chip and how long it has been firing; `none` when there is none; `?` when the alerts service did not answer |
 
-The live state of a session comes from Prometheus. It is `up`, `down`, `idle`, `connect` or `active`, or `unknown` for any other value. It is `—` when the metrics service has no value, or when the lab has no metrics service or its stack is down. It is `?` when the metrics service did not answer. The source of truth calls the up state `established`, so `established` and `up` mean the same. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓5`. While the focus is on the tabs, `j` and `k` move the overview by one line.
+When the device has a firing alert, or a session whose live state is a word other than `up`, `?` or `—`, these need attention: the `Alerts` lines and then the BGP session lines move above `Graphs`, and the sessions that are not up come first.
+
+The live state of a session comes from Prometheus. It is `up`, `down`, `idle`, `connect` or `active`, or `unknown` for any other value. When the environment sets its own `good` value for the BGP metric (see [The map of names](#the-map-of-names)), the state is `up` for that value and `not up` for any other. It is `—` when the metrics service has no value, or when the lab has no metrics service or its stack is down. It is `?` when the metrics service did not answer. The source of truth calls the up state `established`, so `established` and `up` mean the same. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓5`. While the focus is on the tabs, `j` and `k` move the overview by one line.
 
 When the live state is not the intended one, the line ends with `expected <state>`, and the whole line has a red background. This mark is not shown when the state is `?` or `—`, because those say nothing yet.
 
@@ -532,7 +534,7 @@ The `files` line counts the same files that `nobs project render --check` names 
 
 The observability workbench has three views. The alerts view shows every alert of the lab in one table, the newest first. The logs view shows the log lines of every device of the lab in one stream, the newest first. The metrics view shows one row for each device of the lab, with how many of its interfaces and of its BGP sessions are up. It is workbench `3`, or `4` in a lab with containerlab nodes, which has the lab workbench as `3`. Every lab has it. `Tab` and `]` open the next view, `Shift-Tab` and `[` the previous one. The first time you open the workbench, it shows the alerts view. After that, it opens on the view you left it on. A visit to the workbench does not change the open tab of the other workbenches: when you press `1`, the device is still on the tab it had before. The alerts view shows the alerts that the screen already asks for the devices workbench, in the same order as the alerts box, and it sends no request of its own.
 
-Above the views, four panels sum up the environment: `alerts`, `silences`, `metrics` and `logs`. A silence is a rule in Alertmanager that mutes matching alerts for a time. Each panel shows a number, for example `1 firing  1 silenced` or `0 active`, and under it a small graph of that number over the time window (see [Graphs and their history](#graphs-and-their-history)). Before there is any history, a panel says `no data yet`. On a small screen, the four panels fold into one line, for example `alerts 1 firing · silences 0 · metrics — · logs —`.
+Above the views, four panels sum up the environment: `alerts`, `silences`, `metrics` and `logs`. A silence is a rule in Alertmanager that mutes matching alerts for a time. Each panel shows a number, for example `2 firing  1 silenced` or `0 active`, and under it a small graph of that number over the time window (see [Graphs and their history](#graphs-and-their-history)). The `firing` number counts every firing alert, silenced and inhibited ones included, the same alerts as its graph; `silenced` says how many of them are silenced. Before there is any history, a panel says `no data yet`. On a small screen, the four panels fold into one line, for example `alerts 2 firing · silences 0 · metrics — · logs —`.
 
 The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a kept filter it says how many of the lines the filter shows, for example `all devices   2 of 6 lines`. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this lab`, then `to add them, write the address in the lab's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the stack is down`. When the logs service does not answer, the view is empty, and the red line `logs: <error>  <n>s ago` shows above the pane.
 
@@ -543,7 +545,7 @@ At 60 by 15 it looks like this:
 ```
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › alerts           ? help  q quit
- alerts 1 firing · silences 0 · metrics — · logs —
+ alerts 2 firing · silences 0 · metrics — · logs —
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE    │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
