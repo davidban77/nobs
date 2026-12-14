@@ -730,6 +730,7 @@ nobs sot load --no-verbose
 nobs sot load --help -h
 nobs sot schema
 nobs sot schema <path>
+nobs sot schema --remote
 nobs sot schema --sot-url
 nobs sot schema --infrahub-url hidden
 nobs sot schema --address hidden

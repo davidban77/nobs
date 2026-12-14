@@ -665,23 +665,26 @@ mod tests {
     }
 
     #[test]
-    fn external_services_or_written_ssh_deny_writes_only_without_an_actions_block() {
+    fn external_services_or_written_ssh_deny_writes_only_without_a_write_key() {
         let external = "[services]\nhost = \"external\"\n";
         let ssh = "[devices]\nreach = \"ssh\"\n";
+        let external_line = "[services] host = \"external\" and no [actions] block";
+        let ssh_line = "[devices] reach = \"ssh\" and no [actions] block";
         assert_eq!(
             rule(Some(&at_file(external)), named("up")),
-            denied("[services] host = \"external\" and no [actions] block")
+            denied(external_line)
         );
-        assert_eq!(
-            rule(Some(&at_file(ssh)), named("push")),
-            denied("[devices] reach = \"ssh\" and no [actions] block")
-        );
-        for settings in [external, ssh] {
+        assert_eq!(rule(Some(&at_file(ssh)), named("push")), denied(ssh_line));
+        for (settings, line) in [(external, external_line), (ssh, ssh_line)] {
             assert_eq!(rule(Some(&at_file(settings)), named("fetch")), Verdict::Run);
             let with_block = at_file(&format!("{settings}[actions]\nread = \"allow\"\n"));
-            assert_eq!(rule(Some(&with_block), named("push")), Verdict::Ask);
+            assert_eq!(rule(Some(&with_block), named("push")), denied(line));
+            let with_write = at_file(&format!("{settings}[actions]\nwrite = \"ask\"\n"));
+            assert_eq!(rule(Some(&with_write), named("push")), Verdict::Ask);
         }
         assert_eq!(rule(Some(&at_file("")), named("up")), Verdict::Run);
+        let local_block = at_file("[actions]\nread = \"ask\"\n");
+        assert_eq!(rule(Some(&local_block), named("up")), Verdict::Run);
     }
 
     #[test]

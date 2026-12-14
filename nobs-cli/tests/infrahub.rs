@@ -380,6 +380,34 @@ fn sot_load_with_remote_loads_into_an_address_that_is_not_local() {
 }
 
 #[test]
+fn sot_schema_refuses_an_address_that_is_not_local_and_sends_nothing() {
+    let stub = infrahub(&[]);
+    let address = not_local(&stub);
+    let copy = Copy::new("schema-not-local", &address);
+
+    let output = nobs(&copy, &["sot", "schema", "infrahub/schema.yml"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert_eq!(stdout(&output), "");
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn sot_schema_with_remote_applies_to_an_address_that_is_not_local() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("schema-remote", &not_local(&stub));
+
+    let output = nobs(&copy, &["sot", "schema", "--remote", "infrahub/schema.yml"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(requests(&stub), [format!("POST {SCHEMA_LOAD}")]);
+}
+
+#[test]
 fn an_absolute_schema_path_stays_as_it_is() {
     let stub = infrahub(&seed_answers(false));
     let copy = Copy::new("absolute", stub.url());

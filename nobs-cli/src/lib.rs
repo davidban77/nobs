@@ -1107,6 +1107,11 @@ pub struct SchemaArgs {
         help = "Schema file; the schema key of the [sot] block of nobs.toml when none is given; a relative path is taken from the environment folder"
     )]
     path: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
     #[command(flatten)]
     infrahub: InfrahubFlags,
 }
@@ -1765,8 +1770,15 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         };
         return open_screen(given, flags, true);
     };
+    let found = found_lab(given);
     if let Some((name, target, way)) = gated(&command) {
-        let environment = found_environment(given);
+        let environment = match &found {
+            Ok(located) => located.as_ref().map(Located::environment),
+            Err(error) => {
+                eprintln!("nobs: {error}");
+                return 1;
+            }
+        };
         let place = environment
             .as_ref()
             .map_or("this folder", |environment| &environment.name);
@@ -1802,7 +1814,11 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         Command::Project { flags, command } => return run_project(flags, command, given, runner),
         Command::Device { command } => return run_device(command, given, &Ssh, local_terminal),
         Command::Sonda { flags, command } => {
-            return with_env(Path::new("."), || run_sonda(flags, command))
+            let dir = found
+                .ok()
+                .flatten()
+                .map_or_else(|| PathBuf::from("."), |located| located.dir);
+            return with_env(&dir, || run_sonda(flags, command));
         }
         Command::Tui { flags } => return open_screen(given, flags, false),
         Command::Plain(command) => {
@@ -2168,10 +2184,18 @@ fn lines_to_push(given: Option<&Path>, device: &str) -> Option<String> {
     Some(counted(intended::line_count(&text), "line"))
 }
 
+fn found_lab(given: Option<&Path>) -> Result<Option<Located>, String> {
+    match locate(&current_folder()?, given) {
+        Ok(located) => Ok(Some(located)),
+        Err(LocateError::NotFound) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn found_environment(given: Option<&Path>) -> Option<Environment> {
-    current_folder()
+    found_lab(given)
         .ok()
-        .and_then(|here| locate(&here, given).ok())
+        .flatten()
         .as_ref()
         .map(Located::environment)
 }
@@ -2981,9 +3005,14 @@ fn run_sot_command(command: SotCommand, located: &Located) -> i32 {
     match command {
         SotCommand::Load { flags } => run_load_infrahub(flags, located),
         SotCommand::Schema {
-            schema: SchemaArgs { path, infrahub },
+            schema:
+                SchemaArgs {
+                    path,
+                    remote,
+                    infrahub,
+                },
         } => match schema_file(located, path.as_ref(), or_on_the_command_line("sot schema")) {
-            Ok(file) => run_schema_load(&file, infrahub),
+            Ok(file) => run_schema_load(&file, remote, infrahub),
             Err(error) => infrahub_failed(error),
         },
     }
@@ -4884,6 +4913,16 @@ fn apply_schema(
     Ok(())
 }
 
+fn local_or_remote(infrahub: &Infrahub, remote: bool) -> Result<(), String> {
+    if !remote && !is_local_address(infrahub.address()) {
+        return Err(format!(
+            "refusing to load into {}, which is not a local address; give --remote to load anyway",
+            infrahub.address()
+        ));
+    }
+    Ok(())
+}
+
 fn load_into_infrahub(
     infrahub: &Infrahub,
     schema_file: Option<&Path>,
@@ -4891,12 +4930,7 @@ fn load_into_infrahub(
     remote: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Seed, String> {
-    if !remote && !is_local_address(infrahub.address()) {
-        return Err(format!(
-            "refusing to load into {}, which is not a local address; give --remote to load anyway",
-            infrahub.address()
-        ));
-    }
+    local_or_remote(infrahub, remote)?;
     let schema = schema_file
         .map(|file| read_text(file, "schema", read_schema).map(|schema| (file, schema)))
         .transpose()?;
@@ -4992,7 +5026,7 @@ fn seed_table(seed: &Seed) -> String {
     pad_lines(&lines)
 }
 
-fn run_schema_load(file: &Path, flags: InfrahubFlags) -> i32 {
+fn run_schema_load(file: &Path, remote: bool, flags: InfrahubFlags) -> i32 {
     let (line, client) = connect(
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
@@ -5005,6 +5039,9 @@ fn run_schema_load(file: &Path, flags: InfrahubFlags) -> i32 {
     let Some(infrahub) = or_report(client) else {
         return 1;
     };
+    if let Err(error) = local_or_remote(&infrahub, remote) {
+        return infrahub_failed(error);
+    }
     let Some(schema) = read_input(file, "schema", read_schema) else {
         return 1;
     };
@@ -6216,7 +6253,10 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
         flags.remote,
         &mut warnings,
     );
-    clear_workshop_maintenance(&infrahub, &sonda, &sink, &mut warnings);
+    match local_or_remote(&infrahub, flags.remote) {
+        Ok(()) => clear_workshop_maintenance(&infrahub, &sonda, &sink, &mut warnings),
+        Err(error) => warnings.add(format!("maintenance not cleared: {error}")),
+    }
     match run_sonda_setup(&compose, runner) {
         Ok(()) => println!("  re-applied sonda-server baseline scenarios (idempotent)"),
         Err(error) => warnings.add(error),

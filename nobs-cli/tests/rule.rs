@@ -1,8 +1,11 @@
 use std::fs;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use nobs_core::actions::{Kind, ACTIONS};
 
@@ -257,6 +260,81 @@ fn under_write_deny_every_write_is_refused_with_the_deciding_line_and_runs_nothi
             assert_nothing_ran(&lab, &args);
         }
     }
+}
+
+#[test]
+fn with_a_nobs_toml_that_cannot_be_read_every_write_is_refused_with_its_error_and_runs_nothing() {
+    let lab = Lab::new("broken", "write = \"deny\"\nnobs-t-typo = 1");
+    fs::write(lab.dir.join("docker-compose.yml"), "services: {}\n").unwrap();
+    let error = nobs_core::locate::locate(&lab.dir, None).unwrap_err();
+    let line = format!("nobs: {error}\n");
+    assert!(
+        line.contains(&lab.dir.join("nobs.toml").display().to_string()),
+        "{line}"
+    );
+    for (name, args, _) in EXAMPLES {
+        let mut lines = vec![args.to_vec()];
+        lines.extend(through_action_run(name, args));
+        if args[0] == "docker" && args[1] != "network" {
+            let mut compose = args[..2].to_vec();
+            compose.extend(["--compose", "docker-compose.yml"]);
+            compose.extend(&args[2..]);
+            lines.push(compose);
+        }
+        for args in lines {
+            let output = lab.nobs(&args);
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert_eq!(stderr(&output), line, "{args:?}");
+            assert_nothing_ran(&lab, &args);
+        }
+    }
+}
+
+#[test]
+fn sonda_reads_the_env_file_of_the_environment_the_rule_checked() {
+    let here = Lab::new("sonda-here", "write = \"deny\"");
+    let there = Lab::new("sonda-there", "write = \"allow\"");
+    for lab in [&here, &there] {
+        fs::write(
+            lab.dir.join(".env"),
+            format!(
+                "SONDA_SERVER_URL=http://{}\n",
+                lab.listener.local_addr().unwrap()
+            ),
+        )
+        .unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .args(["--yes", "--environment"])
+        .arg(&there.dir)
+        .args(["sonda", "delete", "nobs-t-id"])
+        .current_dir(&here.dir)
+        .env_remove("NOBS_ENVIRONMENT")
+        .env_remove("SONDA_SERVER_URL")
+        .env("PATH", here.dir.join("bin"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut answered = false;
+    for _ in 0..200 {
+        if let Ok((mut stream, _)) = there.listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+            answered = true;
+            break;
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    child.wait().unwrap();
+    assert!(answered);
+    assert!(!here.requested());
 }
 
 fn through_action_run<'a>(name: &'a str, args: &[&'a str]) -> Option<Vec<&'a str>> {

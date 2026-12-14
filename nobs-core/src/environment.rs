@@ -246,8 +246,8 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
     let name = raw.name.unwrap_or_else(|| folder.to_string());
     let services = services(raw.services)?;
     let devices = devices(raw.devices)?;
-    let written = raw.actions.is_some();
     let actions = raw.actions.unwrap_or_default();
+    let written = actions.write.is_some();
     Ok(Environment {
         title: raw.title.unwrap_or_else(|| name.clone()),
         name,
@@ -263,7 +263,7 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
             write: allow(
                 "actions.write",
                 actions.write,
-                write_default(&services.host, &devices, written),
+                write_default(&services.host, &devices),
             )?,
             written,
         },
@@ -297,7 +297,7 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
         },
         actions: Actions {
             read: Allow::Allow,
-            write: write_default(&host, &devices, false),
+            write: write_default(&host, &devices),
             written: false,
         },
         devices,
@@ -307,11 +307,9 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
     }
 }
 
-fn write_default(host: &Host, devices: &Devices, written: bool) -> Allow {
+fn write_default(host: &Host, devices: &Devices) -> Allow {
     let ssh = devices.reach_written && devices.reach == Reach::Ssh;
-    if written {
-        Allow::Ask
-    } else if *host == Host::External || ssh {
+    if *host == Host::External || ssh {
         Allow::Deny
     } else {
         Allow::Allow

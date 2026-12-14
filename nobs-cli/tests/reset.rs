@@ -711,10 +711,12 @@ fn reset_refuses_to_reload_an_address_that_is_not_local_and_sends_no_load() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        format!("nobs: sot load failed: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+        format!("nobs: sot load failed: refusing to load into {address}, which is not a local address; give --remote to load anyway\nnobs: maintenance not cleared: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
     );
     assert!(!requests(&stubs.infrahub).contains(&format!("POST {SCHEMA_LOAD}")));
     assert!(!requests(&stubs.infrahub).contains(&format!("GET {SCHEMA}")));
+    assert_eq!(requests(&stubs.infrahub), [format!("POST {GRAPHQL}")]);
+    assert!(!stdout(&output).contains(CLEARED), "{}", stdout(&output));
 }
 
 #[test]

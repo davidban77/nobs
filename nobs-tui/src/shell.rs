@@ -3779,6 +3779,17 @@ impl Model {
             let name = match asked.step {
                 Step::Command => {
                     asked.args.push(vec![OsString::from(text)]);
+                    if matches!(asked.then, Then::Act(action) if verdict(action, self) == Verdict::Ask)
+                    {
+                        self.question = Some(Question::Pending {
+                            text: format!("run nobs {}? y/n", joined(&asked.args)),
+                            args: asked.args,
+                            target: asked.target,
+                            login: Some(asked.typed),
+                            hands_back: HandsBack::Nothing,
+                        });
+                        return Vec::new();
+                    }
                     return self.start_run(
                         asked.args,
                         asked.target,
@@ -13673,6 +13684,37 @@ pub(crate) mod tests {
             commands,
             [device_run(&lab, login(Some(USER), Some(SECRET)))]
         );
+    }
+
+    #[test]
+    fn s_under_write_ask_asks_a_yes_after_the_text_and_runs_only_on_y() {
+        let lab = book_dir();
+        for (answer, ran) in [('y', true), ('n', false)] {
+            let mut model = asking(None, None);
+            let actions = &mut model.environment.as_mut().unwrap().actions;
+            actions.write = nobs_core::environment::Allow::Ask;
+            actions.written = true;
+            ch(&mut model, 's');
+            entered(&mut model, USER);
+            entered(&mut model, SECRET);
+
+            assert_eq!(entered(&mut model, "show version"), []);
+            assert!(model.run().is_none());
+            assert_eq!(
+                model.question().unwrap().text().replace(NO_BREAK, " "),
+                format!(
+                    "run nobs --environment {lab} device run --yes nobs-t-srl1 show version? y/n"
+                )
+            );
+
+            let expected: Vec<Command> = if ran {
+                vec![device_run(&lab, login(Some(USER), Some(SECRET)))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(ch(&mut model, answer), expected);
+            assert_eq!(model.run().is_some(), ran);
+        }
     }
 
     #[test]
