@@ -40,6 +40,7 @@ use crate::view;
 
 const WIDE: u16 = 100;
 const LEFT_NARROW: u16 = 23;
+const RIGHT_LEAST: u16 = 50;
 const LEFT_DEVICES: u16 = 42;
 const HALVES: u16 = 80;
 const TOO_SMALL: &str = "terminal too small: needs 60 columns and 15 rows";
@@ -382,7 +383,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
         Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(body))),
-        Holder::Services => table_room(Block::bordered().inner(service_panes(body)[0])),
+        Holder::Services => table_room(Block::bordered().inner(service_panes(model, body)[0])),
         Holder::Chapters => inside(lab_panes(model, device_panes(body)[0])[1]),
         Holder::Nodes => {
             let [nodes, _] = lab_panes(model, device_panes(body)[0]);
@@ -392,7 +393,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
         Holder::Pane => {
             let services = model.workbench() == Workbench::Services;
             let content = if services {
-                service_content(body)
+                service_content(model, body)
             } else {
                 device_content(body)
             };
@@ -413,7 +414,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
                 Cursor::Alert(_) => usize::from(alerts.height),
             }
         }
-        Holder::Sonda(part) => view::shown_rows(service_content(body), part),
+        Holder::Sonda(part) => view::shown_rows(service_content(model, body), part),
         Holder::Run => inside(bottom),
         Holder::Alerts => {
             let inner = Block::bordered().inner(observability_parts(area, body)[1]);
@@ -937,7 +938,7 @@ fn services(frame: &mut Frame, area: Rect, model: &Model) {
         detail(frame, area, model, area.width >= WIDE);
         return;
     }
-    let [left, right] = service_panes(area);
+    let [left, right] = service_panes(model, area);
     service_list(frame, left, model);
     detail(frame, right, model, area.width >= WIDE);
 }
@@ -946,9 +947,15 @@ fn panes(area: Rect, left_width: u16) -> [Rect; 2] {
     Layout::horizontal([Constraint::Length(left_width), Constraint::Min(0)]).areas(area)
 }
 
-fn service_panes(area: Rect) -> [Rect; 2] {
+fn service_panes(model: &Model, area: Rect) -> [Rect; 2] {
     let left_width = if area.width >= HALVES {
-        area.width / 2 + 4
+        let row = 3 + OPENS_WIDTH + usize::from(BORDERS);
+        let needed = service_widths(&service_cells(model))
+            .iter()
+            .fold(row, |sum, width| sum + width + 2)
+            - 2;
+        let needed = u16::try_from(needed).unwrap_or(u16::MAX);
+        (area.width / 2 + 4).max(needed.min(area.width.saturating_sub(RIGHT_LEAST)))
     } else {
         LEFT_NARROW
     };
@@ -957,11 +964,11 @@ fn service_panes(area: Rect) -> [Rect; 2] {
 
 pub(crate) fn sonda_overflow(model: &Model, area: Rect) -> usize {
     let (_, [_, _, _, body, _, _]) = regions(model, area);
-    view::details_overflow(model.sonda(), service_content(body))
+    view::details_overflow(model.sonda(), service_content(model, body))
 }
 
-fn service_content(body: Rect) -> Rect {
-    let [_, right] = service_panes(body);
+fn service_content(model: &Model, body: Rect) -> Rect {
+    let [_, right] = service_panes(model, body);
     let [_, content] = tab_content(right);
     content
 }
@@ -1056,26 +1063,35 @@ fn up_count(model: &Model) -> Option<String> {
 
 const SERVICE_TITLES: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PORT", "AGE", "ROLE"];
 
-fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
-    let theme = model.theme();
-    let services = model.services();
-    let healths: Vec<(&str, &str)> = services.iter().map(service_health).collect();
-    let cells: Vec<[String; 6]> = services
+fn service_cells(model: &Model) -> Vec<[String; 6]> {
+    model
+        .services()
         .iter()
-        .zip(&healths)
-        .map(|(service, (_, health))| {
+        .map(|service| {
             [
                 service.name.clone(),
                 state_text(service),
-                health.to_string(),
+                service_health(service).1.to_string(),
                 service.port.clone().unwrap_or("—".to_string()),
                 service.age.as_deref().map_or("—".to_string(), short_age),
                 role_word(&service.name).unwrap_or_default().to_string(),
             ]
         })
-        .collect();
-    let mut widths = widest(SERVICE_TITLES, &cells);
-    widths[2] = widths[2].max(marked_width(&cells, 2));
+        .collect()
+}
+
+fn service_widths(cells: &[[String; 6]]) -> [usize; 6] {
+    let mut widths = widest(SERVICE_TITLES, cells);
+    widths[2] = widths[2].max(marked_width(cells, 2));
+    widths
+}
+
+fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
+    let theme = model.theme();
+    let services = model.services();
+    let healths: Vec<(&str, &str)> = services.iter().map(service_health).collect();
+    let cells = service_cells(model);
+    let widths = service_widths(&cells);
     let room = usize::from(area.width).saturating_sub(3 + OPENS_WIDTH);
     let fixed = |kept: usize| {
         widths[1..=kept]

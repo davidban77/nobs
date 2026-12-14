@@ -826,22 +826,22 @@ The screen needs a terminal of at least 60 columns and 15 rows. A smaller termin
 
 ### A capture
 
-This is the test frame of the screen at 60 columns and 15 rows, with made-up data. It shows the services workbench of an environment named `autocon5`, with two more stacks in the stack list.
+This is the test frame of the screen at 60 columns and 15 rows, with made-up data. It shows the services workbench of an environment named `autocon5`. The services list is on the left. The overview of the selected service, `grafana`, is on the right.
 
 ```
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5              ? help  q quit
-╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
-│>autoc…  ● up 7/7   ›││OVERVIEW  logs  sonda              │
-│ packt   ● down 0/2 ›││ NAME   STATE     HLTH       PORT  │
-│ demo    ● down 0/3 ›││ grafa… ● running ● ok       3000 ›│
-│                     ││ prome… ● running ● ok       9090 ›│
-│                     ││ loki   ● running ● down     3001 ›│
-│                     ││ alert… ● running ● ok       9093 ›│
-│                     ││ infra… ● running ● http 503 8000 ›│
-│                     ││ prefe… ● running ● ok       4200 ›│
-│                     ││ sonda  ● running ● ok       8085 ›│
-╰─────────────────────╯╰───────────────────────────────────╯
+ autocon5 › services › grafana               ? help  q quit
+╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
+│   SERVICE  STATE    ││OVERVIEW  logs                     │
+│>● grafana  running ›││image    —                         │
+│ ● promet…  running ›││role     grafana                   │
+│ ● loki     running ›││state    ● running  since 41s      │
+│ ● alertm…  running ›││version  —                         │
+│ ● infrah…  running ›││health   ● last result ok · /api/h…│
+│ ● prefect  running ›││                                   │
+│ ● sonda    running ›││Ports                              │
+│                     ││3000/tcp   http://localhost:3000   │
+╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```

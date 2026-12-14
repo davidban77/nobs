@@ -1084,10 +1084,38 @@ fn a_narrower_services_list_drops_the_role_then_the_age_then_the_port() {
     };
 
     assert_eq!(header(150), "SERVICE STATE HEALTH PORT AGE ROLE");
-    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE");
+    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE ROLE");
     assert_eq!(header(100), "SERVICE STATE HEALTH PORT");
     assert_eq!(header(80), "SERVICE STATE HEALTH");
     assert_eq!(header(60), "SERVICE");
+}
+
+#[test]
+fn every_services_row_shows_its_full_name_and_its_role_word_at_120_columns() {
+    let rows = lines(&render(services_list(), 120, 30));
+    let left = |name: &str| {
+        rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+
+    for (name, role) in [
+        ("grafana", "grafana"),
+        ("prometheus", "metrics"),
+        ("loki", "logs"),
+        ("alertmanager", "alerts"),
+        ("infrahub-server", "sot"),
+        ("prefect-server", "flows"),
+        ("sonda-server", "simulator"),
+    ] {
+        let cells = left(name);
+        assert!(cells.contains(&name.to_string()), "{cells:?}");
+        assert!(cells.contains(&role.to_string()), "{cells:?}");
+    }
 }
 
 #[test]
