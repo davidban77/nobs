@@ -634,7 +634,7 @@ fn long_question() -> Shell {
     let mut model = Shell::new(begin(None, vec![packt], Workbench::Services));
     press(&mut model, KeyCode::Enter);
     model.tick(Instant::now(), clock(), (80, 24));
-    press(&mut model, KeyCode::Char('u'));
+    press(&mut model, KeyCode::Char('X'));
     model
 }
 
@@ -3110,7 +3110,7 @@ fn a_long_command_wraps_whole_onto_the_first_rows_of_the_run_pane() {
 fn the_question_frame_is_pinned() {
     let mut model = model(false, false);
     press(&mut model, KeyCode::Char('j'));
-    press(&mut model, KeyCode::Char('u'));
+    press(&mut model, KeyCode::Char('X'));
 
     pinned(model, "question", 100, 30);
 }

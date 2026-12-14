@@ -7,9 +7,9 @@
 │                     ││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
-╭ run  nobs-t-packt up  running 2s ────────────── Esc fold ╮
+╭ run  nobs-t-packt destroy  running 2s ───────── Esc fold ╮
 │$ nobs --environment /Users/netpanda/projects/nobs/target/│
-│slice-21-workshops/workshops/packt up --yes               │
+│slice-21-workshops/workshops/packt destroy --yes          │
 │ Container nobs-t-packt-sonda-1  Starting                 │
 ╰──────────────────────────────────────────────────────────╯
  Tab next tab  Enter open  e environments  a actions  ? help

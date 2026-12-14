@@ -1791,8 +1791,7 @@ impl Model {
             args.push(vec![OsString::from(YES)]);
         }
         let text = match action.ask {
-            Ask::No if asks => format!("run nobs {}? y/n", joined(&args)),
-            Ask::No => {
+            Ask::No | Ask::Yes | Ask::Saying(_) if !asks => {
                 let mut commands = self.start_run(args, target, action.hands_back, login);
                 if action.hands_back == HandsBack::Lines {
                     self.tab = Tab::Config;
@@ -1800,6 +1799,7 @@ impl Model {
                 }
                 return commands;
             }
+            Ask::No => format!("run nobs {}? y/n", joined(&args)),
             Ask::Yes if action.row == Row::Stack => {
                 format!("run nobs {}? It acts on every service. y/n", joined(&args))
             }
@@ -6369,9 +6369,8 @@ pub(crate) mod tests {
         typed(&mut model, "a1x.ymlo");
         code(&mut model, KeyCode::Backspace);
         assert_eq!(model.sonda().prompt(), &Prompt::Path("a1x.yml".to_string()));
-        assert_eq!(code(&mut model, KeyCode::Enter), []);
         assert_eq!(
-            ch(&mut model, 'y'),
+            code(&mut model, KeyCode::Enter),
             [Command::Sonda(data::Command::Load("a1x.yml".to_string()))]
         );
         assert!(!model.quit());
@@ -8786,15 +8785,8 @@ pub(crate) mod tests {
         let ws = "/ws/nobs-t-packt";
         for (typed, word) in [('u', "up"), ('d', "down")] {
             let mut model = opened(&["nobs-t-packt"]);
-            assert_eq!(ch(&mut model, typed), []);
             assert_eq!(
-                model.question().unwrap().text(),
-                format!(
-                    "run nobs --environment{NO_BREAK}{ws} {word} --yes? It acts on every service. y/n"
-                )
-            );
-            assert_eq!(
-                ch(&mut model, 'y'),
+                ch(&mut model, typed),
                 [nobs(&["--environment", ws, word, "--yes"])]
             );
             assert!(model.run_pane());
@@ -8874,14 +8866,14 @@ pub(crate) mod tests {
             KeyCode::Char('q'),
         ] {
             let mut model = opened(&["nobs-t-packt"]);
-            ch(&mut model, 'u');
+            ch(&mut model, 'X');
 
             assert_eq!(code(&mut model, answer), [], "{answer:?}");
 
             assert_eq!(model.question(), None, "{answer:?}");
             assert!(model.run().is_none(), "{answer:?}");
             assert!(!model.quit(), "{answer:?}");
-            assert_eq!(model.notice(), Some("not run: up"), "{answer:?}");
+            assert_eq!(model.notice(), Some("not run: destroy"), "{answer:?}");
         }
     }
 
@@ -9298,8 +9290,6 @@ pub(crate) mod tests {
         assert_eq!(model.error(), None);
     }
 
-    const READING: [&str; 5] = ["status", "show", "fetch", "inspect", "check"];
-
     fn on_its_row(row: Row) -> Model {
         match row {
             Row::Stack => opened(&["nobs-t-packt"]),
@@ -9472,7 +9462,7 @@ pub(crate) mod tests {
                 other => panic!("{key} {other:?}"),
             };
             let expected = words.map(|words| {
-                let way = if matches!(key, 'D' | 'X' | 'R') {
+                let way = if matches!(key, 'D' | 'X') {
                     "asks"
                 } else {
                     "runs"
@@ -9610,7 +9600,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_changing_action_asks_with_its_whole_command_and_a_reading_one_runs_at_once() {
+    fn a_confirm_action_asks_with_its_whole_command_and_any_other_runs_at_once() {
         for (words, _) in &CLAUSES {
             let named = ACTIONS.iter().any(|action| action.words() == *words);
             assert!(named, "{words:?}");
@@ -9639,11 +9629,7 @@ pub(crate) mod tests {
                 assert!(model.entry().is_some(), "{}", action.key);
                 continue;
             }
-            if action
-                .words()
-                .last()
-                .is_some_and(|word| READING.contains(word))
-            {
+            if !action.entry().confirm {
                 let opened = (action.hands_back == HandsBack::Lines)
                     .then_some(Command::OpenTab(Tab::Config));
                 let expected: Vec<Command> = [run].into_iter().chain(opened).collect();
@@ -9791,9 +9777,9 @@ pub(crate) mod tests {
     #[test]
     fn a_notice_shows_once_and_the_next_key_clears_it_and_still_acts() {
         let mut model = opened(&["nobs-t-packt", "other"]);
-        ch(&mut model, 'u');
+        ch(&mut model, 'X');
         ch(&mut model, 'n');
-        assert_eq!(model.notice(), Some("not run: up"));
+        assert_eq!(model.notice(), Some("not run: destroy"));
 
         assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
 
@@ -10941,7 +10927,14 @@ pub(crate) mod tests {
         assert_eq!(
             shell_opened(&commands),
             Some((
-                os(&["--environment", "/ws/nobs-t-packt", "exec", "grafana", "sh"]),
+                os(&[
+                    "--environment",
+                    "/ws/nobs-t-packt",
+                    "exec",
+                    "--yes",
+                    "grafana",
+                    "sh"
+                ]),
                 PathBuf::from("/ws/nobs-t-packt")
             ))
         );
@@ -10958,6 +10951,7 @@ pub(crate) mod tests {
                 "/ws/ch1",
                 "docker",
                 "exec",
+                "--yes",
                 "-s",
                 "ch1",
                 "grafana",
@@ -10969,8 +10963,7 @@ pub(crate) mod tests {
     #[test]
     fn restart_and_shell_are_refused_when_the_environment_denies_writes_and_not_offered_without_compose(
     ) {
-        let mut environment = environment_located("infrahub").environment();
-        environment.actions.write = nobs_core::environment::Allow::Deny;
+        let environment = written(nobs_core::environment::Allow::Deny);
         let restart = nobs_core::actions::action("restart").unwrap();
         let Verdict::Deny(text) = nobs_core::actions::rule(Some(&environment), restart) else {
             panic!("restart is not denied");
@@ -11010,10 +11003,9 @@ pub(crate) mod tests {
         assert_eq!(ch(&mut model, 'b'), []);
         assert_eq!(model.notice(), Some("b works on a service row"));
         assert_eq!(model.question(), None);
-        ch(&mut model, 'u');
         assert_eq!(
-            model.question().unwrap().text(),
-            format!("run nobs --environment{NO_BREAK}/ws/nobs-t-packt up --yes? It acts on every service. y/n")
+            ch(&mut model, 'u'),
+            [nobs(&["--environment", "/ws/nobs-t-packt", "up", "--yes"])]
         );
         let up = ACTIONS.iter().find(|action| action.key == 'u').unwrap();
         assert_eq!(
@@ -11053,7 +11045,7 @@ pub(crate) mod tests {
     fn each_menu_row_says_what_the_rule_of_nobs_toml_does_with_it() {
         use nobs_core::environment::Allow;
         for (write, word) in [
-            (Allow::Allow, "write "),
+            (Allow::Allow, "write · asks first "),
             (Allow::Ask, "write · asks first "),
             (Allow::Deny, "write · denied by nobs.toml "),
         ] {
@@ -11068,6 +11060,15 @@ pub(crate) mod tests {
                 .find(|line| line.contains("restart grafana"))
                 .unwrap_or_else(|| panic!("{screen}"));
             assert!(restart.contains(&format!("  {word}")), "{screen}");
+            let shell = screen
+                .lines()
+                .find(|line| line.contains("shell in grafana"))
+                .unwrap_or_else(|| panic!("{screen}"));
+            assert_eq!(
+                shell.contains("write · asks first"),
+                write == Allow::Ask,
+                "{screen}"
+            );
             let denied = screen.contains("    denied by nobs.toml: [actions] write = \"deny\"");
             assert_eq!(denied, write == Allow::Deny, "{screen}");
         }
@@ -11131,6 +11132,9 @@ pub(crate) mod tests {
     #[test]
     fn a_change_the_rule_asks_for_asks_first_with_its_whole_command() {
         let mut model = nodes_model(&fixture("project-two-node"));
+        let actions = &mut model.environment.as_mut().unwrap().actions;
+        actions.write = nobs_core::environment::Allow::Ask;
+        actions.written = true;
         assert_eq!(ch(&mut model, 'R'), []);
         let text = model.question().unwrap().text();
         assert!(text.starts_with("run nobs "), "{text}");
@@ -14063,8 +14067,7 @@ pub(crate) mod tests {
 
         let mut commands = ch(&mut model, 's');
         answered(&mut model, &[], End::Exited(0));
-        ch(&mut model, 'u');
-        commands.extend(ch(&mut model, 'y'));
+        commands.extend(ch(&mut model, 'u'));
 
         let logins: Vec<&Login> = commands
             .iter()
@@ -14592,7 +14595,7 @@ pub(crate) mod tests {
                 vec![key(KeyCode::Char('s'))],
             ),
             (|| asking(None, None), vec![key(KeyCode::Char('g'))]),
-            (|| opened(&["a"]), vec![key(KeyCode::Char('u'))]),
+            (|| opened(&["a"]), vec![key(KeyCode::Char('X'))]),
             (sonda_tab, vec![key(KeyCode::Char('n'))]),
         ]);
 
@@ -15011,7 +15014,7 @@ pub(crate) mod tests {
         let id = opened_id(&commands).unwrap();
         let args: Vec<OsString> = ["--environment".into(), dir.clone().into_os_string()]
             .into_iter()
-            .chain(["device", "shell", SRL1].map(OsString::from))
+            .chain(["device", "shell", "--yes", SRL1].map(OsString::from))
             .collect();
         assert_eq!(
             commands.last(),

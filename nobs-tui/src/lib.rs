@@ -2149,7 +2149,7 @@ mod tests {
                     book.clone().into_os_string()
                 ]
                 .into_iter()
-                .chain(args(&["device", "shell", "srl1"]))
+                .chain(args(&["device", "shell", "--yes", "srl1"]))
                 .collect(),
                 dir: book,
                 size: (13, 78),

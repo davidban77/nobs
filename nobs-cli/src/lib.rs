@@ -1770,7 +1770,15 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             };
             format!("{name} {target} in {place}, {way}")
         };
-        if let Err(text) = permit(environment.as_ref(), name, &change, cli.yes) {
+        let confirm = way != BY_SIMULATOR;
+        if let Err(text) = permit(
+            environment.as_ref(),
+            name,
+            confirm,
+            &change,
+            cli.yes,
+            &mut answered_on_terminal,
+        ) {
             eprintln!("nobs: {text}");
             return 1;
         }
@@ -2114,29 +2122,38 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
 fn permit(
     environment: Option<&Environment>,
     name: &str,
+    confirm: bool,
     change: &dyn Fn() -> String,
     yes: bool,
+    answer: &mut dyn FnMut(&str) -> Option<bool>,
 ) -> Result<(), String> {
     let action = actions::action(name).unwrap_or_else(|| panic!("no action {name} in the table"));
-    match actions::rule(environment, action) {
+    let rule = if confirm {
+        actions::rule
+    } else {
+        actions::rule_before_confirm
+    };
+    match rule(environment, action) {
         Verdict::Run => Ok(()),
         Verdict::Deny(text) => Err(text),
         Verdict::Ask if yes => Ok(()),
-        Verdict::Ask if !io::stdin().is_terminal() => {
-            eprintln!("{}", change());
-            Err(NEEDS_A_YES.to_string())
-        }
-        Verdict::Ask => {
-            eprint!("{}? y/n ", change());
-            let mut answer = String::new();
-            let _ = io::stdin().read_line(&mut answer);
-            if says_yes(&answer) {
-                Ok(())
-            } else {
-                Err(format!("{name}: not done"))
-            }
-        }
+        Verdict::Ask => match answer(&change()) {
+            Some(true) => Ok(()),
+            Some(false) => Err(format!("{name}: not done")),
+            None => Err(NEEDS_A_YES.to_string()),
+        },
     }
+}
+
+fn answered_on_terminal(change: &str) -> Option<bool> {
+    if !io::stdin().is_terminal() {
+        eprintln!("{change}");
+        return None;
+    }
+    eprint!("{change}? y/n ");
+    let mut answer = String::new();
+    let _ = io::stdin().read_line(&mut answer);
+    Some(says_yes(&answer))
 }
 
 fn lines_to_push(given: Option<&Path>, device: &str) -> Option<String> {
@@ -2286,8 +2303,15 @@ fn ways_here(environment: Option<&Environment>, action: &actions::Action) -> Str
 }
 
 fn runs_here(environment: Option<&Environment>, action: &actions::Action) -> String {
+    let simulated_flap = action.name == "flap"
+        && environment.map(|environment| environment.devices.reach) != Some(Reach::Ssh);
+    let rule = if simulated_flap {
+        actions::rule_before_confirm
+    } else {
+        actions::rule
+    };
     match (
-        actions::rule(environment, action),
+        rule(environment, action),
         actions::missing(environment, action),
     ) {
         (Verdict::Deny(text), _) => format!("no: {text}"),
@@ -9895,6 +9919,55 @@ mod tests {
         for answer in ["Y\n", "yes\n", "\n", "", "n\n"] {
             assert!(!says_yes(answer), "{answer:?}");
         }
+    }
+
+    fn permitted(
+        name: &str,
+        confirm: bool,
+        answer: Option<bool>,
+    ) -> (Result<(), String>, Vec<String>) {
+        let mut asked = Vec::new();
+        let result = permit(
+            None,
+            name,
+            confirm,
+            &|| format!("{name} nobs-t-srl1"),
+            false,
+            &mut |change| {
+                asked.push(change.to_string());
+                answer
+            },
+        );
+        (result, asked)
+    }
+
+    #[test]
+    fn a_no_or_no_answer_to_the_push_question_refuses_and_runs_nothing() {
+        for (answer, line) in [(Some(false), "push: not done"), (None, NEEDS_A_YES)] {
+            let (result, asked) = permitted("push", true, answer);
+            assert_eq!(result, Err(line.to_string()), "{answer:?}");
+            assert_eq!(asked, ["push nobs-t-srl1"], "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_no_or_no_answer_to_a_flap_over_ssh_refuses_and_a_simulated_flap_asks_nothing() {
+        for (answer, line) in [(Some(false), "flap: not done"), (None, NEEDS_A_YES)] {
+            let (result, asked) = permitted("flap", true, answer);
+            assert_eq!(result, Err(line.to_string()), "{answer:?}");
+            assert_eq!(asked, ["flap nobs-t-srl1"], "{answer:?}");
+        }
+        let (result, asked) = permitted("flap", false, None);
+        assert_eq!(result, Ok(()));
+        assert!(asked.is_empty());
+    }
+
+    #[test]
+    fn the_push_and_the_flap_refusals_name_their_own_verb() {
+        let (pushed, _) = permitted("push", true, Some(false));
+        let (flapped, _) = permitted("flap", true, Some(false));
+        assert_eq!(pushed, Err("push: not done".to_string()));
+        assert_eq!(flapped, Err("flap: not done".to_string()));
     }
 
     #[derive(Clone, Default)]

@@ -71,6 +71,23 @@ fn the_list_of_a_simulated_environment_shows_the_simulated_way_and_asks_first_fo
 }
 
 #[test]
+fn the_list_of_a_local_environment_runs_a_write_and_asks_first_for_a_confirm_action() {
+    let lab = Lab::new("list-local", "");
+    let output = lab.nobs(&["action", "list"]);
+    assert_eq!(output.status.code(), Some(0));
+    let rows = rows(&output);
+    assert_eq!(
+        row(&rows, "incident"),
+        "incident write interface simulated yes"
+    );
+    assert_eq!(row(&rows, "flap"), "flap write interface simulated yes");
+    assert_eq!(
+        row(&rows, "workshop-preflight"),
+        "workshop-preflight write environment simulated, api all asks first"
+    );
+}
+
+#[test]
 fn the_list_of_an_ssh_environment_shows_the_ssh_way_the_deny_line_and_the_needs() {
     let lab = Lab::new("list-ssh", "[devices]\nreach = \"ssh\"\n");
     let output = lab.nobs(&["action", "list"]);

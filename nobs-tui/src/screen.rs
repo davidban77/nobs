@@ -8536,7 +8536,7 @@ pub(crate) mod tests {
     #[test]
     fn a_question_or_the_filter_leaves_the_double_border_on_the_box_that_had_it() {
         let cases: [(Build, char, Option<&str>, &str); 2] = [
-            (services_bench, 'u', None, "services"),
+            (services_bench, 'X', None, "services"),
             (devices_bench, 'm', Some("srl"), "devices"),
         ];
         for (build, question, filter, title) in cases {

@@ -43,6 +43,7 @@ pub struct Action {
     pub needs: &'static [Need],
     pub ways: &'static [Way],
     pub commands: &'static [&'static [&'static str]],
+    pub confirm: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +70,22 @@ const fn entry(
         needs,
         ways,
         commands,
+        confirm: false,
+    }
+}
+
+const fn asking(
+    name: &'static str,
+    about: &'static str,
+    kind: Kind,
+    on: On,
+    needs: &'static [Need],
+    ways: &'static [Way],
+    commands: &'static [&'static [&'static str]],
+) -> Action {
+    Action {
+        confirm: true,
+        ..entry(name, about, kind, on, needs, ways, commands)
     }
 }
 
@@ -104,7 +121,7 @@ pub const ACTIONS: &[Action] = &[
         DOCKER,
         &[&["down"]],
     ),
-    entry(
+    asking(
         "destroy",
         "stop the environment and remove its volumes",
         Write,
@@ -131,7 +148,7 @@ pub const ACTIONS: &[Action] = &[
         SERVICES,
         &[&["status"]],
     ),
-    entry(
+    asking(
         "reset",
         "bring the workshop back to its starting state",
         Write,
@@ -140,7 +157,7 @@ pub const ACTIONS: &[Action] = &[
         &[Way::Api("all"), Way::Docker],
         &[&["workshop", "reset"]],
     ),
-    entry(
+    asking(
         "workshop-preflight",
         "run the workshop end to end once",
         Write,
@@ -158,7 +175,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["setup"]],
     ),
-    entry(
+    asking(
         "restart",
         "restart a service",
         Write,
@@ -257,7 +274,7 @@ pub const ACTIONS: &[Action] = &[
         SONDA,
         &[&["scenarios"], &["sonda", "list"]],
     ),
-    entry(
+    asking(
         "maintenance",
         "set or clear the maintenance flag of a device",
         Write,
@@ -293,7 +310,7 @@ pub const ACTIONS: &[Action] = &[
         SSH,
         &[&["device", "check"]],
     ),
-    entry(
+    asking(
         "push",
         "push the intended configuration to a device",
         Write,
@@ -311,7 +328,7 @@ pub const ACTIONS: &[Action] = &[
         SSH,
         &[&["device", "shell"]],
     ),
-    entry(
+    asking(
         "flap",
         "take an interface down and up again",
         Write,
@@ -419,7 +436,7 @@ pub const ACTIONS: &[Action] = &[
         SERVICES,
         &[&["workshop", "cycle"]],
     ),
-    entry(
+    asking(
         "lab-deploy",
         "deploy a chapter of the book lab",
         Write,
@@ -428,7 +445,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "deploy"]],
     ),
-    entry(
+    asking(
         "lab-destroy",
         "destroy a chapter of the book lab",
         Write,
@@ -437,7 +454,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "destroy"]],
     ),
-    entry(
+    asking(
         "lab-purge",
         "take every scenario down and remove its volumes",
         Write,
@@ -446,7 +463,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "purge"]],
     ),
-    entry(
+    asking(
         "lab-prepare",
         "prepare a chapter of the book lab",
         Write,
@@ -455,7 +472,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "prepare"]],
     ),
-    entry(
+    asking(
         "lab-update",
         "recreate the services of a chapter",
         Write,
@@ -464,7 +481,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "update"]],
     ),
-    entry(
+    asking(
         "lab-rebuild",
         "rebuild the services of a chapter",
         Write,
@@ -482,7 +499,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["lab", "show"]],
     ),
-    entry(
+    asking(
         "project-deploy",
         "write the containerlab files and deploy them",
         Write,
@@ -500,7 +517,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["project", "render"]],
     ),
-    entry(
+    asking(
         "containerlab-deploy",
         "deploy the containerlab topology",
         Write,
@@ -509,7 +526,7 @@ pub const ACTIONS: &[Action] = &[
         LOCAL,
         &[&["containerlab", "deploy"]],
     ),
-    entry(
+    asking(
         "containerlab-destroy",
         "destroy the containerlab topology",
         Write,
@@ -556,11 +573,15 @@ fn has(environment: &Environment, need: Need) -> bool {
 }
 
 pub fn rule(environment: Option<&Environment>, action: &Action) -> Verdict {
+    match rule_before_confirm(environment, action) {
+        Verdict::Run if action.confirm => Verdict::Ask,
+        verdict => verdict,
+    }
+}
+
+pub fn rule_before_confirm(environment: Option<&Environment>, action: &Action) -> Verdict {
     let Some(environment) = environment else {
-        return match action.kind {
-            Read => Verdict::Run,
-            Write => Verdict::Ask,
-        };
+        return Verdict::Run;
     };
     let actions = environment.actions;
     let (allow, line) = match action.kind {
@@ -574,7 +595,7 @@ pub fn rule(environment: Option<&Environment>, action: &Action) -> Verdict {
             actions.write,
             "[devices] reach = \"ssh\" and no [actions] block",
         ),
-        Write => (actions.write, "[actions] write = \"deny\""),
+        Write => return Verdict::Run,
     };
     match allow {
         Allow::Allow => Verdict::Run,
@@ -622,6 +643,7 @@ mod tests {
                 denied("[actions] read = \"deny\""),
             ),
             ("write", "allow", "up", Verdict::Run),
+            ("write", "allow", "push", Verdict::Ask),
             ("write", "ask", "up", Verdict::Ask),
             ("write", "deny", "up", denied("[actions] write = \"deny\"")),
         ];
@@ -652,15 +674,21 @@ mod tests {
             let with_block = at_file(&format!("{settings}[actions]\nread = \"allow\"\n"));
             assert_eq!(rule(Some(&with_block), named("push")), Verdict::Ask);
         }
-        assert_eq!(rule(Some(&at_file("")), named("push")), Verdict::Ask);
+        assert_eq!(rule(Some(&at_file("")), named("up")), Verdict::Run);
     }
 
     #[test]
-    fn a_derived_environment_and_no_environment_run_reads_and_ask_for_writes() {
+    fn on_this_machine_reads_and_writes_run_and_only_the_confirm_actions_ask() {
         let derived = derived_environment("lab", Backend::NoFile);
-        for environment in [Some(&derived), None] {
+        let small = at_file("");
+        for environment in [Some(&small), Some(&derived), None] {
             assert_eq!(rule(environment, named("fetch")), Verdict::Run);
+            assert_eq!(rule(environment, named("up")), Verdict::Run);
             assert_eq!(rule(environment, named("push")), Verdict::Ask);
+            assert_eq!(
+                rule_before_confirm(environment, named("push")),
+                Verdict::Run
+            );
         }
     }
 

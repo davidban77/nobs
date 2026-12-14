@@ -24,7 +24,7 @@
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
-│                                                    ││                                            │
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  none                                                                                   o open
- run nobs --environment /home/me/ws/autocon5 up --yes? It acts on every service. y/n
+ run nobs --environment /home/me/ws/autocon5 destroy --yes? Every service: it removes the stack's
+volumes. y/n

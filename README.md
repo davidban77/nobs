@@ -949,7 +949,7 @@ An action is one thing nobs can do, such as `up`, `restart`, `fetch` or `flap`. 
 ```
 $ nobs action list
 NAME     KIND   ON         WAYS       HERE
-flap     write  interface  simulated  asks first
+flap     write  interface  simulated  yes
 fetch    read   device     none       no: needs a topology
 restart  write  service    docker     asks first
 ```
@@ -967,7 +967,7 @@ write = "ask"
 ```
 
 ```
-action ──► read or write? ──► the rule of the environment ──► run
+action ──► read or write? ──► the rule of the environment ──► run, or ask first for a confirm action
                                                           ├─► ask first ──► y, or --yes ──► run
                                                           └─► deny ──► nothing runs
 ```
@@ -979,13 +979,13 @@ Without an `[actions]` block, the kind of environment sets the rule:
 | a `nobs.toml` with an `[actions]` block | as the block says | as the block says |
 | a `nobs.toml` with `[services] host = "external"` and no `[actions]` block | allow | deny |
 | a `nobs.toml` with `[devices] reach = "ssh"` and no `[actions]` block | allow | deny |
-| a lab without a `nobs.toml`, or with simulated devices | allow | ask |
+| an environment that runs on this machine (services by compose, devices simulated, or a local lab), a lab without a `nobs.toml`, or no environment | allow | allow |
 
 `[actions] read` covers the read actions of the table: `status`, `logs`, `scenarios`, `fetch`, `check`, `silences`, `lab-show` and `containerlab-inspect`. A command that does the same thing as one of them follows the same rule: `nobs docker logs` follows `logs`, and `nobs sonda list` follows `scenarios`. Other commands that only show something, such as `nobs ps`, `nobs alerts`, `nobs devices`, `nobs device render` or `nobs project render --check`, are outside the rule and always run. In a terminal, `nobs action list` says this in its last line.
 
 When the rule asks first and the input is a terminal, nobs prints the change as a question, for example `up every service in autocon5, with docker compose? y/n`. Only `y` is a yes. The global flag `--yes` answers yes for you. When the input is not a terminal and there is no `--yes`, nobs runs nothing and stops with the "needs a yes" line below.
 
-Under `write = "allow"`, `nobs device push` and `nobs device flap` run without their own question too.
+A confirm action is a write that can remove data, take services down or change a device. Under `allow`, a confirm action still asks first, unless you add `--yes`. The confirm actions are `destroy`, `reset`, `workshop-preflight`, `restart`, `maintenance`, `push`, `flap` over SSH, `lab-deploy`, `lab-destroy`, `lab-purge`, `lab-prepare`, `lab-update`, `lab-rebuild`, `project-deploy`, `containerlab-deploy` and `containerlab-destroy`. A flap in the simulator does not ask. Under `ask`, every write asks first. Under `deny`, nothing runs.
 
 ### Refusals
 

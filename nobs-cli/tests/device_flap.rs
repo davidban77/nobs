@@ -178,8 +178,8 @@ fn in_an_ssh_environment_action_run_flap_and_device_flap_reach_the_same_way() {
         lab.0.join("containerlab/lab.clab.yml").display()
     );
     for args in [
-        &["device", "flap", "nobs-t-x", "ethernet-1/1"][..],
-        &["action", "run", "flap", "nobs-t-x", "ethernet-1/1"],
+        &["--yes", "device", "flap", "nobs-t-x", "ethernet-1/1"][..],
+        &["--yes", "action", "run", "flap", "nobs-t-x", "ethernet-1/1"],
     ] {
         assert_fails_with(&nobs(&lab.0, args), &line);
     }

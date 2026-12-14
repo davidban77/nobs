@@ -146,9 +146,14 @@ impl Lab {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rule-{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
+        let block = if actions.is_empty() {
+            String::new()
+        } else {
+            format!("[actions]\n{actions}\n")
+        };
         fs::write(
             dir.join("nobs.toml"),
-            format!("[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n[actions]\n{actions}\n"),
+            format!("[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n{block}"),
         )
         .unwrap();
         for program in PROGRAMS {
@@ -329,6 +334,51 @@ fn under_write_deny_the_reads_of_network_and_project_render_are_not_refused() {
         lab.calls(),
         "docker network ls\ndocker network inspect nobs-t-net\n"
     );
+}
+
+#[test]
+fn without_an_actions_block_and_under_write_allow_a_confirm_write_names_its_target_and_runs_nothing(
+) {
+    for (key, actions) in [("default", ""), ("allow-confirm", "write = \"allow\"")] {
+        let lab = Lab::new(key, actions);
+        let place = lab.place();
+        for (name, args, target) in EXAMPLES {
+            let confirm = ACTIONS
+                .iter()
+                .any(|action| action.name == *name && action.confirm);
+            if !confirm || args[0] == "flap-interface" {
+                continue;
+            }
+            let output = lab.nobs(args);
+            let stderr = stderr(&output);
+            let lines: Vec<&str> = stderr.lines().collect();
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert_eq!(lines.len(), 2, "{stderr}");
+            assert!(
+                lines[0].starts_with(&format!("{name} {target} in {place}, ")),
+                "{stderr}"
+            );
+            assert_eq!(
+                lines[1],
+                "nobs: needs a yes; run it in a terminal, or add --yes"
+            );
+            assert_nothing_ran(&lab, args);
+        }
+    }
+}
+
+#[test]
+fn without_an_actions_block_up_runs_without_a_question() {
+    let lab = Lab::new("default-up", "");
+    fs::write(lab.dir.join("docker-compose.yml"), "services: {}\n").unwrap();
+    let output = lab.nobs(&["up"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        !stderr(&output).contains("needs a yes"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(lab.calls().starts_with("docker compose"), "{}", lab.calls());
 }
 
 #[test]
