@@ -861,6 +861,43 @@ fn the_chooser_frame_is_pinned() {
 }
 
 #[test]
+fn the_chooser_is_a_centered_box_with_bold_names_dim_kinds_marked_states_and_dim_keys() {
+    let buffer = render(model(true, false), 100, 30);
+
+    let name = position(&buffer, "│  ", "packt");
+    assert!(buffer[name].modifier.contains(Modifier::BOLD));
+    let kind = position(&buffer, "packt", "environment");
+    assert!(buffer[kind].modifier.contains(dim()));
+    assert!(!buffer[kind].modifier.contains(Modifier::BOLD));
+    let up = position(&buffer, "autocon5", "●");
+    assert_eq!(buffer[up].fg, good());
+    let left = position(&buffer, "", "╭ labs found");
+    let right = position(&buffer, "labs found", "╮");
+    assert_eq!(left.0, 99 - right.0);
+    assert!(left.0 > 0);
+    let keys = position(&buffer, "╰", "Enter open");
+    assert!(buffer[keys].modifier.contains(dim()));
+}
+
+#[test]
+fn the_lab_overview_labels_are_dim_and_their_values_are_not() {
+    let mut model = deployed(End::Exited(0));
+    press(&mut model, KeyCode::Esc);
+    let buffer = render(model, 100, 30);
+
+    for (label, value) in [
+        ("topology", "containerlab"),
+        ("nodes", "1 of 2"),
+        ("last", "lab deploy"),
+    ] {
+        let at = position(&buffer, &format!("││ {label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+        let at = position(&buffer, &format!("││ {label} "), value);
+        assert!(!buffer[at].modifier.contains(dim()), "{value}");
+    }
+}
+
+#[test]
 fn the_services_frame_is_pinned() {
     golden("services", || model(false, false));
 }

@@ -11,5 +11,5 @@
 │                                                          │
 │                                                          │
 │                                                          │
-╰──────────────────────────────────────────────────────────╯
+╰ Enter open  j/k select  q quit ──────────────────────────╯
  Enter open  j/k select  q quit  a actions  ? help

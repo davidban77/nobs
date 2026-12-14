@@ -382,7 +382,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
     let (_, [_, _, _, body, bottom, _]) = regions(model, area);
     let inside = |area: Rect| usize::from(Block::bordered().inner(area).height);
     match holder(model) {
-        Holder::Chooser => inside(body),
+        Holder::Chooser => inside(chooser_layout(model, body).0),
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
         Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(body))),
@@ -3854,13 +3854,37 @@ fn pane_rows<'a>(
 }
 
 fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
-    let block = boxed(model, Holder::Chooser).title_top(" labs found ");
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let theme = model.theme();
+    let (popup, columns, rows) = chooser_layout(model, area);
+    let block = boxed(model, Holder::Chooser)
+        .title_top(" labs found ")
+        .title_bottom(Line::styled(
+            " Enter open  j/k select  q quit ",
+            theme.dim(),
+        ));
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    table(
+        frame,
+        inner,
+        &columns,
+        rows,
+        model.selected_stack(),
+        true,
+        theme,
+    );
+}
+
+fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow>) {
+    let theme = model.theme();
     let stacks = model.stacks();
-    let paths: Vec<String> = stacks
+    let places: Vec<String> = stacks
         .iter()
-        .map(|stack| stack.path.display().to_string())
+        .enumerate()
+        .map(|(index, stack)| match stack.kind {
+            StackKind::Sonda => model.sonda_address(index).to_string(),
+            _ => stack.path.display().to_string(),
+        })
         .collect();
     let name_width = stacks
         .iter()
@@ -3876,8 +3900,9 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         model,
         (0..stacks.len()).filter(|index| stacks[*index].kind != StackKind::Sonda),
     );
-    let path_width = listed()
-        .map(|stack| stack.path.display().to_string().chars().count())
+    let place_width = places
+        .iter()
+        .map(|place| place.chars().count())
         .max()
         .unwrap_or(0);
     let columns = [
@@ -3885,28 +3910,24 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         column("", kind_width),
         Column {
             grow: true,
-            ..column("", path_width)
+            ..column("", place_width)
         },
         column("", state_width),
     ];
-    let rows = stacks
+    let rows: Vec<TableRow> = stacks
         .iter()
-        .zip(paths)
+        .zip(places)
         .enumerate()
-        .map(|(index, (stack, path))| {
-            let name = Line::from(stack.name.clone());
+        .map(|(index, (stack, place))| {
+            let name = Line::styled(stack.name.clone(), theme.heading());
             let cells = if stack.kind == StackKind::Sonda {
-                vec![
-                    name,
-                    Line::default(),
-                    Line::from(model.sonda_address(index).to_string()),
-                ]
+                vec![name, Line::default(), Line::from(place)]
             } else {
                 vec![
                     name,
-                    Line::from(kind_text(stack.kind)),
-                    Line::from(path),
-                    Line::from(stack_marked(model.stack_state(index), model.theme())),
+                    Line::styled(kind_text(stack.kind), theme.dim()),
+                    Line::from(place),
+                    Line::from(stack_marked(model.stack_state(index), theme)),
                 ]
             };
             TableRow {
@@ -3916,8 +3937,17 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
             }
         })
         .collect();
-    let at = model.selected_stack();
-    table(frame, inner, &columns, rows, at, true, model.theme());
+    let inside =
+        columns.iter().map(|column| column.width + 2).sum::<usize>() + OPENS_WIDTH + GROW_SPARE;
+    let width = u16::try_from(inside + 2)
+        .unwrap_or(u16::MAX)
+        .min(area.width);
+    let popup = Rect {
+        x: area.x + (area.width - width) / 2,
+        width,
+        ..area
+    };
+    (popup, columns, rows)
 }
 
 fn run_end(run: &Run, theme: Theme) -> (String, Style) {
@@ -4263,17 +4293,33 @@ fn lab_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         }
         None => ("—".to_string(), (String::new(), Style::new())),
     };
-    let plain = |label: &str, value: String| fitted(vec![(row(label, value), Style::new())], width);
+    let theme = model.theme();
+    let fact = |label: &str, value: String| {
+        fitted(
+            vec![
+                (row(label, String::new()), theme.dim()),
+                (value, Style::new()),
+            ],
+            width,
+        )
+    };
     let project = lab
         .and_then(Located::project)
-        .map(|project| plain("project", project.to_string()));
-    [plain("topology", topology)]
+        .map(|project| fact("project", project.to_string()));
+    [fact("topology", topology)]
         .into_iter()
         .chain(project)
-        .chain([plain("nodes", nodes)])
-        .chain(services.map(|services| plain("services", services)))
-        .chain(files.map(|files| plain("files", files)))
-        .chain([fitted(vec![(row("last", last), Style::new()), end], width)])
+        .chain([fact("nodes", nodes)])
+        .chain(services.map(|services| fact("services", services)))
+        .chain(files.map(|files| fact("files", files)))
+        .chain([fitted(
+            vec![
+                (row("last", String::new()), theme.dim()),
+                (last, Style::new()),
+                end,
+            ],
+            width,
+        )])
         .collect()
 }
 
@@ -6631,7 +6677,11 @@ pub(crate) mod tests {
     }
 
     fn opens_mark(rows: &[String], name: &str) -> bool {
-        let boxed: Vec<&String> = rows.iter().filter(|row| row.starts_with('│')).collect();
+        let boxed: Vec<&str> = rows
+            .iter()
+            .map(|row| row.trim_start())
+            .filter(|row| row.starts_with('│'))
+            .collect();
         let row = boxed
             .iter()
             .find(|row| {
