@@ -273,7 +273,7 @@ fn no_cascade_posts_only_the_interface_body_and_does_not_read_lab_vars() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(posted(&stub), [interface_body("ethernet-1/1", LOKI)]);
     let text = stdout(&output);
-    assert!(text.contains("(peers: no-cascade, duration 4m,"), "{text}");
+    assert!(text.contains("(peers: not flapped, duration 4m,"), "{text}");
     assert!(text.contains("  a1b2c3d4, e5f6a7b8\n"), "{text}");
     assert!(
         text.contains("registered 2 scenario(s) in 1 flap(s); duration 4m\n"),

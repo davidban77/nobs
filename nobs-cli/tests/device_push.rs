@@ -172,7 +172,7 @@ fn the_push_help_gives_its_row_its_arguments_and_the_save_words_of_check() {
     let push = help(&["device", "push"]);
     for words in [
         "Usage: nobs device push [OPTIONS] <NAME>",
-        "  <NAME>  Node name in the lab's topology file",
+        "  <NAME>  Node name in the environment's topology file",
         "      --yes                 Run a write without asking, when nobs.toml lets it run after a yes",
         "      --save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
     ] {

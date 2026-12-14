@@ -117,13 +117,14 @@ const HOSTS: [&str; 5] = [
 #[command(
     name = "nobs",
     version,
-    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen"
+    about = "Plain nobs opens the screen on the environment found from here, or a list of environments to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen"
 )]
 pub struct Cli {
     #[arg(
         short,
         long,
         global = true,
+        display_order = 100,
         value_name = "PATH",
         help = "Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too"
     )]
@@ -131,12 +132,14 @@ pub struct Cli {
     #[arg(
         long,
         global = true,
+        display_order = 101,
         help = "Run a write without asking, when nobs.toml lets it run after a yes"
     )]
     pub yes: bool,
     #[arg(
         long,
         global = true,
+        display_order = 102,
         overrides_with = "no_verbose",
         help = "Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose"
     )]
@@ -144,6 +147,7 @@ pub struct Cli {
     #[arg(
         long,
         global = true,
+        display_order = 103,
         overrides_with = "verbose",
         help = "Print as usual; this is the default"
     )]
@@ -156,12 +160,12 @@ static VERBOSE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    #[command(about = "Run the Docker Compose stack of a lab")]
+    #[command(about = "Run the services of an environment with Docker Compose")]
     Docker {
         #[command(subcommand)]
         command: DockerCommand,
     },
-    #[command(about = "Run the containerlab topology of a lab")]
+    #[command(about = "Run the containerlab topology of an environment")]
     Containerlab {
         #[command(subcommand)]
         command: ContainerlabCommand,
@@ -171,13 +175,13 @@ pub enum Command {
         #[command(subcommand)]
         command: LabCommand,
     },
-    #[command(about = "Load the lab into Nautobot, or delete it from there")]
+    #[command(about = "Load the nodes of an environment into Nautobot, or delete them from there")]
     Utils {
         #[command(subcommand)]
         command: UtilsCommand,
     },
     #[command(
-        about = "Write the containerlab files of a lab from nobs_project.yml, and deploy them"
+        about = "Write the containerlab files of an environment from nobs_project.yml, and deploy them"
     )]
     Project {
         #[command(flatten)]
@@ -186,7 +190,7 @@ pub enum Command {
         command: ProjectCommand,
     },
     #[command(
-        about = "Commands for the devices of a lab: fetch, run, shell, render, push, flap and check"
+        about = "Commands for the devices of an environment: fetch, run, shell, render, push, flap and check"
     )]
     Device {
         #[command(subcommand)]
@@ -200,9 +204,9 @@ pub enum Command {
         command: SondaCommand,
     },
     #[command(
-        about = "Open the screen on the lab found from here; with no lab, a screen with the scenarios of a running sonda-server",
-        mut_arg("server", |arg| arg.help("Address of Sonda for every stack; nobs looks at --server, then SONDA_SERVER_URL, then the .env file of the stack, then http://localhost:8085 (http://localhost:8080 for sonda only)")),
-        mut_arg("api_key", |arg|arg.help("Key to send to Sonda with each call except health and ready; nobs looks at --api-key, then SONDA_API_KEY, then the .env file of the stack"))
+        about = "Open the screen on the environment found from here; with no environment, a screen with the scenarios of a running sonda-server",
+        mut_arg("server", |arg| arg.help("Address of Sonda for every environment; nobs looks at --server, then SONDA_SERVER_URL, then the .env file of the environment, then http://localhost:8085 (http://localhost:8080 for sonda only)")),
+        mut_arg("api_key", |arg|arg.help("Key to send to Sonda with each call except health and ready; nobs looks at --api-key, then SONDA_API_KEY, then the .env file of the environment"))
     )]
     Tui {
         #[command(flatten)]
@@ -293,7 +297,7 @@ pub enum PlainCommand {
     #[command(about = "Stop the environment and remove its containers and its volumes")]
     Destroy,
     #[command(
-        about = "Restart the services; with none given, take the stack down and up again with a rebuild"
+        about = "Restart the services; with none given, take the environment down and up again with a rebuild"
     )]
     Restart {
         #[arg(help = SERVICES_HELP)]
@@ -304,7 +308,9 @@ pub enum PlainCommand {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "Show the logs of one service, or of all of them")]
+    #[command(
+        about = "Show the logs of one service, or of all of them, and keep following them until Ctrl-C; with --no-follow, print them and stop"
+    )]
     Logs {
         #[arg(help = "Service to show; all of them when none is given")]
         service: Option<String>,
@@ -349,22 +355,22 @@ pub enum PlainCommand {
         #[command(flatten)]
         flags: StatusFlags,
     },
-    #[command(about = "List the active alerts of Alertmanager as one table")]
+    #[command(about = "List the active alerts as one table")]
     Alerts {
         #[command(flatten)]
         flags: AlertsFlags,
     },
-    #[command(about = "List the silences of Alertmanager as one table")]
+    #[command(about = "List the silences as one table")]
     Silences {
         #[command(flatten)]
         flags: SilencesFlags,
     },
-    #[command(about = "Print the devices of the lab's source of truth")]
+    #[command(about = "Print the devices of the environment's source of truth")]
     Devices {
         #[command(flatten)]
         flags: DevicesFlags,
     },
-    #[command(about = "Set or clear the maintenance flag of a device in Infrahub")]
+    #[command(about = "Set or clear the maintenance flag of a device in the source of truth")]
     Maintenance {
         #[command(flatten)]
         flags: MaintenanceFlags,
@@ -392,12 +398,14 @@ pub enum PlainCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum SotCommand {
-    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
+    #[command(
+        about = "Apply the schema to the source of truth, then load the lab variables into it"
+    )]
     Load {
         #[command(flatten)]
         flags: LoadInfrahubFlags,
     },
-    #[command(about = "Apply a schema file to Infrahub")]
+    #[command(about = "Apply a schema file to the source of truth")]
     Schema {
         #[command(flatten)]
         schema: SchemaArgs,
@@ -406,41 +414,45 @@ pub enum SotCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum ExtraCommand {
-    #[command(about = "Print the most recent AI RCA narratives from Loki")]
+    #[command(
+        about = "Print the most recent root-cause analyses written by the AI, from the logs"
+    )]
     Rca {
         #[command(flatten)]
         flags: RcaFlags,
     },
     #[command(
-        about = "Print the source-of-truth gate, BGP metrics snapshot, recent log lines, and a policy hint for one device and peer"
+        about = "For one device and peer, print what the source of truth says, the BGP metrics now, the recent log lines and a hint on the policy"
     )]
     Evidence {
         #[command(flatten)]
         flags: EvidenceFlags,
     },
     #[command(
-        about = "Capture the workflow's full cycle state for one device and peer; optionally re-drive it"
+        about = "Print every step of the workflow for one device and peer; with --trigger, send a new alert first"
     )]
     Cycle {
         #[command(flatten)]
         flags: CycleFlags,
     },
-    #[command(about = "Render a fake on-call page from a live alert")]
+    #[command(about = "Print a sample on-call page made from a firing alert")]
     Page {
         #[command(flatten)]
         flags: PageFlags,
     },
-    #[command(about = "Walk the four canonical alert paths one at a time and prove each in Loki")]
+    #[command(about = "Run the four example alert paths one at a time and check each in the logs")]
     TryIt {
         #[command(flatten)]
         flags: TryItFlags,
     },
-    #[command(about = "Return the lab to the workshop's known-good baseline")]
+    #[command(about = "Return the environment to the workshop's known good state")]
     Reset {
         #[command(flatten)]
         flags: ResetFlags,
     },
-    #[command(about = "Run layers A and B of the workshop's check against the live stack")]
+    #[command(
+        about = "Check the running environment for the workshop: the data check waits for the metrics and logs, the dashboard check runs the query of each panel"
+    )]
     Preflight {
         #[command(flatten)]
         flags: PreflightFlags,
@@ -469,14 +481,14 @@ pub struct FlapInterfaceFlags {
         long,
         value_name = "DURATION",
         default_value = "4m",
-        help = "Bounded lifetime of the cascade (sonda duration string, e.g. 4m)"
+        help = "How long the flap runs, as a Sonda duration such as 4m"
     )]
     duration: String,
     #[arg(
         long,
         value_name = "DURATION",
         default_value = "30s",
-        help = "Time the interface stays up before each down phase (sonda duration string)"
+        help = "How long the interface stays up before each down phase, as a Sonda duration"
     )]
     up_duration: String,
     #[arg(
@@ -507,7 +519,7 @@ pub struct FlapInterfaceFlags {
     #[arg(
         long,
         value_name = "URL",
-        help = "Address of Loki that Sonda writes the UPDOWN log lines to; nobs looks at --loki-url, then SONDA_LOKI_SINK_URL, then http://loki:3001"
+        help = "Address of the logs service that Sonda writes the UPDOWN log lines to; nobs looks at --loki-url, then SONDA_LOKI_SINK_URL, then http://loki:3001"
     )]
     loki_url: Option<String>,
     #[arg(
@@ -516,10 +528,7 @@ pub struct FlapInterfaceFlags {
         help = "Key for sonda-server; nobs looks at --sonda-api-key, then SONDA_API_KEY"
     )]
     sonda_api_key: Option<String>,
-    #[arg(
-        long,
-        help = "Poll the cascade scenarios until each one is finished or stopped"
-    )]
+    #[arg(long, help = "Wait until each flap scenario is finished or stopped")]
     follow: bool,
 }
 
@@ -530,7 +539,7 @@ pub struct IncidentFlags {
         long,
         value_name = "DEVICE",
         default_value = "srl1",
-        help = "Lab device label applied to every signal"
+        help = "Device that all the incident's data is about"
     )]
     device: String,
     #[arg(
@@ -559,7 +568,7 @@ pub struct IncidentFlags {
         long,
         value_name = "DURATION",
         default_value = "3m",
-        help = "Scenario duration in sonda's format (e.g. `2m`, `5m`, `30s`). Bare integers are treated as seconds"
+        help = "How long the incident runs, such as 2m, 5m or 30s; a bare number is seconds"
     )]
     duration: String,
     #[arg(
@@ -580,7 +589,7 @@ pub struct IncidentFlags {
         help = "Key for sonda-server; nobs looks at --sonda-api-key, then SONDA_API_KEY"
     )]
     sonda_api_key: Option<String>,
-    #[arg(long, help = "Poll the running scenario(s) until completion")]
+    #[arg(long, help = "Wait until the scenarios are finished")]
     follow: bool,
 }
 
@@ -758,13 +767,13 @@ pub struct ResetFlags {
     sot: SotUrl,
     #[arg(
         long,
-        help = "Don't restart sonda-logs even if the loki sink looks wedged"
+        help = "Do not restart sonda-logs, even when its sending of log lines seems stuck"
     )]
     skip_sonda_logs: bool,
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
     #[arg(
@@ -778,13 +787,13 @@ pub struct ResetFlags {
 pub struct PreflightFlags {
     #[arg(
         long,
-        help = "Accepted so the Python's command line still works; layer C is not built in nobs, so this changes nothing"
+        help = "Accepted so old command lines still work; the screenshot check is not built in nobs, so this changes nothing"
     )]
     skip_c: bool,
     #[arg(
         long,
         value_name = "DIR",
-        help = "Where to write layer_a.json, layer_b.json and REPORT.md; nobs looks at --out-dir, then PREFLIGHT_OUT_DIR, then /tmp/preflight-out"
+        help = "Where to write the data check to layer_a.json, the dashboard check to layer_b.json, and REPORT.md; nobs looks at --out-dir, then PREFLIGHT_OUT_DIR, then /tmp/preflight-out"
     )]
     out_dir: Option<PathBuf>,
     #[command(flatten)]
@@ -808,20 +817,20 @@ pub struct PreflightFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct TryItFlags {
-    #[arg(long, help = "Skip the between-step prompts (CI mode).")]
+    #[arg(long, help = "Do not wait for a key between the steps")]
     auto: bool,
     #[arg(
         long,
         value_name = "SECONDS",
         default_value_t = 60,
-        help = "How many seconds to wait for the Loki match of each path"
+        help = "How many seconds to wait for the log line of each path"
     )]
     timeout: u64,
     #[command(flatten)]
@@ -841,7 +850,7 @@ pub struct TryItFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -852,10 +861,7 @@ pub struct CycleFlags {
     device: String,
     #[arg(help = "Peer IP (e.g. 10.1.99.2).")]
     peer: String,
-    #[arg(
-        long,
-        help = "Post a fresh alert payload through the webhook before rendering."
-    )]
+    #[arg(long, help = "Send a new alert through the webhook first")]
     trigger: bool,
     #[arg(
         long,
@@ -870,7 +876,7 @@ pub struct CycleFlags {
         long,
         value_name = "N",
         default_value_t = 30,
-        help = "Lookback window for recent panels."
+        help = "How many minutes back to look for the recent lines"
     )]
     minutes: u64,
     #[command(flatten)]
@@ -904,7 +910,7 @@ pub struct PageFlags {
         value_name = "DEVICE",
         default_value = "",
         hide_default_value = true,
-        help = "Filter to alerts on this device."
+        help = "Show only alerts on this device"
     )]
     device: String,
     #[arg(
@@ -913,13 +919,13 @@ pub struct PageFlags {
         value_name = "PEER",
         default_value = "",
         hide_default_value = true,
-        help = "Filter to alerts on this peer_address."
+        help = "Show only alerts on this peer address"
     )]
     peer: String,
     #[arg(
         long,
         value_name = "HH:MM",
-        help = "Override the wall-clock printed in the page (HH:MM). Default: the current time in UTC."
+        help = "Time to print on the page, as HH:MM; the current time in UTC when none is given"
     )]
     now: Option<String>,
     #[command(flatten)]
@@ -993,7 +999,7 @@ pub struct EvidenceFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -1005,7 +1011,7 @@ pub struct InfrahubFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -1057,7 +1063,7 @@ pub struct MaintenanceFlags {
         short,
         long,
         value_name = "NAME",
-        help = "Name of the device in Infrahub"
+        help = "Name of the device in the source of truth"
     )]
     device: String,
     #[arg(
@@ -1076,7 +1082,7 @@ pub struct MaintenanceFlags {
         long,
         value_name = "KIND",
         default_value = "WorkshopDevice",
-        help = "Kind of the Infrahub node to update"
+        help = "Kind of the source-of-truth object to update"
     )]
     kind: String,
     #[command(flatten)]
@@ -1090,7 +1096,7 @@ pub struct DevicesFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -1237,31 +1243,33 @@ pub enum SondaCommand {
 pub enum DeviceCommand {
     #[command(about = "Print the running configuration of a device, one set line per setting")]
     Fetch {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
     #[command(about = "Run one command on a device and print its answer")]
     Run {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
         #[arg(help = "The command, as one quoted text")]
         command: String,
     },
     #[command(about = "Open a shell on a device in this terminal, until the shell ends")]
     Shell {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
-    #[command(about = "Print the intended configuration of a device, from the lab's template")]
+    #[command(
+        about = "Print the intended configuration of a device, from the environment's template"
+    )]
     Render {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
     #[command(
         about = "Send the intended configuration to a device in one commit, after a yes, and fetch it again"
     )]
     Push {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
         #[arg(long, value_name = "FOLDER", help = SAVE_HELP)]
         save: Option<PathBuf>,
@@ -1277,7 +1285,7 @@ pub enum DeviceCommand {
         about = "Take one interface of a device down after a yes; the device brings it back by itself after the delay"
     )]
     Flap {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
         #[arg(help = "The device's own name of the interface, such as ethernet-1/1")]
         interface: String,
@@ -1307,7 +1315,7 @@ pub enum DeviceCommand {
 #[derive(Debug, Args)]
 pub struct ContainerlabFlags {
     #[arg(
-        help = "Topology file; the one under containerlab/ in the lab folder when none is given"
+        help = "Topology file; the one under containerlab/ in the environment folder when none is given"
     )]
     topology: Option<PathBuf>,
     #[arg(
@@ -1350,7 +1358,7 @@ pub struct ProjectFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Project file to read (default: nobs_project.yml in the lab folder); a relative path starts at the lab folder"
+        help = "Project file to read (default: nobs_project.yml in the environment folder); a relative path starts at the environment folder"
     )]
     project: Option<PathBuf>,
     #[arg(
@@ -1525,20 +1533,20 @@ pub enum LabCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum UtilsCommand {
-    #[command(about = "Write the nodes, addresses and prefixes of the lab into Nautobot")]
+    #[command(about = "Write the nodes, addresses and prefixes of the environment into Nautobot")]
     LoadNautobot {
         #[command(flatten)]
         nautobot: NautobotFlags,
         #[arg(
             long,
             value_name = "FILE",
-            help = "Topology file, a relative path starts at the lab folder; the topology setting of nobs.toml, else containerlab/lab.yml in the lab folder, when none is given"
+            help = "Topology file, a relative path starts at the environment folder; the topology setting of nobs.toml, else containerlab/lab.yml in the environment folder, when none is given"
         )]
         topology: Option<PathBuf>,
         #[arg(
             long,
             value_name = "FILE",
-            help = "Lab variables file, a relative path starts at the lab folder; containerlab/lab_vars.yml in the lab folder when none is given"
+            help = "Lab variables file, a relative path starts at the environment folder; containerlab/lab_vars.yml in the environment folder when none is given"
         )]
         extra_topology_vars: Option<PathBuf>,
     },
@@ -1557,7 +1565,7 @@ pub struct ComposeFlags {
         short,
         long,
         value_name = "FILE",
-        help = "Compose file to use; docker-compose.yml of the lab folder when none is given"
+        help = "Compose file to use; docker-compose.yml of the environment folder when none is given"
     )]
     compose: Option<PathBuf>,
     #[arg(
@@ -1565,7 +1573,7 @@ pub struct ComposeFlags {
         long,
         value_name = "NAME",
         conflicts_with = "compose",
-        help = "Scenario to use; its file is chapters/NAME/docker-compose.yml in the lab folder"
+        help = "Scenario to use; its file is chapters/NAME/docker-compose.yml in the environment folder"
     )]
     scenario: Option<String>,
     #[arg(
@@ -6018,7 +6026,7 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
         );
     }
     let summary = if no_cascade {
-        "no-cascade".to_string()
+        "not flapped".to_string()
     } else if peers.is_empty() {
         "interface only".to_string()
     } else {
@@ -6344,7 +6352,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     };
     let started = Instant::now();
     println!();
-    println!("Layer A — data shape waits");
+    println!("Data check — waits for the metrics and logs");
     let (waits, code_a) = layers::layer_a(
         &prometheus,
         &loki,
@@ -6391,8 +6399,8 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
         return 1;
     }
     println!();
-    println!("Layer A — wrote {}", layer_a_file.display());
-    println!("Layer B — per-panel /api/ds/query");
+    println!("Data check — wrote {}", layer_a_file.display());
+    println!("Dashboard check — the query of each panel");
     let (results, code_b) = layers::layer_b(
         &dashboards,
         |body| grafana.ds_query(body),
@@ -6403,7 +6411,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     if !write_output(&layer_b_file, &layers::dashboards_json(&results)) {
         return 1;
     }
-    println!("Layer B — wrote {}", layer_b_file.display());
+    println!("Dashboard check — wrote {}", layer_b_file.display());
     let report_file = out_dir.join("REPORT.md");
     let tail = layers::tail(
         code_a,

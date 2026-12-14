@@ -198,7 +198,7 @@ where
         mut sleep,
         mut now,
     } = timing;
-    say("Layer A — wait for data shape".to_string());
+    say("Data check — wait until the metrics and logs arrive".to_string());
     let bgp_query = format!(r#"count({}{{pipeline=~".+"}})"#, names.bgp.metric);
     let interface_query = format!(
         r#"count({}{{intf_role="peer", pipeline=~".+"}})"#,
@@ -234,13 +234,13 @@ where
         &mut say,
     ));
 
-    say("Layer A — flap-interface (in-process, --no-cascade)".to_string());
+    say("Data check — flap an interface, peers not flapped".to_string());
     let flap_code = flap();
-    say("Layer A — maintenance toggle (in-process)".to_string());
+    say("Data check — switch the maintenance flag of a device".to_string());
     let maintenance_code = maintenance();
 
     say(format!(
-        "Layer A — sleeping {WINDOW_FILL_SECONDS}s for [2m] windows to fill"
+        "Data check — waiting {WINDOW_FILL_SECONDS}s for the 2-minute windows to fill"
     ));
     let mut left = WINDOW_FILL_SECONDS;
     while left > 0 {
@@ -493,7 +493,7 @@ pub fn layer_b(
     }
     say(String::new());
     say(format!(
-        "Layer B summary: PASS={passed} FAIL={failed} SKIP={skipped}"
+        "Dashboard check summary: PASS={passed} FAIL={failed} SKIP={skipped}"
     ));
     (results, i32::from(failed > 0))
 }
@@ -593,10 +593,10 @@ pub fn report(
     let mut parts = vec![
         format!("# {title} preflight — {when}\n"),
         "## Summary\n".to_string(),
-        format!("- Layer A (data shape): exit={a}"),
-        format!("- Layer B (per-panel /api/ds/query): exit={b}"),
+        format!("- Data check (the metrics and logs arrive): exit={a}"),
+        format!("- Dashboard check (the query of each panel): exit={b}"),
         String::new(),
-        "## Layer A — data shape waits\n".to_string(),
+        "## Data check — waits for the metrics and logs\n".to_string(),
     ];
     for wait in waits {
         let verdict = if wait.ok { "PASS" } else { "FAIL" };
@@ -606,7 +606,7 @@ pub fn report(
         ));
     }
     parts.push(String::new());
-    parts.push("## Layer B — per-panel /api/ds/query\n".to_string());
+    parts.push("## Dashboard check — the query of each panel\n".to_string());
     for dashboard in dashboards {
         parts.push(format!(
             "### {} ({})\n",
@@ -661,9 +661,9 @@ pub fn tail(a: i32, b: i32, seconds: f64, report_file: &Path) -> Tail {
         "preflight failures"
     };
     Tail {
-        layer_c: "Layer C — per-panel screenshots: not built in nobs, skipped".to_string(),
+        layer_c: "Screenshot check — not built in nobs, skipped".to_string(),
         summary: format!(
-            "{verdict} ({seconds:.1}s) — Layer A exit={a} | Layer B exit={b} | Layer C skipped"
+            "{verdict} ({seconds:.1}s) — data check exit={a} | dashboard check exit={b} | screenshot check skipped"
         ),
         report: format!("report: {}", report_file.display()),
         code,
@@ -951,15 +951,15 @@ mod tests {
         assert_eq!(
             run.lines,
             [
-                "Layer A — wait for data shape",
+                "Data check — wait until the metrics and logs arrive",
                 "  [  0.0s] OK   bgp_oper_state pipeline convergence — count = 6",
                 "  [  0.0s] OK   interface_oper_state intf_role=peer convergence — count = 6",
                 "  [  0.0s] OK   logs pipeline convergence (UPDOWN) — pipelines = direct, vector",
-                "Layer A — flap-interface (in-process, --no-cascade)",
+                "Data check — flap an interface, peers not flapped",
                 "<flap called>",
-                "Layer A — maintenance toggle (in-process)",
+                "Data check — switch the maintenance flag of a device",
                 "<maintenance called>",
-                "Layer A — sleeping 130s for [2m] windows to fill",
+                "Data check — waiting 130s for the 2-minute windows to fill",
                 "  ... 130s left",
                 "  ... 110s left",
                 "  ... 90s left",
@@ -1305,7 +1305,7 @@ mod tests {
                 "  [OK  ] panel #5 stat           device=(no template) 'Lab is up'                              → prometheus:1 frames, 3 rows; prometheus:ds error: boom",
                 "  [SKIP] panel #6 text           device=(no template) 'Notes'                                  → no targets",
                 "",
-                "Layer B summary: PASS=6 FAIL=0 SKIP=1",
+                "Dashboard check summary: PASS=6 FAIL=0 SKIP=1",
             ]
         );
     }
@@ -1319,7 +1319,7 @@ mod tests {
         assert_eq!(run.code, 1);
         assert_eq!(
             run.lines.last().unwrap(),
-            "Layer B summary: PASS=0 FAIL=6 SKIP=1"
+            "Dashboard check summary: PASS=0 FAIL=6 SKIP=1"
         );
         assert!(run.lines[2].starts_with("  [FAIL] panel #1 "));
         assert!(run.lines[2].ends_with("→ prometheus:http 500"));
@@ -1524,15 +1524,15 @@ mod tests {
              \n\
              ## Summary\n\
              \n\
-             - Layer A (data shape): exit=1\n\
-             - Layer B (per-panel /api/ds/query): exit=0\n\
+             - Data check (the metrics and logs arrive): exit=1\n\
+             - Dashboard check (the query of each panel): exit=0\n\
              \n\
-             ## Layer A — data shape waits\n\
+             ## Data check — waits for the metrics and logs\n\
              \n\
              - **PASS** `bgp_oper_state pipeline convergence` — count = 6 (elapsed 8.0s)\n\
              - **FAIL** `logs (Loki) has UPDOWN events from both producers` — events last 5m = 3 (elapsed 30.0s)\n\
              \n\
-             ## Layer B — per-panel /api/ds/query\n\
+             ## Dashboard check — the query of each panel\n\
              \n\
              ### Environment One (one.json)\n\
              \n\
@@ -1560,9 +1560,9 @@ mod tests {
         assert_eq!(
             tail_of(0, 0),
             Tail {
-                layer_c: "Layer C — per-panel screenshots: not built in nobs, skipped".to_string(),
+                layer_c: "Screenshot check — not built in nobs, skipped".to_string(),
                 summary:
-                    "preflight green (772.3s) — Layer A exit=0 | Layer B exit=0 | Layer C skipped"
+                    "preflight green (772.3s) — data check exit=0 | dashboard check exit=0 | screenshot check skipped"
                         .to_string(),
                 report: "report: /tmp/preflight-out/REPORT.md".to_string(),
                 code: 0,
@@ -1575,9 +1575,9 @@ mod tests {
         assert_eq!(
             tail_of(1, 0),
             Tail {
-                layer_c: "Layer C — per-panel screenshots: not built in nobs, skipped".to_string(),
+                layer_c: "Screenshot check — not built in nobs, skipped".to_string(),
                 summary:
-                    "preflight failures (772.3s) — Layer A exit=1 | Layer B exit=0 | Layer C skipped"
+                    "preflight failures (772.3s) — data check exit=1 | dashboard check exit=0 | screenshot check skipped"
                         .to_string(),
                 report: "report: /tmp/preflight-out/REPORT.md".to_string(),
                 code: 1,
@@ -1590,9 +1590,9 @@ mod tests {
         assert_eq!(
             tail_of(0, 1),
             Tail {
-                layer_c: "Layer C — per-panel screenshots: not built in nobs, skipped".to_string(),
+                layer_c: "Screenshot check — not built in nobs, skipped".to_string(),
                 summary:
-                    "preflight failures (772.3s) — Layer A exit=0 | Layer B exit=1 | Layer C skipped"
+                    "preflight failures (772.3s) — data check exit=0 | dashboard check exit=1 | screenshot check skipped"
                         .to_string(),
                 report: "report: /tmp/preflight-out/REPORT.md".to_string(),
                 code: 1,
@@ -1605,9 +1605,9 @@ mod tests {
         assert_eq!(
             tail_of(1, 1),
             Tail {
-                layer_c: "Layer C — per-panel screenshots: not built in nobs, skipped".to_string(),
+                layer_c: "Screenshot check — not built in nobs, skipped".to_string(),
                 summary:
-                    "preflight failures (772.3s) — Layer A exit=1 | Layer B exit=1 | Layer C skipped"
+                    "preflight failures (772.3s) — data check exit=1 | dashboard check exit=1 | screenshot check skipped"
                         .to_string(),
                 report: "report: /tmp/preflight-out/REPORT.md".to_string(),
                 code: 1,

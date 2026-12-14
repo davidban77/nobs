@@ -901,7 +901,7 @@ fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
     assert_eq!(output.status.code(), Some(0));
     let help = stdout(&output);
     assert!(
-        help.starts_with("Return the lab to the workshop's known-good baseline\n"),
+        help.starts_with("Return the environment to the workshop's known good state\n"),
         "{help}"
     );
     let flags = [
@@ -923,11 +923,11 @@ fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
         ),
         (
             "--skip-sonda-logs",
-            "Don't restart sonda-logs even if the loki sink looks wedged",
+            "Do not restart sonda-logs, even when its sending of log lines seems stuck",
         ),
         (
             "--token <TOKEN>",
-            "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN",
+            "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN",
         ),
     ];
     for (flag, text) in flags {

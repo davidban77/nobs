@@ -102,7 +102,7 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
     let root = help(&[]);
     assert!(
         root.contains(
-            "Commands for the devices of a lab: fetch, run, shell, render, push, flap and check"
+            "Commands for the devices of an environment: fetch, run, shell, render, push, flap and check"
         ),
         "{root}"
     );
@@ -112,14 +112,14 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
         "Print the running configuration of a device, one set line per setting",
         "Run one command on a device and print its answer",
         "Open a shell on a device in this terminal, until the shell ends",
-        "Print the intended configuration of a device, from the lab's template",
+        "Print the intended configuration of a device, from the environment's template",
     ] {
         assert!(group.contains(words), "{group}");
     }
 
     let run = help(&["device", "run"]);
     for words in [
-        "<NAME>     Node name in the lab's topology file",
+        "<NAME>     Node name in the environment's topology file",
         "<COMMAND>  The command, as one quoted text",
     ] {
         assert!(run.contains(words), "{run}");
@@ -127,7 +127,7 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
 
     let shell = help(&["device", "shell"]);
     assert!(
-        shell.contains("<NAME>  Node name in the lab's topology file"),
+        shell.contains("<NAME>  Node name in the environment's topology file"),
         "{shell}"
     );
 }

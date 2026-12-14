@@ -231,7 +231,7 @@ fn the_flap_help_gives_its_row_its_arguments_and_its_defaults() {
     let help = String::from_utf8(help.stdout).unwrap();
     for words in [
         "Usage: nobs device flap [OPTIONS] <NAME> <INTERFACE>",
-        "  <NAME>       Node name in the lab's topology file",
+        "  <NAME>       Node name in the environment's topology file",
         "  <INTERFACE>  The device's own name of the interface, such as ethernet-1/1",
         "      --yes                 Run a write without asking, when nobs.toml lets it run after a yes",
         "      --delay <SECONDS>     The time the interface stays down, and up before the next flap; 1 to 300 seconds [default: 5]",

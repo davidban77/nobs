@@ -55,7 +55,7 @@ Five words are used in this part:
 
 ### Starting the screen
 
-Plain `nobs` looks for a lab folder the way every command does: from the folder you are in, upward, or in the folder that `--environment PATH` or the variable `NOBS_ENVIRONMENT` names (see [Where nobs runs from](#where-nobs-runs-from)). When it finds a lab folder, it opens the screen on that lab. When it finds none, it opens the chooser.
+Plain `nobs` looks for an environment folder the way every command does: from the folder you are in, upward, or in the folder that `--environment PATH` or the variable `NOBS_ENVIRONMENT` names (see [Where nobs runs from](#where-nobs-runs-from)). When it finds an environment folder, it opens the screen on that environment. When it finds none, it opens the chooser.
 
 The chooser is a list with one row per environment nobs can find, in the same places as `nobs environment list`, and one last row, `sonda only`.
 
@@ -68,7 +68,7 @@ The chooser is a list with one row per environment nobs can find, in the same pl
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
 
-`nobs tui` opens the same screen on the lab it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no lab, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
+`nobs tui` opens the same screen on the environment it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no environment, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
 
 When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not an environment, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
 
@@ -388,7 +388,7 @@ The sonda tab shows the scenarios of a running `sonda-server` (see [Sonda](#sond
 | Part | What it shows |
 |---|---|
 | top line | the server address; `refreshed <n>s ago`, the age of the last good answer, or `no answer yet`; the last error and its age, `(<n>s ago)`, when there is one. When the line is too short, whole parts leave: first `refreshed <n>s ago` or `no answer yet`, then the server address. An error that is still too long keeps its end and its age, for example `… refused (os error 61) (2s ago)`. With no error, a server address longer than the line ends in `…` |
-| left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (seconds) and `DEGRADED`; `>` marks the selected scenario |
+| left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; `>` marks the selected scenario |
 | right panel | the details of the selected scenario (`details` in the keys of `?`): first one line in words of what it plays, for example `plays srl1 ethernet-1/1: the usual values for 30s, then srl_interface_oper_state 2 for 10s`, or `plays a scenario nobs cannot read` for a shape nobs does not know; then what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
 | bottom line | the keys of the tab, empty while the focus is on the stack list, and without `j/k select` while the focus is on the right panel; or the open question, `load: <path>`, `load <path> into the simulator at <address>? y/n` when the rule asks first, or `delete <name>? y/n`; or, for three seconds, the answer to a load or a delete |
 
@@ -1158,7 +1158,7 @@ file           none; found as a book lab
 sot            file; path containerlab/lab_vars.yml
 ```
 
-The commands in the table below are plain commands of nobs. Each one works on the environment of the current folder: the lab folder nobs finds from there, as in [Where nobs runs from](#where-nobs-runs-from), or the folder that `--environment` or `NOBS_ENVIRONMENT` names. nobs reads the `.env` file of that folder first. For example, from `/home/me/repo/nobs-t-one/sub`, `nobs up` starts the stack of `nobs-t-one`. From any folder, `nobs -e /home/me/repo/nobs-t-one up` does the same.
+The commands in the table below are plain commands of nobs. Each one works on the environment of the current folder: the lab folder nobs finds from there, as in [Where nobs runs from](#where-nobs-runs-from), or the folder that `--environment` or `NOBS_ENVIRONMENT` names. nobs reads the `.env` file of that folder first. For example, from `/home/me/repo/nobs-t-one/sub`, `nobs up` starts the environment `nobs-t-one`. From any folder, `nobs -e /home/me/repo/nobs-t-one up` does the same.
 
 For now these commands, except `nobs devices`, need an environment with a `nobs.toml`. `nobs devices` works in every lab folder. The seven `nobs workshop` commands also need its `[workshop]` block; without it they run nothing, print `nobs: workshop <command> needs a [workshop] block in nobs.toml` and exit with 1. In another lab folder, or where nobs finds no lab folder, they run nothing, print `nobs: <command> needs an environment with a nobs.toml` and exit with 1. A book lab with a `nobs.toml` is an environment too. In every book lab, with or without a `nobs.toml`, `up`, `down`, `destroy`, `restart`, `ps`, `logs`, `exec` and `build` print `nobs: <command> does not work in a book lab; use nobs lab deploy and the other nobs lab commands` instead, and exit with 1: the book lab runs with `nobs lab deploy` (see [Book lab](#book-lab)).
 
@@ -1173,32 +1173,34 @@ There are twenty-five commands. Sixteen of them make no Docker call, and the sec
 | `nobs destroy` | `down --volumes --remove-orphans` | removes the containers and the volumes |
 | `nobs restart [SERVICES]` | `restart SERVICES`; with no services, `down`, then `up -d --build` | with no services, prints the seven addresses after it succeeds |
 | `nobs ps [SERVICES]` | `ps --all [SERVICES]` | lists the containers, stopped ones included |
-| `nobs logs [--tail N] [--no-follow] [SERVICE]` | `logs -f --tail=N [SERVICE]` | shows the last 200 lines of each service by default and keeps following; `--no-follow` shows the lines and stops, and leaves out `-f` |
+| `nobs logs [--tail N] [--no-follow] [SERVICE]` | `logs -f --tail=N [SERVICE]` | shows the last 200 lines of each service by default and keeps following them until you press Ctrl-C; `--no-follow` shows the lines and stops, and leaves out `-f` |
 | `nobs exec SERVICE [COMMAND]` | `exec [-T] SERVICE COMMAND` | runs `sh` when you give no command; adds `-T` when the input is not a terminal; put words that start with a dash after `--` |
 | `nobs build [SERVICES]` | `build [SERVICES]`, then `up -d [SERVICES]` | builds the images, then starts the services |
 | `nobs status [OPTIONS]` | no Docker call | asks the seven services if they are up and prints one table; the seven `--…-url` options are in [status](#status) |
-| `nobs alerts [OPTIONS]` | no Docker call | lists the active alerts of Alertmanager as one table; the options are in [alerts and silences](#alerts-and-silences) |
-| `nobs silences [OPTIONS]` | no Docker call | lists the silences of Alertmanager as one table; the options are in [alerts and silences](#alerts-and-silences) |
-| `nobs sot load [OPTIONS]` | no Docker call | applies the schema file to Infrahub, then loads the lab variables into it; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
-| `nobs sot schema [PATH] [OPTIONS]` | no Docker call | applies one schema file to Infrahub, by default the `schema` key of `[sot]`; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
-| `nobs maintenance -d NAME [OPTIONS]` | no Docker call | sets or clears the maintenance flag of a device in Infrahub, then tells Sonda; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
-| `nobs devices [OPTIONS]` | no Docker call | prints the devices of the lab's source of truth as one table; the options are in [devices](#devices) |
-| `nobs workshop rca [DEVICE] [PEER] [OPTIONS]` | no Docker call | prints the most recent AI RCA records from Loki; the options are in [workshop rca and workshop evidence](#workshop-rca-and-workshop-evidence) |
-| `nobs workshop evidence DEVICE PEER [OPTIONS]` | no Docker call | prints what Infrahub, Prometheus and Loki say about one BGP session, then a policy hint; the options are in [workshop rca and workshop evidence](#workshop-rca-and-workshop-evidence) |
+| `nobs alerts [OPTIONS]` | no Docker call | lists the active alerts as one table; the options are in [alerts and silences](#alerts-and-silences) |
+| `nobs silences [OPTIONS]` | no Docker call | lists the silences as one table; the options are in [alerts and silences](#alerts-and-silences) |
+| `nobs sot load [OPTIONS]` | no Docker call | applies the schema file to the source of truth, then loads the lab variables into it; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
+| `nobs sot schema [PATH] [OPTIONS]` | no Docker call | applies one schema file to the source of truth, by default the `schema` key of `[sot]`; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
+| `nobs maintenance -d NAME [OPTIONS]` | no Docker call | sets or clears the maintenance flag of a device in the source of truth, then tells Sonda; the options are in [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) |
+| `nobs devices [OPTIONS]` | no Docker call | prints the devices of the environment's source of truth as one table; the options are in [devices](#devices) |
+| `nobs workshop rca [DEVICE] [PEER] [OPTIONS]` | no Docker call | prints the most recent root-cause analyses that the AI wrote to the logs; the options are in [workshop rca and workshop evidence](#workshop-rca-and-workshop-evidence) |
+| `nobs workshop evidence DEVICE PEER [OPTIONS]` | no Docker call | prints what the source of truth, the metrics and the logs say about one BGP session, then a hint on the policy; the options are in [workshop rca and workshop evidence](#workshop-rca-and-workshop-evidence) |
 | `nobs workshop cycle DEVICE PEER [OPTIONS]` | no Docker call | prints four panels about one BGP session: its alert, its silences, the flow runs of the automation and the last decision; with `--trigger` it first starts a new cycle through the webhook; the options are in [workshop cycle and workshop page](#workshop-cycle-and-workshop-page) |
-| `nobs workshop page [OPTIONS]` | no Docker call | prints a fake on-call page for a firing alert; the options are in [workshop cycle and workshop page](#workshop-cycle-and-workshop-page) |
-| `nobs workshop try-it [OPTIONS]` | no Docker call | walks the four paths of the workshop's alert automation one after another and proves each with a Loki query; the options are in [workshop try-it](#workshop-try-it) |
+| `nobs workshop page [OPTIONS]` | no Docker call | prints a sample on-call page for a firing alert; the options are in [workshop cycle and workshop page](#workshop-cycle-and-workshop-page) |
+| `nobs workshop try-it [OPTIONS]` | no Docker call | runs the four paths of the workshop's alert automation one after another and checks each in the logs; the options are in [workshop try-it](#workshop-try-it) |
 | `nobs flap-interface [OPTIONS]` | no Docker call | posts one cascade for an interface and one for each healthy BGP peer on its link to `sonda-server`, so the interface and then BGP go down for a while; the options are in [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios) |
 | `nobs incident [OPTIONS]` | no Docker call | posts one `link-failover` cascade to `sonda-server`: a link flaps, the backup link fills up and its latency grows; the options are in [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios) |
 | `nobs scenarios [OPTIONS]` | no Docker call | lists the scenarios registered with `sonda-server` as one table; the options are in [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios) |
-| `nobs workshop reset [OPTIONS]` | `up sonda-setup`; when a baseline scenario is stuck, `restart sonda-server` and then `up sonda-setup` again; when Loki has no recent log line of `srl1`, `restart sonda-logs` | returns the lab to the state every part of the workshop starts from; it also calls Infrahub, Alertmanager, Sonda and Loki, and goes on after a step that fails; the options are in [workshop reset](#workshop-reset) |
-| `nobs workshop preflight [OPTIONS]` | no Docker call | runs the workshop's own check of the running stack: layer A waits for the data of the stack and makes events on purpose, layer B asks Grafana for every panel of every dashboard; writes three files; leaves `srl1` in maintenance, so run `nobs workshop reset` after it; layer C is not built; the options are in [workshop preflight](#workshop-preflight) |
+| `nobs workshop reset [OPTIONS]` | `up sonda-setup`; when a baseline scenario is stuck, `restart sonda-server` and then `up sonda-setup` again; when Loki has no recent log line of `srl1`, `restart sonda-logs` | returns the environment to the state every part of the workshop starts from; it also calls the source of truth, the alerts, Sonda and the logs, and goes on after a step that fails; the options are in [workshop reset](#workshop-reset) |
+| `nobs workshop preflight [OPTIONS]` | no Docker call | runs the workshop's own check of the running environment: the data check waits for the metrics and logs and makes events on purpose, the dashboard check asks Grafana for every panel of every dashboard; writes three files; leaves `srl1` in maintenance, so run `nobs workshop reset` after it; the screenshot check is not built; the options are in [workshop preflight](#workshop-preflight) |
 
 The rules in this paragraph hold for every command except `nobs workshop reset`, which goes on after a step that fails; its warnings and exit codes are in [workshop reset](#workshop-reset). When a command makes two calls, nobs stops at the first one that fails. A failed `docker` call makes nobs exit with the code of that call, and `up` and `restart` print no addresses then. When `docker` cannot start, nobs prints `nobs: cannot run docker: <error>` and exits with 1. When the compose file does not exist, nobs prints `nobs: compose file not found: <path>` and exits with 1.
 
+`--verbose` works with every command and makes nobs print more. Without it, nobs leaves out two kinds of lines. The first is the rewrite line of the source of truth (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)). The second is the build log: when `nobs build` or `nobs docker build` builds the images, nobs prints `building the images; nobs --verbose shows the build log` and, when the build succeeds, `build done; <n> lines of build log folded`. When the build fails, nobs prints the whole log. With `--verbose`, nobs prints both kinds of lines, and the `nobs docker` commands also pass `--verbose` to Docker Compose. `--no-verbose` is the default; when you give both, the last one wins.
+
 `nobs up` creates the `.env` file of the environment from `.env.example` when `.env` is missing, and prints `created <folder>/.env from .env.example`. It never changes a `.env` that exists, and then says nothing. When there is neither a `.env` nor a `.env.example`, it prints `no .env.example in <folder>` and goes on. When the copy fails, it prints `nobs: <folder>/.env: <error>` and exits with 1. `nobs setup` creates the same file, and prints `kept <folder>/.env` when it exists (see [Setup and preflight](#setup-and-preflight)).
 
-Environments often use the same container names and ports, so only one can run at a time. Before `up`, `build` and `restart`, nobs asks Docker for the containers of every other environment it can find, stopped ones included. When there are some, it prints `nobs: containers of the <title> stack are present and share names and ports with this one: <names>; run nobs -e <folder> down first`, exits with 1 and starts nothing. `<title>` and `<folder>` are the title and the folder of that other environment.
+Environments often use the same container names and ports, so only one can run at a time. Before `up`, `build` and `restart`, nobs asks Docker for the containers of every other environment it can find, stopped ones included. When there are some, it prints `nobs: containers of the <title> environment are present and share names and ports with this one: <names>; run nobs -e <folder> down first`, exits with 1 and starts nothing. `<title>` and `<folder>` are the title and the folder of that other environment.
 
 After `up`, and after a `restart` with no services, nobs prints the addresses of the seven services.
 
@@ -1558,7 +1560,7 @@ nobs finds the address and the token in this order: the flag, then the variable,
 
 The old flags `--address` and `--infrahub-url` still work for the address. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the environment, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A token you give with `--token` is on the command line of nobs itself, and a list of processes shows it. So keep the token in the `.env` file.
 
-The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. Before any other line, it then prints the rewrite line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
+The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. With `--verbose`, it then prints the rewrite line before any other line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. Without `--verbose`, the rewrite line is not printed, and the examples below that show it were run with `--verbose`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
 
 `sot load` and `maintenance` check the token first; `maintenance` does not when the `backend` of `[sot]` is `"file"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` finds the paths of its files and checks the address of the source of truth.
 
@@ -2072,35 +2074,35 @@ A duration is a number with a unit: `500ms`, `30s`, `5m` or `1h`. A bare number 
 ```
 $ nobs flap-interface
 flap ran in the simulator: srl1 ethernet-1/1
-Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to http://localhost:8085/scenarios
-CASCADE       SCENARIO_NAME                              ENTRIES
+Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to http://localhost:8085/scenarios
+FLAP          SCENARIO_NAME                              ENTRIES
 interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  5a1f0c2e, 7b3d9e41, 9c2e5a60
 bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       1d4f7a90, 2e5a8b01, 3f6b9c12, 4a7cad23, 5b8dbe34, 6c9ecf45, 7daf0056
-registered 10 scenario(s) across 2 cascade body(s); duration 4m
-  Baselines auto-resume when cascade reaches `finished` (~4m).
-  Inspect:  curl http://localhost:8085/scenarios
-  Stop early: curl -X DELETE http://localhost:8085/scenarios/<id>
+registered 10 scenario(s) in 2 flap(s); duration 4m
+  The baseline scenarios run again when the flap ends (~4m).
+  See them:   nobs sonda list
+  Stop early: nobs sonda delete <id>
 ```
 
-The output and the descriptions call these cascades "inversion" cascades: each one pauses a baseline and sends the down values in its place. The table has one row for each body that nobs posted. `ENTRIES` holds the first 8 characters of the ID of each scenario that Sonda started for that body, or `—` when it started none. The `registered` line counts the scenarios and the bodies. The hint lines hold the address of `sonda-server`; `<id>` is printed as it is, for you to fill in.
+Each cascade pauses a baseline scenario and sends the down values in its place. In the `Posting` line, `peers:` lists the healthy peers that flap with the interface; it says `not flapped` with `--no-cascade`, and `interface only` when no peer fits. The table has one row for each body that nobs posted. `ENTRIES` holds the first 8 characters of the ID of each scenario that Sonda started for that body, or `—` when it started none. The `registered` line counts the scenarios and the bodies. The last two hint lines name the nobs commands that list the scenarios and stop one (see [Sonda](#sonda)); `<id>` is printed as it is, for you to fill in.
 
 And this is `incident`:
 
 ```
 $ nobs incident --duration 90
-Posting link-failover cascade for srl1 (ethernet-1/10 → ethernet-1/1, duration 90s) to http://localhost:8085/scenarios
+Posting the link-failover scenarios for srl1 (ethernet-1/10 → ethernet-1/1, duration 90s) to http://localhost:8085/scenarios
 ID                                    NAME                              STATE
 5a1f0c2e-3b4d-4e6f-8a9b-0c1d2e3f4a5b  interface_oper_state              running
 7b3d9e41-5c6e-4f80-9bac-1d2e3f4a5b6c  incident_backup_link_utilization  running
 9c2e5a60-7d8f-4a02-8bce-2e3f4a5b6c7d  incident_latency_ms               running
 registered 3 scenario(s): 5a1f0c2e-3b4d-4e6f-8a9b-0c1d2e3f4a5b, 7b3d9e41-5c6e-4f80-9bac-1d2e3f4a5b6c, 9c2e5a60-7d8f-4a02-8bce-2e3f4a5b6c7d
-  Inspect:  curl http://localhost:8085/scenarios
-  Stop:     curl -X DELETE http://localhost:8085/scenarios/<id>
+  See them:  nobs sonda list
+  Stop:      nobs sonda delete <id>
 ```
 
 When the answer of Sonda has warnings, `incident` prints each one as `  warning: <warning>` after the table.
 
-With `--follow`, nobs prints no `registered` line and no hint lines. After the table it waits 5 seconds, then asks `sonda-server` for the state of each scenario that is not done yet, with `GET <url>/scenarios/<id>`, and prints `  <first 8 characters of the ID> state=<state>` for each one. It repeats this every 5 seconds. A reply with no state counts as `unknown`. A scenario is done at `finished` or `stopped` for `flap-interface`, and at `finished` for `incident`. For `incident`, `--follow` keeps polling until Ctrl-C when a scenario is stopped or deleted before it finishes. When a poll fails, nobs prints `nobs: poll error on <id>: <error>` and asks again in the next round. When every scenario is done, `flap-interface` prints `all cascade scenarios finished or stopped; baselines back to running`, `incident` prints `all scenarios completed`, and nobs exits with 0. Ctrl-C ends nobs at once. It stops the follow only: the scenarios keep running until their duration is over.
+With `--follow`, nobs prints no `registered` line and no hint lines. After the table it waits 5 seconds, then asks `sonda-server` for the state of each scenario that is not done yet, with `GET <url>/scenarios/<id>`, and prints `  <first 8 characters of the ID> state=<state>` for each one. It repeats this every 5 seconds. A reply with no state counts as `unknown`. A scenario is done at `finished` or `stopped` for `flap-interface`, and at `finished` for `incident`. For `incident`, `--follow` keeps polling until Ctrl-C when a scenario is stopped or deleted before it finishes. When a poll fails, nobs prints `nobs: poll error on <id>: <error>` and asks again in the next round. When every scenario is done, `flap-interface` prints `all flap scenarios finished or stopped; the baseline scenarios run again`, `incident` prints `all scenarios completed`, and nobs exits with 0. Ctrl-C ends nobs at once. It stops the follow only: the scenarios keep running until their duration is over.
 
 The lines that start with `nobs:` and the lines that start with `  warning:` go to standard error. Everything else goes to standard output.
 
@@ -2236,24 +2238,24 @@ In these lines, `<error>` is the text of the failed call. For Infrahub it is `ca
 
 ### workshop preflight
 
-`preflight` is the workshop's own check of the running stack. Run it before a session, after `nobs up` and `nobs sot load`. It has three layers, A, B and C, and nobs runs A and B. Layer A checks the data shape: it waits until Prometheus and Loki hold the series and the log lines the workshop needs, makes events on purpose, and checks that Loki holds them. A series is one metric with one set of label values. Layer B asks Grafana for the data of every panel of every dashboard of the workshop. A panel is one chart or table of a dashboard. Layer C, a screenshot of every panel, is not built in nobs. `nobs preflight` is a different command: it checks the machine, not the stack (see [Setup and preflight](#setup-and-preflight)).
+`preflight` is the workshop's own check of the running environment. Run it before a session, after `nobs up` and `nobs sot load`. It has three checks, and nobs runs the first two. The data check waits until the metrics and the logs hold the series and the log lines the workshop needs, makes events on purpose, and checks that the logs hold them. A series is one metric with one set of label values. The dashboard check asks Grafana for the data of every panel of every dashboard of the workshop. A panel is one chart or table of a dashboard. The screenshot check, a screenshot of every panel, is not built in nobs. `nobs preflight` is a different command: it checks the machine, not the environment (see [Setup and preflight](#setup-and-preflight)).
 
-`preflight` changes the lab, and it leaves `srl1` in maintenance. Its layer A starts scenarios in Sonda with `flap-interface` and sets the `maintenance` flag of `srl1` to true, with the same calls as `maintenance`, so Infrahub and Sonda both hear of it. While the flag is true, the policy skips the alerts of `srl1`. Run `nobs workshop reset` after it to clear the flag and to delete the scenarios it left.
+`preflight` changes the environment, and it leaves `srl1` in maintenance. Its data check starts scenarios in Sonda with `flap-interface` and sets the `maintenance` flag of `srl1` to true, with the same calls as `maintenance`, so Infrahub and Sonda both hear of it. While the flag is true, the policy skips the alerts of `srl1`. Run `nobs workshop reset` after it to clear the flag and to delete the scenarios it left.
 
 `preflight` goes through these steps in order. A failure in steps 2 to 4 ends the run before nobs sends any request. After step 4, only a file that cannot be written ends the run.
 
 | Step | What nobs does |
 |---|---|
-| 1 | prints the rewrite line, when the address of Infrahub names `infrahub-server`, as `reset` does |
+| 1 | with `--verbose`, prints the rewrite line, when the address of Infrahub names `infrahub-server`, as `reset` does |
 | 2 | checks that there is a token |
 | 3 | creates the output folder, and its parents, when they are missing |
 | 4 | reads every `.json` file in the `grafana/dashboards` folder of the workshop folder |
-| 5 | prints an empty line and `Layer A — data shape waits`, runs layer A and writes `layer_a.json` |
-| 6 | prints `Layer B — per-panel /api/ds/query`, runs layer B and writes `layer_b.json` |
-| 7 | prints the line about layer C |
+| 5 | prints an empty line and `Data check — waits for the metrics and logs`, runs the data check and writes `layer_a.json` |
+| 6 | prints `Dashboard check — the query of each panel`, runs the dashboard check and writes `layer_b.json` |
+| 7 | prints the line about the screenshot check |
 | 8 | writes `REPORT.md`, then prints the summary line and the report line |
 
-Layer A goes through these steps in order. A wait asks again every 4 seconds, until the answer is right or the time is over. A wait that is not right in time is a failure, and layer A goes on with the next step.
+The data check goes through these steps in order. A wait asks again every 4 seconds, until the answer is right or the time is over. A wait that is not right in time is a failure, and the data check goes on with the next step.
 
 | Step | What nobs does | Waits at most |
 |---|---|---|
@@ -2267,9 +2269,9 @@ Layer A goes through these steps in order. A wait asks again every 4 seconds, un
 | 8 | asks Loki for the lines of `srl1` with the process `UPDOWN` and a text that matches `Interface .* changed state`, in the last 5 minutes, until there are at least 4 | 30 seconds |
 | 9 | asks Loki for `{device="srl1", source="workshop-trigger", event="config-push"}` in the last 5 minutes until there is at least 1 line | 30 seconds |
 
-Layer A exits with 1 when a wait failed, or when step 4 or step 5 exited with a code other than 0, and the summary line then says `preflight failures`. Step 4 and step 5 print their own `nobs:` line when they fail, and nobs prints no other line for them.
+The data check exits with 1 when a wait failed, or when step 4 or step 5 exited with a code other than 0, and the summary line then says `preflight failures`. Step 4 and step 5 print their own `nobs:` line when they fail, and nobs prints no other line for them.
 
-Layer B reads the dashboard files in the order of their names. It takes every panel that is not a `row`, also the panels inside a row, in the order of the file. The targets of a panel are its queries. When the targets of a panel hold `$device` or `${device}`, nobs asks for the panel twice, with the device `srl1` and then with `srl2`. Otherwise it asks once, and prints the device as `(no template)` and uses `srl1` in the query. For each target, nobs sends one `POST /api/ds/query` to Grafana, for the last 5 minutes, and waits at most 15 seconds for the answer. Grafana answers with frames: a frame is one block of data, and a row is one value in its first column. nobs turns each answer into one text. It checks the answer in the order of the table below, and the first row that fits gives the text.
+The dashboard check reads the dashboard files in the order of their names. It takes every panel that is not a `row`, also the panels inside a row, in the order of the file. The targets of a panel are its queries. When the targets of a panel hold `$device` or `${device}`, nobs asks for the panel twice, with the device `srl1` and then with `srl2`. Otherwise it asks once, and prints the device as `(no template)` and uses `srl1` in the query. For each target, nobs sends one `POST /api/ds/query` to Grafana, for the last 5 minutes, and waits at most 15 seconds for the answer. Grafana answers with frames: a frame is one block of data, and a row is one value in its first column. nobs turns each answer into one text. It checks the answer in the order of the table below, and the first row that fits gives the text.
 
 | Answer | When |
 |---|---|
@@ -2281,11 +2283,11 @@ Layer B reads the dashboard files in the order of their names. It takes every pa
 | `<n> frames, 0 rows` | the frames hold no row; `<n>` is the number of frames that hold values |
 | `<n> frames, <m> rows` | the frames hold `<m>` rows; this is the only good answer |
 
-A target is good only when its answer is `<n> frames, <m> rows`. A panel passes when one of its targets is good, fails when none is, and is skipped when it has no target. Layer B exits with 1 when a panel failed, and with 0 otherwise.
+A target is good only when its answer is `<n> frames, <m> rows`. A panel passes when one of its targets is good, fails when none is, and is skipped when it has no target. The dashboard check exits with 1 when a panel failed, and with 0 otherwise.
 
 | Flag | Variable | Default | What it does |
 |---|---|---|---|
-| `--skip-c` | | off | is accepted and changes nothing, because layer C is not built |
+| `--skip-c` | | off | is accepted and changes nothing, because the screenshot check is not built |
 | `--out-dir DIR` | `PREFLIGHT_OUT_DIR` | `/tmp/preflight-out` | gives the folder for the three files |
 | `--metrics-url URL` | `METRICS_URL` | `http://localhost:9090` | gives the address of the metrics service |
 | `--logs-url URL` | `LOGS_URL` | `http://localhost:3001` | gives the address of the logs service |
@@ -2296,38 +2298,39 @@ A target is good only when its answer is `<n> frames, <m> rows`. A panel passes 
 
 The old names still work: `--prom-url` and `PROMETHEUS_URL` for the metrics service, `--loki-url` and `LOKI_URL` for the logs service, and `--infrahub-url` and `--address` for the source of truth. nobs finds each address, the folder and the token in this order: the flag, then the variable, then the default. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the environment, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A trailing `/` on an address is dropped. `--with-c` is not accepted: it is a usage error, and nobs exits with 2. A token you give with `--token` is on the command line of nobs itself, and a list of processes shows it, so keep the token in the `.env` file.
 
-Four more variables apply, and none has a flag. `GRAFANA_USER` and `GRAFANA_PASSWORD` are the login that nobs sends to Grafana; both default to `admin`, and nobs never prints them. `SONDA_API_KEY` is the key that step 4 and step 5 of layer A send to Sonda; it has no default. `SONDA_LOKI_SINK_URL` is the address of Loki as Sonda sees it, its default is `http://loki:3001`, and steps 4 and 5 send it to Sonda; it is not the same as `--loki-url`, which is the address nobs itself uses. Each of the four counts as not given when it is empty or only spaces.
+Four more variables apply, and none has a flag. `GRAFANA_USER` and `GRAFANA_PASSWORD` are the login that nobs sends to Grafana; both default to `admin`, and nobs never prints them. `SONDA_API_KEY` is the key that step 4 and step 5 of the data check send to Sonda; it has no default. `SONDA_LOKI_SINK_URL` is the address of Loki as Sonda sees it, its default is `http://loki:3001`, and steps 4 and 5 send it to Sonda; it is not the same as `--loki-url`, which is the address nobs itself uses. Each of the four counts as not given when it is empty or only spaces.
 
-`preflight` writes three files into the output folder, and writes over files of the same names. It writes each file as soon as its layer is done, so a later failure leaves the earlier files in place.
+`preflight` writes three files into the output folder, and writes over files of the same names. It writes each file as soon as its check is done, so a later failure leaves the earlier files in place.
 
 | File | What it holds |
 |---|---|
-| `layer_a.json` | a list with one entry for each wait of layer A: `label`, `ok`, `elapsed_s`, `detail` and `expected` |
+| `layer_a.json` | a list with one entry for each wait of the data check: `label`, `ok`, `elapsed_s`, `detail` and `expected` |
 | `layer_b.json` | a list with one entry for each dashboard: its title, its file and its panels, each with its device, its status and the answer of each target |
-| `REPORT.md` | the title and the time (UTC), the exit code of each layer, one line for each wait and one table for each dashboard |
+| `REPORT.md` | the title and the time (UTC), the exit code of each check, one line for each wait and one table for each dashboard |
 
-This is the output of a run where every check passed. The IDs, the counts and the times come from your stack; the values here are only an example.
+This is the output of a run where every check passed. The IDs, the counts and the times come from your environment; the values here are only an example.
 
 ```
 $ nobs workshop preflight
 
-Layer A — data shape waits
-Layer A — wait for data shape
+Data check — waits for the metrics and logs
+Data check — wait until the metrics and logs arrive
   [  0.1s] OK   bgp_oper_state pipeline convergence — count = 6
   [  0.1s] OK   interface_oper_state intf_role=peer convergence — count = 6
   [  4.1s] OK   logs pipeline convergence (UPDOWN) — pipelines = direct, vector
-Layer A — flap-interface (in-process, --no-cascade)
-Posting inversion cascade for srl1:ethernet-1/1 (peers: no-cascade, duration 30s, cycle 3s up / 3s down) to http://localhost:8085/scenarios
-CASCADE    SCENARIO_NAME                              ENTRIES
+Data check — flap an interface, peers not flapped
+flap ran in the simulator: srl1 ethernet-1/1
+Posting the flap scenarios for srl1:ethernet-1/1 (peers: not flapped, duration 30s, cycle 3s up / 3s down) to http://localhost:8085/scenarios
+FLAP       SCENARIO_NAME                              ENTRIES
 interface  nobs-t-one-cascade-srl1-intf-ethernet-1-1  5a1f0c2e, 7b3d9e41, 9c2e5a60
-registered 3 scenario(s) across 1 cascade body(s); duration 30s
-  Baselines auto-resume when cascade reaches `finished` (~30s).
-  Inspect:  curl http://localhost:8085/scenarios
-  Stop early: curl -X DELETE http://localhost:8085/scenarios/<id>
-Layer A — maintenance toggle (in-process)
+registered 3 scenario(s) in 1 flap(s); duration 30s
+  The baseline scenarios run again when the flap ends (~30s).
+  See them:   nobs sonda list
+  Stop early: nobs sonda delete <id>
+Data check — switch the maintenance flag of a device
 srl1.maintenance: false → true
 The next alert for this device will be SKIPPED by the policy.
-Layer A — sleeping 130s for [2m] windows to fill
+Data check — waiting 130s for the 2-minute windows to fill
   ... 130s left
   ... 110s left
   ... 90s left
@@ -2339,8 +2342,8 @@ Layer A — sleeping 130s for [2m] windows to fill
   [  0.1s] OK   Interface Flap annotation source has lines — flap lines = 8
   [  0.1s] OK   Device Config Push annotation source has lines — config-push lines = 1
 
-Layer A — wrote /tmp/preflight-out/layer_a.json
-Layer B — per-panel /api/ds/query
+Data check — wrote /tmp/preflight-out/layer_a.json
+Dashboard check — the query of each panel
 
 === Workshop One (one.json) — 5 panels ===
   [OK  ] panel #1 timeseries     device=srl1         'BGP sessions'                           → prometheus:1 frames, 3 rows
@@ -2351,10 +2354,10 @@ Layer B — per-panel /api/ds/query
   [OK  ] panel #5 stat           device=(no template) 'Lab is up'                              → prometheus:1 frames, 3 rows; prometheus:1 frames, 0 rows
   [SKIP] panel #6 text           device=(no template) 'Notes'                                  → no targets
 
-Layer B summary: PASS=6 FAIL=0 SKIP=1
-Layer B — wrote /tmp/preflight-out/layer_b.json
-Layer C — per-panel screenshots: not built in nobs, skipped
-preflight green (136.8s) — Layer A exit=0 | Layer B exit=0 | Layer C skipped
+Dashboard check summary: PASS=6 FAIL=0 SKIP=1
+Dashboard check — wrote /tmp/preflight-out/layer_b.json
+Screenshot check — not built in nobs, skipped
+preflight green (136.8s) — data check exit=0 | dashboard check exit=0 | screenshot check skipped
 report: /tmp/preflight-out/REPORT.md
 ```
 
@@ -2362,24 +2365,24 @@ The `flap-interface` and `maintenance` lines are the lines of those commands, an
 
 | Line | When |
 |---|---|
-| `Layer A — data shape waits` | after the empty line, before layer A |
-| `Layer A — wait for data shape` | the first line of layer A, before the waits of steps 1 to 3 |
+| `Data check — waits for the metrics and logs` | after the empty line, before the data check |
+| `Data check — wait until the metrics and logs arrive` | the first line of the data check, before the waits of steps 1 to 3 |
 | `  [<s>s] OK   <label> — <detail>` | a wait was right; `<s>` is the seconds it took, with one decimal |
 | `  [<s>s] FAIL <label> — <detail>` | a wait was not right in time; `<detail>` is the last answer, else the last error, else `no data` |
-| `Layer A — flap-interface (in-process, --no-cascade)` | before step 4; in-process means that nobs runs `flap-interface` itself, not as a second program |
-| `Layer A — maintenance toggle (in-process)` | before step 5 |
-| `Layer A — sleeping 130s for [2m] windows to fill` | before step 6 |
-| `Layer A — wrote <path>` | `layer_a.json` is written |
-| `Layer B — per-panel /api/ds/query` | the start of layer B |
+| `Data check — flap an interface, peers not flapped` | before step 4; nobs runs `flap-interface` itself, not as a second program |
+| `Data check — switch the maintenance flag of a device` | before step 5 |
+| `Data check — waiting 130s for the 2-minute windows to fill` | before step 6 |
+| `Data check — wrote <path>` | `layer_a.json` is written |
+| `Dashboard check — the query of each panel` | the start of the dashboard check |
 | `=== <title> (<file>) — <n> panels ===` | after an empty line, at the start of each dashboard; `<title>` is the `title` in the file, else the file name without `.json`; `<n>` counts panels, not lines, so a panel with `$device` gives two lines |
-| `Layer B summary: PASS=<p> FAIL=<f> SKIP=<s>` | the end of layer B |
-| `Layer B — wrote <path>` | `layer_b.json` is written |
-| `Layer C — per-panel screenshots: not built in nobs, skipped` | always, with or without `--skip-c` |
-| `preflight green (<s>s) — Layer A exit=<a> \| Layer B exit=<b> \| Layer C skipped` | both exit codes are 0; `<s>` is the seconds since step 4 passed, with one decimal |
-| `preflight failures (<s>s) — Layer A exit=<a> \| Layer B exit=<b> \| Layer C skipped` | at least one exit code is not 0 |
+| `Dashboard check summary: PASS=<p> FAIL=<f> SKIP=<s>` | the end of the dashboard check |
+| `Dashboard check — wrote <path>` | `layer_b.json` is written |
+| `Screenshot check — not built in nobs, skipped` | always, with or without `--skip-c` |
+| `preflight green (<s>s) — data check exit=<a> \| dashboard check exit=<b> \| screenshot check skipped` | both exit codes are 0; `<s>` is the seconds since step 4 passed, with one decimal |
+| `preflight failures (<s>s) — data check exit=<a> \| dashboard check exit=<b> \| screenshot check skipped` | at least one exit code is not 0 |
 | `report: <path>` | the last line, after the summary line |
 
-These lines start with `nobs:` and go to standard error, as do the `nobs:` lines of steps 4 and 5 of layer A. Everything else goes to standard output.
+These lines start with `nobs:` and go to standard error, as do the `nobs:` lines of steps 4 and 5 of the data check. Everything else goes to standard output.
 
 | Line | When |
 |---|---|
@@ -2388,12 +2391,12 @@ These lines start with `nobs:` and go to standard error, as do the `nobs:` lines
 | `nobs: cannot read <path>: <error>` | the dashboards folder, or a file in it, cannot be read, or the file is not JSON |
 | `nobs: no dashboard files in <path>` | the dashboards folder holds no `.json` file |
 
-The whole run takes up to about 13 minutes on a stack that has just started: three waits of up to 180 seconds, 130 seconds of sleep, three waits of up to 30 seconds, and then layer B. On a stack that is ready, the waits are right at once, and the run takes about 130 seconds plus the time of layer B.
+The whole run takes up to about 13 minutes on an environment that has just started: three waits of up to 180 seconds, 130 seconds of sleep, three waits of up to 30 seconds, and then the dashboard check. On an environment that is ready, the waits are right at once, and the run takes about 130 seconds plus the time of the dashboard check.
 
 | Exit code | When |
 |---|---|
-| 0 | both layers passed |
-| 1 | a wait failed, a panel failed, step 4 or step 5 of layer A failed, or one of the four `nobs:` lines above was printed |
+| 0 | both checks passed |
+| 1 | a wait failed, a panel failed, step 4 or step 5 of the data check failed, or one of the four `nobs:` lines above was printed |
 | 2 | a flag nobs does not know, `--with-c` included |
 
 ## Setup and preflight
@@ -3606,7 +3609,7 @@ A scenario is a YAML file that tells Sonda what to make, how fast, for how long 
 |---|---|---|
 | `nobs sonda health` | `GET /health` | the reply |
 | `nobs sonda ready` | `GET /ready` | the reply |
-| `nobs sonda list` | `GET /scenarios` | a table with the columns `ID`, `NAME`, `STATE`, `ELAPSED` (seconds) and `DEGRADED`; only the header line when there are no scenarios; `-` for a field the server left out |
+| `nobs sonda list` | `GET /scenarios` | a table with the columns `ID`, `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; only the header line when there are no scenarios; `-` for a field the server left out |
 | `nobs sonda show ID` | `GET /scenarios/ID` | the reply |
 | `nobs sonda stats ID` | `GET /scenarios/ID/stats` | the reply |
 | `nobs sonda delete ID` | `DELETE /scenarios/ID` | the reply |

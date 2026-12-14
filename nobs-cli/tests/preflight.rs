@@ -128,7 +128,7 @@ fn the_help_page_names_the_command_line_and_the_eight_flags() {
     let help = stdout(&output);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        help.contains("Run layers A and B of the workshop's check against the live stack"),
+        help.contains("Check the running environment for the workshop: the data check waits for the metrics and logs, the dashboard check runs the query of each panel"),
         "{help}"
     );
     for flag in [
