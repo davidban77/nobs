@@ -14,6 +14,7 @@ use nobs_core::lab::{services, Service};
 use nobs_core::lab_vars;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::loki::Line as LokiLine;
+use nobs_core::names::Kind as NamesKind;
 use nobs_core::prefect::FlowRun;
 use nobs_core::project::Rendered;
 use nobs_core::prometheus::Sample;
@@ -23,7 +24,7 @@ use nobs_tui::actions::{Action, Ask, Row, ACTIONS};
 use nobs_tui::book::NodeRow;
 use nobs_tui::history::{Key, Series};
 use nobs_tui::shell::{stacks, Health, Reach};
-use nobs_tui::theme::{Depth, Theme};
+use nobs_tui::theme::{Depth, Role, Theme};
 use nobs_tui::{
     data, draw, handle, measure, view, Command, End, Focus, Shell, SondaTarget, Stack, StackKind,
     Start, Update, Workbench,
@@ -2077,8 +2078,15 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                     assert_eq!(cells.get(8).copied(), Some(value(reach, "1")), "{label}");
                     let title = format!(" alerts {} ", value(reach, "2"));
                     assert!(list.contains(&title), "{label}");
-                    let line = format!("alerts   {}", value(reach, "BgpSessionNotUp"));
-                    assert!(list.contains(&line), "{label}");
+                    let rows: Vec<&str> = list
+                        .lines()
+                        .filter_map(|line| panes_of(line).get(3).copied())
+                        .collect();
+                    let shown = rows
+                        .iter()
+                        .position(|row| row.trim() == "Alerts")
+                        .and_then(|at| rows[at + 1].split_whitespace().find(|cell| *cell != "▲"));
+                    assert_eq!(shown, Some(value(reach, "BgpSessionNotUp")), "{label}");
                     assert_eq!(list.contains("BgpSessionNotUp  srl1"), answered, "{label}");
                     assert_eq!(all.contains("alert  BgpSessionNotUp"), answered, "{label}");
                 }
@@ -3572,7 +3580,8 @@ fn the_overview_draws_the_bgp_sessions_only_when_found_and_in_the_source_of_trut
         model.apply(Update::Metrics(Ok(samples)));
         lines(&render(model, 100, 30)).join("\n")
     };
-    let section = |screen: &str| screen.contains("│bgp sessions") || screen.contains("10.1.99.2  ");
+    let section =
+        |screen: &str| screen.contains("││BGP sessions   ") || screen.contains("10.1.99.2 ");
 
     let found = overview(true, metrics());
     let not_found = overview(true, without_bgp(metrics()));
@@ -3594,13 +3603,141 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
 
     let counted = overview
         .iter()
-        .any(|line| line.contains("│bgp sessions  3 intended  2 established "));
+        .any(|line| line.contains("││BGP sessions   3 intended   2 established "));
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
         .find(|line| line.starts_with("│▌● srl1 "))
         .unwrap();
     assert!(row.contains("░░░░ 2/3 "), "{row}");
+}
+
+fn steps(first: f64, then: f64) -> Vec<(i64, f64)> {
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    (0..30)
+        .map(|minute| {
+            let value = if minute < 20 { first } else { then };
+            (now - 60 * (29 - minute), value)
+        })
+        .collect()
+}
+
+fn with_graphs(mut model: Shell) -> Shell {
+    let device = |series| Key::Device("srl1".to_string(), series);
+    model.apply(Update::History(Ok(vec![
+        (device(Series::InterfacesUp), steps(2.0, 1.0)),
+        (device(Series::TrafficIn), wave(600_000.0, 200_000.0)),
+        (device(Series::TrafficOut), wave(200_000.0, 50_000.0)),
+        (device(Series::Good(NamesKind::Bgp)), steps(3.0, 2.0)),
+    ])));
+    model
+}
+
+fn graph_rows(model: Shell) -> (Buffer, String) {
+    let buffer = render(model, 120, 30);
+    let screen = lines(&buffer).join("\n");
+    (buffer, screen)
+}
+
+fn graph_row<'a>(screen: &'a str, label: &str) -> Option<&'a str> {
+    screen
+        .lines()
+        .find(|line| line.contains(&format!("││{label} ")))
+}
+
+#[test]
+fn the_device_overview_with_graphs_frame_is_pinned() {
+    pinned(
+        with_graphs(devices_model()),
+        "devices-overview-graphs",
+        120,
+        30,
+    );
+}
+
+#[test]
+fn the_device_overview_draws_a_small_graph_per_series_under_a_bold_heading() {
+    let (buffer, screen) = graph_rows(with_graphs(devices_model()));
+
+    let heading = position(&buffer, "││Graphs", "Graphs");
+    assert!(buffer[heading].modifier.contains(Modifier::BOLD));
+    for label in [
+        "interfaces up",
+        "traffic in",
+        "traffic out",
+        "BGP sessions up",
+    ] {
+        let row = graph_row(&screen, label).unwrap_or_else(|| panic!("{label}\n{screen}"));
+        assert!(
+            row.contains(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']),
+            "{row}"
+        );
+    }
+    let value = position(&buffer, "││interfaces up", "2 of 2");
+    assert!(buffer[value].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn the_device_overview_draws_traffic_only_with_data_and_a_kind_only_when_found() {
+    let (_, without_history) = graph_rows(devices_model());
+    let mut not_found = with_graphs(devices_model());
+    not_found.apply(Update::Metrics(Ok(without_bgp(metrics()))));
+    let (_, not_found) = graph_rows(not_found);
+
+    assert!(graph_row(&without_history, "traffic in").is_none());
+    assert!(graph_row(&without_history, "traffic out").is_none());
+    let up = graph_row(&without_history, "interfaces up").unwrap();
+    assert!(up.contains("no data yet"), "{up}");
+    assert!(graph_row(&not_found, "BGP sessions up").is_none());
+    assert!(graph_row(&not_found, "traffic in").is_some());
+}
+
+#[test]
+fn without_colour_and_with_ascii_marks_the_device_overview_still_reads() {
+    let mut model = with_graphs(devices_model());
+    model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+    let (buffer, screen) = graph_rows(model);
+    let pane: Vec<String> = screen
+        .lines()
+        .filter_map(|line| line.split("││").nth(1))
+        .map(|pane| pane.trim_end_matches('│').to_string())
+        .collect();
+
+    for line in &pane {
+        let unicode = |cell: char| ['●', '○', '▲'].contains(&cell) || ('▁'..='█').contains(&cell);
+        assert!(!line.chars().any(unicode), "{line}");
+    }
+    let all = pane.join("\n");
+    for shown in [
+        "Graphs",
+        "interfaces up     2 of 2   #",
+        "* 10.1.99.2",
+        "active  expected established",
+        "^ BgpSessionNotUp    warning ",
+    ] {
+        assert!(all.contains(shown), "{shown}\n{all}");
+    }
+    let chip = position(&buffer, "BgpSessionNotUp   ", "warning");
+    assert!(buffer[chip].modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn the_unmet_session_row_has_the_bad_background_and_the_severity_is_a_chip() {
+    let (buffer, screen) = graph_rows(with_graphs(devices_model()));
+
+    let row = screen
+        .lines()
+        .find(|line| line.contains("10.1.99.2"))
+        .unwrap();
+    assert!(row.contains("active  expected established"), "{row}");
+    let bad = theme().chip(Role::Bad).bg;
+    let (x, y) = position(&buffer, "10.1.99.2", "10.1.99.2");
+    assert_eq!(buffer[(x, y)].bg, bad.unwrap());
+    assert_eq!(buffer[(x + 40, y)].bg, bad.unwrap());
+    let (x, y) = position(&buffer, "10.1.2.2", "10.1.2.2");
+    assert_ne!(Some(buffer[(x, y)].bg), bad);
+    let chip = position(&buffer, "BgpSessionNotUp   ", "warning");
+    assert_eq!(Some(buffer[chip].bg), theme().chip(Role::Warning).bg);
 }
 
 #[test]
@@ -3749,7 +3886,7 @@ fn the_device_colours_are_fixed() {
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
-    assert_eq!(cell("10.1.99.2", "! expected").fg, warning());
+    assert!(cell("10.1.99.2", "expected").modifier.contains(dim()));
     assert_eq!(cell("10.1.2.2", "up").fg, good());
 }
 
@@ -3928,11 +4065,11 @@ fn the_overview_draws_no_judgement_from_unknown_data() {
     let answered = overview(Ok(metrics()), Some(Vec::new()));
 
     for screen in [&failed, &empty] {
-        assert!(!screen.contains("! expected"), "{screen}");
-        assert!(screen.contains("alerts   ?"), "{screen}");
+        assert!(!screen.contains("expected established"), "{screen}");
+        assert!(screen.contains("││? "), "{screen}");
     }
-    assert!(answered.contains("! expected"), "{answered}");
-    assert!(answered.contains("alerts   none"), "{answered}");
+    assert!(answered.contains("expected established"), "{answered}");
+    assert!(answered.contains("││none "), "{answered}");
 }
 
 #[test]

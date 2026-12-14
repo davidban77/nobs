@@ -5,11 +5,11 @@
 │>│ m  maintenance           write                       │ │
 │ │    needs an environment with a nobs.toml             │ │
 │ │ t  type in the terminal  read                        │ │
-│ │    needs a lab with nodes that nobs reaches over SSH │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-├ alerts 2 ───────────┤│10.1.99.2  ipv4-unicast  ● active …│
-│▲ srl1  BgpSession… ›││alerts   BgpSessionNotUp  warning …│
+│ │    needs a lab with nodes that nobs reaches over SSH │m│
+│ ╰──────────────────────────────────────────────────────╯…│
+├ alerts 2 ───────────┤│BGP sessions up   2 of 3   no data…│
 │▲ srl1  BgpSession… ›││                                   │
-╰─────────────────────╯╰───────────────────────────────────╯
+│▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
+╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
  run  none                                           o open
  j/k select  Enter run  Esc close

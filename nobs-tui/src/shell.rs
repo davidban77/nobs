@@ -2696,6 +2696,16 @@ impl Model {
         }
     }
 
+    pub(crate) fn selected_metrics_row(&self) -> Option<devices::MetricsRow> {
+        let device = self.selected_device()?;
+        Some(devices::metrics_row(
+            &self.names(),
+            device,
+            self.metrics.as_deref(),
+            &self.found,
+        ))
+    }
+
     pub fn metrics_rows(&self) -> Vec<devices::MetricsRow> {
         let names = self.names();
         self.visible_metric_devices()

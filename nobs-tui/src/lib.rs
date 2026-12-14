@@ -3137,8 +3137,10 @@ mod tests {
 
         let rows = help_turn(&mut model, (60, 15), &[]).join("\n");
 
-        assert!(rows.contains("kind "), "{rows}");
-        assert_eq!(model.overview_scroll(), 0);
+        let inside = screen::overview_overflow(&model, Rect::new(0, 0, 60, 15));
+        assert!(rows.contains("Alerts"), "{rows}");
+        assert!(inside < limit, "{inside} {limit}");
+        assert_eq!(model.overview_scroll(), inside);
     }
 
     fn boxed_model() -> Model {

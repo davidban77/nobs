@@ -2,20 +2,20 @@
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │   NAME  KIND  HLTH   SYNC   ALRT       ││OVERVIEW  interfaces 4  timeline 11  logs               │
-│>  srl1  —     ● warn ○ —     ▲ 1      ›││kind —   site lab   role edge                           │
-│ ● srl2  —     ● ok   ○ —              ›││maintenance no   sot infrahub   seen 2s ago             │
-│                                        ││bgp sessions  3 intended  2 established  1 other        │
-│                                        ││10.1.2.2   ipv4-unicast  ● up                           │
-│                                        ││10.1.7.2   ipv4-unicast  ● up                           │
-│                                        ││10.1.99.2  ipv4-unicast  ● active ! expected established│
-│                                        ││alerts   BgpSessionNotUp  warning  21s                  │
+│>  srl1  —     ● warn ○ —     ▲ 1      ›││kind         —    site  lab        role  edge           │
+│ ● srl2  —     ● ok   ○ —              ›││maintenance  no   sot   infrahub   seen  2s ago         │
 │                                        ││                                                        │
+│                                        ││Graphs                                          last 30m│
+│                                        ││interfaces up     2 of 2   no data yet                  │
+│                                        ││BGP sessions up   2 of 3   no data yet                  │
 │                                        ││                                                        │
+│                                        ││BGP sessions   3 intended   2 established   1 down      │
+│                                        ││● 10.1.2.2   ipv4-unicast  up                           │
+│                                        ││● 10.1.7.2   ipv4-unicast  up                           │
+│                                        ││● 10.1.99.2  ipv4-unicast  active  expected established │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││Alerts                                                  │
+│                                        ││▲ BgpSessionNotUp    warning    firing for 21s          │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts 2 ──────────────────────────────┤│                                                        │

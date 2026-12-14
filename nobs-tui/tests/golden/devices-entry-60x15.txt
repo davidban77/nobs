@@ -2,14 +2,14 @@
  book-lab › devices › nobs-t-srl1            ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
-│>  nob… ○ —     ○ — ›││kind —   site lab   role edge      │
-│   nob… ○ —     ○ — ›││maintenance no   sot file …        │
+│>  nob… ○ —     ○ — ›││kind         —    site  lab …      │
+│   nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
+│                     ││                                   │
+│                     ││Graphs                     last 30m│
 │                     ││no metrics in this lab             │
-│                     ││alerts   —                         │
-│                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
-│                     ││                                   │
+│no alerts in this lab││Alerts                             │
+│                     ││—                                  │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  run on nobs-t-srl1: show version  Enter run  Esc cancel

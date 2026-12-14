@@ -2,13 +2,13 @@
  nobs-t-project › devices › nobs-t-srl2      ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
-│   nob… ○ —     ○ — ›││kind —   site lab   role edge      │
-│>  nob… ○ —     ○ — ›││maintenance no   sot file …        │
-│                     ││no metrics in this lab             │
-├ alerts — ───────────┤│alerts   —                         │
-│no alerts in this lab││                                   │
+│   nob… ○ —     ○ — ›││kind         —    site  lab …      │
+│>  nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
 │                     ││                                   │
-╰─────────────────────╯╰───────────────────────────────────╯
+├ alerts — ───────────┤│Graphs                     last 30m│
+│no alerts in this lab││no metrics in this lab             │
+│                     ││                                   │
+╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
  run  none                                           o open
  push the intended configuration to nobs-t-srl2? 6 lines, 2
 missing; it changes the running configuration of the device.

@@ -18,6 +18,7 @@ use nobs_core::environment::{Backend, Host};
 use nobs_core::locate::{Located, Nodes};
 use nobs_core::names;
 use nobs_core::project::Rendered;
+use nobs_core::sot::{Device, Session};
 use nobs_core::status::{row, Service};
 use nobs_core::time;
 
@@ -2471,12 +2472,27 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     };
     let plain = Style::new();
     let theme = model.theme();
-    let facts = |pieces: &[String], gap: &str| {
-        let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
-        Line::from(cut_whole(&pieces, gap, width, Keep::Start))
-    };
+    let heading = bold(theme, false);
+    let mut lines = fact_lines(model, device, width);
     let metrics = model.reach(Service::Metrics);
-    let states: Vec<_> = model
+    let window = model.window();
+    let last = format!("last {}", devices::window_text(window));
+    let room = width.saturating_sub(GRAPHS.len() + last.chars().count());
+    lines.push(Line::raw(""));
+    lines.push(if room > 0 {
+        Line::from(vec![
+            Span::styled(GRAPHS, heading),
+            Span::raw(" ".repeat(room)),
+            Span::styled(last, theme.dim()),
+        ])
+    } else {
+        Line::styled(GRAPHS, heading)
+    });
+    match absent(metrics, row(Service::Metrics).word) {
+        Some(sentence) => lines.push(fitted(vec![(sentence, theme.dim())], width)),
+        None => lines.extend(graph_lines(model, &device.name, width)),
+    }
+    let states: Vec<(Session, String)> = model
         .session_states()
         .into_iter()
         .map(|(session, state)| {
@@ -2484,107 +2500,287 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             (session, shown)
         })
         .collect();
-    let (established, intended) = devices::sessions_up(&states);
-    let seen = model.devices_at().map_or("—".to_string(), |at| {
-        format!("{}s ago", seconds(model, at))
-    });
-    let mut lines = vec![
-        facts(
-            &[
-                format!("kind {}", devices::kind_short(device.kind.as_deref())),
-                format!("site {}", device.site.as_deref().unwrap_or("—")),
-                format!("role {}", device.role.as_deref().unwrap_or("—")),
-            ],
-            "   ",
-        ),
-        maintenance_line(
-            device.maintenance,
-            &[format!("sot {}", model.sot()), format!("seen {seen}")],
-            width,
-            theme,
-        ),
-    ];
-    let sessions_shown = model.found().contains(&names::Kind::Bgp) && !states.is_empty();
-    if sessions_shown {
-        lines.push(facts(
-            &[
-                "bgp sessions".to_string(),
-                format!("{intended} intended"),
-                format!("{established} established"),
-                format!("{} other", intended - established),
-            ],
-            "  ",
-        ));
+    let bgp = names::Kind::Bgp;
+    if model.found().contains(&bgp) && !states.is_empty() {
+        lines.push(Line::raw(""));
+        lines.extend(session_lines(&states, bgp.title(), width, theme));
     }
-    for (session, state) in states.iter().filter(|_| sessions_shown) {
-        let mut parts = vec![(
-            format!(
-                "{:<9}  {:<12}  ",
-                session.peer,
-                session.afi_safi.as_deref().unwrap_or("—")
-            ),
-            plain,
-        )];
-        parts.extend(marked_parts(theme, state, format!("{state:<6}")));
-        let unmet = session.expected_state.as_deref().filter(|expected| {
-            let wanted = if *expected == "established" {
-                "up"
-            } else {
-                expected
-            };
-            wanted != state && state != "?" && state != "—"
-        });
-        if let Some(expected) = unmet {
-            parts.push((format!(" ! expected {expected}"), theme.warning()));
-        }
-        lines.push(fitted(parts, width));
-    }
-    lines.extend(
-        absent(metrics, row(Service::Metrics).word)
-            .map(|sentence| fitted(vec![(sentence, theme.dim())], width)),
-    );
+    lines.push(Line::raw(""));
+    lines.push(Line::styled("Alerts", heading));
     let names = model.names();
     let latest = model.alerts().iter().find(|alert| {
         devices::alert_device(&names, alert) == Some(device.name.as_str())
             && alert.state_word() == "firing"
     });
-    let label = |name: &str| format!("alerts   {name}");
     let alerts = model.reach(Service::Alerts);
     lines.push(match latest {
-        _ if !alerts_answer(model) => facts(&[label(cell(alerts, "?"))], ""),
-        Some(alert) => facts(
-            &[
-                label(alert.labels.get("alertname").map_or("—", String::as_str)),
-                alert
-                    .labels
-                    .get("severity")
-                    .map_or("—", String::as_str)
-                    .to_string(),
-                time::age(&alert.starts_at, model.wall_seconds()),
-            ],
-            "  ",
-        ),
-        None => facts(&[label("none")], ""),
+        _ if !alerts_answer(model) => Line::styled(cell(alerts, "?").to_string(), theme.dim()),
+        Some(alert) => {
+            let severity = alert.labels.get("severity");
+            let role = state(severity.map_or("", String::as_str)).role;
+            let name = alert.labels.get("alertname").map_or("—", String::as_str);
+            let age = time::age(&alert.starts_at, model.wall_seconds());
+            let mut pieces = vec![vec![
+                (
+                    format!("{} ", theme.glyph(state("firing").mark)),
+                    theme.role(role),
+                ),
+                (name.to_string(), plain),
+            ]];
+            pieces
+                .extend(severity.map(|severity| vec![(format!(" {severity} "), theme.chip(role))]));
+            pieces.push(vec![(format!("firing for {age}"), theme.dim())]);
+            whole_parts(pieces, "   ", width)
+        }
+        None => Line::styled("none", theme.dim()),
     });
     lines
 }
 
-fn maintenance_line(on: bool, rest: &[String], width: usize, theme: Theme) -> Line<'static> {
-    let first = if on {
-        format!("{} maintenance", theme.glyph(state("maintenance").mark))
-    } else {
-        "maintenance no".to_string()
+const GRAPHS: &str = "Graphs";
+
+fn fact_lines(model: &Model, device: &Device, width: usize) -> Vec<Line<'static>> {
+    let theme = model.theme();
+    let seen = model.devices_at().map_or("—".to_string(), |at| {
+        format!("{}s ago", seconds(model, at))
+    });
+    let grid = [
+        [
+            (
+                "kind",
+                devices::kind_short(device.kind.as_deref()).to_string(),
+            ),
+            ("site", device.site.clone().unwrap_or("—".to_string())),
+            ("role", device.role.clone().unwrap_or("—".to_string())),
+        ],
+        [
+            ("maintenance", "no".to_string()),
+            ("sot", model.sot()),
+            ("seen", seen),
+        ],
+    ];
+    let widest = |column: usize, part: fn(&(&str, String)) -> usize| {
+        grid.iter().map(|row| part(&row[column])).max().unwrap_or(0)
     };
-    let pieces: Vec<&str> = std::iter::once(first.as_str())
-        .chain(rest.iter().map(String::as_str))
-        .collect();
-    let text = cut_whole(&pieces, "   ", width, Keep::Start);
-    if !on || !text.starts_with(&first) {
-        return Line::from(text);
+    grid.iter()
+        .enumerate()
+        .map(|(at, row)| {
+            let cells = row
+                .iter()
+                .enumerate()
+                .map(|(column, (name, value))| {
+                    let label = widest(column, |(name, _)| name.len());
+                    let size = label + 2 + widest(column, |(_, value)| value.chars().count());
+                    let mut parts = if at == 1 && column == 0 && device.maintenance {
+                        marked_parts(theme, "maintenance", "maintenance".to_string())
+                    } else {
+                        vec![
+                            (format!("{name:<label$}  "), theme.dim()),
+                            (value.clone(), Style::new()),
+                        ]
+                    };
+                    let used: usize = parts.iter().map(|(text, _)| text.chars().count()).sum();
+                    if column + 1 < row.len() {
+                        parts.push((" ".repeat(size.saturating_sub(used)), Style::new()));
+                    }
+                    parts
+                })
+                .collect();
+            whole_parts(cells, "   ", width)
+        })
+        .collect()
+}
+
+fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
+    let theme = model.theme();
+    let history = model.history();
+    let (now, window) = (model.wall_seconds(), model.window());
+    let row = model.selected_metrics_row();
+    let count = |pair: Option<(usize, usize)>| match pair {
+        Some((_, 0)) => dash(theme).to_string(),
+        Some((up, of)) => format!("{up} of {of}"),
+        None => "?".to_string(),
+    };
+    let key = |series| Key::Device(name.to_string(), series);
+    let mut graphs = vec![(
+        "interfaces up".to_string(),
+        count(row.as_ref().and_then(|row| row.interfaces)),
+        Series::InterfacesUp,
+    )];
+    for (series, label) in [
+        (Series::TrafficIn, "traffic in"),
+        (Series::TrafficOut, "traffic out"),
+    ] {
+        let drawn = history
+            .buckets(&key(series), now, window, 1)
+            .iter()
+            .any(Option::is_some);
+        if let Some(last) = history.last(&key(series)).filter(|_| drawn) {
+            graphs.push((label.to_string(), short(last), series));
+        }
     }
-    let mut spans = theme.marked("maintenance", "maintenance");
-    spans.push(Span::raw(text[first.len()..].to_string()));
-    Line::from(spans)
+    graphs.extend(model.found().iter().map(|kind| {
+        let pair = row.as_ref().and_then(|row| match kind {
+            names::Kind::Bgp => row.sessions,
+        });
+        (
+            format!("{} up", kind.title()),
+            count(pair),
+            Series::Good(*kind),
+        )
+    }));
+    let label = graphs
+        .iter()
+        .map(|(label, ..)| label.len())
+        .max()
+        .unwrap_or(0);
+    let value = graphs
+        .iter()
+        .map(|(_, value, _)| value.chars().count())
+        .max()
+        .unwrap_or(0);
+    let cells = width
+        .saturating_sub(label + value + 6)
+        .clamp(SPARK_LEAST, SPARK_WIDTH);
+    graphs
+        .into_iter()
+        .map(|(text, shown, series)| {
+            let values = history.buckets(&key(series), now, window, cells);
+            let drawn = spark(
+                &values,
+                u16::try_from(cells).unwrap_or(u16::MAX),
+                theme.accent(),
+                theme,
+            );
+            let mut parts = vec![
+                (format!("{text:<label$}   "), theme.dim()),
+                (format!("{shown:<value$}   "), bold(theme, false)),
+            ];
+            parts.extend(
+                drawn
+                    .spans
+                    .into_iter()
+                    .map(|span| (span.content.into_owned(), drawn.style.patch(span.style))),
+            );
+            fitted(parts, width)
+        })
+        .collect()
+}
+
+const SPARK_LEAST: usize = 8;
+
+fn session_lines(
+    states: &[(Session, String)],
+    title: &str,
+    width: usize,
+    theme: Theme,
+) -> Vec<Line<'static>> {
+    let (established, intended) = devices::sessions_up(states);
+    let down = intended - established;
+    let mut lines = vec![whole_parts(
+        vec![
+            vec![(title.to_string(), bold(theme, false))],
+            vec![(format!("{intended} intended"), theme.dim())],
+            vec![(format!("{established} established"), theme.good())],
+            vec![(
+                format!("{down} down"),
+                if down > 0 { theme.bad() } else { theme.dim() },
+            )],
+        ],
+        "   ",
+        width,
+    )];
+    let peer = states
+        .iter()
+        .map(|(session, _)| session.peer.chars().count())
+        .max()
+        .unwrap_or(0);
+    let family_of = |session: &Session| session.afi_safi.clone().unwrap_or("—".to_string());
+    let family = states
+        .iter()
+        .map(|(session, _)| family_of(session).chars().count())
+        .max()
+        .unwrap_or(0);
+    let unmet: Vec<Option<String>> = states
+        .iter()
+        .map(|(session, shown)| {
+            let expected = session.expected_state.as_deref()?;
+            let wanted = if expected == "established" {
+                "up"
+            } else {
+                expected
+            };
+            (wanted != shown && shown != "?" && shown != "—").then(|| expected.to_string())
+        })
+        .collect();
+    let note = |expected: &String| format!("  expected {expected}");
+    let longest = states
+        .iter()
+        .zip(&unmet)
+        .map(|((_, shown), unmet)| {
+            shown.chars().count() + unmet.as_ref().map_or(0, |expected| note(expected).len())
+        })
+        .max()
+        .unwrap_or(0);
+    let wide = 2 + peer + 2 + family + 2 + longest <= width;
+    for ((session, shown), unmet) in states.iter().zip(unmet) {
+        let role = state(shown).role;
+        let mut parts = vec![
+            (
+                format!("{} ", theme.glyph(state(shown).mark)),
+                theme.role(role),
+            ),
+            (format!("{:<peer$}  ", session.peer), Style::new()),
+        ];
+        if wide {
+            parts.push((format!("{:<family$}  ", family_of(session)), theme.dim()));
+        }
+        parts.push((shown.clone(), theme.role(role)));
+        let line = match unmet {
+            Some(expected) => {
+                parts.push((note(&expected), theme.dim()));
+                let line = fitted(parts, width);
+                let padding = width.saturating_sub(line.width());
+                let mut spans = line.spans;
+                spans.push(Span::raw(" ".repeat(padding)));
+                Line::from(spans).style(theme.chip(Role::Bad))
+            }
+            None => fitted(parts, width),
+        };
+        lines.push(line);
+    }
+    lines
+}
+
+fn whole_parts(pieces: Vec<Vec<(String, Style)>>, gap: &str, width: usize) -> Line<'static> {
+    let size = |piece: &[(String, Style)]| -> usize {
+        piece.iter().map(|(text, _)| text.chars().count()).sum()
+    };
+    let gap_size = gap.chars().count();
+    let count = pieces.len();
+    let mut kept = count;
+    let mut used =
+        pieces.iter().map(|piece| size(piece)).sum::<usize>() + gap_size * count.saturating_sub(1);
+    if used > width {
+        while kept > 1 && used + 2 > width {
+            kept -= 1;
+            used -= size(&pieces[kept]) + gap_size;
+        }
+    }
+    let mut parts = Vec::new();
+    for (index, piece) in pieces.into_iter().take(kept).enumerate() {
+        if index > 0 {
+            parts.push((gap.to_string(), Style::new()));
+        }
+        parts.extend(piece);
+    }
+    if kept < count {
+        if let Some((text, _)) = parts.last_mut() {
+            *text = text.trim_end().to_string();
+        }
+        parts.push((" …".to_string(), Style::new()));
+    }
+    fitted(parts, width)
 }
 
 fn kind_style(kind: devices::Kind, theme: Theme) -> Style {
@@ -4764,7 +4960,7 @@ pub(crate) mod tests {
             narrow.extend(boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false));
         }
         let mut cut = 0;
-        for start in ["kind ", "maintenance ", "bgp sessions", "last "] {
+        for start in ["kind ", "maintenance ", "BGP sessions   ", "last "] {
             let find = |rows: &[String]| {
                 let row = rows.iter().find(|row| row.starts_with(start)).unwrap();
                 row.trim_end().to_string()
@@ -5593,10 +5789,15 @@ pub(crate) mod tests {
     }
 
     fn opens_mark(rows: &[String], name: &str) -> bool {
-        let row = rows
+        let boxed: Vec<&String> = rows.iter().filter(|row| row.starts_with('│')).collect();
+        let row = boxed
             .iter()
-            .filter(|row| row.starts_with('│'))
-            .find(|row| row.contains(name))
+            .find(|row| {
+                row.split("││")
+                    .next()
+                    .is_some_and(|left| left.contains(name))
+            })
+            .or_else(|| boxed.iter().find(|row| row.contains(name)))
             .unwrap_or_else(|| panic!("{name}\n{}", rows.join("\n")));
         let at = row.find(name).unwrap();
         row[at..]
@@ -6231,8 +6432,8 @@ pub(crate) mod tests {
 
         let rows = painted(28, 10, |frame| device_overview(frame, frame.area(), &model));
 
-        let alerts = rows.iter().find(|row| row.starts_with("alerts")).unwrap();
-        assert_eq!(alerts, "alerts   BgpSessionNotUp …");
+        let alerts = rows.iter().find(|row| row.starts_with("▲")).unwrap();
+        assert_eq!(alerts, "▲ BgpSessionNotUp …");
     }
 
     #[test]
@@ -6442,10 +6643,10 @@ pub(crate) mod tests {
             rows.join("\n")
         };
         let steps = [
-            ('j', 0, "↓8", "kind ", true),
-            ('j', 1, "↑1 ↓7", "kind ", false),
-            ('j', 20, "↑8", "alerts   none", true),
-            ('k', 1, "↑7 ↓1", "alerts   none", false),
+            ('j', 0, "↓15", "kind ", true),
+            ('j', 1, "↑1 ↓14", "kind ", false),
+            ('j', 20, "↑15", "││none", true),
+            ('k', 1, "↑14 ↓1", "││none", false),
         ];
         for (key, times, mark, line, shown) in steps {
             let screen = turn(&mut model, key, times);
