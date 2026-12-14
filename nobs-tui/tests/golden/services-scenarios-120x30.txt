@@ -1,30 +1,30 @@
  nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
  autocon5 › services › sonda-server › scenarios  ·  services · compose · 7 of 7 up                       ? help  q quit
-╭ services 7 of 7 up ───────────────────────────────────────────╮╭ sonda-server ───────────────────────────────────────╮
-│    SERVICE       STATE      HEALTH      PORT  AGE  ROLE       ││Overview  Logs   Scenarios                           │
-│  ● grafana        running   ● ok        3000  41s  grafana   ›││http://localhost:8085  refreshed 2s ago              │
-│  ● prometheus     running   ● ok        9090  41s  metrics   ›││╭───────────────────────────╮╭──────────────────────╮│
-│  ● loki           running   ● down      3001  40s  logs      ›│││ NAME   STATE     ELAPSED  ││plays a scenario nobs ││
-│  ● alertmanager   running   ● ok        9093  40s  alerts    ›│││▌cpu    ● running      12 ›││cannot read           ││
-│  ● infrahub       running   ● http 503  8000  38s            ›│││                           ││state  "running"      ││
-│  ● prefect        running   ● ok        4200  37s            ›│││                           ││{                     ││
-│▌ ● sonda-server   running   ○ —         8085  36s  simulator ›│││                           ││  "name": "cpu"       ││
-│                                                               │││                           ││}                     ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               │││                           ││                      ││
-│                                                               ││╰───────────────────────────╯╰──────────────────────╯│
-│                                                               ││q quit  r refresh  n load  d delete                  │
-╰───────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+╭ services 7 of 7 up ──────────────────────────────────────────╮╭ sonda-server ────────────────────────────────────────╮
+│    SERVICE        STATE    HEALTH      PORT  AGE  ROLE       ││Overview  Logs   Scenarios                            │
+│  ● grafana        running  ● ok        3000  41s  grafana   ›││                                                      │
+│  ● prometheus     running  ● ok        9090  41s  metrics   ›││ http://localhost:8085  refreshed 2s ago              │
+│  ● loki           running  ● down      3001  40s  logs      ›││ ╭───────────────────────────╮╭──────────────────────╮│
+│  ● alertmanager   running  ● ok        9093  40s  alerts    ›││ │ NAME   STATE     ELAPSED  ││plays a scenario nobs ││
+│  ● infrahub       running  ● http 503  8000  38s            ›││ │▌cpu    ● running      12 ›││cannot read           ││
+│  ● prefect        running  ● ok        4200  37s            ›││ │                           ││state  "running"      ││
+│▌ ● sonda-server   running  ○ —         8085  36s  simulator ›││ │                           ││{                     ││
+│                                                              ││ │                           ││  "name": "cpu"       ││
+│                                                              ││ │                           ││}                     ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ │                           ││                      ││
+│                                                              ││ ╰───────────────────────────╯╰──────────────────────╯│
+│                                                              ││ q quit  r refresh  n load  d delete                  │
+╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────╯
  run  none                                                                                                       o open
  Enter details  Tab next tab  n load  d delete  a actions  ? help

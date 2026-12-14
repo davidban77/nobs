@@ -2,25 +2,25 @@
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                                    ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────────────────────────╮
 │    NAME    KIND  HLTH    SYNC    ALRT  ││ Overview   Interfaces 4  Timeline 11  Logs                                 │
-│▌   srl1    —     ● warn  ○ —      ▲ 1 ›││kind         —    site  lab        role  edge                               │
-│  ● srl2    —     ● ok    ○ —          ›││maintenance  no   sot   infrahub   seen  2s ago                             │
-│                                        ││reach        ssh                                                            │
+│▌   srl1    —     ● warn  ○ —      ▲ 1 ›││                                                                            │
+│  ● srl2    —     ● ok    ○ —          ›││ kind         —    site  lab        role  edge                              │
+│                                        ││ maintenance  no   sot   infrahub   seen  2s ago                            │
+│                                        ││ reach        ssh                                                           │
 │                                        ││                                                                            │
-│                                        ││Alerts                                                                      │
-│                                        ││▲ BgpSessionNotUp    warning    firing for 21s                              │
+│                                        ││ Alerts                                                                     │
+│                                        ││ ▲ BgpSessionNotUp    warning    firing for 21s                             │
 │                                        ││                                                                            │
-│                                        ││BGP sessions   3 intended   2 established   1 down                          │
-│                                        ││● 10.1.99.2  ipv4-unicast  active  expected established                     │
-│                                        ││● 10.1.2.2   ipv4-unicast  up                                               │
-│                                        ││● 10.1.7.2   ipv4-unicast  up                                               │
+│                                        ││ BGP sessions   3 intended   2 established   1 down                         │
+│                                        ││ ● 10.1.99.2  ipv4-unicast  active  expected established                    │
+│                                        ││ ● 10.1.2.2   ipv4-unicast  up                                              │
+│                                        ││ ● 10.1.7.2   ipv4-unicast  up                                              │
 │                                        ││                                                                            │
-│                                        ││Graphs                                                              last 30m│
-│                                        ││interfaces up     2 of 2   ████████████████▄▄▄▄▄▄▄▄                         │
-│                                        ││traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█▃▄▅▆█▂▃▄▆▇█▃                         │
-│                                        ││traffic out       250k     ▃▄▄▅▇█▃▄▅▆▇█▄▄▅▆█▃▄▄▆▇█▄                         │
-├ alerts 2 ──────────────────────────────┤│BGP sessions up   2 of 3   ████████████████▅▅▅▅▅▅▅▅                         │
-│  ▲ BgpSessionNotUp     srl1  firing   ›││                                                                            │
-│  ▲ BgpSessionNotUp     srl1  silenced ›││                                                                            │
+│                                        ││ Graphs                                                             last 30m│
+│                                        ││ interfaces up     2 of 2   ████████████████▄▄▄▄▄▄▄▄                        │
+│                                        ││ traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█▃▄▅▆█▂▃▄▆▇█▃                        │
+├ alerts 2 ──────────────────────────────┤│ traffic out       250k     ▃▄▄▅▇█▃▄▅▆▇█▄▄▅▆█▃▄▄▆▇█▄                        │
+│ ▲ BgpSessionNotUp srl1 firing     21s ›││ BGP sessions up   2 of 3   ████████████████▅▅▅▅▅▅▅▅                        │
+│ ▲ BgpSessionNotUp srl1 silenced 1m32s ›││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

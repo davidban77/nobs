@@ -2,12 +2,12 @@
  book-lab › devices › nobs-t-srl1 › config  ·  source of truth …                     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ● +2    ○ — ›││intended 13:42:07  6 lines                              │
-│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││fetched 13:42:07  2 missing                             │
-│                                        ││+set / interface ethernet-1/…0 ipv4 address 192.0.2.0/31│
-│                                        ││-set / interface ethernet-1/…0 ipv4 address 192.0.2.9/31│
-│                                        ││+set / network-instance default interface ethernet-1/1.0│
-│                                        ││                                                        │
+│▌  nobs-t-srl1 —    ○ —    ● +2    ○ — ›││                                                        │
+│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││ intended 13:42:07  6 lines                             │
+│                                        ││ fetched 13:42:07  2 missing                            │
+│                                        ││ +set / interface ethernet-1…0 ipv4 address 192.0.2.0/31│
+│                                        ││ -set / interface ethernet-1…0 ipv4 address 192.0.2.9/31│
+│                                        ││ +set / network-instance def…lt interface ethernet-1/1.0│
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

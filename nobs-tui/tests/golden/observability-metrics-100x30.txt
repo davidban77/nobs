@@ -5,11 +5,11 @@
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ Alerts 2  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
-│    DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m                                  │
-│▌ ● srl1    █████████ 2/2  ███████████ 2/2  —                                                    ›│
-│  ● srl2    ████░░░░░ 1/2  ███████░░░░ 2/3  —                                                    ›│
-│  ○ srl3    █████████ 2/2  —                —                                                    ›│
-│  ○ srl4    no data                                                                              ›│
+│    DEVICE       INTERFACES UP       BGP SESSIONS UP       TRAFFIC IN, LAST 30m                   │
+│▌ ● srl1         █████████ 2/2       ███████████ 2/2       —                                     ›│
+│  ● srl2         ████░░░░░ 1/2       ███████░░░░ 2/3       —                                     ›│
+│  ○ srl3         █████████ 2/2       —                     —                                     ›│
+│  ○ srl4         no data                                                                         ›│
 │                                                                                                  │
 │ srl1 · interfaces up   last 30 minutes                                                           │
 │no data yet                                                                                       │

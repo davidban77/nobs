@@ -2,14 +2,14 @@
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
-│▌  nob… ○ —     ○ — ›││no template for kind nokia_srlinux…│
-│   nob… ○ —     ○ — ›││fetched 13:42:07  41 lines         │
-│                     ││set / acl acl-filter cpm type ipv4…│
-│                     ││set / acl acl-filter cpm type ipv4…│
-│                     ││set / acl acl-filter cpm type ipv4…│
-├ alerts — ───────────┤│set / acl acl-filter cpm type ipv4…│
-│no alerts in this lab││set / acl acl-filter cpm type ipv4…│
-│                     ││set / acl acl-filter cpm type ipv4…│
-╰─────────────────────╯╰───────────────────────────── ↓35 ─╯
+│▌  nob… ○ —     ○ — ›││                                   │
+│   nob… ○ —     ○ — ›││ no template for kind nokia_srlinu…│
+│                     ││ fetched 13:42:07  41 lines        │
+│                     ││ set / acl acl-filter cpm type ipv…│
+│                     ││ set / acl acl-filter cpm type ipv…│
+├ alerts — ───────────┤│ set / acl acl-filter cpm type ipv…│
+│no alerts in this lab││ set / acl acl-filter cpm type ipv…│
+│                     ││ set / acl acl-filter cpm type ipv…│
+╰─────────────────────╯╰───────────────────────────── ↓36 ─╯
  run  device fetch nobs-t-srl1  exit 0  0s           o open
  [ ] tab  Esc back to list  / filter  a actions  ? help

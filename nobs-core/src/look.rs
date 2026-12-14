@@ -47,6 +47,8 @@ pub enum Mark {
     Step,
     Bar,
     Thumb,
+    Earlier,
+    Failed,
 }
 
 pub fn glyph(mark: Mark, ascii: bool) -> &'static str {
@@ -67,6 +69,9 @@ pub fn glyph(mark: Mark, ascii: bool) -> &'static str {
         (Mark::Bar, true) => ">",
         (Mark::Thumb, false) => "█",
         (Mark::Thumb, true) => "#",
+        (Mark::Earlier, false) => "‹",
+        (Mark::Earlier, true) => "<",
+        (Mark::Failed, _) => "!",
     }
 }
 

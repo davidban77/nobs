@@ -1770,11 +1770,10 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             };
             format!("{name} {target} in {place}, {way}")
         };
-        let confirm = way != BY_SIMULATOR;
         if let Err(text) = permit(
             environment.as_ref(),
             name,
-            confirm,
+            way == BY_SSH,
             &change,
             cli.yes,
             &mut answered_on_terminal,
@@ -2122,18 +2121,13 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
 fn permit(
     environment: Option<&Environment>,
     name: &str,
-    confirm: bool,
+    over_ssh: bool,
     change: &dyn Fn() -> String,
     yes: bool,
     answer: &mut dyn FnMut(&str) -> Option<bool>,
 ) -> Result<(), String> {
     let action = actions::action(name).unwrap_or_else(|| panic!("no action {name} in the table"));
-    let rule = if confirm {
-        actions::rule
-    } else {
-        actions::rule_before_confirm
-    };
-    match rule(environment, action) {
+    match actions::rule_over(environment, action, over_ssh) {
         Verdict::Run => Ok(()),
         Verdict::Deny(text) => Err(text),
         Verdict::Ask if yes => Ok(()),
@@ -2303,15 +2297,9 @@ fn ways_here(environment: Option<&Environment>, action: &actions::Action) -> Str
 }
 
 fn runs_here(environment: Option<&Environment>, action: &actions::Action) -> String {
-    let simulated_flap = action.name == "flap"
-        && environment.map(|environment| environment.devices.reach) != Some(Reach::Ssh);
-    let rule = if simulated_flap {
-        actions::rule_before_confirm
-    } else {
-        actions::rule
-    };
+    let over_ssh = environment.map(|environment| environment.devices.reach) == Some(Reach::Ssh);
     match (
-        rule(environment, action),
+        actions::rule_over(environment, action, over_ssh),
         actions::missing(environment, action),
     ) {
         (Verdict::Deny(text), _) => format!("no: {text}"),
@@ -2534,7 +2522,7 @@ fn environment_table(located: &Located, here: &Path, found: &str, paint: Option<
         (
             "actions",
             format!(
-                "read {}, write {} ({note}; shown only, nobs does not ask or refuse because of it)",
+                "read {}, write {} ({note}; every action follows it)",
                 allow_word(environment.actions.read),
                 allow_word(environment.actions.write)
             ),
@@ -9923,14 +9911,14 @@ mod tests {
 
     fn permitted(
         name: &str,
-        confirm: bool,
+        over_ssh: bool,
         answer: Option<bool>,
     ) -> (Result<(), String>, Vec<String>) {
         let mut asked = Vec::new();
         let result = permit(
             None,
             name,
-            confirm,
+            over_ssh,
             &|| format!("{name} nobs-t-srl1"),
             false,
             &mut |change| {

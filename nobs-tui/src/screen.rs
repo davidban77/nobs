@@ -148,6 +148,8 @@ const KEYS_HINT: [&str; 2] = ["? help", "q quit"];
 const ENVIRONMENTS_HINT: &str = "e environments";
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
+const GROW_SPARE: usize = 4;
+const NAME_LEAST: usize = 10;
 const HELP_MORE: &str = "j/k more";
 const HELP_CHOOSER: [(&str, &str); 4] = [
     ("j/k", "select a row"),
@@ -157,6 +159,7 @@ const HELP_CHOOSER: [(&str, &str); 4] = [
 ];
 const FOLD: &str = "Esc fold";
 const PANE_LEAST: u16 = 3;
+const TAB_GAP_LEAST: u16 = 9;
 const TERMINAL_LEAST: u16 = 2;
 const NODES_LEAST: u16 = 4;
 const ALERTS_LEAST: u16 = 2;
@@ -641,9 +644,37 @@ pub(crate) fn table(
     let roomy = fixed(2) + least + GUTTER + opens <= usize::from(area.width);
     let gap = if roomy { 2 } else { 1 };
     let free = usize::from(area.width).saturating_sub(gap + opens + fixed(gap));
+    let grown: Vec<usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| {
+            let widest = rows
+                .iter()
+                .filter_map(|row| row.cells.get(index))
+                .map(Line::width)
+                .chain([column.width, column.title.chars().count()])
+                .max()
+                .unwrap_or(0);
+            free.min(widest + GROW_SPARE)
+        })
+        .collect();
+    let spare = columns
+        .iter()
+        .zip(&grown)
+        .filter(|(column, _)| column.grow)
+        .map(|(_, width)| free - width)
+        .sum::<usize>();
+    let share = spare / columns.iter().filter(|column| !column.grow).count().max(1);
     let widths: Vec<usize> = columns
         .iter()
-        .map(|column| if column.grow { free } else { column.width })
+        .zip(&grown)
+        .map(|(column, width)| {
+            if column.grow {
+                *width
+            } else {
+                column.width + share
+            }
+        })
         .collect();
     let cell = |line: Line<'static>, column: &Column, width: usize| {
         let line = if column.grow {
@@ -703,7 +734,7 @@ pub(crate) fn table(
         .zip(marks.iter().skip(first))
         .filter(|(_, (failed, _))| *failed)
     {
-        buffer[(body.x, y)].set_symbol("!");
+        buffer[(body.x, y)].set_symbol(theme.glyph(Mark::Failed));
     }
     open_marks(
         frame,
@@ -1217,13 +1248,6 @@ fn service_cells(model: &Model) -> Vec<[String; 6]> {
 
 fn service_widths(cells: &[[String; 6]]) -> [usize; 6] {
     let mut widths = widest(SERVICE_TITLES, cells);
-    widths[1] = widths[1].max(
-        cells
-            .iter()
-            .map(|row| chip_width(&row[1]))
-            .max()
-            .unwrap_or(0),
-    );
     widths[2] = widths[2].max(marked_width(cells, 2));
     widths
 }
@@ -1241,9 +1265,6 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
     let services = model.services();
     let healths: Vec<(&str, &str)> = services.iter().map(service_health).collect();
     let cells = service_cells(model);
-    let chipped = service_widths(&cells);
-    let mut plain = chipped;
-    plain[1] = widest(SERVICE_TITLES, &cells)[1];
     let room = usize::from(area.width).saturating_sub(1 + MARK_WIDTH + OPENS_WIDTH);
     let kept_of = |widths: [usize; 6]| {
         let fixed = |kept: usize| {
@@ -1259,8 +1280,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             .or_else(|| (0..=2).rev().find(|kept| least + fixed(*kept) <= room))
             .unwrap_or(0)
     };
-    let padded = kept_of(chipped) > 0 || kept_of(plain) == 0;
-    let widths = if padded { chipped } else { plain };
+    let widths = service_widths(&cells);
     let kept = kept_of(widths);
     let columns: Vec<Column> = SERVICE_TITLES
         .iter()
@@ -1294,8 +1314,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             ])];
             for (column, text) in row.iter().cloned().enumerate().take(kept + 1).skip(1) {
                 cells.push(match column {
-                    1 if padded => Line::from(chip(&text, theme.chip(shown.role))),
-                    1 => Line::styled(text, theme.chip(shown.role)),
+                    1 => Line::styled(text, theme.role(shown.role)),
                     2 => Line::from(theme.marked(health_word, text)),
                     3 => Line::from(text),
                     _ => Line::styled(text, theme.dim()),
@@ -1523,7 +1542,7 @@ fn tab_line(
     let (first, end) = tab_window(&titles, at, width);
     let mut spans = Vec::new();
     if first > 0 {
-        spans.push(Span::raw("‹ "));
+        spans.push(Span::raw(format!("{} ", theme.glyph(Mark::Earlier))));
     }
     for (index, (tab, (word, badge))) in tabs.iter().zip(&words).enumerate().take(end).skip(first) {
         if index > first {
@@ -1540,7 +1559,7 @@ fn tab_line(
         }
     }
     if end < tabs.len() {
-        spans.push(Span::raw(" ›"));
+        spans.push(Span::raw(format!(" {}", theme.glyph(Mark::Step))));
     }
     Line::from(spans)
 }
@@ -1847,7 +1866,10 @@ fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme) -> Vec<Line<'stati
                 .enumerate()
                 .map(|(column, (name, shown))| {
                     let named = label(column);
-                    let mut parts = vec![(format!("{name:<named$}  "), theme.dim())];
+                    let padded = shown.first().is_some_and(|(text, _)| text.starts_with(' '));
+                    let gap = 2 - usize::from(padded);
+                    let mut parts =
+                        vec![(format!("{name:<named$}{}", " ".repeat(gap)), theme.dim())];
                     parts.extend(shown.iter().cloned());
                     if column + 1 < row.len() {
                         let room = (named + 2 + value(column)).saturating_sub(size(&parts));
@@ -1936,8 +1958,21 @@ fn device_panes(area: Rect) -> [Rect; 2] {
 }
 
 fn tab_content(area: Rect) -> [Rect; 2] {
-    Layout::vertical([Constraint::Length(1), Constraint::Min(0)])
-        .areas(Block::bordered().inner(area))
+    let inner = Block::bordered().inner(area);
+    let blank = u16::from(inner.height >= TAB_GAP_LEAST);
+    let [tab_row, _, content] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(blank),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    let margin = content.width.min(1);
+    let content = Rect {
+        x: content.x + margin,
+        width: content.width - margin,
+        ..content
+    };
+    [tab_row, content]
 }
 
 fn device_content(body: Rect) -> Rect {
@@ -2192,7 +2227,8 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     if wide {
         columns.extend([column("", widths[1]), column("", widths[2])]);
     }
-    let used = columns.iter().map(|column| column.width + 1).sum::<usize>() + widths[3];
+    let used = columns.iter().map(|column| column.width + 1).sum::<usize>() + widths[3]
+        - widths[0].saturating_sub(NAME_LEAST);
     let aged = wide && used <= usize::from(area.width).saturating_sub(GUTTER + OPENS_WIDTH);
     if aged {
         columns.push(Column {
@@ -4212,7 +4248,7 @@ fn lab_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
         StackState::Unknown | StackState::Failed => "?".to_string(),
     });
     let files = (model.nodes_from() == Some(Nodes::Project)).then(|| files_text(model.files()));
-    let row = |label: &str, value: String| format!(" {label:<8}  {value}");
+    let row = |label: &str, value: String| format!("{label:<8}  {value}");
     let target = chapter.map_or(Target::Lab, Target::Chapter);
     let last = model.run().filter(|run| run.target == target);
     let (last, end) = match last {
@@ -5697,12 +5733,15 @@ pub(crate) mod tests {
             let mut model = devices_bench();
             open_tab(&mut model, tab);
             wide.extend(boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false));
-            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false));
+            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 16), " srl1 ", false));
         }
         let mut cut = 0;
         for start in ["kind ", "maintenance ", "BGP sessions   ", "last "] {
             let find = |rows: &[String]| {
-                let row = rows.iter().find(|row| row.starts_with(start)).unwrap();
+                let row = rows
+                    .iter()
+                    .find(|row| row.starts_with(&format!(" {start}")))
+                    .unwrap_or_else(|| panic!("{start}\n{}", rows.join("\n")));
                 row.trim_end().to_string()
             };
             let (whole, shown) = (find(&wide), find(&narrow));
@@ -5732,7 +5771,7 @@ pub(crate) mod tests {
         )])));
         open_tab(&mut model, Tab::Overview);
 
-        let rows = boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false);
+        let rows = boxed(&drawn_buffer(&mut model, 60, 16), " srl1 ", false);
 
         let screen = rows.join("\n");
         assert!(rows.iter().any(|row| row.contains("a00")), "{screen}");
@@ -5751,8 +5790,8 @@ pub(crate) mod tests {
         let rows = boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false);
 
         let at = |start: &str| rows.iter().position(|row| row.starts_with(start));
-        assert_eq!(at("Graphs"), Some(5), "{}", rows.join("\n"));
-        assert!(at("Graphs") < at("BGP sessions"), "{}", rows.join("\n"));
+        assert_eq!(at(" Graphs"), Some(6), "{}", rows.join("\n"));
+        assert!(at(" Graphs") < at(" BGP sessions"), "{}", rows.join("\n"));
     }
 
     #[test]
@@ -7444,10 +7483,10 @@ pub(crate) mod tests {
             rows.join("\n")
         };
         let steps = [
-            ('j', 0, "↓15", "kind ", true),
-            ('j', 1, "↑1 ↓14", "kind ", false),
-            ('j', 20, "↑15", "││none", true),
-            ('k', 1, "↑14 ↓1", "││none", false),
+            ('j', 0, "↓16", "kind ", true),
+            ('j', 1, "↑1 ↓15", "kind ", false),
+            ('j', 20, "↑16", "││ none", true),
+            ('k', 1, "↑15 ↓1", "││ none", false),
         ];
         for (key, times, mark, line, shown) in steps {
             let screen = turn(&mut model, key, times);
@@ -7494,7 +7533,7 @@ pub(crate) mod tests {
                 7,
                 9,
             ),
-            ("entry", Holder::Entry, boxed_entry, 4, 19),
+            ("entry", Holder::Entry, boxed_entry, 3, 18),
             ("services", Holder::Services, services_bench, 8, 23),
             ("chapters", Holder::Chapters, || lab_bench(2), 2, 2),
             ("nodes", Holder::Nodes, || tabbed(lab_bench(2), 1), 4, 19),
@@ -7502,34 +7541,34 @@ pub(crate) mod tests {
                 "lab overview",
                 Holder::Overview,
                 || tabbed(lab_bench(2), 2),
-                8,
-                23,
+                7,
+                22,
             ),
             (
                 "services overview",
                 Holder::Pane,
                 || tabbed(services_bench(), 1),
-                7,
-                22,
+                6,
+                21,
             ),
             (
                 "service log",
                 Holder::Pane,
                 || services_log_of(forty_lines()),
-                8,
-                23,
+                7,
+                22,
             ),
             (
                 "device overview",
                 Holder::Pane,
                 || tabbed(devices_bench(), 1),
-                8,
-                23,
+                7,
+                22,
             ),
-            ("interfaces", Holder::Pane, || interfaces_of(4), 6, 21),
-            ("timeline", Holder::Pane, || timeline_of(2), 6, 21),
-            ("config", Holder::Pane, config_tab, 3, 14),
-            ("device log", Holder::Pane, || device_log_of(2), 8, 23),
+            ("interfaces", Holder::Pane, || interfaces_of(4), 5, 20),
+            ("timeline", Holder::Pane, || timeline_of(2), 5, 20),
+            ("config", Holder::Pane, config_tab, 3, 13),
+            ("device log", Holder::Pane, || device_log_of(2), 7, 22),
             (
                 "terminal",
                 Holder::Pane,
@@ -7538,8 +7577,8 @@ pub(crate) mod tests {
                     open_tab(&mut model, Tab::Terminal);
                     model
                 },
-                8,
-                23,
+                7,
+                22,
             ),
             ("device list", Holder::Devices, devices_bench, 5, 16),
             ("alerts box", Holder::Devices, || alerts_of(2), 2, 6),
@@ -7547,15 +7586,15 @@ pub(crate) mod tests {
                 "scenarios",
                 Holder::Sonda(view::Part::Scenarios),
                 || sonda_of(1),
-                3,
-                18,
+                2,
+                17,
             ),
             (
                 "details",
                 Holder::Sonda(view::Part::Details),
                 || tabbed(sonda_of(1), 1),
-                4,
-                19,
+                3,
+                18,
             ),
             (
                 "run pane",
@@ -7766,7 +7805,7 @@ pub(crate) mod tests {
 
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│fetched ").contains("  none missing "));
+        assert!(row_with(&screen, "│ fetched ").contains("  none missing "));
     }
 
     #[test]
@@ -7783,10 +7822,10 @@ pub(crate) mod tests {
         looped(&mut model, area);
 
         let screen = drawn(&mut model, 60, 15);
-        let listed = screen.iter().filter(|row| row.contains("│ line ")).count();
+        let listed = screen.iter().filter(|row| row.contains("│  line ")).count();
         assert!(screen
             .iter()
-            .any(|row| row.contains("│press g to compare with the device")));
+            .any(|row| row.contains("│ press g to compare with the device")));
         assert_eq!(shown_rows(&model, area), listed);
 
         handle(
@@ -8088,10 +8127,10 @@ pub(crate) mod tests {
             screen
         };
         let steps = [
-            ('j', 0, "↓8", "text 01", "text 12"),
-            ('j', 1, "↑1 ↓7", "text 02", "text 01"),
-            ('j', 20, "↑8", "text 12", "text 08"),
-            ('k', 1, "↑7 ↓1", "text 08", "text 12"),
+            ('j', 0, "↓9", "text 01", "text 12"),
+            ('j', 1, "↑1 ↓8", "text 02", "text 01"),
+            ('j', 20, "↑9", "text 12", "text 08"),
+            ('k', 1, "↑8 ↓1", "text 09", "text 12"),
         ];
         for (key, times, mark, shown, hidden) in steps {
             let screen = turn(&mut model, key, times);
@@ -8148,10 +8187,10 @@ pub(crate) mod tests {
     #[test]
     fn the_service_log_pane_counts_the_lines_above_and_below() {
         let mut model = services_log_of(forty_lines());
-        log_marked(&mut model, "↑32");
+        log_marked(&mut model, "↑33");
         press(&mut model, 'f');
 
-        for (times, mark) in [(3, "↑29 ↓3"), (36, "↓39")] {
+        for (times, mark) in [(3, "↑30 ↓3"), (36, "↓39")] {
             model = moved(model, 'k', times);
             log_marked(&mut model, mark);
         }
@@ -8160,10 +8199,10 @@ pub(crate) mod tests {
     #[test]
     fn the_device_log_pane_counts_the_lines_above_and_below() {
         let mut model = device_log_of(40);
-        log_marked(&mut model, "↓32");
+        log_marked(&mut model, "↓33");
         press(&mut model, 'f');
 
-        for (times, mark) in [(3, "↑3 ↓29"), (36, "↑39")] {
+        for (times, mark) in [(3, "↑3 ↓30"), (36, "↑39")] {
             model = moved(model, 'j', times);
             log_marked(&mut model, mark);
         }
@@ -8179,12 +8218,12 @@ pub(crate) mod tests {
             press(&mut model, 'f');
 
             handle(&mut model, KeyEvent::new(down, KeyModifiers::NONE));
-            let screen = log_marked(&mut model, "↑1 ↓31");
+            let screen = log_marked(&mut model, "↑1 ↓32");
             assert!(!screen.contains("line 39"), "{down:?}\n{screen}");
             assert!(screen.contains("line 38"), "{down:?}\n{screen}");
 
             handle(&mut model, KeyEvent::new(up, KeyModifiers::NONE));
-            let screen = log_marked(&mut model, "↓32");
+            let screen = log_marked(&mut model, "↓33");
             assert!(screen.contains("line 39"), "{up:?}\n{screen}");
         }
     }
@@ -8506,18 +8545,18 @@ pub(crate) mod tests {
         let screens = [rows_of(&before).join("\n"), rows_of(&after).join("\n")];
         assert_eq!(
             details_rows(&before),
-            ["plays a", "scenario nobs", "cannot read", "state"],
+            ["plays a", "scenario", "nobs cannot"],
             "{}",
             screens[0]
         );
-        assert!(bottom(&before).contains("─ ↓5 ─╯"), "{}", screens[0]);
+        assert!(bottom(&before).contains("─ ↓7 ─╯"), "{}", screens[0]);
         assert_eq!(
             details_rows(&after),
-            ["scenario nobs", "cannot read", "state", "\"running\""],
+            ["scenario", "nobs cannot", "read"],
             "{}",
             screens[1]
         );
-        assert!(bottom(&after).contains("─ ↑1 ↓4 ─╯"), "{}", screens[1]);
+        assert!(bottom(&after).contains("─ ↑1 ↓6 ─╯"), "{}", screens[1]);
     }
 
     #[test]
@@ -8637,7 +8676,7 @@ pub(crate) mod tests {
     fn a_selected_row_the_open_tab_and_the_open_workbench_are_drawn_three_ways_in_every_depth() {
         for depth in DEPTHS {
             let buffer = drawn_buffer(&mut themed(depth), 100, 30);
-            let row = cell_style(&buffer, "▌ ● sonda");
+            let row = cell_style(&buffer, "▌● sonda");
             let tab = cell_style(&buffer, "Overview");
             let bench = cell_style(&buffer, "2 services");
             let closed = cell_style(&buffer, "1 devices");
@@ -8708,14 +8747,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_state_in_a_table_is_a_chip_and_a_cut_table_draws_a_scrollbar_on_its_edge() {
+    fn a_state_in_a_list_is_coloured_text_in_a_detail_pane_a_chip_and_a_cut_table_draws_a_scrollbar_on_its_edge(
+    ) {
         for depth in DEPTHS {
             let theme = Theme::new(depth);
             let buffer = drawn_buffer(&mut themed(depth), 100, 30);
-            assert!(shows(
-                cell_style(&buffer, " running "),
-                theme.chip(Role::Good)
-            ));
+            let listed = cell_style(&buffer, "running");
+            assert!(shows(listed, theme.good()), "{depth:?}");
+            let rows = rows_of(&buffer);
+            let (_, y) = spot(&buffer, "│ state ");
+            let row = &rows[usize::from(y)];
+            let x = row[..row.find("running").unwrap()].chars().count();
+            let chip = buffer[(u16::try_from(x).unwrap(), y)].style();
+            assert!(shows(chip, theme.chip(Role::Good)), "{depth:?}");
 
             let mut model = devices_of(30);
             model.set_theme(theme);
@@ -8726,6 +8770,32 @@ pub(crate) mod tests {
             assert_eq!(thumb.symbol(), "█", "{}", rows_of(&buffer).join("\n"));
             assert!(shows(thumb.style(), theme.accent()), "{depth:?}");
         }
+    }
+
+    #[test]
+    fn the_scrollbar_thumb_stands_where_the_shown_rows_are_in_the_list() {
+        let thumb_rows = |times: usize| {
+            let buffer = drawn_buffer(&mut moved(devices_of(30), 'j', times), 60, 15);
+            let (border, _) = spot(&buffer, "╮╭");
+            (0..buffer.area.height)
+                .filter(|&y| buffer[(border, y)].symbol() == "█")
+                .collect::<Vec<u16>>()
+        };
+
+        assert_eq!(thumb_rows(0), [4], "top");
+        assert_eq!(thumb_rows(10), [5], "middle");
+        assert_eq!(thumb_rows(20), [7], "lower");
+        assert_eq!(thumb_rows(29), [8], "end");
+    }
+
+    #[test]
+    fn without_unicode_the_tab_row_marks_the_hidden_tabs_in_ascii() {
+        let tabs = [Tab::Overview, Tab::Interfaces, Tab::Timeline, Tab::Logs];
+        let theme = Theme::new(Depth::NoColor).with_ascii(true);
+
+        let line = tab_line(&tabs, Tab::Timeline, true, 16, theme, |_| None).to_string();
+
+        assert!(line.starts_with("< ") && line.ends_with(" >"), "{line}");
     }
 
     #[test]
@@ -8853,7 +8923,7 @@ pub(crate) mod tests {
                             .is_some_and(|x| buffer[(x, y)].symbol() == "│")
                     })
                 };
-                let scenarios = beside(focused_cells(&buffer, "╭"), -1);
+                let scenarios = beside(focused_cells(&buffer, "╭"), -2);
                 let details = beside(focused_cells(&buffer, "╮"), 1);
                 seen.push((sonda.focus(), doubles(&buffer), scenarios, details, tab_row));
             }
@@ -9014,10 +9084,22 @@ pub(crate) mod tests {
         ];
         for (label, build) in builds {
             for (width, height) in [(60, 15), (100, 30)] {
-                let screen = drawn(&mut build(), width, height).join("\n");
+                let rows = drawn(&mut build(), width, height);
+                let screen = rows.join("\n");
+                let lists: Vec<&str> = rows
+                    .iter()
+                    .map(|row| match label {
+                        "devices and alerts" => row
+                            .split("││")
+                            .next()
+                            .and_then(|left| left.split("╯╰").next())
+                            .unwrap_or(row),
+                        _ => row,
+                    })
+                    .collect();
 
                 assert!(
-                    !screen.contains(['↑', '↓']),
+                    !lists.concat().contains(['↑', '↓']),
                     "{label} {width}x{height}\n{screen}"
                 );
             }
@@ -9861,7 +9943,7 @@ pub(crate) mod tests {
 
     fn sonda_row(rows: &[String]) -> Option<String> {
         rows.iter()
-            .find_map(|row| row.split_once("│q quit"))
+            .find_map(|row| row.split_once("│ q quit"))
             .map(|(_, row)| format!("q quit{}", row.trim_end_matches('│').trim_end()))
     }
 

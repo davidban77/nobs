@@ -309,10 +309,12 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
 
 fn write_default(host: &Host, devices: &Devices, written: bool) -> Allow {
     let ssh = devices.reach_written && devices.reach == Reach::Ssh;
-    if !written && (*host == Host::External || ssh) {
+    if written {
+        Allow::Ask
+    } else if *host == Host::External || ssh {
         Allow::Deny
     } else {
-        Allow::Ask
+        Allow::Allow
     }
 }
 
@@ -646,7 +648,7 @@ silence_hints = ["Workshop"]
                 },
                 actions: Actions {
                     read: Allow::Allow,
-                    write: Allow::Ask,
+                    write: Allow::Allow,
                     written: false,
                 },
                 workshop: None,
@@ -862,7 +864,7 @@ silence_hints = ["Workshop"]
     }
 
     #[test]
-    fn write_defaults_to_deny_for_external_and_ask_for_compose_and_an_explicit_value_wins() {
+    fn write_defaults_to_deny_for_external_and_allow_for_compose_and_an_explicit_value_wins() {
         let external = format!("{SMALL}[services]\nhost = \"external\"\n");
         assert_eq!(environment(&external).services.host, Host::External);
         assert_eq!(environment(&external).actions.write, Allow::Deny);
@@ -870,7 +872,7 @@ silence_hints = ["Workshop"]
             environment(&format!("{SMALL}[services]\nhost = \"compose\"\n"))
                 .actions
                 .write,
-            Allow::Ask
+            Allow::Allow
         );
         assert_eq!(
             environment(&format!("{external}[actions]\nwrite = \"allow\"\n")).actions,

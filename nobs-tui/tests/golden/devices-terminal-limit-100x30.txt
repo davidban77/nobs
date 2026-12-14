@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › terminal  ·  source of truth …                   ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
 │Overview  Interfaces 0  Config  Timeline 0  Logs   Terminal              closed: the limit of four│
-│A:nobs-t-x@nobs-t-srl1#                                                                           │
 │                                                                                                  │
+│ A:nobs-t-x@nobs-t-srl1#                                                                          │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

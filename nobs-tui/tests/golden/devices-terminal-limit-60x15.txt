@@ -2,8 +2,8 @@
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │‹ Timeline  Logs   Terminal      closed: the limit of four│
-│A:nobs-t-x@nobs-t-srl1#                                   │
 │                                                          │
+│ A:nobs-t-x@nobs-t-srl1#                                  │
 │                                                          │
 │                                                          │
 │                                                          │

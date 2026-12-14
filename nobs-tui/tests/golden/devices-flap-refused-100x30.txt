@@ -2,9 +2,9 @@
  book-lab › devices › nobs-t-srl1 › interfaces  ·  source of truth …                 ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview   Interfaces   Config  Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││  INTERFACE          INTENT  ADMIN  OPER  PEER       BGP│
-│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││▌ mgmt0              up      ○ —    ○ —   192.0.2.1  ○ —│
-│                                        ││                                                        │
+│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
+│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││   INTERFACE      INTENT  ADMIN  OPER  PEER       BGP   │
+│                                        ││ ▌ mgmt0          up      ○ —    ○ —   192.0.2.1  ○ —   │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -24,7 +24,7 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-│                                        ││1 interface  0 differs                                  │
+│                                        ││ 1 interface  0 differs                                 │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
  nobs: flap nobs-t-srl1: mgmt0 is the management interface

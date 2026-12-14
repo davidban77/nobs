@@ -512,7 +512,7 @@ devices        simulated (read and checked; shown only, it does not change how n
 observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          metrics not reached
 services       compose; file docker-compose.yml; project nobs-t-one
-actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (read and checked; every action follows it)
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
 ",
             folder.display()
@@ -573,7 +573,7 @@ devices        ssh (default; shown only, it does not change how nobs reaches dev
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          metrics not reached
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (default; every action follows it)
 extras         none
 ",
             folder.display()
@@ -597,7 +597,7 @@ devices        ssh (default; shown only, it does not change how nobs reaches dev
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          metrics not reached
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (default; every action follows it)
 extras         none
 ",
             folder.display()
@@ -629,7 +629,7 @@ devices        ssh (default; shown only, it does not change how nobs reaches dev
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          metrics not reached
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (default; every action follows it)
 extras         none
 ",
             folder.display()
@@ -677,7 +677,7 @@ fn environment_show_with_external_services_denies_writes_and_shows_versions() {
     assert!(shown.contains("\nservices       external\n"), "{shown}");
     assert!(
         shown.contains(
-            "\nactions        read allow, write deny (read and checked; shown only, nobs does not ask or refuse because of it)\n"
+            "\nactions        read allow, write deny (read and checked; every action follows it)\n"
         ),
         "{shown}"
     );

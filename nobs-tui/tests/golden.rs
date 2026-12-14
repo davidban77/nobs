@@ -952,17 +952,19 @@ fn the_service_overview_has_bold_headings_dim_labels_and_the_state_as_a_chip() {
     let buffer = render(services_overview(), 120, 30);
 
     for heading in ["Ports", "Depends on", "Last lines"] {
-        let at = position(&buffer, &format!("││{heading}"), heading);
+        let at = position(&buffer, &format!("││ {heading}"), heading);
         assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
     }
     for label in ["image", "role", "state", "version", "health"] {
-        let at = position(&buffer, &format!("││{label} "), label);
+        let at = position(&buffer, &format!("││ {label} "), label);
         assert!(buffer[at].modifier.contains(dim()), "{label}");
     }
-    let chip = theme().chip(Role::Good).bg;
-    let state = position(&buffer, "││state", "running");
-    assert_eq!(Some(buffer[state].bg), chip);
-    assert_eq!(Some(buffer[(state.0 - 1, state.1)].bg), chip);
+    let chip = theme().chip(Role::Good);
+    let state = position(&buffer, "││ state", "running");
+    assert_eq!(Some(buffer[state].bg), chip.bg);
+    assert_eq!(Some(buffer[(state.0 - 1, state.1)].bg), chip.bg);
+    let image = position(&buffer, "││ image", "prom");
+    assert_eq!(state.0, image.0);
 }
 
 #[test]
@@ -1125,7 +1127,7 @@ fn a_narrower_services_list_drops_the_role_then_the_age_then_the_port() {
 
     assert_eq!(header(150), "SERVICE STATE HEALTH PORT AGE ROLE");
     assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE ROLE");
-    assert_eq!(header(100), "SERVICE STATE HEALTH PORT");
+    assert_eq!(header(100), "SERVICE STATE HEALTH PORT AGE");
     assert_eq!(header(80), "SERVICE STATE HEALTH");
     assert_eq!(header(60), "SERVICE");
 }
@@ -1237,12 +1239,12 @@ fn the_sonda_top_line_ends_at_a_whole_word_and_its_key_row_at_a_whole_hint_at_60
     let rows = lines(&render(sonda_model(), 60, 15));
 
     assert!(
-        rows[4].ends_with("││http://localhost:8085              │"),
+        rows[5].ends_with("││ http://localhost:8085             │"),
         "{}",
-        rows[4]
+        rows[5]
     );
     assert!(
-        rows[11].ends_with("││q quit  r refresh  n load          │"),
+        rows[11].ends_with("││ q quit  r refresh  n load         │"),
         "{}",
         rows[11]
     );
@@ -1268,7 +1270,7 @@ fn inside_a_stack_at_60_columns_a_sonda_error_stands_alone_with_its_end_and_its_
     let rows = lines(&render(model, 60, 15));
 
     assert!(
-        rows[4].ends_with("││… refused (os error 61) (2s ago)   │"),
+        rows[5].ends_with("││ … refused (os error 61) (2s ago)  │"),
         "{}",
         rows.join("\n")
     );
@@ -1280,7 +1282,7 @@ fn a_wide_sonda_top_line_keeps_the_server_the_age_and_a_short_error() {
 
     assert!(
         rows.iter()
-            .any(|row| row.contains("││http://localhost:8085  refreshed 2s ago  refused (2s ago)")),
+            .any(|row| row.contains("││ http://localhost:8085  refreshed 2s ago  refused (2s ago)")),
         "{}",
         rows.join("\n")
     );
@@ -1304,7 +1306,7 @@ fn sonda_table_at_60(names: &[&str]) -> Vec<String> {
         selected: None,
     }));
     let rows = lines(&render(model, 60, 15));
-    rows[6..7 + names.len()]
+    rows[7..8 + names.len()]
         .iter()
         .map(|row| row.split('│').nth(4).unwrap_or_default().to_string())
         .collect()
@@ -1547,21 +1549,21 @@ fn a_plus_line_is_green_and_its_hint_line_is_red() {
         let y = screen.iter().position(|row| row.contains(mark)).unwrap();
         let x = screen[y][..screen[y].find(mark).unwrap()].chars().count();
         let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-        (buffer[(x + 1, y)].fg, buffer[(x + 20, y)].fg)
+        (buffer[(x + 2, y)].fg, buffer[(x + 21, y)].fg)
     };
     let mut unmarked = on_lab_tab(2);
     unmarked.apply(intended(Ok(SRL1_INTENDED)));
 
     assert_eq!(
-        colour_of(intended_differs(), "│+set / interface"),
+        colour_of(intended_differs(), "│ +set / interface"),
         (good(), good())
     );
     assert_eq!(
-        colour_of(intended_differs(), "│-set / interface"),
+        colour_of(intended_differs(), "│ -set / interface"),
         (bad(), bad())
     );
     assert_eq!(
-        colour_of(unmarked, "│ set / system"),
+        colour_of(unmarked, "│  set / system"),
         (Color::Reset, Color::Reset)
     );
 }
@@ -1870,10 +1872,10 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let screen = lines(&render(refused_g(unfetched), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("│intended "))
+        .position(|row| row.contains("│ intended "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("│{said} ")),
+        screen[y + 1].contains(&format!("│ {said} ")),
         "{}",
         screen.join("\n")
     );
@@ -1884,7 +1886,7 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     );
 
     let screen = lines(&render(refused_g(on_lab_tab(2)), 100, 30));
-    assert!(screen.iter().any(|row| row.contains(&format!("│{said} "))));
+    assert!(screen.iter().any(|row| row.contains(&format!("│ {said} "))));
     assert!(
         !screen.concat().contains("press g"),
         "{}",
@@ -1898,10 +1900,10 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let screen = lines(&render(refused_g(bare), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("│fetched "))
+        .position(|row| row.contains("│ fetched "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("│{said} ")),
+        screen[y + 1].contains(&format!("│ {said} ")),
         "{}",
         screen.join("\n")
     );
@@ -2441,7 +2443,13 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                         })
                     });
                     assert_eq!(alert_row, answered, "{label}");
-                    assert_eq!(all.contains("alert   BgpSessionNotUp"), answered, "{label}");
+                    let timeline_row = all.lines().any(|line| {
+                        line.split_whitespace()
+                            .collect::<Vec<_>>()
+                            .windows(2)
+                            .any(|pair| pair == ["alert", "BgpSessionNotUp"])
+                    });
+                    assert_eq!(timeline_row, answered, "{label}");
                 }
                 status::Service::Logs => {
                     assert_eq!(all.contains("state changed to idle"), answered, "{label}");
@@ -3790,9 +3798,11 @@ fn the_metrics_view_draws_the_bgp_column_only_when_the_metrics_have_bgp() {
     assert!(column(&with), "{}", with.join("\n"));
     assert!(!column(&without), "{}", without.join("\n"));
     assert!(
-        without
-            .iter()
-            .any(|line| line.contains("DEVICE  INTERFACES")),
+        without.iter().any(|line| line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(3)
+            .any(|words| words == ["DEVICE", "INTERFACES", "UP"])),
         "{}",
         without.join("\n")
     );
@@ -3923,13 +3933,14 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
     assert!(
         screen
             .iter()
-            .any(|line| line
-                .contains("DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m")),
+            .any(|line| line.contains(
+                "DEVICE              INTERFACES UP              BGP SESSIONS UP              TRAFFIC IN, LAST 30m"
+            )),
         "{}",
         screen.join("\n")
     );
     assert!(
-        row("srl1").starts_with("│▌ ● srl1    █████████ 2/2"),
+        row("srl1").starts_with("│▌ ● srl1                █████████ 2/2"),
         "{}",
         row("srl1")
     );
@@ -3937,11 +3948,15 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
         .trim_end_matches(['›', '│', ' '])
         .ends_with(" 800k"));
     assert!(
-        row("srl3").contains("2/2  —") && !row("srl3").contains("0/0"),
+        row("srl3").contains("2/2              —") && !row("srl3").contains("0/0"),
         "{}",
         row("srl3")
     );
-    assert!(row("srl4").contains("srl4    no data"), "{}", row("srl4"));
+    assert!(
+        row("srl4").contains("srl4                no data"),
+        "{}",
+        row("srl4")
+    );
 }
 
 #[test]
@@ -4030,7 +4045,7 @@ fn the_overview_draws_the_bgp_sessions_only_when_found_and_in_the_source_of_trut
         lines(&render(model, 100, 30)).join("\n")
     };
     let section =
-        |screen: &str| screen.contains("││BGP sessions   ") || screen.contains("10.1.99.2 ");
+        |screen: &str| screen.contains("││ BGP sessions   ") || screen.contains("10.1.99.2 ");
 
     let found = overview(true, metrics());
     let not_found = overview(true, without_bgp(metrics()));
@@ -4052,7 +4067,7 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
 
     let counted = overview
         .iter()
-        .any(|line| line.contains("││BGP sessions   3 intended   2 established "));
+        .any(|line| line.contains("││ BGP sessions   3 intended   2 established "));
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
@@ -4091,7 +4106,7 @@ fn graph_rows(model: Shell) -> (Buffer, String) {
 fn graph_row<'a>(screen: &'a str, label: &str) -> Option<&'a str> {
     screen
         .lines()
-        .find(|line| line.contains(&format!("│{label} ")))
+        .find(|line| line.contains(&format!("│ {label} ")))
 }
 
 #[test]
@@ -4108,7 +4123,7 @@ fn the_device_overview_with_graphs_frame_is_pinned() {
 fn the_device_overview_draws_a_small_graph_per_series_under_a_bold_heading() {
     let (buffer, screen) = graph_rows(with_graphs(devices_model()));
 
-    let heading = position(&buffer, "││Graphs", "Graphs");
+    let heading = position(&buffer, "││ Graphs", "Graphs");
     assert!(buffer[heading].modifier.contains(Modifier::BOLD));
     for label in [
         "interfaces up",
@@ -4122,7 +4137,7 @@ fn the_device_overview_draws_a_small_graph_per_series_under_a_bold_heading() {
             "{row}"
         );
     }
-    let value = position(&buffer, "││interfaces up", "2 of 2");
+    let value = position(&buffer, "││ interfaces up", "2 of 2");
     assert!(buffer[value].modifier.contains(Modifier::BOLD));
 }
 
@@ -4194,7 +4209,7 @@ fn the_overview_headings_are_bold_and_its_labels_dim() {
     let (buffer, _) = graph_rows(with_graphs(devices_model()));
 
     for heading in ["Alerts", "BGP sessions", "Graphs"] {
-        let at = position(&buffer, &format!("││{heading}"), heading);
+        let at = position(&buffer, &format!("││ {heading}"), heading);
         assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
     }
     for label in ["kind", "site", "maintenance", "seen"] {
@@ -4364,7 +4379,7 @@ fn the_state_colours_are_fixed() {
     press(&mut chooser, KeyCode::Char('e'));
     let chooser = render(chooser, 100, 30);
 
-    assert_eq!(cell("grafana", "running").bg, good());
+    assert_eq!(cell("grafana", "running").fg, good());
     assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
     assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
 }
@@ -4392,8 +4407,8 @@ fn the_device_colours_are_fixed() {
     assert_eq!(cell("srl2", "ok").fg, good());
     assert_eq!(cell("● srl2", "●").fg, warning());
     assert!(cell("srl2", "○ —").modifier.contains(dim()));
-    assert_eq!(cell("BgpSessionNotUp     srl1", "firing").fg, bad());
-    assert!(cell("BgpSessionNotUp     srl1", "silenced")
+    assert_eq!(cell("BgpSessionNotUp srl1", "firing").fg, bad());
+    assert!(cell("BgpSessionNotUp srl1", "silenced")
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
@@ -4490,8 +4505,8 @@ fn every_alert_row_starts_with_the_triangle_of_its_state() {
         (
             100,
             30,
-            "│  ▲ BgpSessionNotUp     srl1  firing",
-            "│  ▲ BgpSessionNotUp     srl1  silenced",
+            "│ ▲ BgpSessionNotUp srl1 firing     21s ›",
+            "│ ▲ BgpSessionNotUp srl1 silenced 1m32s ›",
         ),
         (60, 15, "│ ▲ srl1  BgpSessio", "│ ▲ srl1  BgpSessio"),
     ] {
@@ -4570,10 +4585,10 @@ fn the_overview_draws_no_judgement_from_unknown_data() {
 
     for screen in [&failed, &empty] {
         assert!(!screen.contains("expected established"), "{screen}");
-        assert!(screen.contains("││? "), "{screen}");
+        assert!(screen.contains("││ ? "), "{screen}");
     }
     assert!(answered.contains("expected established"), "{answered}");
-    assert!(answered.contains("││none "), "{answered}");
+    assert!(answered.contains("││ none "), "{answered}");
 }
 
 #[test]
@@ -4687,23 +4702,23 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             || after(sonda_model(), &[Esc]),
             Title(" services "),
         ),
-        ("sonda tabs", sonda_model, At([(24, 5), (55, 5)])),
+        ("sonda tabs", sonda_model, At([(25, 6), (56, 6)])),
         (
             "sonda lines",
             || after(sonda_model(), &[Enter]),
-            At([(44, 5), (79, 5)]),
+            At([(45, 6), (80, 6)]),
         ),
         (
             "sonda without rows",
             || sonda_failed("refused"),
-            At([(24, 5), (55, 5)]),
+            At([(25, 6), (56, 6)]),
         ),
         (
             "sonda prompt",
             || after(sonda_model(), &[Char('n')]),
-            At([(24, 5), (55, 5)]),
+            At([(25, 6), (56, 6)]),
         ),
-        ("sonda only stack", sonda_only_stack, At([(24, 5), (55, 5)])),
+        ("sonda only stack", sonda_only_stack, At([(25, 6), (56, 6)])),
         ("devices list", devices_model, Title(" devices 2 ")),
         (
             "devices without a device",

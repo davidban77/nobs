@@ -2,8 +2,8 @@
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │Overview  Ifaces 1  Config  Timeline 0  Logs   Terminal   │
-│press t to open a shell on nobs-t-srl1                    │
 │                                                          │
+│ press t to open a shell on nobs-t-srl1                   │
 │                                                          │
 │                                                          │
 │                                                          │

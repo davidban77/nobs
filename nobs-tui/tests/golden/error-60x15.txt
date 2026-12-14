@@ -3,13 +3,13 @@
  ps packt: exit 1  12s ago
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
 │   SERVICE  STATE    ││ Overview   Logs                   │
-│▌● grafana  running ›││image    —                         │
-│ ● prometh… running ›││role     grafana                   │
-│ ● loki     running ›││state     running   since 41s      │
-│ ● alertma… running ›││version  —                         │
-│ ● infrahub running ›││health   ● last result ok · /api/h…│
+│▌● grafana  running ›││ image    —                        │
+│ ● prometh… running ›││ role     grafana                  │
+│ ● loki     running ›││ state    running   since 41s      │
+│ ● alertma… running ›││ version  —                        │
+│ ● infrahub running ›││ health   ● last result ok · /api/…│
 │ ● prefect  running ›││                                   │
-│ ● sonda    running ›││Ports                              │
+│ ● sonda    running ›││ Ports                             │
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help

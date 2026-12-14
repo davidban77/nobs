@@ -3,12 +3,12 @@
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Timeline   Logs │
 │▌  srl1 ● warn  ▲ 1 ›││                                   │
-│ ● srl2 ● ok        ›││  ╭ alert  13:41:46 ─ Esc close ╮  │
-│                     ││  │BgpSessionNotUp  firing      │  █
-│                     ││  │alertname=BgpSessionNotUp    │  █
-│                     ││  │device=srl1                  │  █
-├ alerts 2 ───────────┤│  │peer_address=10.1.99.2       │  │
-│ ▲ srl1  BgpSessio… ›││  ╰──────────────────────── ↓1 ─╯  │
+│ ● srl2 ● ok        ›││                                   │
+│                     ││   ╭ alert  13:41:46  Esc close ╮  │
+│                     ││   │BgpSessionNotUp  firing     │  █
+│                     ││   │alertname=BgpSessionNotUp   │  █
+├ alerts 2 ───────────┤│   │device=srl1                 │  │
+│ ▲ srl1  BgpSessio… ›││   ╰─────────────────────── ↓2 ─╯  │
 │ ▲ srl1  BgpSessio… ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

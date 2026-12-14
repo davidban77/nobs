@@ -2,11 +2,11 @@
  book-lab › devices › nobs-t-srl1 › terminal  ·  source of truth …                   ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
 │Overview  Interfaces 1  Config  Timeline 0  Logs   Terminal                                 typing│
-│A:nobs-t-x@nobs-t-srl1# show version                                                              │
-│Hostname             : nobs-t-srl1                                                                │
-│Software Version     : v26.3.3                                                                    │
-│A:nobs-t-x@nobs-t-srl1#                                                                           │
 │                                                                                                  │
+│ A:nobs-t-x@nobs-t-srl1# show version                                                             │
+│ Hostname             : nobs-t-srl1                                                               │
+│ Software Version     : v26.3.3                                                                   │
+│ A:nobs-t-x@nobs-t-srl1#                                                                          │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

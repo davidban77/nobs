@@ -2,14 +2,14 @@
  book-lab › devices › nobs-t-srl2            ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
-│ t nob… ○ —     ○ — ›││kind         —    site  lab …      │
-│▌  nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
+│ t nob… ○ —     ○ — ›││                                   │
+│▌  nob… ○ —     ○ — ›││ kind         —    site  lab …     │
+│                     ││ maintenance  no   sot   file …    │
 │                     ││                                   │
-│                     ││Graphs                     last 30m│
-│                     ││no metrics in this lab             │
-├ alerts — ───────────┤│                                   │
-│no alerts in this lab││Alerts                             │
-│                     ││—                                  │
-╰─────────────────────╯╰───────────────────────────────────╯
+│                     ││ Graphs                    last 30m│
+├ alerts — ───────────┤│ no metrics in this lab            │
+│no alerts in this lab││                                   │
+│                     ││ Alerts                            │
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help

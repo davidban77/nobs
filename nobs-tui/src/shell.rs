@@ -11089,7 +11089,7 @@ pub(crate) mod tests {
             typed(&mut model, "q.yml");
             assert_eq!(code(&mut model, KeyCode::Enter), []);
             assert_eq!(model.sonda().prompt(), &Prompt::Load("q.yml".to_string()));
-            let question = "load q.yml into the simulator at http://loca";
+            let question = "load q.yml into the simulator at http://loc";
             assert!(
                 screen_text(&model).contains(question),
                 "{}",
@@ -14528,9 +14528,9 @@ pub(crate) mod tests {
         crate::measure(&mut model, area);
 
         for (page, up) in [
-            (KeyCode::PageUp, 22),
-            (KeyCode::PageUp, 44),
-            (KeyCode::PageDown, 22),
+            (KeyCode::PageUp, 21),
+            (KeyCode::PageUp, 42),
+            (KeyCode::PageDown, 21),
         ] {
             code(&mut model, page);
             assert_eq!(state_of(&model, SRL1), Some(State::Connected { up }));

@@ -2,8 +2,8 @@
  autocon5 › devices  ·  source of truth · Infrahub · 0 devices                       ? help  q quit
 ╭ devices 0 ─────────────────────────────╮╭ devices ───────────────────────────────────────────────╮
 │the stack is down                       ││ Overview   Interfaces 0  Timeline 0  Logs              │
-│                                        ││the stack is down                                       │
 │                                        ││                                                        │
+│                                        ││ the stack is down                                      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

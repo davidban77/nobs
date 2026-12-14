@@ -2,8 +2,8 @@
  autocon5 › devices  ·  source of truth …    ? help  q quit
 ╭ devices 0 ──────────╮╭ devices ──────────────────────────╮
 │the stack is down    ││ Overview   Ifaces  Timeline  Logs │
-│                     ││the stack is down                  │
 │                     ││                                   │
+│                     ││ the stack is down                 │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

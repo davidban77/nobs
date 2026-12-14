@@ -2,8 +2,9 @@
  book-lab › lab › ch1  ·  topology · containerlab/lab.yml                            ? help  q quit
 ╭ nodes 2 ───────────────────────────────╮╭ ch1 ───────────────────────────────────────────────────╮
 │  NAME          KIND           STATE    ││ Overview                                               │
-│  nobs-t-srl1   nokia_srlinux  ● running││ topology  containerlab/lab.yml                         │
-│  nobs-t-srl2   nokia_srlinux  ○ —      ││ project   netobs                                       │
+│  nobs-t-srl1   nokia_srlinux  ● running││                                                        │
+│  nobs-t-srl2   nokia_srlinux  ○ —      ││ topology  containerlab/lab.yml                         │
+│                                        ││ project   netobs                                       │
 │                                        ││ nodes     1 of 2 running                               │
 │                                        ││ services  1 of 1 running                               │
 │                                        ││ last      lab deploy --sudo-no-prompt -s ch1  exit 1   │
@@ -12,11 +13,10 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-│                                        ││                                                        │
 ╰────────────────────────────────────────╯│                                                        │
 ╭ chapters 2 ────────────────────────────╮│                                                        │
-│! ch1                       ● up 1/1   ›││                                                        │
-│  ch2                       ● down 0/1 ›││                                                        │
+│! ch1      ● up 1/1                    ›││                                                        │
+│  ch2      ● down 0/1                  ›││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
 ╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  2s ─────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/book-lab lab deploy --yes --sudo-no-prompt -s ch1                   │

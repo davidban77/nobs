@@ -2,11 +2,11 @@
  autocon5 › services › loki › logs           ? help  q quit
 ╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
 │   SERVICE  STATE    ││Overview   Logs     loki  following│
-│ ● grafana  running ›││13:42:02  level=warn ts=13:41:58 m…│
-│ ● prometh… running ›││13:42:02  level=info ts=13:41:59 m…│
-│▌● loki     running ›││13:42:02  level=info ts=13:42:01 m…│
-│ ● alertma… running ›││13:42:02  level=info ts=13:42:01 m…│
-│ ● infrahub running ›││                                   │
+│ ● grafana  running ›││                                   │
+│ ● prometh… running ›││ 13:42:02  level=warn ts=13:41:58 …│
+│▌● loki     running ›││ 13:42:02  level=info ts=13:41:59 …│
+│ ● alertma… running ›││ 13:42:02  level=info ts=13:42:01 …│
+│ ● infrahub running ›││ 13:42:02  level=info ts=13:42:01 …│
 │ ● prefect  running ›││                                   │
 │ ● sonda    running ›││                                   │
 │                     ││                                   │

@@ -2,10 +2,10 @@
  autocon5 › services › prometheus › terminal  ·  services · compose · 7 of 8 up                          ? help  q quit
 ╭ prometheus ──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │Overview  Logs   Terminal                                                                                       typing│
-│/ # ls                                                                                                                │
-│bin  etc  usr                                                                                                         │
-│/ #                                                                                                                   │
 │                                                                                                                      │
+│ / # ls                                                                                                               │
+│ bin  etc  usr                                                                                                        │
+│ / #                                                                                                                  │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

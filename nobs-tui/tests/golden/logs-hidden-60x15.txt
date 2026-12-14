@@ -2,14 +2,14 @@
  autocon5 › services › loki › logs           ? help  q quit
 ╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
 │   SERVICE  STATE    ││Overview   Logs        loki  paused│
-│ ● grafana  running ›││13:42:03  level=info msg="line 25" │
-│ ● prometh… running ›││13:42:03  level=info msg="line 26" │
-│▌● loki     running ›││13:42:03  level=info msg="line 27" │
-│ ● alertma… running ›││13:42:03  level=info msg="line 28" │
-│ ● infrahub running ›││13:42:03  level=info msg="line 29" │
-│ ● prefect  running ›││13:42:03  level=info msg="line 30" │
-│ ● sonda    running ›││13:42:03  level=info msg="line 31" │
-│                     ││13:42:03  level=info msg="line 32" │
-╰─────────────────────╯╰────────────────────────── ↑29 ↓3 ─╯
+│ ● grafana  running ›││                                   │
+│ ● prometh… running ›││ 13:42:03  level=info msg="line 26"│
+│▌● loki     running ›││ 13:42:03  level=info msg="line 27"│
+│ ● alertma… running ›││ 13:42:03  level=info msg="line 28"│
+│ ● infrahub running ›││ 13:42:03  level=info msg="line 29"│
+│ ● prefect  running ›││ 13:42:03  level=info msg="line 30"│
+│ ● sonda    running ›││ 13:42:03  level=info msg="line 31"│
+│                     ││ 13:42:03  level=info msg="line 32"│
+╰─────────────────────╯╰────────────────────────── ↑30 ↓3 ─╯
  run  none                                           o open
  [ ] tab  Esc back to list  f follow  a actions  ? help

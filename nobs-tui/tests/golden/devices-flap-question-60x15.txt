@@ -2,13 +2,13 @@
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
-│▌  nob… ○ —     ○ — ›││  INTERFACE        ADMIN  OPER  BGP│
-│   nob… ○ —     ○ — ›││▌ ethernet-1/1     ○ —    ○ —   ○ —│
+│▌  nob… ○ —     ○ — ›││   INTERFACE       ADMIN  OPER  BGP│
+│   nob… ○ —     ○ — ›││ ▌ ethernet-1/1    ○ —    ○ —   ○ —│
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
 │no alerts in this lab││                                   │
-│                     ││1 interface  0 differs             │
+│                     ││ 1 interface  0 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  flap ethernet-1/1 of nobs-t-srl1? It goes down for 5

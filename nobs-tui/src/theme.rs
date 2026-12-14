@@ -129,9 +129,13 @@ impl Theme {
     }
 
     pub fn chip(self, role: Role) -> Style {
-        match self.color(look::shade(role)) {
-            Some(color) => self.fg(&BACKGROUND).bg(color),
-            None => Style::new().add_modifier(Modifier::REVERSED),
+        let tint = self
+            .color(look::tint(role))
+            .filter(|_| self.depth != Depth::Ansi16);
+        match (self.color(look::shade(role)), tint) {
+            (Some(color), Some(tint)) => Style::new().fg(color).bg(tint),
+            (Some(color), None) => self.fg(&BACKGROUND).bg(color),
+            (None, _) => Style::new().add_modifier(Modifier::REVERSED),
         }
     }
 
@@ -383,10 +387,14 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_is_its_role_behind_the_text_or_reversed_without_colour() {
+    fn a_chip_is_its_role_on_its_tint_solid_in_16_colours_or_reversed_without_colour() {
         let full = Theme::new(Depth::TrueColor);
-        assert_eq!(full.chip(Role::Bad).bg, Some(Color::Rgb(0xf3, 0x8b, 0xa8)));
-        assert_eq!(full.chip(Role::Bad).fg, Some(Color::Rgb(0x1e, 0x1e, 0x2e)));
+        assert_eq!(full.chip(Role::Bad).fg, Some(Color::Rgb(0xf3, 0x8b, 0xa8)));
+        assert_eq!(full.chip(Role::Bad).bg, Some(Color::Rgb(0x3b, 0x23, 0x30)));
+        assert_eq!(
+            Theme::new(Depth::Ansi256).chip(Role::Warning).bg,
+            Some(Color::Indexed(58))
+        );
         assert_eq!(
             Theme::new(Depth::Ansi16).chip(Role::Warning).bg,
             Some(Color::Yellow)

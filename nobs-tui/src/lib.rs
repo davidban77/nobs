@@ -835,9 +835,9 @@ mod tests {
     #[test]
     fn the_first_size_is_the_inside_of_the_pane() {
         for (size, inside) in [
-            ((60, 15), (8, 58)),
-            ((100, 30), (23, 98)),
-            ((80, 20), (13, 78)),
+            ((60, 15), (7, 57)),
+            ((100, 30), (22, 97)),
+            ((80, 20), (12, 77)),
         ] {
             let fake = Arc::new(FakeTerminals::default());
             let mut model = devices_in("book-lab");
@@ -864,7 +864,7 @@ mod tests {
         assert_eq!(resized, [Command::TermResize { id: 1, size }]);
         assert_eq!(
             screen::terminal_size(&model, Rect::new(0, 0, 60, 4)),
-            (2, 58)
+            (2, 57)
         );
     }
 
@@ -893,9 +893,9 @@ mod tests {
             .unwrap_err();
         }
 
-        assert_eq!(opens(&fake.calls()), [(1, (23, 98))]);
+        assert_eq!(opens(&fake.calls()), [(1, (22, 97))]);
         assert!(
-            fake.calls().contains(&Call::Resize(1, (13, 78))),
+            fake.calls().contains(&Call::Resize(1, (12, 77))),
             "{:?}",
             fake.calls()
         );
@@ -1056,7 +1056,7 @@ mod tests {
             cursors.push(terminal.get_cursor_position().unwrap());
         }
 
-        assert_eq!(cursors, [Position::new(11, 4), Position::new(0, 0)]);
+        assert_eq!(cursors, [Position::new(12, 5), Position::new(0, 0)]);
     }
 
     #[test]
@@ -2156,7 +2156,7 @@ mod tests {
                 .chain(args(&["device", "shell", "--yes", "srl1"]))
                 .collect(),
                 dir: book,
-                size: (13, 78),
+                size: (12, 77),
                 login: Login {
                     user: Some(USER.to_string()),
                     password: Some(Password::new(SECRET.to_string())),

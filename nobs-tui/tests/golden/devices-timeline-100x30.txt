@@ -2,25 +2,25 @@
  autocon5 › devices › srl1 › timeline  ·  source of truth · Infrahub · 2 devices     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │    NAME    KIND  HLTH    SYNC    ALRT  ││Overview  Interfaces 4   Timeline 11   Logs             │
-│▌   srl1    —     ● warn  ○ —      ▲ 1 ›││last 30m   alerts 2  flows 3  rca 1  logs 5             │
-│  ● srl2    —     ● ok    ○ —          ›││  TIME      KIND     TEXT                               │
-│                                        ││▌ 13:41:46   alert   BgpSessionNotUp  firing           ›│
-│                                        ││  13:41:17   log     chassis|1044|8|00012|Temperature… ›│
-│                                        ││  13:41:17   log     BGP neighbor 10.1.7.2: state cha… ›│
-│                                        ││  13:41:07   log     BGP neighbor 10.1.99.2: connecti… ›│
-│                                        ││  13:40:57   log     BGP neighbor 10.1.7.2: state cha… ›│
-│                                        ││  13:40:48   rca     AI RCA disabled (set ENABLE_AI_R… ›│
-│                                        ││  13:40:48   flow    action | srl1:10.1.99.2  COMPLET… ›│
-│                                        ││  13:40:47   flow    policy | srl1:10.1.99.2  COMPLET… ›│
-│                                        ││  13:40:46   flow    evidence | srl1:10.1.99.2  COMPL… ›│
-│                                        ││  13:40:35   alert   BgpSessionNotUp  silenced         ›│
-│                                        ││  13:40:27   log     BGP neighbor 10.1.99.2: TCP sess… ›│
-│                                        ││                                                        │
+│▌   srl1    —     ● warn  ○ —      ▲ 1 ›││                                                        │
+│  ● srl2    —     ● ok    ○ —          ›││ last 30m   alerts 2  flows 3  rca 1  logs 5            │
+│                                        ││   TIME      KIND     TEXT                              │
+│                                        ││ ▌ 13:41:46   alert   BgpSessionNotUp  firing          ›│
+│                                        ││   13:41:17   log     chassis|1044|8|00012|Temperatur… ›│
+│                                        ││   13:41:17   log     BGP neighbor 10.1.7.2: state ch… ›│
+│                                        ││   13:41:07   log     BGP neighbor 10.1.99.2: connect… ›│
+│                                        ││   13:40:57   log     BGP neighbor 10.1.7.2: state ch… ›│
+│                                        ││   13:40:48   rca     AI RCA disabled (set ENABLE_AI_… ›│
+│                                        ││   13:40:48   flow    action | srl1:10.1.99.2  COMPLE… ›│
+│                                        ││   13:40:47   flow    policy | srl1:10.1.99.2  COMPLE… ›│
+│                                        ││   13:40:46   flow    evidence | srl1:10.1.99.2  COMP… ›│
+│                                        ││   13:40:35   alert   BgpSessionNotUp  silenced        ›│
+│                                        ││   13:40:27   log     BGP neighbor 10.1.99.2: TCP ses… ›│
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
-│  ▲ BgpSessionNotUp     srl1  firing   ›││                                                        │
-│  ▲ BgpSessionNotUp     srl1  silenced ›││                                                        │
+│ ▲ BgpSessionNotUp srl1 firing     21s ›││                                                        │
+│ ▲ BgpSessionNotUp srl1 silenced 1m32s ›││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

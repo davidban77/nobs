@@ -931,7 +931,7 @@ mod tests {
                 "│ observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL) │",
                 "│ found          interfaces, BGP sessions                                                                                                        │",
                 "│ services       compose; file docker-compose.yml; project nobs-t-one                                                                            │",
-                "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)                                 │",
+                "│ actions        read allow, write allow (read and checked; every action follows it)                                                             │",
                 "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight                                            │",
                 "╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
             ]
@@ -962,8 +962,7 @@ mod tests {
                 "│                come from METRICS_URL, LOGS_URL and ALERTS_URL)                                   │",
                 "│ found          nothing yet                                                                       │",
                 "│ services       compose; file docker-compose.yml; project nobs-t-one                              │",
-                "│ actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse  │",
-                "│                because of it)                                                                    │",
+                "│ actions        read allow, write allow (read and checked; every action follows it)               │",
                 "│ extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset,        │",
                 "│                preflight                                                                         │",
                 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯",

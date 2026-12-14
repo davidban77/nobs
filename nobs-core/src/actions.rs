@@ -579,6 +579,14 @@ pub fn rule(environment: Option<&Environment>, action: &Action) -> Verdict {
     }
 }
 
+pub fn rule_over(environment: Option<&Environment>, action: &Action, over_ssh: bool) -> Verdict {
+    if action.name == "flap" && !over_ssh {
+        rule_before_confirm(environment, action)
+    } else {
+        rule(environment, action)
+    }
+}
+
 pub fn rule_before_confirm(environment: Option<&Environment>, action: &Action) -> Verdict {
     let Some(environment) = environment else {
         return Verdict::Run;
@@ -591,11 +599,10 @@ pub fn rule_before_confirm(environment: Option<&Environment>, action: &Action) -
             actions.write,
             "[services] host = \"external\" and no [actions] block",
         ),
-        Write if environment.devices.reach_written && environment.devices.reach == Reach::Ssh => (
+        Write => (
             actions.write,
             "[devices] reach = \"ssh\" and no [actions] block",
         ),
-        Write => return Verdict::Run,
     };
     match allow {
         Allow::Allow => Verdict::Run,
@@ -690,6 +697,14 @@ mod tests {
                 Verdict::Run
             );
         }
+    }
+
+    #[test]
+    fn flap_asks_first_only_over_ssh_and_other_actions_ask_either_way() {
+        let small = at_file("");
+        assert_eq!(rule_over(Some(&small), named("flap"), false), Verdict::Run);
+        assert_eq!(rule_over(Some(&small), named("flap"), true), Verdict::Ask);
+        assert_eq!(rule_over(Some(&small), named("push"), false), Verdict::Ask);
     }
 
     #[test]

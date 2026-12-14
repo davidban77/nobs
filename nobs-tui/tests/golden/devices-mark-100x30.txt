@@ -2,16 +2,16 @@
  book-lab › devices › nobs-t-srl2  ·  source of truth …                              ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl2 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
-│ t nobs-t-srl1 —    ○ —    ○ —     ○ — ›││kind         —    site  lab    role  edge               │
-│▌  nobs-t-srl2 —    ○ —    ○ —     ○ — ›││maintenance  no   sot   file   seen  2s ago             │
-│                                        ││reach        ssh                                        │
+│ t nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
+│▌  nobs-t-srl2 —    ○ —    ○ —     ○ — ›││ kind         —    site  lab    role  edge              │
+│                                        ││ maintenance  no   sot   file   seen  2s ago            │
+│                                        ││ reach        ssh                                       │
 │                                        ││                                                        │
-│                                        ││Graphs                                          last 30m│
-│                                        ││no metrics in this lab                                  │
+│                                        ││ Graphs                                         last 30m│
+│                                        ││ no metrics in this lab                                 │
 │                                        ││                                                        │
-│                                        ││Alerts                                                  │
-│                                        ││—                                                       │
-│                                        ││                                                        │
+│                                        ││ Alerts                                                 │
+│                                        ││ —                                                      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

@@ -2,14 +2,14 @@
  autocon5 › devices › srl1                   ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││ Overview   Ifaces  Timeline  Logs │
-│▌  srl1 ● warn  ▲ 1 ›││kind         —    site  lab …      │
-│ ● srl2 ● ok        ›││maintenance  no   sot   infrahub … │
+│▌  srl1 ● warn  ▲ 1 ›││                                   │
+│ ● srl2 ● ok        ›││ kind         —    site  lab …     │
+│                     ││ maintenance  no   sot   infrahub …│
 │                     ││                                   │
-│                     ││Alerts                             │
-│                     ││▲ BgpSessionNotUp    warning …     │
-├ alerts 2 ───────────┤│                                   │
-│ ▲ srl1  BgpSessio… ›││BGP sessions   3 intended …        │
-│ ▲ srl1  BgpSessio… ›││● 10.1.99.2  active  expected esta…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+│                     ││ Alerts                            │
+├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp    warning …    │
+│ ▲ srl1  BgpSessio… ›││                                   │
+│ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
+╰─────────────────────╯╰────────────────────────────── ↓7 ─╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help

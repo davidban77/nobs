@@ -4,12 +4,12 @@
 │ ╭ actions ─────────────────────────────────────────────╮ │
 │▌│ m  maintenance           write · blocked             │ │
 │ │    needs an environment with a nobs.toml             │ │
-│ │ t  type in the terminal  write · blocked             │ │
+│ │ t  type in the terminal  write · blocked             │…│
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
 │ ╰──────────────────────────────────────────────────────╯ │
-├ alerts 2 ───────────┤│                                   │
-│ ▲ srl1  BgpSessio… ›││BGP sessions   3 intended …        │
-│ ▲ srl1  BgpSessio… ›││● 10.1.99.2  active  expected esta…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp    warning …    │
+│ ▲ srl1  BgpSessio… ›││                                   │
+│ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
+╰─────────────────────╯╰────────────────────────────── ↓7 ─╯
  run  none                                           o open
  j/k select  Enter run  Esc close
