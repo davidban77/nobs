@@ -3474,6 +3474,7 @@ fn observability_hints(model: &Model) -> Vec<(bool, &'static str)> {
     [(true, "Tab next view")]
         .into_iter()
         .chain(offered)
+        .chain([(true, "- + time window")])
         .collect()
 }
 

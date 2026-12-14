@@ -7,6 +7,7 @@ use serde_json::Value;
 use ureq::Agent;
 
 use crate::http;
+use crate::prometheus::{parse_matrix, Series};
 use crate::status::{row, Service};
 
 pub const DEFAULT_URL: &str = row(Service::Logs).default;
@@ -160,6 +161,36 @@ impl Loki {
             });
         }
         parse_series(&reply.body).map_err(Error::Body)
+    }
+
+    pub fn metric_range(
+        &self,
+        query: &str,
+        start: i64,
+        end: i64,
+        step: u64,
+    ) -> Result<Vec<Series>, Error> {
+        let nanoseconds = |seconds: i64| seconds.saturating_mul(1_000_000_000).to_string();
+        let sent = self
+            .agent
+            .get(format!("{}{PATH}", self.url))
+            .query("query", query)
+            .query("start", nanoseconds(start))
+            .query("end", nanoseconds(end))
+            .query("step", step.to_string())
+            .call();
+        let reply = http::read(&self.url, sent).map_err(|error| Error::Reach {
+            url: self.url.clone(),
+            reason: http::reason(error, &self.url),
+        })?;
+        if reply.status >= 400 {
+            return Err(Error::Status {
+                status: reply.status,
+                path: PATH.to_string(),
+                body: reply.body,
+            });
+        }
+        parse_matrix(&reply.body).map_err(Error::Body)
     }
 }
 
@@ -544,6 +575,47 @@ mod tests {
                 "match%5B%5D=%7Bvendor_facility_process%3D%22UPDOWN%22%7D",
                 "start=1793960100000000000",
                 "end=1793960400000000000",
+            ]
+        );
+    }
+
+    #[test]
+    fn metric_range_sends_the_query_the_window_and_the_step_and_reads_the_matrix() {
+        let stub = Stub::start(&[(
+            "GET",
+            ROUTE,
+            200,
+            r#"{"status":"success","data":{"resultType":"matrix","result":[
+                {"metric":{},"values":[[1793960340,"12"],[1793960400,"0"]]}
+            ]}}"#,
+        )]);
+
+        let series = Loki::new(stub.url())
+            .metric_range(
+                r#"sum(count_over_time({device=~".+"}[60s]))"#,
+                1793958600,
+                1793960400,
+                60,
+            )
+            .unwrap();
+
+        assert_eq!(
+            series,
+            [Series {
+                labels: BTreeMap::new(),
+                points: vec![(1793960340, 12.0), (1793960400, 0.0)]
+            }]
+        );
+        let requests = stub.requests();
+        let (path, parameters) = requests[0].path.split_once('?').unwrap();
+        assert_eq!(path, "/loki/api/v1/query_range");
+        assert_eq!(
+            parameters.split('&').collect::<Vec<_>>(),
+            [
+                "query=sum(count_over_time(%7Bdevice%3D~%22.%2B%22%7D%5B60s%5D))",
+                "start=1793958600000000000",
+                "end=1793960400000000000",
+                "step=60",
             ]
         );
     }

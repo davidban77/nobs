@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use nobs_core::lab::services;
@@ -38,13 +39,20 @@ fn opening_and_leaving_the_metrics_view_sends_no_new_request() {
     let (pollers, updates) = start_pollers(&stub);
     let mut model = shell(Workbench::Devices);
     send(&pollers, model.apply(prometheus_listed()));
-    let metrics = |update: &Update| matches!(update, Update::Metrics(Ok(_)));
+    let seen = Cell::new((false, false));
+    let metrics_and_history = |update: &Update| {
+        let (metrics, history) = seen.get();
+        let metrics = metrics || matches!(update, Update::Metrics(Ok(_)));
+        let history = history || matches!(update, Update::History(_));
+        seen.set((metrics, history));
+        metrics && history
+    };
     assert!(pump_until(
         &mut model,
         &pollers,
         &updates,
         Duration::from_secs(5),
-        metrics
+        metrics_and_history
     ));
     let before = queries(&stub);
 
@@ -95,6 +103,7 @@ fn the_metrics_query_names_the_metrics_of_the_map() {
         .requests()
         .into_iter()
         .map(|request| request.path)
+        .filter(|path| !path.starts_with("/api/v1/query_range"))
         .collect();
     assert_eq!(
         paths.first().map(String::as_str),

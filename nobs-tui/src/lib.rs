@@ -31,6 +31,7 @@ mod aside;
 pub mod book;
 pub mod data;
 pub mod devices;
+pub mod history;
 mod keys;
 pub mod poll;
 mod pty;

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::vec::Drain;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use nobs_core::alertmanager::Alert;
+use nobs_core::alertmanager::{Alert, Silence};
 use nobs_core::check;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
@@ -36,6 +36,7 @@ use crate::actions::{
 use crate::book;
 use crate::data::{self, Prompt};
 use crate::devices;
+use crate::history::{History, Key, Points, Series};
 use crate::run::{self, End};
 use crate::terminal::{self, Closed, Sessions, SHELL};
 use crate::theme::{Depth, Theme};
@@ -360,6 +361,8 @@ pub enum Update {
     Devices(Result<Vec<Device>, String>),
     Metrics(Result<Vec<Sample>, String>),
     Alerts(Result<Vec<Alert>, String>),
+    Silences(Result<Vec<Silence>, String>),
+    History(Result<Vec<(Key, Points)>, String>),
     DeviceLogs(String, Result<Vec<Line>, String>),
     Rcas(String, Result<Vec<Line>, String>),
     LabLogs(Result<Vec<(Labels, Line)>, String>),
@@ -812,6 +815,8 @@ pub struct Model {
     found: Vec<names::Kind>,
     alerts: Vec<Alert>,
     alerts_ok: bool,
+    silences: Vec<Silence>,
+    history: History,
     kept_alert: Option<BTreeMap<String, String>>,
     alert_filter: TypedText,
     kept_device: Option<String>,
@@ -958,6 +963,8 @@ impl Model {
             found: Vec::new(),
             alerts: Vec::new(),
             alerts_ok: false,
+            silences: Vec::new(),
+            history: History::default(),
             kept_alert: None,
             alert_filter: TypedText::default(),
             kept_device: None,
@@ -1183,7 +1190,7 @@ impl Model {
     fn answer_of(&self, update: &Update) -> Option<status::Service> {
         match update {
             Update::Metrics(_) => Some(status::Service::Metrics),
-            Update::Alerts(_) => Some(status::Service::Alerts),
+            Update::Alerts(_) | Update::Silences(_) => Some(status::Service::Alerts),
             Update::DeviceLogs(..) | Update::Rcas(..) | Update::LabLogs(_) => {
                 Some(status::Service::Logs)
             }
@@ -1207,6 +1214,7 @@ impl Model {
             }
             status::Service::Alerts => {
                 self.alerts.clear();
+                self.silences.clear();
                 self.alerts_ok = false;
                 if let Cursor::Alert(_) = self.cursor {
                     self.cursor = Cursor::Device(self.device);
@@ -1325,6 +1333,25 @@ impl Model {
                 self.fail(error_source(status::Service::Alerts), text);
                 return self.show_cursor();
             }
+            Update::Silences(Ok(list)) => {
+                let active = list.iter().filter(|silence| silence.state == "active");
+                let now = self.wall_seconds();
+                self.history.push(
+                    Key::Environment(Series::Silences),
+                    now,
+                    active.count() as f64,
+                );
+                self.history.trim(now, self.window);
+                self.silences = list;
+            }
+            Update::Silences(Err(_)) => {}
+            Update::History(Ok(answers)) => {
+                for (key, points) in answers {
+                    self.history.fill(key, points);
+                }
+                self.history.trim(self.wall_seconds(), self.window);
+            }
+            Update::History(Err(_)) => {}
             Update::DeviceLogs(device, Ok(lines)) => {
                 self.clear_error(error_source(status::Service::Logs));
                 if !self.is_selected(&device) {
@@ -2538,6 +2565,12 @@ impl Model {
         self.wall
     }
 
+    fn wall_seconds(&self) -> i64 {
+        self.wall
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs() as i64)
+    }
+
     pub fn devices(&self) -> &[Device] {
         &self.devices
     }
@@ -2604,6 +2637,14 @@ impl Model {
 
     pub fn found(&self) -> &[names::Kind] {
         &self.found
+    }
+
+    pub fn silences(&self) -> &[Silence] {
+        &self.silences
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
     }
 
     pub(crate) fn metrics_ok(&self) -> bool {
@@ -3963,6 +4004,8 @@ impl Model {
         match code {
             KeyCode::Char('[') => self.view = step(&OBSERVABILITY_TABS, self.view, false),
             KeyCode::Char(']') => self.view = step(&OBSERVABILITY_TABS, self.view, true),
+            KeyCode::Char('-') => return self.change_window(false),
+            KeyCode::Char('+') => return self.change_window(true),
             _ if self.view == Tab::Logs => return self.lab_logs_key(code),
             _ if self.view == Tab::Metrics => return self.metrics_key(code),
             KeyCode::Char('j') | KeyCode::Down if self.alerts_can_step() => self.step_alert(true),
@@ -4118,17 +4161,20 @@ impl Model {
                 self.popup = entries.get(row).cloned();
                 self.popup_scroll = 0;
             }
-            KeyCode::Char('-') => {
-                self.window = (self.window / 2).max(WINDOW_MIN);
-                return vec![Command::Window(self.window)];
-            }
-            KeyCode::Char('+') => {
-                self.window = (self.window * 2).min(WINDOW_MAX);
-                return vec![Command::Window(self.window)];
-            }
+            KeyCode::Char('-') => return self.change_window(false),
+            KeyCode::Char('+') => return self.change_window(true),
             _ => {}
         }
         Vec::new()
+    }
+
+    fn change_window(&mut self, wider: bool) -> Vec<Command> {
+        self.window = if wider {
+            (self.window * 2).min(WINDOW_MAX)
+        } else {
+            (self.window / 2).max(WINDOW_MIN)
+        };
+        vec![Command::Window(self.window)]
     }
 
     fn device_logs_key(&mut self, code: KeyCode) -> Vec<Command> {
@@ -5396,6 +5442,88 @@ pub(crate) mod tests {
             alert("srl2", "BgpSessionNotUp", "2026-11-09T13:52:32Z"),
             alert("srl2", "InterfaceDown", "2026-11-09T13:51:32Z"),
         ]
+    }
+
+    #[test]
+    fn minus_and_plus_change_the_window_in_every_view_of_the_observability_workbench() {
+        let mut model = observability_model(Vec::new());
+
+        for view in [Tab::Alerts, Tab::Logs, Tab::Metrics] {
+            assert_eq!(model.tab(), view);
+            assert_eq!(ch(&mut model, '-'), [Command::Window(15)]);
+            assert_eq!(model.window(), 15);
+            assert_eq!(ch(&mut model, '+'), [Command::Window(30)]);
+            ch(&mut model, ']');
+        }
+        for _ in 0..12 {
+            ch(&mut model, '+');
+        }
+        assert_eq!(model.window(), WINDOW_MAX);
+    }
+
+    fn silence(state: &str) -> Silence {
+        Silence {
+            id: state.to_string(),
+            state: state.to_string(),
+            starts_at: String::new(),
+            ends_at: String::new(),
+            matchers: Vec::new(),
+            created_by: String::new(),
+            comment: String::new(),
+        }
+    }
+
+    #[test]
+    fn each_silences_update_adds_the_count_of_active_silences_to_the_history() {
+        let mut model = observability_model(Vec::new());
+        let key = Key::Environment(Series::Silences);
+        let at = |seconds: u64| UNIX_EPOCH + Duration::from_secs(seconds);
+
+        model.tick(Instant::now(), at(1_793_960_400), (80, 24));
+        model.apply(Update::Silences(Ok(vec![
+            silence("active"),
+            silence("expired"),
+            silence("active"),
+        ])));
+        model.tick(Instant::now(), at(1_793_960_430), (80, 24));
+        model.apply(Update::Silences(Ok(vec![silence("pending")])));
+
+        assert_eq!(model.silences(), [silence("pending")]);
+        assert_eq!(model.history().last(&key), Some(0.0));
+        assert_eq!(
+            model.history().buckets(&key, 1_793_960_430, 1, 4),
+            [None, None, Some(2.0), Some(0.0)]
+        );
+    }
+
+    #[test]
+    fn a_history_update_fills_its_keys_and_drops_the_points_older_than_the_window() {
+        let mut model = observability_model(Vec::new());
+        let now = 1_793_960_400;
+        model.tick(
+            Instant::now(),
+            UNIX_EPOCH + Duration::from_secs(now as u64),
+            (80, 24),
+        );
+        let up = Key::Device("srl1".to_string(), Series::InterfacesUp);
+        let firing = Key::Environment(Series::Firing);
+
+        model.apply(Update::History(Ok(vec![
+            (up.clone(), vec![(now - 31 * 60, 9.0), (now - 60, 3.0)]),
+            (firing.clone(), vec![(now, 0.0)]),
+        ])));
+
+        assert_eq!(model.history().last(&up), Some(3.0));
+        assert_eq!(model.history().last(&firing), Some(0.0));
+        assert_eq!(
+            model
+                .history()
+                .buckets(&up, now, 60, 2)
+                .iter()
+                .flatten()
+                .count(),
+            1
+        );
     }
 
     #[test]

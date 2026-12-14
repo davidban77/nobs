@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nobs_core::alertmanager::Alertmanager;
 use nobs_core::compose::Compose;
@@ -17,7 +17,7 @@ use nobs_core::loki::{rca_selector, Loki};
 use nobs_core::names::Names;
 use nobs_core::prefect::Prefect;
 use nobs_core::project;
-use nobs_core::prometheus::Prometheus;
+use nobs_core::prometheus::{self, Prometheus};
 use nobs_core::runner::{Output, Runner};
 use nobs_core::sonda::Sonda;
 use nobs_core::sot::SourceOfTruth;
@@ -25,6 +25,7 @@ use nobs_core::status::{self, Service, State, Urls, SERVICES};
 
 use crate::book;
 use crate::data;
+use crate::history::{Key, Points, Series};
 use crate::shell::{
     env_value, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start, Tab,
     Update, DOCKER_LOGS, WINDOW_MINUTES,
@@ -40,6 +41,7 @@ const DEVICE_LOGS_PERIOD: Duration = Duration::from_secs(2);
 const FLOWS_PERIOD: Duration = Duration::from_secs(5);
 const NODES_PERIOD: Duration = Duration::from_secs(5);
 const FILES_PERIOD: Duration = Duration::from_secs(5);
+const HISTORY_PERIOD: Duration = Duration::from_secs(15);
 const DEVICE_LOG_LIMIT: u64 = 200;
 const FLOW_RUN_LIMIT: u64 = 100;
 const FORWARD_WAIT: Duration = Duration::from_millis(50);
@@ -59,6 +61,7 @@ pub struct Pollers {
     alertmanager: Option<Source>,
     loki: Option<Source>,
     prefect: Option<Source>,
+    history: Option<Source>,
     nodes: Option<Source>,
     files: Option<Source>,
     intended: Option<Source>,
@@ -186,6 +189,8 @@ impl Pollers {
                 &updates,
                 move |inbox, out| {
                     every(ALERTS_PERIOD, true, inbox, out, || {
+                        let silences = client.silences().map_err(|error| error.to_string());
+                        let _ = out.send(Update::Silences(silences));
                         Update::Alerts(client.alerts(true, true).map_err(|error| error.to_string()))
                     })
                 },
@@ -226,6 +231,13 @@ impl Pollers {
                 move |inbox, out| device_logs(&client, &device, inbox, out),
             )
         });
+        let history = with_source.as_ref().map(|((urls, names), _)| {
+            let (prometheus, loki) = (Prometheus::new(&urls.prometheus), Loki::new(&urls.loki));
+            let names = names.clone();
+            spawn("history", &updates, move |inbox, out| {
+                history(&prometheus, &loki, &names, inbox, out)
+            })
+        });
         let prefect = with_source.as_ref().map(|((urls, _), _)| {
             let client = Prefect::new(&urls.prefect);
             spawn(
@@ -245,6 +257,7 @@ impl Pollers {
                 alertmanager,
                 loki,
                 prefect,
+                history,
                 nodes,
                 files,
                 intended,
@@ -263,6 +276,7 @@ impl Pollers {
                     &self.alertmanager,
                     &self.loki,
                     &self.prefect,
+                    &self.history,
                     &self.nodes,
                     &self.files,
                     &self.intended,
@@ -273,9 +287,8 @@ impl Pollers {
             Command::Follow(_) => (&[&self.logs], &[]),
             Command::FollowDevice(_) | Command::FollowLab(_) => (&[], &[&self.loki]),
             Command::Sonda(_) => (&[&self.sonda], &[]),
-            Command::SelectDevice(_) | Command::OpenTab(_) | Command::Window(_) => {
-                (&[], &[&self.loki, &self.prefect])
-            }
+            Command::SelectDevice(_) | Command::OpenTab(_) => (&[], &[&self.loki, &self.prefect]),
+            Command::Window(_) => (&[], &[&self.loki, &self.prefect, &self.history]),
             Command::Run { .. }
             | Command::Stop
             | Command::TermOpen { .. }
@@ -284,8 +297,8 @@ impl Pollers {
             | Command::TermClose(_)
             | Command::Collect(_) => (&[], &[]),
             Command::Ask(service, _) => match service {
-                Service::Metrics => (&[&self.health], &[&self.prometheus]),
-                Service::Logs => (&[&self.health], &[&self.loki]),
+                Service::Metrics => (&[&self.health], &[&self.prometheus, &self.history]),
+                Service::Logs => (&[&self.health], &[&self.loki, &self.history]),
                 Service::Alerts => (&[&self.health], &[&self.alertmanager]),
                 Service::Flows => (&[&self.health], &[&self.prefect]),
                 Service::Sot => (&[&self.health], &[&self.sot]),
@@ -610,6 +623,135 @@ fn flows(client: &Prefect, inbox: &Receiver<Command>, out: &Sender<Update>) -> b
             return true;
         }
         next = Some(Instant::now() + FLOWS_PERIOD);
+    }
+}
+
+fn history(
+    prometheus: &Prometheus,
+    loki: &Loki,
+    names: &Names,
+    inbox: &Receiver<Command>,
+    out: &Sender<Update>,
+) -> bool {
+    let mut window = WINDOW_MINUTES;
+    let (mut metrics, mut logs) = (false, false);
+    let mut next = None;
+    loop {
+        match wait(inbox, next) {
+            Wake::Stop => return true,
+            Wake::Timeout | Wake::Command(Command::Refresh) => {}
+            Wake::Command(Command::Window(minutes)) => window = minutes,
+            Wake::Command(Command::Ask(Service::Metrics, on)) => metrics = on,
+            Wake::Command(Command::Ask(Service::Logs, on)) => logs = on,
+            Wake::Command(_) => continue,
+        }
+        if !(metrics || logs) {
+            next = None;
+            continue;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs() as i64);
+        let answers = ranges(
+            metrics.then_some(prometheus),
+            logs.then_some(loki),
+            names,
+            window,
+            now,
+        );
+        if out.send(Update::History(answers)).is_err() {
+            return true;
+        }
+        next = Some(Instant::now() + HISTORY_PERIOD);
+    }
+}
+
+fn ranges(
+    prometheus: Option<&Prometheus>,
+    loki: Option<&Loki>,
+    names: &Names,
+    window: u64,
+    now: i64,
+) -> Result<Vec<(Key, Points)>, String> {
+    let span = window.saturating_mul(60);
+    let start = now.saturating_sub(i64::try_from(span).unwrap_or(i64::MAX));
+    let step = (span / 60).max(15);
+    let rate = step.max(60);
+    let device = &names.device;
+    let up = |metric: &str, good: f64| format!("sum by ({device}) ({metric} == bool {good})");
+    let traffic = |metric: &str| format!("sum by ({device}) (rate({metric}[{rate}s])) * 8");
+    let mut asked: Vec<(Series, bool, String)> = vec![
+        (
+            Series::InterfacesUp,
+            true,
+            up(&names.interface_state, names.interface_up),
+        ),
+        (Series::TrafficIn, true, traffic(&names.traffic_in)),
+        (Series::TrafficOut, true, traffic(&names.traffic_out)),
+    ];
+    asked.extend(names.kinds().iter().map(|kind| {
+        (
+            Series::Good(*kind),
+            true,
+            up(names.metric(*kind), names.good(*kind)),
+        )
+    }));
+    asked.extend([
+        (
+            Series::Firing,
+            false,
+            format!(
+                r#"count({}{{alertstate="firing"}}) or vector(0)"#,
+                names.alerts
+            ),
+        ),
+        (
+            Series::TimeSeries,
+            false,
+            format!(r#"count({{{device}=~".+"}})"#),
+        ),
+    ]);
+    let mut answers: Vec<(Series, bool, Result<Vec<prometheus::Series>, String>)> = prometheus
+        .into_iter()
+        .flat_map(|client| {
+            asked.iter().map(move |(series, per_device, query)| {
+                let answer = client.range(query, start, now, step);
+                (
+                    *series,
+                    *per_device,
+                    answer.map_err(|error| error.to_string()),
+                )
+            })
+        })
+        .collect();
+    if let Some(client) = loki {
+        let query = format!(r#"sum(count_over_time({{{device}=~".+", ai_rca!="true"}}[{step}s]))"#);
+        let answer = client.metric_range(&query, start, now, step);
+        answers.push((
+            Series::LogLines,
+            false,
+            answer.map_err(|error| error.to_string()),
+        ));
+    }
+    let mut keyed = Vec::new();
+    let (mut answered, mut failed) = (false, None);
+    for (series, per_device, answer) in answers {
+        answered |= answer.is_ok();
+        match answer {
+            Ok(found) => keyed.extend(found.into_iter().filter_map(|found| {
+                let key = if per_device {
+                    Key::Device(found.labels.get(device)?.clone(), series)
+                } else {
+                    Key::Environment(series)
+                };
+                Some((key, found.points))
+            })),
+            Err(error) => failed = failed.or(Some(error)),
+        }
+    }
+    match failed {
+        Some(error) if !answered => Err(error),
+        _ => Ok(keyed),
     }
 }
 
