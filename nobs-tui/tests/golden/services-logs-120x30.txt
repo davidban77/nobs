@@ -1,0 +1,30 @@
+ nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
+ autocon5 › services › autocon5  ·  services · compose · 7 of 8 up                                       ? help  q quit
+╭ services 7 of 8 up ──────────────────────────────────────────╮╭ prometheus ──────────────────────────────────────────╮
+│   SERVICE     STATE       HEALTH       PORT  AGE  ROLE       ││overview  LOGS                   prometheus  following│
+│ ● grafana     running     ● ok         3000  41s  grafana   ›││level=warn ts=13:41:58 msg="ingester not ready"       │
+│>● prometheus  running     ● ok         9090  41s  metrics   ›││level=info ts=13:41:59 msg="ring state JOINING"       │
+│ ● loki        running     ● down       3100  40s  logs      ›││level=info ts=13:42:01 msg="ring state ACTIVE"        │
+│ ● alertmana…  running     ● ok         9093  40s  alerts    ›││level=info ts=13:42:01 msg="Loki started"             │
+│ ● infrahub-…  running     ● unhealthy  8000  1m   sot       ›││                                                      │
+│ ● prefect-s…  running     ● healthy    4200  2m   flows     ›││                                                      │
+│ ● sonda-ser…  running     ● ok         8085  2h   simulator ›││                                                      │
+│ ● telegraf    exited (1)  ○ —          —     3d             ›││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+│                                                              ││                                                      │
+╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────╯
+ run  none                                                                                                       o open
+ Tab next tab  Enter open  j/k move  e environments  a actions  ? help

@@ -1,8 +1,8 @@
  nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  nobs-t-project › services › project-two-node  ·  services · compose                 ? help  q quit
-╭ services ──────────────────────────────────────────╮╭ project-two-node  0 services … ────────────╮
+╭ services ──────────────────────────────────────────╮╭ services ──────────────────────────────────╮
 │no services in this lab                             ││                                            │
-│                                                    ││ SERVICE  STATE  HEALTH  PORT  AGE          │
+│                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │

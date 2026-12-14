@@ -1,8 +1,8 @@
  nobs   nobs-t-project   1   2 services   3     m○— l○— a○—
  … services › project-two-node               ? help  q quit
-╭ services ───────────╮╭ project-two-node  refreshed 2s ago╮
+╭ services ───────────╮╭ services ─────────────────────────╮
 │no services in this …││                                   │
-│                     ││ NAME STATE HLTH PORT              │
+│                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

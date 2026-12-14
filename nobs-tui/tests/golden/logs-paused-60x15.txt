@@ -1,7 +1,7 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  … services › autocon5 › loki › logs         ? help  q quit
-╭ services 7 of 7 up ─╮╭ autocon5  refreshed 2s ago ───────╮
-│   SERVICE  STATE    ││overview  LOGS  sonda  loki  paused│
+╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
+│   SERVICE  STATE    ││overview  LOGS         loki  paused│
 │ ● grafana  running ›││level=warn ts=13:41:58 msg="ingest…│
 │ ● promet…  running ›││level=info ts=13:41:59 msg="ring s…│
 │>● loki     running ›││level=info ts=13:42:01 msg="ring s…│

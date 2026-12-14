@@ -326,6 +326,43 @@ pub fn defined_services(config_services: &str) -> Vec<String> {
     names
 }
 
+#[derive(Deserialize)]
+struct Config {
+    #[serde(default)]
+    services: BTreeMap<String, Defined>,
+}
+
+#[derive(Deserialize)]
+struct Defined {
+    #[serde(default)]
+    depends_on: DependsOn,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(untagged)]
+enum DependsOn {
+    #[default]
+    None,
+    List(Vec<String>),
+    Map(BTreeMap<String, serde_json::Value>),
+}
+
+pub fn depends_on(config_json: &str) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let config: Config = serde_json::from_str(config_json).map_err(|error| error.to_string())?;
+    Ok(config
+        .services
+        .into_iter()
+        .map(|(name, defined)| {
+            let needs = match defined.depends_on {
+                DependsOn::None => Vec::new(),
+                DependsOn::List(names) => names,
+                DependsOn::Map(names) => names.into_keys().collect(),
+            };
+            (name, needs)
+        })
+        .collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
     pub name: String,
@@ -878,6 +915,19 @@ mod tests {
             defined_services("sleeper\n\n builder \n"),
             ["builder", "sleeper"]
         );
+    }
+
+    #[test]
+    fn depends_on_reads_the_list_and_the_map_forms() {
+        let config = r#"{"name":"lab","services":{
+            "grafana":{"image":"grafana/grafana","depends_on":["prometheus","loki"]},
+            "prometheus":{"depends_on":{"alertmanager":{"condition":"service_started","required":true}}},
+            "loki":{"image":"grafana/loki"}}}"#;
+        let needs = depends_on(config).unwrap();
+        assert_eq!(needs["grafana"], ["prometheus", "loki"]);
+        assert_eq!(needs["prometheus"], ["alertmanager"]);
+        assert!(needs["loki"].is_empty());
+        assert!(depends_on("not json").is_err());
     }
 
     #[test]

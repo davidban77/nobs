@@ -45,7 +45,10 @@ pub(crate) const LOG_LINES: usize = 2000;
 pub const WINDOW_MINUTES: u64 = 30;
 const WINDOW_MIN: u64 = 1;
 const WINDOW_MAX: u64 = 1440;
-pub(crate) const SERVICES_TABS: [Tab; 3] = [Tab::Overview, Tab::Logs, Tab::Sonda];
+const SIMULATOR_TABS: [Tab; 3] = [Tab::Overview, Tab::Logs, Tab::Sonda];
+const CONTAINER_TABS: [Tab; 2] = [Tab::Overview, Tab::Logs];
+const SONDA_ONLY_TABS: [Tab; 2] = [Tab::Overview, Tab::Sonda];
+const EXTERNAL_TABS: [Tab; 1] = [Tab::Overview];
 pub(crate) const DEVICE_TABS: [Tab; 4] = [Tab::Overview, Tab::Interfaces, Tab::Timeline, Tab::Logs];
 const LAB_DEVICE_TABS: [Tab; 6] = [
     Tab::Overview,
@@ -196,7 +199,7 @@ impl Tab {
             Tab::Config => "config",
             Tab::Timeline => "timeline",
             Tab::Logs => "logs",
-            Tab::Sonda => "sonda",
+            Tab::Sonda => "scenarios",
             Tab::Alerts => "alerts",
             Tab::Metrics => "metrics",
             Tab::Terminal => "terminal",
@@ -369,6 +372,7 @@ pub enum Update {
     Alerts(Result<Vec<Alert>, String>),
     Silences(Result<Vec<Silence>, String>),
     Version(status::Service, String),
+    Depends(usize, Result<BTreeMap<String, Vec<String>>, String>),
     History(Result<Vec<(Key, Points)>, String>),
     DeviceLogs(String, Result<Vec<Line>, String>),
     Rcas(String, Result<Vec<Line>, String>),
@@ -391,6 +395,7 @@ pub enum Command {
     Quit,
     Refresh,
     SelectStack(usize),
+    Depends(usize),
     OpenLogs {
         stack: usize,
         service: String,
@@ -857,6 +862,9 @@ pub struct Model {
     notice: Option<String>,
     untested: Vec<String>,
     versions: Vec<(status::Service, String)>,
+    links: bool,
+    depends: Option<BTreeMap<String, Vec<String>>>,
+    depends_asked: bool,
     key_frame: Option<ratatui::buffer::Buffer>,
     failed: Vec<Target>,
     configs: BTreeMap<String, Config>,
@@ -1007,6 +1015,9 @@ impl Model {
             notice: None,
             untested: Vec::new(),
             versions: Vec::new(),
+            links: false,
+            depends: None,
+            depends_asked: false,
             key_frame: None,
             failed: Vec::new(),
             configs: BTreeMap::new(),
@@ -1066,6 +1077,7 @@ impl Model {
         }
         let mut commands = self.take(update);
         commands.extend(self.ask_changes());
+        commands.extend(self.keep_service());
         commands
     }
 
@@ -1289,6 +1301,11 @@ impl Model {
                 }
                 self.versions.retain(|(known, _)| *known != service);
                 self.versions.push((service, version));
+            }
+            Update::Depends(index, needs) => {
+                if index == self.selected {
+                    self.depends = needs.ok();
+                }
             }
             Update::Stopped(source) => {
                 let service = SERVICES
@@ -2571,6 +2588,22 @@ impl Model {
         self.theme = theme;
     }
 
+    pub fn links(&self) -> bool {
+        self.links
+    }
+
+    pub fn set_links(&mut self, on: bool) {
+        self.links = on;
+    }
+
+    pub fn depends(&self, service: &str) -> Option<&[String]> {
+        self.depends.as_ref()?.get(service).map(Vec::as_slice)
+    }
+
+    pub fn urls(&self) -> &Urls {
+        &self.urls
+    }
+
     pub fn clock(&self) -> &str {
         &self.clock
     }
@@ -2881,6 +2914,22 @@ impl Model {
         }
     }
 
+    pub(crate) fn service_tabs(&self) -> &'static [Tab] {
+        let stack = self.stacks.get(self.selected);
+        let docker = stack.is_some_and(|stack| watched(stack) && !external(stack));
+        let simulator = stack.is_some_and(|stack| !watched(stack))
+            || self
+                .services
+                .get(self.service)
+                .is_some_and(|service| service.name == status::row(status::Service::Sonda).compose);
+        match (docker, simulator) {
+            (true, true) => &SIMULATOR_TABS,
+            (true, false) => &CONTAINER_TABS,
+            (false, true) => &SONDA_ONLY_TABS,
+            (false, false) => &EXTERNAL_TABS,
+        }
+    }
+
     pub(crate) fn services_list_tabs(&self) -> bool {
         self.tab_line_shown() && self.stack_drawn().is_some()
     }
@@ -2905,7 +2954,9 @@ impl Model {
     }
 
     pub(crate) fn can_open_logs(&self) -> bool {
-        self.stack_drawn().is_some() && !self.services.is_empty()
+        self.stack_drawn().is_some()
+            && !self.services.is_empty()
+            && self.service_tabs().contains(&Tab::Logs)
     }
 
     pub(crate) fn services_can_step(&self) -> bool {
@@ -3511,6 +3562,8 @@ impl Model {
         self.health.clear();
         self.service = 0;
         self.logs = None;
+        self.depends = None;
+        self.depends_asked = false;
         self.lab_logs.clear();
         self.lab_mark = None;
         if self.tab == Tab::Logs && self.workbench == Workbench::Services {
@@ -3744,7 +3797,7 @@ impl Model {
                     self.notice = Some("no tabs here".to_string());
                     return Vec::new();
                 }
-                let commands = self.go_tab(step(&SERVICES_TABS, self.tab, forward));
+                let commands = self.go_tab(step(self.service_tabs(), self.tab, forward));
                 self.focus = Focus::List;
                 commands
             }
@@ -3777,7 +3830,7 @@ impl Model {
         }
         let tabs: &[Tab] = match workbench {
             Workbench::Devices => self.device_tabs(),
-            Workbench::Services => &SERVICES_TABS,
+            Workbench::Services => self.service_tabs(),
             Workbench::Lab | Workbench::Observability => &[],
         };
         if !tabs.is_empty() && !tabs.contains(&self.tab) {
@@ -3836,10 +3889,8 @@ impl Model {
                 return self.sonda_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
             }
             Some(Out::Logs) => {
-                self.logs = None;
                 self.tab = Tab::Overview;
                 self.focus = Focus::List;
-                return vec![Command::CloseLogs];
             }
             Some(Out::Popup) => self.popup = None,
             Some(Out::Focus(focus)) => self.focus = focus,
@@ -3887,8 +3938,12 @@ impl Model {
     fn services_key(&mut self, key: KeyEvent) -> Vec<Command> {
         if self.focus != Focus::List && self.tab_line_shown() {
             match key.code {
-                KeyCode::Char('[') => return self.go_tab(step(&SERVICES_TABS, self.tab, false)),
-                KeyCode::Char(']') => return self.go_tab(step(&SERVICES_TABS, self.tab, true)),
+                KeyCode::Char('[') => {
+                    return self.go_tab(step(self.service_tabs(), self.tab, false))
+                }
+                KeyCode::Char(']') => {
+                    return self.go_tab(step(self.service_tabs(), self.tab, true))
+                }
                 _ => {}
             }
         }
@@ -4304,7 +4359,7 @@ impl Model {
                 self.service = self.service.saturating_sub(1);
             }
             KeyCode::Enter if self.can_open_logs() => {
-                return self.open_logs();
+                return self.go_tab(Tab::Logs);
             }
             _ => {}
         }
@@ -4367,44 +4422,60 @@ impl Model {
     }
 
     fn go_tab(&mut self, target: Tab) -> Vec<Command> {
-        let mut commands = Vec::new();
-        if self.tab == Tab::Logs {
-            self.logs = None;
-            commands.push(Command::CloseLogs);
-        }
+        self.tab = target;
         if target == Tab::Logs {
-            commands.extend(self.open_logs());
-        } else {
-            self.tab = target;
+            self.focus = Focus::Tabs;
         }
         self.settle_focus();
-        commands
+        Vec::new()
     }
 
-    fn open_logs(&mut self) -> Vec<Command> {
-        let service = self.services.get(self.service).map(|row| row.name.clone());
-        self.logs = Some(LogsState {
-            service: service.clone().unwrap_or_default(),
-            lines: Vec::new(),
-            following: true,
-            filter: TypedText::default(),
-            scroll: 0,
-        });
-        self.tab = Tab::Logs;
-        self.focus = Focus::Tabs;
-        service
-            .map(|service| Command::OpenLogs {
+    fn keep_service(&mut self) -> Vec<Command> {
+        if self.workbench != Workbench::Services {
+            return Vec::new();
+        }
+        let tabs = self.service_tabs();
+        if !tabs.contains(&self.tab) {
+            self.tab = Tab::Overview;
+            self.settle_focus();
+        }
+        let service = self
+            .services
+            .get(self.service)
+            .filter(|_| tabs.contains(&Tab::Logs))
+            .map(|row| row.name.clone());
+        let mut commands = Vec::new();
+        if service.is_some() && !self.depends_asked {
+            self.depends_asked = true;
+            commands.push(Command::Depends(self.selected));
+        }
+        if self.logs.as_ref().map(|logs| &logs.service) == service.as_ref() {
+            return commands;
+        }
+        if self.logs.take().is_some() {
+            commands.push(Command::CloseLogs);
+        }
+        if let Some(service) = service {
+            self.logs = Some(LogsState {
+                service: service.clone(),
+                lines: Vec::new(),
+                following: true,
+                filter: TypedText::default(),
+                scroll: 0,
+            });
+            commands.push(Command::OpenLogs {
                 stack: self.selected,
                 service,
-            })
-            .into_iter()
-            .collect()
+            });
+        }
+        commands
     }
 }
 
 pub fn handle(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     let mut commands = take_key_or_say_where(model, key);
     commands.extend(model.step_aside());
+    commands.extend(model.keep_service());
     model.keep_alert();
     model.keep_marked_device();
     model.keep_mark();
@@ -5951,17 +6022,54 @@ pub(crate) mod tests {
         }
     }
 
+    fn switched(service: &str) -> [Command; 2] {
+        [
+            Command::CloseLogs,
+            Command::OpenLogs {
+                stack: 0,
+                service: service.to_string(),
+            },
+        ]
+    }
+
     #[test]
-    fn the_list_keys_move_over_the_services_enter_opens_the_tabs_and_open_the_logs() {
+    fn the_scenarios_tab_is_only_on_the_simulator_and_an_external_service_has_no_logs_tab() {
+        let mut model = opened(&["a"]);
+        with_services(&mut model, &["grafana", "sonda-server"]);
+        assert_eq!(model.service_tabs(), [Tab::Overview, Tab::Logs]);
+        ch(&mut model, 'j');
+        assert_eq!(model.service_tabs(), [Tab::Overview, Tab::Logs, Tab::Sonda]);
+
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let external = Stack {
+            environment: Some(environment),
+            ..stack("ext", &[])
+        };
+        let mut model = Model::new(start(vec![external]));
+        code(&mut model, KeyCode::Enter);
+        let rows = vec![row("prometheus", EXTERNAL), row("sonda-server", EXTERNAL)];
+        let asked = model.apply(listing(0, Ok(rows)));
+        assert!(!asked
+            .iter()
+            .any(|command| matches!(command, Command::OpenLogs { .. })));
+        assert_eq!(model.service_tabs(), [Tab::Overview]);
+        ch(&mut model, 'j');
+        assert_eq!(model.service_tabs(), [Tab::Overview, Tab::Sonda]);
+        assert!(!model.logs_open());
+    }
+
+    #[test]
+    fn the_list_keys_move_over_the_services_and_the_one_logs_poller_follows_the_selection() {
         let mut model = opened(&["a", "b", "c"]);
         with_services(&mut model, &["grafana", "loki", "sonda"]);
         assert_eq!(ch(&mut model, 'k'), []);
-        assert_eq!(ch(&mut model, 'j'), []);
-        assert_eq!(code(&mut model, KeyCode::Down), []);
+        assert_eq!(ch(&mut model, 'j'), switched("loki"));
+        assert_eq!(code(&mut model, KeyCode::Down), switched("sonda"));
         assert_eq!(ch(&mut model, 'j'), []);
         assert_eq!(model.selected_service(), 2);
-        assert_eq!(code(&mut model, KeyCode::Up), []);
-        assert_eq!(ch(&mut model, 'k'), []);
+        assert_eq!(code(&mut model, KeyCode::Up), switched("loki"));
+        assert_eq!(ch(&mut model, 'k'), switched("grafana"));
         assert_eq!((model.selected_service(), model.selected_stack()), (0, 0));
         assert_eq!(model.focus(), Focus::List);
 
@@ -5970,15 +6078,10 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::Esc);
 
         ch(&mut model, 'l');
-        assert_eq!(
-            ch(&mut model, 'l'),
-            [Command::OpenLogs {
-                stack: 0,
-                service: "grafana".to_string()
-            }]
-        );
+        assert_eq!(ch(&mut model, 'l'), []);
         assert_eq!(model.tab(), Tab::Logs);
         assert_eq!(model.focus(), Focus::Tabs);
+        assert_eq!(model.logs().unwrap().0, "grafana");
     }
 
     #[test]
@@ -6015,20 +6118,14 @@ pub(crate) mod tests {
         with_services(&mut model, &["grafana", "loki", "sonda"]);
         code(&mut model, KeyCode::Enter);
         assert_eq!(ch(&mut model, 'k'), []);
-        assert_eq!(ch(&mut model, 'j'), []);
+        assert_eq!(ch(&mut model, 'j'), switched("loki"));
         code(&mut model, KeyCode::Down);
         assert_eq!(ch(&mut model, 'j'), []);
         assert_eq!(model.selected_service(), 2);
         code(&mut model, KeyCode::Up);
         assert_eq!(model.selected_service(), 1);
 
-        assert_eq!(
-            code(&mut model, KeyCode::Enter),
-            [Command::OpenLogs {
-                stack: 0,
-                service: "loki".to_string()
-            }]
-        );
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
         assert_eq!(model.tab(), Tab::Logs);
         let (service, lines, following, scroll) = model.logs().unwrap();
         assert_eq!(
@@ -6036,30 +6133,13 @@ pub(crate) mod tests {
             ("loki", vec![], true, 0)
         );
 
-        assert_eq!(ch(&mut model, ']'), [Command::CloseLogs]);
-        assert_eq!(model.tab(), Tab::Sonda);
-        assert_eq!(model.logs(), None);
         assert_eq!(ch(&mut model, ']'), []);
         assert_eq!(model.tab(), Tab::Overview);
-        assert_eq!(
-            ch(&mut model, ']'),
-            [Command::OpenLogs {
-                stack: 0,
-                service: "loki".to_string()
-            }]
-        );
-        assert_eq!(ch(&mut model, '['), [Command::CloseLogs]);
-        assert_eq!(model.tab(), Tab::Overview);
-        assert_eq!(ch(&mut model, '['), []);
-        assert_eq!(model.tab(), Tab::Sonda);
-        assert_eq!(
-            ch(&mut model, '['),
-            [Command::OpenLogs {
-                stack: 0,
-                service: "loki".to_string()
-            }]
-        );
+        assert_eq!(model.logs().unwrap().0, "loki");
+        assert_eq!(ch(&mut model, ']'), []);
         assert_eq!(model.tab(), Tab::Logs);
+        assert_eq!(ch(&mut model, '['), []);
+        assert_eq!(model.tab(), Tab::Overview);
     }
 
     #[test]
@@ -6655,17 +6735,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn l_on_a_service_opens_the_logs_and_timed_lines_are_appended_without_their_time() {
+    fn a_listed_service_opens_its_logs_and_timed_lines_are_appended_without_their_time() {
         let mut model = opened(&["a"]);
-        with_services(&mut model, &["grafana"]);
-        ch(&mut model, 'l');
-        assert_eq!(
-            ch(&mut model, 'l'),
-            [Command::OpenLogs {
+        let asked = model.apply(listing(0, Ok(vec![row("grafana", "running")])));
+        assert!(asked.ends_with(&[
+            Command::Depends(0),
+            Command::OpenLogs {
                 stack: 0,
                 service: "grafana".to_string()
-            }]
-        );
+            }
+        ]));
+        ch(&mut model, 'l');
+        assert_eq!(ch(&mut model, 'l'), []);
+        assert_eq!(model.tab(), Tab::Logs);
         assert_eq!(shown(&model), Vec::<String>::new());
 
         model.apply(Update::Logs(0, "grafana".to_string(), Ok(timed(&["one"]))));
@@ -6741,12 +6823,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn esc_in_the_logs_returns_to_the_list_and_closes_the_logs() {
+    fn esc_in_the_logs_returns_to_the_list_and_keeps_the_logs_of_the_selected_service() {
         let mut model = logs_open("grafana");
 
-        assert_eq!(code(&mut model, KeyCode::Esc), [Command::CloseLogs]);
+        assert_eq!(code(&mut model, KeyCode::Esc), []);
 
-        assert_eq!(model.logs(), None);
+        assert_eq!(model.logs().unwrap().0, "grafana");
         assert_eq!(model.tab(), Tab::Overview);
         assert_eq!(model.focus(), Focus::List);
         assert!(!model.quit());
@@ -7253,7 +7335,17 @@ pub(crate) mod tests {
         ch(&mut model, ']');
         assert_eq!(model.tab(), Tab::Timeline);
 
-        assert_eq!(ch(&mut model, '2'), [Command::OpenTab(Tab::Overview)]);
+        assert_eq!(
+            ch(&mut model, '2'),
+            [
+                Command::OpenTab(Tab::Overview),
+                Command::Depends(0),
+                Command::OpenLogs {
+                    stack: 0,
+                    service: "grafana".to_string()
+                }
+            ]
+        );
         assert_eq!(model.tab(), Tab::Overview);
         assert_eq!(
             ch(&mut model, '1'),
@@ -8441,6 +8533,7 @@ pub(crate) mod tests {
         assert_eq!(follow_lab(&model.ask_changes()), [false]);
 
         let mut sonda = opened(&["a"]);
+        with_services(&mut sonda, &["sonda-server"]);
         code(&mut sonda, KeyCode::Enter);
         ch(&mut sonda, '[');
         assert_eq!(sonda.tab(), Tab::Sonda);
@@ -9862,12 +9955,9 @@ pub(crate) mod tests {
             let mut model = web_stack();
             code(&mut model, inward);
             assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
-            let opened = code(&mut model, inward);
+            code(&mut model, inward);
             assert_eq!(model.tab(), Tab::Logs, "{inward:?}");
-            assert!(
-                matches!(opened[..], [Command::OpenLogs { .. }]),
-                "{inward:?}"
-            );
+            assert!(model.logs_open(), "{inward:?}");
 
             let mut model = sonda_tab();
             assert_eq!(model.focus(), Focus::Tabs);
@@ -9908,11 +9998,7 @@ pub(crate) mod tests {
             let mut model = web_stack();
             code(&mut model, KeyCode::Enter);
             code(&mut model, KeyCode::Enter);
-            assert_eq!(
-                code(&mut model, outward),
-                [Command::CloseLogs],
-                "{outward:?}"
-            );
+            assert_eq!(code(&mut model, outward), [], "{outward:?}");
             assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Overview));
             code(&mut model, KeyCode::Enter);
             code(&mut model, outward);
@@ -9979,23 +10065,22 @@ pub(crate) mod tests {
 
         let mut model = web_stack();
         code(&mut model, KeyCode::Enter);
-        let opened = code(&mut model, KeyCode::Tab);
-        assert_eq!(model.tab(), Tab::Logs);
-        assert!(matches!(opened[..], [Command::OpenLogs { .. }]));
         code(&mut model, KeyCode::Tab);
-        assert_eq!(model.tab(), Tab::Sonda);
+        assert_eq!(model.tab(), Tab::Logs);
+        assert!(model.logs_open());
+        code(&mut model, KeyCode::Tab);
+        assert_eq!(model.tab(), Tab::Overview);
         code(&mut model, KeyCode::BackTab);
         code(&mut model, KeyCode::BackTab);
         assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
 
         let mut model = web_stack();
-        let opened = code(&mut model, KeyCode::Tab);
+        code(&mut model, KeyCode::Tab);
         assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Logs));
-        assert!(matches!(opened[..], [Command::OpenLogs { .. }]));
         code(&mut model, KeyCode::BackTab);
         assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Overview));
         code(&mut model, KeyCode::BackTab);
-        assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Sonda));
+        assert_eq!((model.focus(), model.tab()), (Focus::List, Tab::Logs));
 
         let mut model = observability_model(three_alerts());
         code(&mut model, KeyCode::Tab);
@@ -10183,6 +10268,8 @@ pub(crate) mod tests {
 
         let mut model = book_model();
         ch(&mut model, '2');
+        let simulator = vec![row("sonda-server", "running")];
+        model.apply(listing(model.selected_stack(), Ok(simulator)));
         code(&mut model, KeyCode::Enter);
         ch(&mut model, '[');
         assert_eq!(model.tab(), Tab::Sonda);

@@ -1,14 +1,14 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
- autocon5 › services › autocon5 › sonda › details  ·  services · compose …           ? help  q quit
-╭ services 7 of 7 up ────────────────────────────────╮╭ autocon5  7 services  refreshed 2s ago ────╮
-│   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  logs  SONDA                       │
-│>● grafana       running  ● ok        3000  41s    ›││http://localhost:8085  refreshed 2s ago     │
+ autocon5 › services › autocon5 › scenarios › details  ·  services · compose …       ? help  q quit
+╭ services 7 of 7 up ────────────────────────────────╮╭ sonda-server ──────────────────────────────╮
+│   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  logs  SCENARIOS                   │
+│ ● grafana       running  ● ok        3000  41s    ›││http://localhost:8085  refreshed 2s ago     │
 │ ● prometheus    running  ● ok        9090  41s    ›││╭──────────────────────╮╭──────────────────╮│
 │ ● loki          running  ● down      3001  40s    ›│││  NAME     STATE      ││state  "running"  ││
 │ ● alertmanager  running  ● ok        9093  40s    ›│││> cpu      ● running ›││{                 ││
 │ ● infrahub      running  ● http 503  8000  38s    ›│││                      ││  "name": "cpu"   ││
 │ ● prefect       running  ● ok        4200  37s    ›│││                      ││}                 ││
-│ ● sonda         running  ● ok        8085  36s    ›│││                      ││                  ││
+│>● sonda-server  running  ○ —         8085  36s    ›│││                      ││                  ││
 │                                                    │││                      ││                  ││
 │                                                    │││                      ││                  ││
 │                                                    │││                      ││                  ││

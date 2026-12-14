@@ -1,8 +1,8 @@
  nobs   nobs-t-packt   1   2 services   3       m○— l○— a○—
  nobs-t-packt › services › nobs-t-packt      ? help  q quit
-╭ services ───────────╮╭ nobs-t-packt  no answer yet ──────╮
-│                     ││OVERVIEW  logs  sonda              │
-│                     ││ NAME STATE HLTH PORT              │
+╭ services ───────────╮╭ services ─────────────────────────╮
+│                     ││OVERVIEW  logs                     │
+│                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

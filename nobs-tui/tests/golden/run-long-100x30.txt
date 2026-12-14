@@ -1,8 +1,8 @@
  nobs   environment nobs-t-packt   1 devices   2 services   3 obs              m○— l○— a○— 13:42:07
  nobs-t-packt › services › nobs-t-packt  ·  services · compose                       ? help  q quit
-╭ services ──────────────────────────────────────────╮╭ nobs-t-packt  ?  no answer yet ────────────╮
-│                                                    ││OVERVIEW  logs  sonda                       │
-│                                                    ││ SERVICE  STATE  HEALTH  PORT  AGE          │
+╭ services ──────────────────────────────────────────╮╭ services ──────────────────────────────────╮
+│                                                    ││OVERVIEW  logs                              │
+│                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │

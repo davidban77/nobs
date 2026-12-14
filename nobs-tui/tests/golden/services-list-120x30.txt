@@ -1,16 +1,16 @@
  nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
  autocon5 › services › autocon5  ·  services · compose · 7 of 8 up                                       ? help  q quit
-╭ services 7 of 8 up ──────────────────────────────────────────╮╭ autocon5  8 services  refreshed 2s ago ──────────────╮
-│   SERVICE     STATE       HEALTH       PORT  AGE  ROLE       ││OVERVIEW  logs  sonda                                 │
-│>● grafana     running     ● ok         3000  41s  grafana   ›││ SERVICE     STATE      HEALTH  PORT  AGE             │
-│ ● prometheus  running     ● ok         9090  41s  metrics   ›││ grafana     ● running  ● ok    3000  41 seconds     ›│
-│ ● loki        running     ● down       3100  40s  logs      ›││ prometheus  ● running  ● ok    9090  41 seconds     ›│
-│ ● alertmana…  running     ● ok         9093  40s  alerts    ›││ loki        ● running  ● down  3100  40 seconds     ›│
-│ ● infrahub-…  running     ● unhealthy  8000  1m   sot       ›││ alertmana…  ● running  ● ok    9093  40 seconds     ›│
-│ ● prefect-s…  running     ● healthy    4200  2m   flows     ›││ infrahub-…  ● running  ● ok    8000  About a minute ›│
-│ ● sonda-ser…  running     ● ok         8085  2h   simulator ›││ prefect-s…  ● running  ● ok    4200  2 minutes      ›│
-│ ● telegraf    exited (1)  ○ —          —     3d             ›││ sonda-ser…  ● running  ● ok    8085  2 hours        ›│
-│                                                              ││ telegraf    ● exited   ○ —     —     3 days         ›│
+╭ services 7 of 8 up ──────────────────────────────────────────╮╭ grafana ─────────────────────────────────────────────╮
+│   SERVICE     STATE       HEALTH       PORT  AGE  ROLE       ││OVERVIEW  logs                                        │
+│>● grafana     running     ● ok         3000  41s  grafana   ›││image   —                      role     grafana       │
+│ ● prometheus  running     ● ok         9090  41s  metrics   ›││state   ● running  since 41s   version  —             │
+│ ● loki        running     ● down       3100  40s  logs      ›││health  ● ok  /api/health                             │
+│ ● alertmana…  running     ● ok         9093  40s  alerts    ›││                                                      │
+│ ● infrahub-…  running     ● unhealthy  8000  1m   sot       ›││Ports                                                 │
+│ ● prefect-s…  running     ● healthy    4200  2m   flows     ›││3000/tcp   http://localhost:3000                      │
+│ ● sonda-ser…  running     ● ok         8085  2h   simulator ›││                                                      │
+│ ● telegraf    exited (1)  ○ —          —     3d             ›││Last lines                                            │
+│                                                              ││no lines yet                                          │
 │                                                              ││                                                      │
 │                                                              ││                                                      │
 │                                                              ││                                                      │

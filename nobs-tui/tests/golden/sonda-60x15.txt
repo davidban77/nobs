@@ -1,14 +1,14 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5 › sonda      ? help  q quit
-╭ services 7 of 7 up ─╮╭ autocon5  refreshed 2s ago ───────╮
-│   SERVICE  STATE    ││overview  logs  SONDA              │
-│>● grafana  running ›││http://localhost:8085              │
+ autocon5 › services › autocon5 › scenarios  ? help  q quit
+╭ services 7 of 7 up ─╮╭ sonda-server ─────────────────────╮
+│   SERVICE  STATE    ││overview  logs  SCENARIOS          │
+│ ● grafana  running ›││http://localhost:8085              │
 │ ● promet…  running ›││╭──────────────────╮╭─────────────╮│
 │ ● loki     running ›│││  NAME STATE      ││state        ││
 │ ● alertm…  running ›│││> cpu  ● running ›││"running"    ││
 │ ● infrah…  running ›│││                  ││{            ││
 │ ● prefect  running ›│││                  ││  "name":    ││
-│ ● sonda    running ›││╰──────────────────╯╰──────── ↓2 ─╯│
+│>● sonda-…  running ›││╰──────────────────╯╰──────── ↓2 ─╯│
 │                     ││q quit  r refresh  n load          │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

@@ -85,6 +85,7 @@ pub fn run(
             variable("LANG").as_deref(),
         )),
     );
+    model.set_links(io::stdout().is_terminal() && variable("TERM").as_deref() != Some("dumb"));
     let mut actions = Actions::new(launcher, asker);
     let mut wires = Wires::new(terminals);
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))
@@ -1254,7 +1255,6 @@ mod tests {
         assert_eq!(result, Ok(0));
         assert!(elapsed < HOLD / 4, "{elapsed:?}");
         let screen = text(&terminal);
-        assert!(screen.contains("refreshed"), "{screen}");
         assert!(screen.contains("grafana"), "{screen}");
         assert!(screen.contains("loki"), "{screen}");
     }
@@ -1481,16 +1481,17 @@ mod tests {
             ),
         ]);
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
-        model.apply(listing(0, lab::services(LOKI)));
+        let opened = model.apply(listing(0, lab::services(LOKI)));
         let mut polled = model.stacks().to_vec();
         polled[0].kind = StackKind::Sonda;
         let (pollers, updates) =
             Pollers::start(runner.clone(), polled, 0, target(), None, None, None);
 
-        for command in [KeyCode::Enter, KeyCode::Char('l')]
-            .into_iter()
-            .flat_map(|code| handle(&mut model, key(code)))
-        {
+        for command in opened.into_iter().chain(
+            [KeyCode::Enter, KeyCode::Char('l')]
+                .into_iter()
+                .flat_map(|code| handle(&mut model, key(code))),
+        ) {
             pollers.send(command);
         }
         pollers.send(Command::Refresh);
@@ -3267,6 +3268,9 @@ mod tests {
     fn j_on_the_sonda_details_in_the_loop_moves_the_text_the_box_hid() {
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
         model.apply(every_service_up(0));
+        while model.services()[model.selected_service()].name != "sonda-server" {
+            handle(&mut model, ch('j'));
+        }
         handle(&mut model, key(KeyCode::Enter));
         handle(&mut model, ch('['));
         let fields: Vec<String> = (1..=30)

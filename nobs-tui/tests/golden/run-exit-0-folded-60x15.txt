@@ -1,15 +1,15 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › autocon5              ? help  q quit
-╭ services 7 of 7 up ─╮╭ autocon5  refreshed 43s ago ──────╮
-│   SERVICE  STATE    ││OVERVIEW  logs  sonda              │
-│>● grafana  running ›││ NAME   STATE     HLTH       PORT  │
-│ ● promet…  running ›││ grafa… ● running ● ok       3000 ›│
-│ ● loki     running ›││ prome… ● running ● ok       9090 ›│
-│ ● alertm…  running ›││ loki   ● running ● down     3001 ›│
-│ ● infrah…  running ›││ alert… ● running ● ok       9093 ›│
-│ ● prefect  running ›││ infra… ● running ● http 503 8000 ›│
-│ ● sonda    running ›││ prefe… ● running ● ok       4200 ›│
-│                     ││ sonda  ● running ● ok       8085 ›│
-╰─────────────────────╯╰───────────────────────────────────╯
+╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
+│   SERVICE  STATE    ││OVERVIEW  logs                     │
+│>● grafana  running ›││image    —                         │
+│ ● promet…  running ›││role     grafana                   │
+│ ● loki     running ›││state    ● running  since 41s      │
+│ ● alertm…  running ›││version  —                         │
+│ ● infrah…  running ›││health   ● ok  /api/health         │
+│ ● prefect  running ›││                                   │
+│ ● sonda    running ›││Ports                              │
+│                     ││3000/tcp   http://localhost:3000   │
+╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
  run  autocon5 up  exit 0  41s                       o open
  Tab next tab  Enter open  j/k move  a actions  ? help

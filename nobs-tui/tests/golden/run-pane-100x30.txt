@@ -1,18 +1,18 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  autocon5 › services › run  ·  services · compose · 7 of 7 up                        ? help  q quit
-╭ services 7 of 7 up ────────────────────────────────╮╭ autocon5  7 services  refreshed 2s ago ────╮
-│   SERVICE       STATE    HEALTH      PORT  AGE     ││OVERVIEW  logs  sonda                       │
-│>● grafana       running  ● ok        3000  41s    ›││   STATE      HEALTH      PORT  AGE         │
-│ ● prometheus    running  ● ok        9090  41s    ›││   ● running  ● ok        3000  41 seconds ›│
-│ ● loki          running  ● down      3001  40s    ›││   ● running  ● ok        9090  41 seconds ›│
-│ ● alertmanager  running  ● ok        9093  40s    ›││   ● running  ● down      3001  40 seconds ›│
-│ ● infrahub      running  ● http 503  8000  38s    ›││   ● running  ● ok        9093  40 seconds ›│
-│ ● prefect       running  ● ok        4200  37s    ›││   ● running  ● http 503  8000  38 seconds ›│
-│ ● sonda         running  ● ok        8085  36s    ›││   ● running  ● ok        4200  37 seconds ›│
-│                                                    ││   ● running  ● ok        8085  36 seconds ›│
+╭ services 7 of 7 up ────────────────────────────────╮╭ grafana ───────────────────────────────────╮
+│   SERVICE       STATE    HEALTH      PORT  AGE     ││OVERVIEW  logs                              │
+│>● grafana       running  ● ok        3000  41s    ›││image    —                                  │
+│ ● prometheus    running  ● ok        9090  41s    ›││role     grafana                            │
+│ ● loki          running  ● down      3001  40s    ›││state    ● running  since 41s               │
+│ ● alertmanager  running  ● ok        9093  40s    ›││version  —                                  │
+│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● ok  /api/health                  │
+│ ● prefect       running  ● ok        4200  37s    ›││                                            │
+│ ● sonda         running  ● ok        8085  36s    ›││Ports                                       │
+│                                                    ││3000/tcp   http://localhost:3000            │
 │                                                    ││                                            │
-│                                                    ││                                            │
-│                                                    ││                                            │
+│                                                    ││Last lines                                  │
+│                                                    ││no lines yet                                │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │

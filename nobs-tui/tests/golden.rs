@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,7 +31,7 @@ use nobs_tui::{
     Start, Update, Workbench,
 };
 use ratatui::backend::TestBackend;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
@@ -483,6 +484,12 @@ fn logs_model(paused: bool) -> Shell {
 
 fn sonda_model() -> Shell {
     let mut model = model(false, false);
+    let mut rows = ps(&ENVIRONMENT);
+    rows[6].name = "sonda-server".to_string();
+    model.apply(listing(0, rows));
+    for _ in 0..6 {
+        press(&mut model, KeyCode::Char('j'));
+    }
     press(&mut model, KeyCode::Enter);
     press(&mut model, KeyCode::Char('['));
     let at = model.now();
@@ -781,8 +788,11 @@ fn render(mut model: Shell, width: u16, height: u16) -> Buffer {
     model.tick(now, clock(), (width, height));
     measure(&mut model, Rect::new(0, 0, width, height));
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    terminal.draw(|frame| draw(frame, &model)).unwrap();
-    terminal.backend().buffer().clone()
+    terminal
+        .draw(|frame| draw(frame, &model))
+        .unwrap()
+        .buffer
+        .clone()
 }
 
 fn lines(buffer: &Buffer) -> Vec<String> {
@@ -890,6 +900,89 @@ fn services_list() -> Shell {
 fn the_services_list_frame_is_pinned() {
     pinned(services_list(), "services-list", 120, 30);
     pinned(services_list(), "services-list", 80, 24);
+}
+
+const PROMETHEUS_PS: &str = r#"{"Service":"prometheus","State":"running","Health":"","Image":"prom/prometheus:v2.52.0","Publishers":[{"URL":"0.0.0.0","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"},{"URL":"::","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"}],"RunningFor":"41 seconds ago"}"#;
+
+const CONFIG_JSON: &str = r#"{"name":"autocon5","services":{"prometheus":{"image":"prom/prometheus:v2.52.0","depends_on":{"loki":{"condition":"service_started"},"alertmanager":{"condition":"service_started"}}}}}"#;
+
+fn services_overview() -> Shell {
+    let mut rows = COMPOSE_PS;
+    rows[1] = PROMETHEUS_PS;
+    let mut model = services_list();
+    model.apply(listing(0, services(&rows.join("\n")).unwrap()));
+    press(&mut model, KeyCode::Char('j'));
+    model.apply(Update::Depends(0, nobs_core::lab::depends_on(CONFIG_JSON)));
+    model.apply(Update::Version(
+        status::Service::Metrics,
+        "2.52.0".to_string(),
+    ));
+    let lines = LOG_LINES.iter().map(|line| format!("13:42:02 {line}"));
+    model.apply(Update::Logs(
+        0,
+        "prometheus".to_string(),
+        Ok(lines.collect()),
+    ));
+    model
+}
+
+#[test]
+fn the_services_overview_frame_is_pinned() {
+    pinned(services_overview(), "services-overview", 120, 30);
+    pinned(services_overview(), "services-overview", 80, 24);
+}
+
+#[test]
+fn the_services_logs_frame_is_pinned() {
+    let mut model = services_overview();
+    press(&mut model, KeyCode::Tab);
+    pinned(model, "services-logs", 120, 30);
+}
+
+#[test]
+fn the_services_scenarios_frame_is_pinned() {
+    pinned(sonda_model(), "services-scenarios", 120, 30);
+}
+
+#[test]
+fn the_address_of_a_port_is_accent_and_underlined_when_links_are_off() {
+    let model = services_overview();
+    let accent = model.theme().accent();
+    let buffer = render(model, 120, 30);
+    let (x, y) = position(&buffer, "9090 → 9090/tcp", "http://localhost:9090");
+
+    let cell = &buffer[(x, y)];
+    assert_eq!(cell.symbol(), "h");
+    assert_eq!(Some(cell.fg), accent.fg);
+    assert!(cell.modifier.contains(Modifier::UNDERLINED));
+    assert!(lines(&buffer).iter().all(|row| !row.contains('\x1b')));
+}
+
+#[test]
+fn the_address_of_a_port_is_one_link_cell_when_links_are_on() {
+    let url = "http://localhost:9090";
+    let (x, y) = position(
+        &render(services_overview(), 120, 30),
+        "9090 → 9090/tcp",
+        url,
+    );
+    let mut model = services_overview();
+    model.set_links(true);
+
+    let buffer = render(model, 120, 30);
+
+    let width = u16::try_from(url.len()).unwrap();
+    assert_eq!(
+        buffer[(x, y)].symbol(),
+        format!("\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\")
+    );
+    assert_eq!(
+        buffer[(x, y)].diff_option,
+        CellDiffOption::ForcedWidth(NonZeroU16::new(width).unwrap())
+    );
+    for covered in x + 1..x + width {
+        assert_eq!(buffer[(covered, y)].diff_option, CellDiffOption::Skip);
+    }
 }
 
 fn row_of(rows: &[String], name: &str) -> usize {
@@ -1162,7 +1255,7 @@ fn the_sonda_key_line_shows_only_with_the_focus_on_the_tabs() {
     let on_list = lines(&render(off_the_tabs, 100, 30)).join("\n");
 
     assert!(on_tabs.contains("q quit  r refresh"), "{on_tabs}");
-    assert!(on_list.contains("SONDA"), "{on_list}");
+    assert!(on_list.contains("SCENARIOS"), "{on_list}");
     assert!(!on_list.contains("q quit  r refresh"), "{on_list}");
 }
 
@@ -1203,7 +1296,7 @@ fn the_error_frame_is_pinned() {
     assert!(
         screen
             .iter()
-            .any(|line| line.contains(">sonda") && line.contains("running")),
+            .any(|line| line.contains(">● sonda") && line.contains("running")),
         "{}",
         screen.join("\n")
     );
@@ -2196,6 +2289,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let label = format!("{} {reach:?}\n{all}", row.word);
             let no_word = format!("no {} in this lab", row.word);
             match reach {
+                Reach::NotInLab if row.service == status::Service::Sonda => {}
                 Reach::NotInLab => assert!(all.contains(&no_word), "{label}"),
                 Reach::StackDown => assert!(all.contains("the stack is down"), "{label}"),
                 Reach::Unknown | Reach::Answers | Reach::NoAnswer => {
@@ -2209,7 +2303,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             assert_eq!(red_line, failed, "{label}");
             let services = screens[screens.len() - 3..]
                 .iter()
-                .find(|screen| screen.contains(" SERVICE "))
+                .find(|screen| screen.contains(" SERVICE ") || screen.contains("OVERVIEW  logs"))
                 .map_or("", String::as_str);
             assert_eq!(services.is_empty(), reach == Reach::NotInLab, "{label}");
             let checked = match reach {
@@ -2295,7 +2389,10 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
                 && (after.starts_with("  ") || (cut && after.starts_with(' ')));
             let followed = after.starts_with("  following") || after.starts_with("  paused");
             let log_line = before.contains("msg=\"");
-            !(service_row || followed || log_line)
+            let title = before.ends_with("╭ ") && after.starts_with(" ─");
+            let image = before.ends_with('/');
+            let dependency = before.ends_with("● ") || before.ends_with("○ ");
+            !(service_row || followed || log_line || title || image || dependency)
         })
         .map(|(_, tool)| tool)
         .collect()
@@ -4034,9 +4131,6 @@ fn the_state_colours_are_fixed() {
     let chooser = render(chooser, 100, 30);
 
     assert_eq!(cell("grafana", "running").fg, good());
-    assert_eq!(cell("│ loki", "down").fg, bad());
-    assert_eq!(cell("│ infrahub", "http 503").fg, warning());
-    assert!(cell("grafana", "41 seconds").modifier.contains(dim()));
     assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
     assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
 }
@@ -4080,10 +4174,8 @@ fn a_state_is_a_coloured_mark_and_its_word() {
         (&devices, "srl2", "● ok", good()),
         (&devices, "srl1", "● warn", warning()),
         (&devices, "srl1  ", "▲ 1", warning()),
-        (&services, "│ loki", "● down", bad()),
         (&chooser, "demo", "● down 0/3", bad()),
-        (&services, "grafana", "● running", good()),
-        (&services, "│ infrahub", "● http 503", warning()),
+        (&services, "state  ", "● running", good()),
         (&chooser, "autocon5", "● up 7/7", good()),
         (&observed, "BgpSessionNotUp", "▲ firing", bad()),
     ] {
@@ -4345,13 +4437,9 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         (
             "services overview tabs",
             || after(model(false, false), &[Enter]),
-            Title(" autocon5 "),
+            Title(" grafana "),
         ),
-        (
-            "services logs tabs",
-            || logs_model(false),
-            Title(" autocon5 "),
-        ),
+        ("services logs tabs", || logs_model(false), Title(" loki ")),
         (
             "services logs list",
             || after(logs_model(false), &[Char('o'), Char('o')]),

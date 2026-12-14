@@ -1,18 +1,18 @@
  nobs   environment autocon5   1 devices   2 services   3 obs        m○? l● a○?
  autocon5 › services › autocon5  ·  services · compose …         ? help  q quit
-╭ services 7 of 8 up ──────────────────────╮╭ autocon5  refreshed 2s ago ──────╮
-│   SERVICE       STATE       HEALTH       ││OVERVIEW  logs  sonda             │
-│>● grafana       running     ● ok        ›││ NAME      STATE     HLTH   PORT  │
-│ ● prometheus    running     ● ok        ›││ grafana   ● running ● ok   3000 ›│
-│ ● loki          running     ● down      ›││ promethe… ● running ● ok   9090 ›│
-│ ● alertmanager  running     ● ok        ›││ loki      ● running ● down 3100 ›│
-│ ● infrahub-se…  running     ● unhealthy ›││ alertman… ● running ● ok   9093 ›│
-│ ● prefect-ser…  running     ● healthy   ›││ infrahub… ● running ● ok   8000 ›│
-│ ● sonda-server  running     ● ok        ›││ prefect-… ● running ● ok   4200 ›│
-│ ● telegraf      exited (1)  ○ —         ›││ sonda-se… ● running ● ok   8085 ›│
-│                                          ││ telegraf  ● exited  ○ —    —    ›│
+╭ services 7 of 8 up ──────────────────────╮╭ grafana ─────────────────────────╮
+│   SERVICE       STATE       HEALTH       ││OVERVIEW  logs                    │
+│>● grafana       running     ● ok        ›││image    —                        │
+│ ● prometheus    running     ● ok        ›││role     grafana                  │
+│ ● loki          running     ● down      ›││state    ● running  since 41s     │
+│ ● alertmanager  running     ● ok        ›││version  —                        │
+│ ● infrahub-se…  running     ● unhealthy ›││health   ● ok  /api/health        │
+│ ● prefect-ser…  running     ● healthy   ›││                                  │
+│ ● sonda-server  running     ● ok        ›││Ports                             │
+│ ● telegraf      exited (1)  ○ —         ›││3000/tcp   http://localhost:3000  │
 │                                          ││                                  │
-│                                          ││                                  │
+│                                          ││Last lines                        │
+│                                          ││no lines yet                      │
 │                                          ││                                  │
 │                                          ││                                  │
 │                                          ││                                  │

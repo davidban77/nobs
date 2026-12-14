@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -298,6 +299,7 @@ impl Pollers {
                 ],
             ),
             Command::SelectStack(_) => (&[&self.health, &self.sonda], &[]),
+            Command::Depends(_) => (&[&self.ps], &[]),
             Command::OpenLogs { .. } | Command::CloseLogs => (&[&self.logs], &[]),
             Command::Follow(_) => (&[&self.logs], &[]),
             Command::FollowDevice(_) | Command::FollowLab(_) => (&[], &[&self.loki]),
@@ -392,6 +394,17 @@ fn ps(
             match wait(inbox, Some(next)) {
                 Wake::Stop => return true,
                 Wake::Timeout | Wake::Command(Command::Refresh) => break,
+                Wake::Command(Command::Depends(index)) => {
+                    let stack = stacks.get(index);
+                    let composed =
+                        stack.filter(|stack| !external(stack) && stack.compose.is_file());
+                    if let Some(stack) = composed {
+                        let needs = depends(runner, stack);
+                        if out.send(Update::Depends(index, needs)).is_err() {
+                            return true;
+                        }
+                    }
+                }
                 Wake::Command(_) => {}
             }
         }
@@ -907,6 +920,11 @@ fn defined(runner: &dyn Runner, stack: &Stack) -> Result<Vec<String>, String> {
     answer(runner.output(Compose::PROGRAM, &args), |stdout| {
         Ok(lab::defined_services(stdout))
     })
+}
+
+fn depends(runner: &dyn Runner, stack: &Stack) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let args = compose_of(stack).config_json_args();
+    answer(runner.output(Compose::PROGRAM, &args), lab::depends_on)
 }
 
 fn services(runner: &dyn Runner, stack: &Stack) -> Result<Vec<lab::Service>, String> {

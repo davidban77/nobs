@@ -1,13 +1,13 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › run  ·  services …    ? help  q quit
-╭ services 7 of 7 up ─╮╭ autocon5  refreshed 43s ago ──────╮
-│   SERVICE  STATE    ││OVERVIEW  logs  sonda              │
-│>● grafana  running ›││ NAME   STATE     HLTH       PORT  │
-│ ● promet…  running ›││ grafa… ● running ● ok       3000 ›│
-│ ● loki     running ›││ prome… ● running ● ok       9090 ›│
-│ ● alertm…  running ›││ loki   ● running ● down     3001 ›│
-│ ● infrah…  running ›││ alert… ● running ● ok       9093 ›│
-╰──────────────── ↓2 ─╯╰────────────────────────────── ↓3 ─╯
+╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
+│   SERVICE  STATE    ││OVERVIEW  logs                     │
+│>● grafana  running ›││image    —                         │
+│ ● promet…  running ›││role     grafana                   │
+│ ● loki     running ›││state    ● running  since 41s      │
+│ ● alertm…  running ›││version  —                         │
+│ ● infrah…  running ›││health   ● ok  /api/health         │
+╰──────────────── ↓2 ─╯╰────────────────────────────── ↓6 ─╯
 ╭ run  autocon5 up  exit 0  41s ───────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up              │
 │ Step 01  done                                            │
