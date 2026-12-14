@@ -4,7 +4,7 @@
 │ ╭ actions ─────────────────────────────────────────────╮faces 4  timeline 11  logs               │
 │>│ m  maintenance           write                       │   site  lab        role  edge           │
 │ │    needs an environment with a nobs.toml             │   sot   infrahub   seen  2s ago         │
-│ │ t  type in the terminal  read                        │                                         │
+│ │ t  type in the terminal  write                       │                                         │
 │ │    needs a lab with nodes that nobs reaches over SSH │                                         │
 │ ╰──────────────────────────────────────────────────────╯Up    warning    firing for 21s          │
 │                                        ││                                                        │

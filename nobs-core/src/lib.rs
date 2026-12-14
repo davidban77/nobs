@@ -1,3 +1,4 @@
+pub mod actions;
 pub mod alertmanager;
 pub mod cascade;
 pub mod check;

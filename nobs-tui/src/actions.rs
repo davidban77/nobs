@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use nobs_core::locate::{Kind, Nodes};
 
-use nobs_core::environment::Allow;
+use nobs_core::actions::{self as table, Verdict};
 
 use crate::shell::{check_folder, runs_service_actions, Model, Need, Stack, StackKind, Workbench};
 
@@ -62,13 +62,27 @@ pub struct Action {
     pub key: char,
     pub workbench: Workbench,
     pub row: Row,
-    pub words: &'static [&'static str],
+    pub name: &'static str,
+    pub flags: &'static [&'static str],
     pub hint: &'static str,
     pub ask: Ask,
     pub sudo: bool,
     pub hands_back: HandsBack,
     pub login: bool,
-    pub writes: bool,
+}
+
+impl Action {
+    pub fn entry(&self) -> &'static table::Action {
+        table::action(self.name).unwrap_or_else(|| panic!("no action {} in the table", self.name))
+    }
+
+    pub fn words(&self) -> Vec<&'static str> {
+        [self.entry().commands[0], self.flags].concat()
+    }
+
+    pub fn writes(&self) -> bool {
+        self.entry().kind == table::Kind::Write
+    }
 }
 
 const OTHER_CHAPTERS_DOWN: &str = "takes the other chapters' services down";
@@ -81,199 +95,200 @@ pub const ACTIONS: [Action; 26] = [
         key: 'u',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["up"],
+        name: "up",
+        flags: &[],
         hint: "up",
         ask: Ask::Yes,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'd',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["down"],
+        name: "down",
+        flags: &[],
         hint: "down",
         ask: Ask::Yes,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'X',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["destroy"],
+        name: "destroy",
+        flags: &[],
         hint: "destroy",
         ask: Ask::Saying("removes the stack's volumes"),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'R',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["workshop", "reset"],
+        name: "reset",
+        flags: &[],
         hint: "reset",
         ask: Ask::Saying("clears silences, maintenance and cascade scenarios"),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'p',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["workshop", "preflight"],
+        name: "workshop-preflight",
+        flags: &[],
         hint: "preflight",
         ask: Ask::Saying("flaps srl1, leaves it in maintenance and can take 13 minutes"),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 's',
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &["status"],
+        name: "status",
+        flags: &[],
         hint: "status",
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: false,
     },
     Action {
         key: 'b',
         workbench: Workbench::Services,
         row: Row::Service,
-        words: &["restart"],
+        name: "restart",
+        flags: &[],
         hint: "restart",
         ask: Ask::Yes,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 't',
         workbench: Workbench::Services,
         row: Row::Service,
-        words: EXEC,
+        name: "exec",
+        flags: &[],
         hint: "shell",
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'm',
         workbench: Workbench::Devices,
         row: Row::Device,
-        words: &["maintenance"],
+        name: "maintenance",
+        flags: &[],
         hint: "maintenance",
         ask: Ask::Yes,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'g',
         workbench: Workbench::Devices,
         row: Row::Node,
-        words: &["device", "fetch"],
+        name: "fetch",
+        flags: &[],
         hint: "fetch",
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Lines,
         login: true,
-        writes: false,
     },
     Action {
         key: 's',
         workbench: Workbench::Devices,
         row: Row::Node,
-        words: &["device", "run"],
+        name: "run",
+        flags: &[],
         hint: "run",
         ask: Ask::Text,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: true,
-        writes: true,
     },
     Action {
         key: 'G',
         workbench: Workbench::Devices,
         row: Row::EveryNode,
-        words: &["device", "check"],
+        name: "check",
+        flags: &[],
         hint: "check all",
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Folder,
         login: true,
-        writes: false,
     },
     Action {
         key: 'D',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "deploy"],
+        name: "lab-deploy",
+        flags: &[],
         hint: "deploy",
         ask: Ask::Saying(OTHER_CHAPTERS_DOWN),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'X',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "destroy"],
+        name: "lab-destroy",
+        flags: &[],
         hint: "destroy",
         ask: Ask::Saying("removes the chapter's volumes, every node and the other chapters' services"),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'P',
         workbench: Workbench::Lab,
         row: Row::Lab(&[Nodes::Chapters]),
-        words: &["lab", "purge"],
+        name: "lab-purge",
+        flags: &[],
         hint: "purge",
         ask: Ask::Saying("takes every scenario down and removes their volumes"),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'R',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "prepare"],
+        name: "lab-prepare",
+        flags: &[],
         hint: "prepare",
         ask: Ask::Saying("takes every scenario down first"),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'U',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "update"],
+        name: "lab-update",
+        flags: &[],
         hint: "update",
         ask: Ask::Saying(
             "recreates every service of the chapter and its unnamed volumes, and takes the other chapters' services down",
@@ -281,115 +296,114 @@ pub const ACTIONS: [Action; 26] = [
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'B',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "rebuild"],
+        name: "lab-rebuild",
+        flags: &[],
         hint: "rebuild",
         ask: Ask::Saying(OTHER_CHAPTERS_DOWN),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'S',
         workbench: Workbench::Lab,
         row: Row::Chapter,
-        words: &["lab", "show"],
+        name: "lab-show",
+        flags: &[],
         hint: "show",
         ask: Ask::No,
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: false,
     },
     Action {
         key: 'D',
         workbench: Workbench::Lab,
         row: Row::Lab(&[Nodes::Project]),
-        words: &["project", "deploy"],
+        name: "project-deploy",
+        flags: &[],
         hint: "deploy",
         ask: Ask::Saying("writes the files under containerlab/ first"),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'D',
         workbench: Workbench::Lab,
         row: Row::Lab(&[Nodes::Topology]),
-        words: &["containerlab", "deploy"],
+        name: "containerlab-deploy",
+        flags: &[],
         hint: "deploy",
         ask: Ask::Yes,
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'X',
         workbench: Workbench::Lab,
         row: Row::Lab(WITH_NODES),
-        words: &["containerlab", "destroy"],
+        name: "containerlab-destroy",
+        flags: &[],
         hint: "destroy",
         ask: Ask::Saying("removes every node of the lab"),
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'R',
         workbench: Workbench::Lab,
         row: Row::Lab(&[Nodes::Project]),
-        words: &["project", "render"],
+        name: "project-render",
+        flags: &[],
         hint: "render",
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: true,
     },
     Action {
         key: 'S',
         workbench: Workbench::Lab,
         row: Row::Lab(WITH_NODES),
-        words: &["containerlab", "inspect"],
+        name: "containerlab-inspect",
+        flags: &[],
         hint: "show",
         ask: Ask::No,
         sudo: true,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes: false,
     },
     Action {
         key: 'P',
         workbench: Workbench::Devices,
         row: Row::Node,
-        words: &["device", "push", "--yes"],
+        name: "push",
+        flags: &["--yes"],
         hint: "push",
         ask: Ask::Push,
         sudo: false,
         hands_back: HandsBack::Folder,
         login: true,
-        writes: true,
     },
     Action {
         key: 'F',
         workbench: Workbench::Devices,
         row: Row::Interface,
-        words: &["device", "flap", "--yes"],
+        name: "flap",
+        flags: &["--yes"],
         hint: "flap",
         ask: Ask::Flap,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: true,
-        writes: true,
     },
 ];
 
@@ -412,10 +426,10 @@ pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model)
     let denied = model
         .stacks()
         .get(model.selected_stack())
-        .is_some_and(writes_denied);
+        .is_some_and(|stack| writes_denied(action, stack));
     match action.row {
         Row::Stack => ENVIRONMENT,
-        Row::Service if action.writes && denied => WRITES_DENIED,
+        Row::Service if denied => WRITES_DENIED,
         Row::Service => ENVIRONMENT,
         Row::Device if environment => SOURCE_DEVICE,
         Row::Device => ENVIRONMENT,
@@ -452,9 +466,8 @@ impl Target {
 
 fn command_words(action: &Action) -> impl Iterator<Item = Vec<OsString>> {
     action
-        .words
-        .iter()
-        .copied()
+        .words()
+        .into_iter()
         .chain(action.sudo.then_some("--sudo-no-prompt"))
         .map(|word| vec![OsString::from(word)])
 }
@@ -490,10 +503,10 @@ pub(crate) fn pieces(
                 .stacks()
                 .get(model.selected_stack())
                 .filter(|stack| runs_service_actions(stack))
-                .filter(|stack| !action.writes || !writes_denied(stack))?;
+                .filter(|stack| !writes_denied(action, stack))?;
             let chapter = (stack.kind == StackKind::BookLab).then(|| pair("-s", &stack.name));
             let docker = chapter.as_ref().map(|_| vec![OsString::from("docker")]);
-            let shell = (action.words == EXEC).then(|| vec![OsString::from("sh")]);
+            let shell = (action.words() == EXEC).then(|| vec![OsString::from("sh")]);
             let args = docker
                 .into_iter()
                 .chain(words)
@@ -566,11 +579,12 @@ pub(crate) fn pieces(
     )
 }
 
-fn writes_denied(stack: &Stack) -> bool {
-    stack
-        .environment
-        .as_ref()
-        .is_some_and(|environment| environment.actions.write == Allow::Deny)
+fn writes_denied(action: &Action, stack: &Stack) -> bool {
+    action.writes()
+        && matches!(
+            table::rule(stack.environment.as_ref(), action.entry()),
+            Verdict::Deny(_)
+        )
 }
 
 #[cfg(test)]
@@ -663,14 +677,13 @@ mod tests {
     }
 
     #[test]
-    fn only_status_fetch_check_all_show_and_typing_in_the_terminal_only_read() {
-        let reads: Vec<&[&str]> = ACTIONS
+    fn only_status_fetch_check_all_and_show_only_read() {
+        let reads: Vec<Vec<&str>> = ACTIONS
             .iter()
             .chain([&crate::terminal::SHELL])
-            .filter(|action| !action.writes)
-            .map(|action| action.words)
+            .filter(|action| !action.writes())
+            .map(Action::words)
             .collect();
-        let shell = crate::terminal::SHELL.words;
         assert_eq!(
             reads,
             [
@@ -679,9 +692,24 @@ mod tests {
                 &["device", "check"],
                 &["lab", "show"],
                 &["containerlab", "inspect"],
-                shell,
             ]
         );
+    }
+
+    #[test]
+    fn every_action_names_a_table_entry_and_its_words_are_one_of_its_command_paths() {
+        let shell_actions = [&crate::terminal::SHELL, &crate::shell::FOLLOW];
+        let all = ACTIONS
+            .iter()
+            .chain(shell_actions)
+            .chain(&crate::shell::SONDA_ACTIONS);
+        for action in all {
+            let entry = table::action(action.name);
+            let entry = entry.unwrap_or_else(|| panic!("{} is not in the table", action.name));
+            let words = action.words();
+            let path = &words[..words.len() - action.flags.len()];
+            assert!(entry.commands.contains(&path), "{}: {words:?}", action.name);
+        }
     }
 
     #[test]

@@ -1513,7 +1513,7 @@ impl Model {
             .as_ref()
             .filter(|run| end == End::Exited(1) && run.state == RunState::Running && !run.asked)?;
         let (action, _) = self.sudo_action(run)?;
-        let command = action.words.join(" ");
+        let command = action.words().join(" ");
         run.lines
             .contains(&sudo_refused_line(&command))
             .then_some(command)
@@ -1591,7 +1591,7 @@ impl Model {
         let Some((action, args)) = self.sudo_action(run) else {
             return Vec::new();
         };
-        let command = action.words.join(" ");
+        let command = action.words().join(" ");
         let line = match answer {
             Ok(true) => {
                 let commands = self.start_run(args, target, action.hands_back, Login::default());
@@ -2185,7 +2185,7 @@ impl Model {
         };
         let running = self.active().map(|run| run.words.clone());
         match pieces(action, &target, self) {
-            Some(args) if action.words == EXEC => {
+            Some(args) if action.words() == EXEC => {
                 self.notice = None;
                 return Some(self.open_service_shell(args, target));
             }
@@ -2487,7 +2487,7 @@ impl Model {
                 };
                 format!("{verb} every service of {}", self.stack_name())
             }
-            (Row::Service, _) if action.words == EXEC => format!("open a shell in {service}"),
+            (Row::Service, _) if action.words() == EXEC => format!("open a shell in {service}"),
             (Row::Service, key) if key == FOLLOW.key => format!("follow the logs of {service}"),
             (Row::Service, _) => format!("restart {service}"),
             _ => return action.hint.to_string(),
@@ -2523,7 +2523,7 @@ impl Model {
         match pieces(action, &target, self) {
             None if action.row == Row::Stack => Some(self.stack_notice(action, &target)),
             None => Some(needs()),
-            Some(_) if action.words == EXEC => None,
+            Some(_) if action.words() == EXEC => None,
             Some(_) => self
                 .active()
                 .map(|run| format!("one action at a time: {} is running", run.words)),
@@ -3122,7 +3122,7 @@ impl Model {
 
     pub(crate) fn can_type_in_terminal(&self) -> bool {
         if self.workbench == Workbench::Services {
-            let shell = ACTIONS.iter().find(|action| action.words == EXEC);
+            let shell = ACTIONS.iter().find(|action| action.words() == EXEC);
             return self.service_actions_reach()
                 && shell.is_some_and(|shell| self.blocked(shell).is_none());
         }
@@ -4662,37 +4662,37 @@ pub(crate) const KNOWN_KEYS: [KeyCode; 42] = [
     KeyCode::Char('9'),
 ];
 
-const FOLLOW: Action = Action {
+pub(crate) const FOLLOW: Action = Action {
     key: 'f',
     workbench: Workbench::Services,
     row: Row::Service,
-    words: &["logs", "--follow"],
+    name: "logs",
+    flags: &["--follow"],
     hint: "logs",
     ask: Ask::No,
     sudo: false,
     hands_back: HandsBack::Nothing,
     login: false,
-    writes: false,
 };
 
 pub(crate) const SONDA_ACTIONS: [Action; 3] = [
-    sonda_action('n', "load scenario", true),
-    sonda_action('d', "delete scenario", true),
-    sonda_action('r', "refresh", false),
+    sonda_action('n', "load scenario", "scenario-load"),
+    sonda_action('d', "delete scenario", "scenario-delete"),
+    sonda_action('r', "refresh", "scenarios"),
 ];
 
-const fn sonda_action(key: char, hint: &'static str, writes: bool) -> Action {
+const fn sonda_action(key: char, hint: &'static str, name: &'static str) -> Action {
     Action {
         key,
         workbench: Workbench::Services,
         row: Row::Stack,
-        words: &[],
+        name,
+        flags: &[],
         hint,
         ask: Ask::No,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
-        writes,
     }
 }
 
@@ -9548,14 +9548,14 @@ pub(crate) mod tests {
     fn agreed_clause(action: &Action) -> Option<&'static str> {
         CLAUSES
             .iter()
-            .find(|(words, _)| *words == action.words)
+            .find(|(words, _)| *words == action.words())
             .map(|(_, clause)| *clause)
     }
 
     #[test]
     fn a_changing_action_asks_with_its_whole_command_and_a_reading_one_runs_at_once() {
         for (words, _) in &CLAUSES {
-            let named = ACTIONS.iter().any(|action| action.words == *words);
+            let named = ACTIONS.iter().any(|action| action.words() == *words);
             assert!(named, "{words:?}");
         }
         for action in &ACTIONS {
@@ -9564,7 +9564,7 @@ pub(crate) mod tests {
                 Ask::No | Ask::Yes | Ask::Text | Ask::Push | Ask::Flap => None,
             };
             assert_eq!(saying, agreed_clause(action), "{}", action.key);
-            if action.words == EXEC {
+            if action.words() == EXEC {
                 continue;
             }
             let mut model = on_its_row(action.row);
@@ -9583,7 +9583,7 @@ pub(crate) mod tests {
                 continue;
             }
             if action
-                .words
+                .words()
                 .last()
                 .is_some_and(|word| READING.contains(word))
             {
@@ -10978,7 +10978,7 @@ pub(crate) mod tests {
         model
             .menu_rows()
             .into_iter()
-            .map(|(action, reason)| (action.key, action.writes, reason))
+            .map(|(action, reason)| (action.key, action.writes(), reason))
             .collect()
     }
 
@@ -13033,7 +13033,7 @@ pub(crate) mod tests {
         let reaching: Vec<char> = ACTIONS
             .iter()
             .chain([&SHELL])
-            .filter(|action| action.words.first() == Some(&"device"))
+            .filter(|action| action.words().first() == Some(&"device"))
             .map(|action| action.key)
             .collect();
         assert_eq!(reaching, ['g', 's', 'G', 'P', 'F', 't']);

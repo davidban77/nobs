@@ -3348,7 +3348,7 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .unwrap_or(0);
     let mut lines = Vec::new();
     for (index, (action, reason)) in rows.iter().enumerate() {
-        let kind = if action.writes { "write" } else { "read" };
+        let kind = if action.writes() { "write" } else { "read" };
         let words = model.menu_words(action);
         let text = format!(" {}  {words:<hint_width$}  {kind} ", action.key);
         let style = match (index == row, reason.is_some()) {

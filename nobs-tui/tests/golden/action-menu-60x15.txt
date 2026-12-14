@@ -4,7 +4,7 @@
 │ ╭ actions ─────────────────────────────────────────────╮ │
 │>│ m  maintenance           write                       │ │
 │ │    needs an environment with a nobs.toml             │ │
-│ │ t  type in the terminal  read                        │ │
+│ │ t  type in the terminal  write                       │ │
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
 │ ╰──────────────────────────────────────────────────────╯ │
 ├ alerts 2 ───────────┤│                                   │

@@ -24,6 +24,7 @@ pub struct Environment {
     pub services: Services,
     pub actions: Actions,
     pub workshop: Option<Extras>,
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub enum Backend {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Devices {
     pub reach: Reach,
+    pub reach_written: bool,
     pub topology: Option<PathBuf>,
     pub network: Option<String>,
 }
@@ -89,6 +91,7 @@ pub enum Host {
 pub struct Actions {
     pub read: Allow,
     pub write: Allow,
+    pub written: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,8 +148,7 @@ struct RawEnvironment {
     observability: RawObservability,
     #[serde(default)]
     services: RawServices,
-    #[serde(default)]
-    actions: RawActions,
+    actions: Option<RawActions>,
     workshop: Option<RawExtras>,
 }
 
@@ -243,11 +245,13 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
     let raw: RawEnvironment = deserialize(text, root)?;
     let name = raw.name.unwrap_or_else(|| folder.to_string());
     let services = services(raw.services)?;
+    let devices = devices(raw.devices)?;
+    let written = raw.actions.is_some();
+    let actions = raw.actions.unwrap_or_default();
     Ok(Environment {
         title: raw.title.unwrap_or_else(|| name.clone()),
         name,
         sot: sot(raw.sot)?,
-        devices: devices(raw.devices)?,
         observability: Observability {
             metrics: system("observability.metrics", raw.observability.metrics, METRICS)?,
             logs: system("observability.logs", raw.observability.logs, LOGS)?,
@@ -255,31 +259,35 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
             names: raw.observability.names,
         },
         actions: Actions {
-            read: allow("actions.read", raw.actions.read, Allow::Allow)?,
+            read: allow("actions.read", actions.read, Allow::Allow)?,
             write: allow(
                 "actions.write",
-                raw.actions.write,
-                write_default(&services.host),
+                actions.write,
+                write_default(&services.host, &devices, written),
             )?,
+            written,
         },
+        devices,
         services,
         workshop: raw.workshop.map(extras).transpose()?,
+        file: None,
     })
 }
 
 pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
     let host = compose(None, None);
+    let devices = Devices {
+        reach: Reach::Ssh,
+        reach_written: false,
+        topology: None,
+        network: None,
+    };
     Environment {
         name: folder.to_string(),
         title: folder.to_string(),
         sot: Sot {
             backend,
             version: None,
-        },
-        devices: Devices {
-            reach: Reach::Ssh,
-            topology: None,
-            network: None,
         },
         observability: Observability {
             metrics: only(METRICS),
@@ -289,17 +297,22 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
         },
         actions: Actions {
             read: Allow::Allow,
-            write: write_default(&host),
+            write: write_default(&host, &devices, false),
+            written: false,
         },
+        devices,
         services: Services { host },
         workshop: None,
+        file: None,
     }
 }
 
-fn write_default(host: &Host) -> Allow {
-    match host {
-        Host::External => Allow::Deny,
-        Host::Compose { .. } => Allow::Ask,
+fn write_default(host: &Host, devices: &Devices, written: bool) -> Allow {
+    let ssh = devices.reach_written && devices.reach == Reach::Ssh;
+    if !written && (*host == Host::External || ssh) {
+        Allow::Deny
+    } else {
+        Allow::Ask
     }
 }
 
@@ -320,6 +333,10 @@ fn only(backend: &str) -> System {
 pub fn read_environment_file(path: &Path) -> Result<Environment, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     read_environment(&text, &folder_of(path))
+        .map(|environment| Environment {
+            file: Some(path.to_path_buf()),
+            ..environment
+        })
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
@@ -437,6 +454,7 @@ fn devices(raw: RawDevices) -> Result<Devices, String> {
     };
     Ok(Devices {
         reach,
+        reach_written: raw.reach.is_some(),
         topology: raw.topology,
         network: raw.network,
     })
@@ -563,6 +581,7 @@ silence_hints = ["Workshop"]
                 },
                 devices: Devices {
                     reach: Reach::Simulated,
+                    reach_written: true,
                     topology: Some(PathBuf::from("containerlab/lab.clab.yml")),
                     network: Some("netobs".to_string()),
                 },
@@ -581,6 +600,7 @@ silence_hints = ["Workshop"]
                 actions: Actions {
                     read: Allow::Allow,
                     write: Allow::Ask,
+                    written: true,
                 },
                 workshop: Some(Extras {
                     evidence_query: "{device=\"{device}\"}".to_string(),
@@ -588,6 +608,7 @@ silence_hints = ["Workshop"]
                     workflow_label: Some("packt_quarantine_bgp".to_string()),
                     cascade_prefix: Some("packt-cascade-".to_string()),
                 }),
+                file: None,
             }
         );
     }
@@ -607,6 +628,7 @@ silence_hints = ["Workshop"]
                 },
                 devices: Devices {
                     reach: Reach::Simulated,
+                    reach_written: false,
                     topology: None,
                     network: None,
                 },
@@ -625,8 +647,10 @@ silence_hints = ["Workshop"]
                 actions: Actions {
                     read: Allow::Allow,
                     write: Allow::Ask,
+                    written: false,
                 },
                 workshop: None,
+                file: None,
             }
         );
     }
@@ -853,6 +877,7 @@ silence_hints = ["Workshop"]
             Actions {
                 read: Allow::Allow,
                 write: Allow::Allow,
+                written: true,
             }
         );
         assert_eq!(
@@ -863,6 +888,7 @@ silence_hints = ["Workshop"]
             Actions {
                 read: Allow::Ask,
                 write: Allow::Deny,
+                written: true,
             }
         );
     }

@@ -157,7 +157,8 @@ fn environment_row(row: Row) -> bool {
 
 fn takes_sudo_no_prompt(action: &Action) -> bool {
     let root = Cli::command();
-    let subcommands = action.words.iter().filter(|word| !word.starts_with("--"));
+    let words = action.words();
+    let subcommands = words.iter().filter(|word| !word.starts_with("--"));
     let command = subcommands.fold(&root, |command, word| {
         command
             .find_subcommand(word)
@@ -187,6 +188,101 @@ fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
             );
         }
     }
+}
+
+fn example(path: &[&str]) -> Vec<OsString> {
+    let root = Cli::command();
+    let command = path.iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .unwrap_or_else(|| panic!("{path:?} names no subcommand {word}"))
+    });
+    let required = command
+        .get_arguments()
+        .filter(|argument| argument.is_required_set());
+    let values = required.flat_map(|argument| {
+        let value = match argument.get_id().as_str() {
+            "action" => "create",
+            _ => "x",
+        };
+        match argument.get_long() {
+            Some(long) => vec![format!("--{long}"), value.to_string()],
+            None => vec![value.to_string()],
+        }
+    });
+    ["nobs"]
+        .iter()
+        .chain(path)
+        .map(|word| word.to_string())
+        .chain(values)
+        .map(OsString::from)
+        .collect()
+}
+
+fn leaves(command: &clap::Command, path: Vec<String>, found: &mut Vec<Vec<String>>) {
+    let children: Vec<_> = command
+        .get_subcommands()
+        .filter(|child| child.get_name() != "help")
+        .collect();
+    if children.is_empty() {
+        found.push(path);
+        return;
+    }
+    for child in children {
+        let mut longer = path.clone();
+        longer.push(child.get_name().to_string());
+        leaves(child, longer, found);
+    }
+}
+
+#[test]
+fn every_command_path_of_the_table_parses_with_nobs() {
+    for entry in nobs_core::actions::ACTIONS {
+        for path in entry.commands {
+            let args = example(path);
+            Cli::try_parse_from(&args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+        }
+    }
+}
+
+const READ_ONLY: &[&[&str]] = &[
+    &["docker", "logs"],
+    &["docker", "ps"],
+    &["device", "render"],
+    &["sonda", "health"],
+    &["sonda", "ready"],
+    &["sonda", "list"],
+    &["sonda", "show"],
+    &["sonda", "stats"],
+    &["sonda", "metrics"],
+    &["sonda", "version"],
+    &["tui"],
+    &["ps"],
+    &["alerts"],
+    &["devices"],
+    &["workshop", "rca"],
+    &["workshop", "evidence"],
+    &["workshop", "page"],
+    &["environment", "list"],
+    &["environment", "show"],
+    &["preflight"],
+];
+
+#[test]
+fn every_subcommand_of_nobs_is_a_table_action_or_known_to_only_read() {
+    let mut found = Vec::new();
+    leaves(&Cli::command(), Vec::new(), &mut found);
+    let classified: Vec<&[&str]> = nobs_core::actions::ACTIONS
+        .iter()
+        .flat_map(|entry| entry.commands.iter().copied())
+        .chain(READ_ONLY.iter().copied())
+        .collect();
+    let unclassified: Vec<String> = found
+        .iter()
+        .filter(|path| !classified.iter().any(|known| *known == path.as_slice()))
+        .map(|path| path.join(" "))
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
 }
 
 #[test]

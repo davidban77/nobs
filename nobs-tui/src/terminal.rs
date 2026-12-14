@@ -11,13 +11,13 @@ pub(crate) const SHELL: Action = Action {
     key: 't',
     workbench: Workbench::Devices,
     row: Row::Node,
-    words: &["device", "shell"],
+    name: "shell",
+    flags: &[],
     hint: "type in the terminal",
     ask: Ask::No,
     sudo: false,
     hands_back: HandsBack::Nothing,
     login: true,
-    writes: false,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
