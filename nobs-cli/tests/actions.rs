@@ -119,6 +119,7 @@ fn command_line(action: &Action, environment: &Shell, book: &Shell) -> Vec<OsStr
             environment,
             Target::Stack(stack_index(environment, StackKind::Environment, None)),
         ),
+        Row::Service => (environment, Target::Service("grafana".to_string())),
         Row::Device => (environment, Target::Device(DEVICE.to_string())),
         Row::Node => (book, Target::Device(DEVICE.to_string())),
         Row::EveryNode => (book, Target::Lab),
@@ -149,7 +150,7 @@ fn command_line(action: &Action, environment: &Shell, book: &Shell) -> Vec<OsStr
 
 fn environment_row(row: Row) -> bool {
     match row {
-        Row::Stack | Row::Device => true,
+        Row::Stack | Row::Service | Row::Device => true,
         Row::Node | Row::EveryNode | Row::Interface | Row::Chapter | Row::Lab(_) => false,
     }
 }

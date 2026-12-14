@@ -2,11 +2,14 @@ use std::ffi::OsString;
 
 use nobs_core::locate::{Kind, Nodes};
 
-use crate::shell::{check_folder, Model, Need, StackKind, Workbench};
+use nobs_core::environment::Allow;
+
+use crate::shell::{check_folder, external, Model, Need, Stack, StackKind, Workbench};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Stack,
+    Service,
     Device,
     Node,
     EveryNode,
@@ -20,7 +23,7 @@ pub(crate) const NODE_DEVICE: &[Need] = &[Need::LabNodes, Need::Devices];
 impl Row {
     pub(crate) fn needs(self) -> Vec<Need> {
         match self {
-            Row::Stack => vec![Need::EnvironmentStack],
+            Row::Stack | Row::Service => vec![Need::EnvironmentStack],
             Row::Device => vec![Need::InfrahubSource, Need::Devices],
             Row::Node | Row::Interface => NODE_DEVICE.to_vec(),
             Row::EveryNode => vec![Need::LabNodes],
@@ -70,9 +73,10 @@ pub struct Action {
 
 const OTHER_CHAPTERS_DOWN: &str = "takes the other chapters' services down";
 pub(crate) const SAVE: &str = "--save";
+pub(crate) const EXEC: &[&str] = &["exec"];
 const WITH_NODES: &[Nodes] = &[Nodes::Project, Nodes::Topology];
 
-pub const ACTIONS: [Action; 24] = [
+pub const ACTIONS: [Action; 26] = [
     Action {
         key: 'u',
         workbench: Workbench::Services,
@@ -144,6 +148,30 @@ pub const ACTIONS: [Action; 24] = [
         hands_back: HandsBack::Nothing,
         login: false,
         writes: false,
+    },
+    Action {
+        key: 'b',
+        workbench: Workbench::Services,
+        row: Row::Service,
+        words: &["restart"],
+        hint: "restart",
+        ask: Ask::Yes,
+        sudo: false,
+        hands_back: HandsBack::Nothing,
+        login: false,
+        writes: true,
+    },
+    Action {
+        key: 't',
+        workbench: Workbench::Services,
+        row: Row::Service,
+        words: EXEC,
+        hint: "shell",
+        ask: Ask::No,
+        sudo: false,
+        hands_back: HandsBack::Nothing,
+        login: false,
+        writes: true,
     },
     Action {
         key: 'm',
@@ -373,14 +401,22 @@ pub(crate) const DRIVER: &str = "needs a device of a kind nobs has a driver for"
 pub(crate) const CHAPTER: &str = "needs a chapter of a book lab";
 pub(crate) const LAB_FOLDER: &str = "needs a lab folder that nobs found";
 pub(crate) const SCENARIO: &str = "needs a scenario selected in the list";
+pub(crate) const WRITES_DENIED: &str =
+    "needs an environment that allows writes; its nobs.toml sets [actions] write = \"deny\"";
 
 pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model) -> &'static str {
     let environment = model
         .located()
         .is_some_and(|lab| matches!(lab.kind, Kind::Environment(_)));
     let lab = model.located().is_some() && fits(action, model);
+    let denied = model
+        .stacks()
+        .get(model.selected_stack())
+        .is_some_and(writes_denied);
     match action.row {
         Row::Stack => ENVIRONMENT,
+        Row::Service if action.words == EXEC && denied => WRITES_DENIED,
+        Row::Service => ENVIRONMENT,
         Row::Device if environment => SOURCE_DEVICE,
         Row::Device => ENVIRONMENT,
         Row::Node if lab && action.ask == Ask::Push && target.is_some() => INTENDED,
@@ -398,6 +434,7 @@ pub(crate) fn fits(action: &Action, model: &Model) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Stack(usize),
+    Service(String),
     Device(String),
     Interface { device: String, interface: String },
     Chapter(usize),
@@ -447,6 +484,25 @@ pub(crate) fn pieces(
                 .get(*index)
                 .filter(|stack| stack.kind == StackKind::Environment)?;
             (stack.path.clone().into(), words.collect())
+        }
+        (Row::Service, Target::Service(name)) => {
+            let stack = model
+                .stacks()
+                .get(model.selected_stack())
+                .filter(|stack| matches!(stack.kind, StackKind::Environment | StackKind::BookLab))
+                .filter(|stack| !external(stack))
+                .filter(|stack| action.words != EXEC || !writes_denied(stack))?;
+            let chapter = (stack.kind == StackKind::BookLab).then(|| pair("-s", &stack.name));
+            let docker = chapter.as_ref().map(|_| vec![OsString::from("docker")]);
+            let shell = (action.words == EXEC).then(|| vec![OsString::from("sh")]);
+            let args = docker
+                .into_iter()
+                .chain(words)
+                .chain(chapter)
+                .chain([vec![OsString::from(name)]])
+                .chain(shell)
+                .collect();
+            (stack.path.clone().into(), args)
         }
         (Row::Device, Target::Device(name)) => {
             let lab = model
@@ -509,6 +565,13 @@ pub(crate) fn pieces(
             .chain(save)
             .collect(),
     )
+}
+
+fn writes_denied(stack: &Stack) -> bool {
+    stack
+        .environment
+        .as_ref()
+        .is_some_and(|environment| environment.actions.write == Allow::Deny)
 }
 
 #[cfg(test)]

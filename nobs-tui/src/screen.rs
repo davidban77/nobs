@@ -935,6 +935,10 @@ pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], colum
 }
 
 fn services(frame: &mut Frame, area: Rect, model: &Model) {
+    if model.tab() == Tab::Terminal {
+        detail(frame, area, model, area.width >= WIDE);
+        return;
+    }
     let [left, right] = service_panes(area);
     service_list(frame, left, model);
     detail(frame, right, model, area.width >= WIDE);
@@ -1095,6 +1099,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
         header.push_str(&format!("  {}", fit(title, width)));
     }
     let at = model.selected_service();
+    let selected = |index: usize| index == at && !model.title_row();
     let rows = services
         .iter()
         .zip(&cells)
@@ -1104,7 +1109,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
             let shown = state(&service.state);
             let health = state(health_word);
             let mut spans = vec![
-                Span::raw(marker(index == at)),
+                Span::raw(marker(selected(index))),
                 Span::styled(theme.glyph(shown.mark), theme.role(shown.role)),
                 Span::raw(format!(" {}", fit(&row[0], name_width))),
             ];
@@ -1127,7 +1132,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
                 .into_iter()
                 .find(|role| roles.contains(role));
             let style = match attention {
-                _ if index == at => Some(theme.selected_row()),
+                _ if selected(index) => Some(theme.selected_row()),
                 Some(role) => {
                     spans = spans
                         .into_iter()
@@ -1141,7 +1146,15 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
         })
         .collect();
     let opens = services.iter().map(|_| model.stack_drawn().is_some());
-    list_rows(frame, area, header, rows, at, opens, theme)
+    let title = model
+        .title_row()
+        .then(|| format!("{}{}", marker(true), &header[1..]));
+    let first = list_rows(frame, area, header, rows, at, opens, theme);
+    if let Some(title) = title {
+        let line = highlighted(Line::from(title), area.width, theme);
+        frame.render_widget(Paragraph::new(line), Rect { height: 1, ..area });
+    }
+    first
 }
 
 fn role_word(name: &str) -> Option<&'static str> {
@@ -1215,8 +1228,8 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         | Tab::Config
         | Tab::Timeline
         | Tab::Alerts
-        | Tab::Metrics
-        | Tab::Terminal => service_overview(frame, content, model),
+        | Tab::Metrics => service_overview(frame, content, model),
+        Tab::Terminal => terminal_pane(frame, content, model),
         Tab::Logs => logs(frame, content, model),
         Tab::Sonda => {
             view::draw_in(
@@ -2694,11 +2707,18 @@ fn device_detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
 }
 
 fn terminal_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let Some(device) = model.selected_device() else {
+    let name = match model.workbench() {
+        Workbench::Services => model
+            .services()
+            .get(model.selected_service())
+            .map(|service| service.name.clone()),
+        _ => model.selected_device().map(|device| device.name.clone()),
+    };
+    let Some(name) = name else {
         return;
     };
     let Some(session) = model.drawn_session() else {
-        let hint = format!("{TERMINAL_HINT} {}", device.name);
+        let hint = format!("{TERMINAL_HINT} {name}");
         let line = fitted(vec![(hint, model.theme().dim())], usize::from(area.width));
         frame.render_widget(Paragraph::new(line), area);
         return;
@@ -3301,13 +3321,14 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
     let rows = model.menu_rows();
     let hint_width = rows
         .iter()
-        .map(|(action, _)| action.hint.chars().count())
+        .map(|(action, _)| model.menu_words(action).chars().count())
         .max()
         .unwrap_or(0);
     let mut lines = Vec::new();
     for (index, (action, reason)) in rows.iter().enumerate() {
         let kind = if action.writes { "write" } else { "read" };
-        let text = format!(" {}  {:<hint_width$}  {kind} ", action.key, action.hint);
+        let words = model.menu_words(action);
+        let text = format!(" {}  {words:<hint_width$}  {kind} ", action.key);
         let style = match (index == row, reason.is_some()) {
             (true, _) => theme.selected_row(),
             (false, true) => theme.dim(),
@@ -4179,8 +4200,7 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
             | Tab::Config
             | Tab::Timeline
             | Tab::Alerts
-            | Tab::Metrics
-            | Tab::Terminal,
+            | Tab::Metrics,
         ) => owned([
             (model.tab_line_shown(), "Tab next tab"),
             (model.services_can_step(), "j/k move"),
@@ -4250,25 +4270,27 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
                 .chain([terminal_hint(model)])
                 .collect()
         }
-        (Workbench::Devices, Focus::Tabs, Tab::Terminal) => match model.drawn_session() {
-            Some(session) => owned(session.state.keys().iter().map(|&(when, hint)| {
-                let acts = match when {
-                    When::Always => true,
-                    When::CanScroll => session.can_scroll(),
-                    When::CanType => model.can_type_in_terminal(),
-                };
-                (acts, hint)
-            }))
-            .chain(owned([(!model.in_session(), PANE_HINTS[2])]))
-            .collect(),
-            None => vec![
-                (
-                    model.can_type_in_terminal(),
-                    format!("{} {}", SHELL.key, SHELL.hint),
-                ),
-                (true, PANE_HINTS[2].to_string()),
-            ],
-        },
+        (Workbench::Devices | Workbench::Services, Focus::Tabs, Tab::Terminal) => {
+            match model.drawn_session() {
+                Some(session) => owned(session.state.keys().iter().map(|&(when, hint)| {
+                    let acts = match when {
+                        When::Always => true,
+                        When::CanScroll => session.can_scroll(),
+                        When::CanType => model.can_type_in_terminal(),
+                    };
+                    (acts, hint)
+                }))
+                .chain(owned([(!model.in_session(), PANE_HINTS[2])]))
+                .collect(),
+                None => vec![
+                    (
+                        model.can_type_in_terminal(),
+                        format!("{} {}", SHELL.key, SHELL.hint),
+                    ),
+                    (true, PANE_HINTS[2].to_string()),
+                ],
+            }
+        }
         (Workbench::Devices, _, Tab::Interfaces) => {
             owned(tab_hints(model, model.interfaces_can_step()))
                 .chain(actions)
@@ -5782,7 +5804,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .clone()
         };
-        for mark in ["↓5", "↑1 ↓4", "↑2 ↓3"] {
+        for mark in ["↓6", "↑1 ↓5", "↑2 ↓4"] {
             model.set_help_overflow(help_overflow(&model, Rect::new(0, 0, 60, 15)));
             let rows = drawn(&mut model, 60, 15);
             let screen = rows.join("\n");

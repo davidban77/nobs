@@ -27,4 +27,4 @@
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  none                                                                                   o open
  run nobs --environment /Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt up?
-y/n
+It acts on every service. y/n

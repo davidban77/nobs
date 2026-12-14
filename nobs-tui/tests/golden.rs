@@ -940,6 +940,14 @@ fn the_services_logs_frame_is_pinned() {
 }
 
 #[test]
+fn the_services_shell_frame_is_pinned() {
+    let mut model = services_overview();
+    let id = opened(&mut model);
+    shell_output(&mut model, id, "/ # ls\r\nbin  etc  usr\r\n/ # ");
+    pinned(model, "services-shell", 120, 30);
+}
+
+#[test]
 fn the_services_scenarios_frame_is_pinned() {
     pinned(sonda_model(), "services-scenarios", 120, 30);
 }
@@ -3094,7 +3102,7 @@ fn asked(action: &Action) -> Shell {
         return push_asked();
     }
     let mut model = match action.row {
-        Row::Stack => services_model(),
+        Row::Stack | Row::Service => services_model(),
         Row::Device | Row::Node | Row::EveryNode => maintenance_model(false),
         Row::Interface => on_lab_interfaces(),
         Row::Chapter | Row::Lab([Nodes::Chapters, ..]) => lab_model(),

@@ -31,7 +31,8 @@ use nobs_core::status::{self, Urls, SERVICES};
 use nobs_core::time;
 
 use crate::actions::{
-    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, SAVE, SCENARIO,
+    fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, EXEC, SAVE,
+    SCENARIO,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -47,6 +48,8 @@ const WINDOW_MIN: u64 = 1;
 const WINDOW_MAX: u64 = 1440;
 const SIMULATOR_TABS: [Tab; 3] = [Tab::Overview, Tab::Logs, Tab::Sonda];
 const CONTAINER_TABS: [Tab; 2] = [Tab::Overview, Tab::Logs];
+const SIMULATOR_SHELL_TABS: [Tab; 4] = [Tab::Overview, Tab::Logs, Tab::Terminal, Tab::Sonda];
+const CONTAINER_SHELL_TABS: [Tab; 3] = [Tab::Overview, Tab::Logs, Tab::Terminal];
 const SONDA_ONLY_TABS: [Tab; 2] = [Tab::Overview, Tab::Sonda];
 const EXTERNAL_TABS: [Tab; 1] = [Tab::Overview];
 pub(crate) const DEVICE_TABS: [Tab; 4] = [Tab::Overview, Tab::Interfaces, Tab::Timeline, Tab::Logs];
@@ -879,6 +882,7 @@ pub struct Model {
     lookup: Lookup,
     sessions: Sessions,
     kept_tab: Tab,
+    title_row: bool,
     theme: Theme,
 }
 
@@ -1032,6 +1036,7 @@ impl Model {
             lookup: login,
             sessions: Sessions::new(),
             kept_tab: Tab::Overview,
+            title_row: false,
         };
         if model.focus == Focus::List {
             model.focus = model.first_focus();
@@ -1790,6 +1795,13 @@ impl Model {
                 }
                 return commands;
             }
+            Ask::Yes if action.row == Row::Stack => {
+                format!("run nobs {}? It acts on every service. y/n", joined(&args))
+            }
+            Ask::Saying(saying) if action.row == Row::Stack => format!(
+                "run nobs {}? Every service: it {saying}. y/n",
+                joined(&args)
+            ),
             Ask::Yes => format!("run nobs {}? y/n", joined(&args)),
             Ask::Saying(saying) => format!("run nobs {}? It {saying}. y/n", joined(&args)),
             Ask::Push => {
@@ -1920,9 +1932,17 @@ impl Model {
         target: Target,
         login: Login,
     ) -> Vec<Command> {
-        let (Target::Device(device), Some(dir)) =
-            (target, self.lab.as_ref().map(|lab| lab.dir.clone()))
-        else {
+        let (device, dir) = match target {
+            Target::Device(device) => (device, self.lab.as_ref().map(|lab| lab.dir.clone())),
+            Target::Service(service) => (
+                service_session(&service),
+                self.stacks
+                    .get(self.selected)
+                    .map(|stack| stack.path.clone()),
+            ),
+            _ => return Vec::new(),
+        };
+        let Some(dir) = dir else {
             return Vec::new();
         };
         self.keep_login(&login);
@@ -1976,12 +1996,31 @@ impl Model {
         vec![Command::OpenTab(Tab::Terminal)]
     }
 
+    fn open_service_shell(&mut self, args: Vec<Vec<OsString>>, target: Target) -> Vec<Command> {
+        if let Target::Service(service) = &target {
+            if self.sessions.resume(&service_session(service)) {
+                return self.show_terminal();
+            }
+        }
+        self.open_terminal(args, target, Login::default())
+    }
+
     fn terminal_shown(&self) -> bool {
-        self.workbench == Workbench::Devices && self.tab == Tab::Terminal
+        matches!(self.workbench, Workbench::Devices | Workbench::Services)
+            && self.tab == Tab::Terminal
     }
 
     pub(crate) fn drawn_session(&self) -> Option<&terminal::Session> {
-        if !self.terminal_shown() || self.device_note().is_some() {
+        if !self.terminal_shown() {
+            return None;
+        }
+        if self.workbench == Workbench::Services {
+            return self
+                .services
+                .get(self.service)
+                .and_then(|service| self.session_of(&service_session(&service.name)));
+        }
+        if self.device_note().is_some() {
             return None;
         }
         self.selected_device()
@@ -2075,6 +2114,11 @@ impl Model {
         match row {
             Row::Stack if self.stack_actions_reach() => self.stack_drawn().map(Target::Stack),
             Row::Stack => None,
+            Row::Service if self.title_row || !self.service_actions_reach() => None,
+            Row::Service => self
+                .services
+                .get(self.service)
+                .map(|service| Target::Service(service.name.clone())),
             Row::Device | Row::Node if !self.device_drawn() => None,
             Row::Device | Row::Node => self
                 .selected_device()
@@ -2134,12 +2178,19 @@ impl Model {
         if action.row == Row::Stack && !self.stack_actions_reach() {
             return None;
         }
+        if action.row == Row::Service && !self.service_actions_reach() {
+            return None;
+        }
         let Some(target) = self.action_target(action.row) else {
             self.notice = Some(works_on(action));
             return Some(Vec::new());
         };
         let running = self.active().map(|run| run.words.clone());
         match pieces(action, &target, self) {
+            Some(args) if action.words == EXEC => {
+                self.notice = None;
+                return Some(self.open_service_shell(args, target));
+            }
             Some(_) if running.is_some() => {
                 self.notice =
                     running.map(|words| format!("one action at a time: {words} is running"));
@@ -2403,17 +2454,67 @@ impl Model {
                 .into();
         }
         let shell = (!self.chooser && self.workbench == SHELL.workbench).then_some(SHELL);
+        let follow = (!self.chooser
+            && self.workbench == FOLLOW.workbench
+            && self.service_actions_reach()
+            && self.can_open_logs())
+        .then_some(FOLLOW);
         ACTIONS
             .into_iter()
             .filter(|action| !self.chooser && action.workbench == self.workbench)
             .filter(|action| fits(action, self))
             .filter(|action| action.row != Row::Stack || self.stack_actions_reach())
+            .filter(|action| action.row != Row::Service || self.service_actions_reach())
             .chain(shell)
+            .chain(follow)
             .map(|action| {
-                let reason = self.blocked(&action);
+                let reason = (action.key != FOLLOW.key)
+                    .then(|| self.blocked(&action))
+                    .flatten();
                 (action, reason)
             })
             .collect()
+    }
+
+    pub(crate) fn menu_words(&self, action: &Action) -> String {
+        let service = self
+            .services
+            .get(self.service)
+            .map_or("", |service| service.name.as_str());
+        let doing = match (action.row, action.key) {
+            (Row::Stack, key) => {
+                let verb = match key {
+                    'u' => "start",
+                    'd' => "stop",
+                    'X' => "remove",
+                    'R' => "reset",
+                    'p' => "check",
+                    _ => "show",
+                };
+                format!("{verb} every service of {}", self.stack_name())
+            }
+            (Row::Service, _) if action.words == EXEC => format!("open a shell in {service}"),
+            (Row::Service, key) if key == FOLLOW.key => format!("follow the logs of {service}"),
+            (Row::Service, _) => format!("restart {service}"),
+            _ => return action.hint.to_string(),
+        };
+        format!("{}: {doing}", action.hint)
+    }
+
+    fn stack_name(&self) -> &str {
+        self.stacks
+            .get(self.selected)
+            .map_or("", |stack| stack.name.as_str())
+    }
+
+    fn service_actions_reach(&self) -> bool {
+        self.stacks.get(self.selected).is_some_and(|stack| {
+            matches!(stack.kind, StackKind::Environment | StackKind::BookLab) && !external(stack)
+        }) && (self.stack_actions_reach() || self.tab == Tab::Terminal)
+    }
+
+    pub(crate) fn title_row(&self) -> bool {
+        self.title_row
     }
 
     fn blocked(&self, action: &Action) -> Option<String> {
@@ -2427,6 +2528,7 @@ impl Model {
         match pieces(action, &target, self) {
             None if action.row == Row::Stack => Some(self.stack_notice(action, &target)),
             None => Some(needs()),
+            Some(_) if action.words == EXEC => None,
             Some(_) => self
                 .active()
                 .map(|run| format!("one action at a time: {} is running", run.words)),
@@ -2922,7 +3024,13 @@ impl Model {
                 .services
                 .get(self.service)
                 .is_some_and(|service| service.name == status::row(status::Service::Sonda).compose);
+        let shell = self
+            .services
+            .get(self.service)
+            .is_some_and(|service| self.session_of(&service_session(&service.name)).is_some());
         match (docker, simulator) {
+            (true, true) if shell => &SIMULATOR_SHELL_TABS,
+            (true, false) if shell => &CONTAINER_SHELL_TABS,
             (true, true) => &SIMULATOR_TABS,
             (true, false) => &CONTAINER_TABS,
             (false, true) => &SONDA_ONLY_TABS,
@@ -3018,6 +3126,11 @@ impl Model {
     }
 
     pub(crate) fn can_type_in_terminal(&self) -> bool {
+        if self.workbench == Workbench::Services {
+            let shell = ACTIONS.iter().find(|action| action.words == EXEC);
+            return self.service_actions_reach()
+                && shell.is_some_and(|shell| self.blocked(shell).is_none());
+        }
         let Some(target) = self.action_target(SHELL.row) else {
             return false;
         };
@@ -3797,8 +3910,16 @@ impl Model {
                     self.notice = Some("no tabs here".to_string());
                     return Vec::new();
                 }
-                let commands = self.go_tab(step(self.service_tabs(), self.tab, forward));
-                self.focus = Focus::List;
+                let next = step(self.service_tabs(), self.tab, forward);
+                if next == Tab::Terminal {
+                    self.kept_tab = self.tab;
+                }
+                let commands = self.go_tab(next);
+                self.focus = if self.terminal_shown() {
+                    Focus::Tabs
+                } else {
+                    Focus::List
+                };
                 commands
             }
             _ => {
@@ -3957,9 +4078,9 @@ impl Model {
                 | Tab::Config
                 | Tab::Timeline
                 | Tab::Alerts
-                | Tab::Metrics
-                | Tab::Terminal,
+                | Tab::Metrics,
             ) => self.overview_key(key.code),
+            (Focus::Tabs, Tab::Terminal) => self.terminal_key(key.code),
             (Focus::Tabs, Tab::Logs) => self.logs_key(key.code),
             (Focus::Tabs, Tab::Sonda) if key.code == KeyCode::Enter => {
                 self.focus = Focus::Lines;
@@ -4342,7 +4463,10 @@ impl Model {
 
     fn list_key(&mut self, code: KeyCode) -> Vec<Command> {
         match code {
-            KeyCode::Enter if self.stack_drawn().is_some() => self.focus = Focus::Tabs,
+            KeyCode::Enter if self.stack_drawn().is_some() => {
+                self.title_row = false;
+                self.focus = Focus::Tabs;
+            }
             KeyCode::Enter => {}
             _ => return self.overview_key(code),
         }
@@ -4351,7 +4475,17 @@ impl Model {
 
     fn overview_key(&mut self, code: KeyCode) -> Vec<Command> {
         let last = self.services.len().saturating_sub(1);
+        let on_first = self.focus == Focus::List && self.service == 0 && !self.services.is_empty();
         match code {
+            KeyCode::Char('j') | KeyCode::Down if self.title_row => self.title_row = false,
+            KeyCode::Char('k') | KeyCode::Up if on_first => self.title_row = true,
+            KeyCode::Char('f') if self.can_open_logs() => {
+                if let Some(logs) = self.logs.as_mut() {
+                    logs.following = true;
+                    logs.scroll = 0;
+                }
+                return self.go_tab(Tab::Logs);
+            }
             KeyCode::Char('j') | KeyCode::Down if self.services_can_step() => {
                 self.service = (self.service + 1).min(last);
             }
@@ -4535,6 +4669,19 @@ pub(crate) const KNOWN_KEYS: [KeyCode; 42] = [
     KeyCode::Char('9'),
 ];
 
+const FOLLOW: Action = Action {
+    key: 'f',
+    workbench: Workbench::Services,
+    row: Row::Service,
+    words: &["logs", "--follow"],
+    hint: "logs",
+    ask: Ask::No,
+    sudo: false,
+    hands_back: HandsBack::Nothing,
+    login: false,
+    writes: false,
+};
+
 pub(crate) const SONDA_ACTIONS: [Action; 3] = [
     sonda_action('n', "load scenario", true),
     sonda_action('d', "delete scenario", true),
@@ -4635,6 +4782,7 @@ impl Model {
 fn works_on(action: &Action) -> String {
     let thing = match action.row {
         Row::Stack => "a stack",
+        Row::Service => "a service row",
         Row::Device | Row::Node => "a device",
         Row::Interface => "an interface",
         Row::Chapter => "a chapter",
@@ -4912,6 +5060,10 @@ pub(crate) fn sonda_url(flag: Option<&str>, stack: Option<&Stack>) -> String {
 
 pub(crate) fn watched(stack: &Stack) -> bool {
     stack.kind != StackKind::Sonda
+}
+
+fn service_session(service: &str) -> String {
+    format!("service {service}")
 }
 
 pub(crate) fn external(stack: &Stack) -> bool {
@@ -6064,6 +6216,9 @@ pub(crate) mod tests {
         let mut model = opened(&["a", "b", "c"]);
         with_services(&mut model, &["grafana", "loki", "sonda"]);
         assert_eq!(ch(&mut model, 'k'), []);
+        assert!(model.title_row());
+        assert_eq!(ch(&mut model, 'j'), []);
+        assert!(!model.title_row());
         assert_eq!(ch(&mut model, 'j'), switched("loki"));
         assert_eq!(code(&mut model, KeyCode::Down), switched("sonda"));
         assert_eq!(ch(&mut model, 'j'), []);
@@ -8589,7 +8744,9 @@ pub(crate) mod tests {
             assert_eq!(ch(&mut model, typed), []);
             assert_eq!(
                 model.question().unwrap().text(),
-                format!("run nobs --environment{NO_BREAK}{ws} {word}? y/n")
+                format!(
+                    "run nobs --environment{NO_BREAK}{ws} {word}? It acts on every service. y/n"
+                )
             );
             assert_eq!(ch(&mut model, 'y'), [nobs(&["--environment", ws, word])]);
             assert!(model.run_pane());
@@ -9095,6 +9252,11 @@ pub(crate) mod tests {
     fn on_its_row(row: Row) -> Model {
         match row {
             Row::Stack => opened(&["nobs-t-packt"]),
+            Row::Service => {
+                let mut model = opened(&["nobs-t-packt"]);
+                with_services(&mut model, &["grafana", "loki"]);
+                model
+            }
             Row::Device => devices_model(environment_located("infrahub")),
             Row::Node | Row::EveryNode => {
                 let mut model = lab_devices_model();
@@ -9334,7 +9496,7 @@ pub(crate) mod tests {
 
     fn on_another_row(row: Row) -> Model {
         match row {
-            Row::Stack => {
+            Row::Stack | Row::Service => {
                 let mut model = book_model();
                 ch(&mut model, '2');
                 model
@@ -9408,6 +9570,9 @@ pub(crate) mod tests {
                 Ask::No | Ask::Yes | Ask::Text | Ask::Push | Ask::Flap => None,
             };
             assert_eq!(saying, agreed_clause(action), "{}", action.key);
+            if action.words == EXEC {
+                continue;
+            }
             let mut model = on_its_row(action.row);
             let target = model.action_target(action.row).unwrap();
             let args = pieces(action, &target, &model).unwrap();
@@ -9435,8 +9600,11 @@ pub(crate) mod tests {
                 assert_eq!(model.question(), None, "{}", action.key);
                 continue;
             }
-            let clause =
-                agreed_clause(action).map_or(String::new(), |clause| format!(" It {clause}."));
+            let clause = match (action.row, agreed_clause(action)) {
+                (Row::Stack, Some(clause)) => format!(" Every service: it {clause}."),
+                (Row::Stack, None) => " It acts on every service.".to_string(),
+                (_, clause) => clause.map_or(String::new(), |clause| format!(" It {clause}.")),
+            };
             assert_eq!(commands, [], "{}", action.key);
             if !matches!(action.ask, Ask::Push | Ask::Flap) {
                 assert_eq!(
@@ -9492,7 +9660,9 @@ pub(crate) mod tests {
             assert!(line.matches(&hint).count() <= 1, "{hint}: {line}");
             assert_eq!(ready(&model), 1, "{hint}");
             let steps: &[KeyCode] = match action.row {
-                Row::Stack => &[KeyCode::Enter, KeyCode::Char(']'), KeyCode::Char(']')],
+                Row::Stack | Row::Service => {
+                    &[KeyCode::Enter, KeyCode::Char(']'), KeyCode::Char(']')]
+                }
                 Row::Device => &[
                     KeyCode::Char('j'),
                     KeyCode::Enter,
@@ -10659,6 +10829,144 @@ pub(crate) mod tests {
         }
     }
 
+    fn on_services(stack: Stack) -> Model {
+        let mut model = Model::new(start(vec![stack]));
+        code(&mut model, KeyCode::Enter);
+        with_services(&mut model, &["grafana", "loki"]);
+        model
+    }
+
+    fn chapter_stack() -> Stack {
+        Stack {
+            kind: StackKind::BookLab,
+            ..stack("ch1", &[])
+        }
+    }
+
+    fn shell_opened(commands: &[Command]) -> Option<(Vec<OsString>, PathBuf)> {
+        commands.iter().find_map(|command| match command {
+            Command::TermOpen { args, dir, .. } => Some((args.clone(), dir.clone())),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn b_restarts_the_selected_service_of_an_environment_or_a_chapter_after_a_question_naming_it() {
+        let ws = "/ws/nobs-t-packt";
+        let mut model = on_services(stack("nobs-t-packt", &[]));
+        ch(&mut model, 'j');
+        assert_eq!(ch(&mut model, 'b'), []);
+        assert_eq!(
+            model.question().unwrap().text(),
+            format!("run nobs --environment{NO_BREAK}{ws} restart loki? y/n")
+        );
+        assert_eq!(
+            ch(&mut model, 'y'),
+            [nobs(&["--environment", ws, "restart", "loki"])]
+        );
+
+        let mut model = on_services(chapter_stack());
+        ch(&mut model, 'b');
+        assert_eq!(
+            ch(&mut model, 'y'),
+            [nobs(&[
+                "--environment",
+                "/ws/ch1",
+                "docker",
+                "restart",
+                "-s",
+                "ch1",
+                "grafana"
+            ])]
+        );
+    }
+
+    #[test]
+    fn t_opens_a_shell_in_the_selected_service_in_the_terminal_pane_with_the_exec_command() {
+        let mut model = on_services(stack("nobs-t-packt", &[]));
+        let commands = ch(&mut model, 't');
+        assert_eq!(
+            shell_opened(&commands),
+            Some((
+                os(&["--environment", "/ws/nobs-t-packt", "exec", "grafana", "sh"]),
+                PathBuf::from("/ws/nobs-t-packt")
+            ))
+        );
+        assert_eq!((model.tab(), model.focus()), (Tab::Terminal, Focus::Tabs));
+        assert!(model.service_tabs().contains(&Tab::Terminal));
+        assert!(model.drawn_session().is_some());
+
+        let mut model = on_services(chapter_stack());
+        let (args, _) = shell_opened(&ch(&mut model, 't')).unwrap();
+        assert_eq!(
+            args,
+            os(&[
+                "--environment",
+                "/ws/ch1",
+                "docker",
+                "exec",
+                "-s",
+                "ch1",
+                "grafana",
+                "sh"
+            ])
+        );
+    }
+
+    #[test]
+    fn the_shell_is_refused_when_the_environment_denies_writes_and_restart_and_shell_are_not_offered_without_compose(
+    ) {
+        let mut environment = environment_located("infrahub").environment();
+        environment.actions.write = nobs_core::environment::Allow::Deny;
+        let denied = Stack {
+            environment: Some(environment),
+            ..stack("nobs-t-packt", &[])
+        };
+        let mut model = on_services(denied);
+        assert_eq!(ch(&mut model, 't'), []);
+        assert_eq!(model.notice(), Some(crate::actions::WRITES_DENIED));
+        assert_ne!(model.tab(), Tab::Terminal);
+        assert!(menu_keys(&model).contains(&(
+            't',
+            true,
+            Some(crate::actions::WRITES_DENIED.to_string())
+        )));
+
+        let mut model = Model::new(start(vec![sonda_stack()]));
+        code(&mut model, KeyCode::Enter);
+        model.apply(every_service_up(0));
+        ch(&mut model, 'a');
+        let keys: Vec<char> = menu_keys(&model).iter().map(|row| row.0).collect();
+        assert!(!keys.contains(&'b') && !keys.contains(&'t'), "{keys:?}");
+        code(&mut model, KeyCode::Esc);
+        assert_eq!(ch(&mut model, 'b'), []);
+        assert_eq!(model.question(), None);
+        assert!(shell_opened(&ch(&mut model, 't')).is_none());
+    }
+
+    #[test]
+    fn k_on_the_first_service_selects_the_title_row_where_the_environment_actions_act_on_every_service(
+    ) {
+        let mut model = on_services(stack("nobs-t-packt", &[]));
+        ch(&mut model, 'k');
+        assert!(model.title_row());
+        assert_eq!(ch(&mut model, 'b'), []);
+        assert_eq!(model.notice(), Some("b works on a service row"));
+        assert_eq!(model.question(), None);
+        ch(&mut model, 'u');
+        assert_eq!(
+            model.question().unwrap().text(),
+            format!("run nobs --environment{NO_BREAK}/ws/nobs-t-packt up? It acts on every service. y/n")
+        );
+        let up = ACTIONS.iter().find(|action| action.key == 'u').unwrap();
+        assert_eq!(
+            model.menu_words(up),
+            "up: start every service of nobs-t-packt"
+        );
+        let restart = ACTIONS.iter().find(|action| action.key == 'b').unwrap();
+        assert_eq!(model.menu_words(restart), "restart: restart grafana");
+    }
+
     fn ready_in_menu(model: &Model, key: char) -> bool {
         menu_keys(model)
             .iter()
@@ -10681,7 +10989,10 @@ pub(crate) mod tests {
                     lab_devices_model(),
                     &['m', 'g', 's', 'G', 'P', 'F', 't'][..],
                 ),
-                (opened(&["nobs-t-packt"]), &['u', 'd', 'X', 'R', 'p', 's']),
+                (
+                    opened(&["nobs-t-packt"]),
+                    &['u', 'd', 'X', 'R', 'p', 's', 'b', 't'],
+                ),
                 (
                     nodes_model(&fixture("book-lab")),
                     &['D', 'X', 'P', 'R', 'U', 'B', 'S'],

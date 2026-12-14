@@ -20,7 +20,7 @@
                                 │  X destroy                       │
                                 │  R reset                         │
                                 │  p preflight                     │
-                                │  s status                        │
+                                │  a all actions                   │
                                 ╰──────────────────────────────────╯
 
 
