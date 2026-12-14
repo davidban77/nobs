@@ -276,6 +276,7 @@ The overview tab shows these lines, from the top:
 |---|---|---|
 | identity | `kind —   site lab   role edge` | the kind, the site and the role of the device; `—` when the source of truth does not say |
 | source | `maintenance no   sot infrahub   seen 2s ago` | the maintenance flag, the `sot` word, and how long ago the source of truth answered |
+| reach | `reach        simulated` | how nobs reaches the devices, from `[devices] reach` of the environment: `simulated` (the simulator plays them) or `ssh` (nobs logs in to them); only when the tab has room for every other line, and never without an environment |
 | `Graphs` | `traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█` | a small graph for each kind of data the device has in the time window: `interfaces up`, `traffic in`, `traffic out` and `BGP sessions up`; each row shows the last value, then the graph, oldest on the left; the section's first line ends with the window, for example `last 30m` (see [Graphs and their history](#graphs-and-their-history)) |
 | count | `BGP sessions   3 intended   2 established   1 down` | how many BGP sessions the source of truth intends, how many of them are up, and how many are not up |
 | one per session | `10.1.99.2  ipv4-unicast  active  expected established` | the peer, the address family (the kind of routes the session carries, here IPv4) and the live state |
@@ -388,7 +389,7 @@ The sonda tab shows the scenarios of a running `sonda-server` (see [Sonda](#sond
 |---|---|
 | top line | the server address; `refreshed <n>s ago`, the age of the last good answer, or `no answer yet`; the last error and its age, `(<n>s ago)`, when there is one. When the line is too short, whole parts leave: first `refreshed <n>s ago` or `no answer yet`, then the server address. An error that is still too long keeps its end and its age, for example `… refused (os error 61) (2s ago)`. With no error, a server address longer than the line ends in `…` |
 | left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (seconds) and `DEGRADED`; `>` marks the selected scenario |
-| right panel | the details of the selected scenario (`details` in the keys of `?`): what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
+| right panel | the details of the selected scenario (`details` in the keys of `?`): first one line in words of what it plays, for example `plays srl1 ethernet-1/1: the usual values for 30s, then srl_interface_oper_state 2 for 10s`, or `plays a scenario nobs cannot read` for a shape nobs does not know; then what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
 | bottom line | the keys of the tab, empty while the focus is on the stack list, and without `j/k select` while the focus is on the right panel; or the open question, `load: <path>` or `delete <name>? y/n`; or, for three seconds, the answer to a load or a delete |
 
 A state is shown as the server sends it, for example `running`, `paused` or `finished`. When the table is too narrow for all columns, whole columns leave in this order: `ID`, then `DEGRADED`, then `ELAPSED`, then `STATE`. `STATE` leaves only when the longest name does not fit beside it. `NAME` never leaves, and its column is at least as wide as its title; a name too long for the table ends in `…`. For example, inside a stack the table shows `NAME`, `STATE` and `ELAPSED` at 100 columns; at 60 columns it shows `NAME` and `STATE` for short names such as `cpu`, and only `NAME` for a name such as `interface-flapping`.
@@ -647,12 +648,14 @@ An action is a nobs command that the screen runs for you. This table lists every
 | `D` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project deploy --sudo-no-prompt` | asks `y/n` and says `It writes the files under containerlab/ first.` |
 | `D` | the lab workbench of a lab with a topology file and no `nobs_project.yml` | `nobs --environment <lab folder> containerlab deploy --sudo-no-prompt` | asks `y/n` |
 | `X` | the lab workbench of a folder with `nobs_project.yml` or of a lab with a topology file | `nobs --environment <lab folder> containerlab destroy --sudo-no-prompt` | asks `y/n` and says `It removes every node of the lab.` |
-| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project render` | runs at once |
+| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project render` | asks `y/n` when the rule asks first, as it does in a folder with no `[actions]` block |
 | `S` | the same as this `X` | `nobs --environment <lab folder> containerlab inspect --sudo-no-prompt` | runs at once |
 
 In the questions of `P` and `R`, a scenario is a chapter of the book lab, not a Sonda scenario (see [The lab workbench](#the-lab-workbench)).
 
 The screen runs the same nobs program you started, as a separate program, with the same environment variables as the screen. It is the same command you would type yourself (see [The commands of an environment](#the-commands-of-an-environment), [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) and [Book lab](#book-lab)). The key line shows the hint of an action, for example `u up`, only where the action works. It shows the hints in the order of the table, but it holds at most six hints, so most actions are not on it. A hint that does not fit is left out whole, never cut. The action menu (`a`) lists every action that works on the selected thing, and the second `?` lists every action of the workbench.
+
+Every action of the screen passes the rule of `nobs.toml` (see [Actions and the rule](#actions-and-the-rule)), and so do the loads and deletes of the Sonda tab. After its name, each row of the action menu says what the rule does with it: `read`, `write`, `write · asks first` or `write · denied by nobs.toml` (and `read · asks first` or `read · denied by nobs.toml` for a read). A denied row has the deny text in a dim line below it. Its key runs nothing and shows the deny text. When the rule asks first, the screen asks `y/n` before it runs the action, also for an action that runs at once in the table. The two shells of `t` open the terminal at once; in the terminal, nobs asks the question of the rule before the shell starts.
 
 An action that changes something runs only after you say yes. The key line first shows the whole command as a question, for example:
 
@@ -936,6 +939,63 @@ $ nobs status
 ```
 
 The same command in a pipe, `nobs status | cat`, prints the plain table of [status](#status).
+
+## Actions and the rule
+
+An action is one thing nobs can do, such as `up`, `restart`, `fetch` or `flap`. nobs keeps every action in one table. Each action is a read (it only looks) or a write (it can change something). Each action says what it acts on: the environment, a service, a device, an interface, an alert, a chapter or the lab. Each action also says its ways, how it gets the work done: in the simulator, over SSH, through the API of a service, with Docker, or on this machine. The commands of nobs, the keys of the screen and `nobs action run` all use this table.
+
+`nobs action list` prints the table for the environment nobs finds. The `HERE` column says what would happen here: `yes`, `asks first`, or `no:` and the reason. Part of the table in an environment with simulated devices, a compose stack and no topology:
+
+```
+$ nobs action list
+NAME     KIND   ON         WAYS       HERE
+flap     write  interface  simulated  asks first
+fetch    read   device     none       no: needs a topology
+restart  write  service    docker     asks first
+```
+
+`nobs action run NAME [ARGUMENTS]` runs an action by its name, with the arguments of its command. `nobs action run restart grafana` does what `nobs restart grafana` does. For `flap`, the environment picks the way: `nobs action run flap srl1 ethernet-1/1` runs `nobs flap-interface -d srl1 -i ethernet-1/1` when the devices are simulated, and `nobs device flap srl1 ethernet-1/1` when nobs reaches them over SSH.
+
+### The rule
+
+Before an action runs, nobs asks the rule of the environment. The rule gives one of three answers: run, ask first, or deny. A `nobs.toml` sets the rule in its `[actions]` block, with `read` and `write`, each `"allow"`, `"ask"` or `"deny"`:
+
+```toml
+[actions]
+read = "allow"
+write = "ask"
+```
+
+```
+action ──► read or write? ──► the rule of the environment ──► run
+                                                          ├─► ask first ──► y, or --yes ──► run
+                                                          └─► deny ──► nothing runs
+```
+
+Without an `[actions]` block, the kind of environment sets the rule:
+
+| Environment | read | write |
+|---|---|---|
+| a `nobs.toml` with an `[actions]` block | as the block says | as the block says |
+| a `nobs.toml` with `[services] host = "external"` and no `[actions]` block | allow | deny |
+| a `nobs.toml` with `[devices] reach = "ssh"` and no `[actions]` block | allow | deny |
+| a lab without a `nobs.toml`, or with simulated devices | allow | ask |
+
+When the rule asks first and the input is a terminal, nobs prints the change as a question, for example `up every service in autocon5, with docker compose? y/n`. Only `y` is a yes. The global flag `--yes` answers yes for you. When the input is not a terminal and there is no `--yes`, nobs runs nothing and stops with the "needs a yes" line below.
+
+Under `write = "allow"`, `nobs device push` and `nobs device flap` run without their own question too.
+
+### Refusals
+
+Each refusal goes to the standard error and ends nobs with 1. Nothing runs and nothing is sent.
+
+| Refusal | What it means |
+|---|---|
+| `nobs: denied by nobs.toml: [actions] write = "deny" (/home/me/autocon5/nobs.toml)` | a write in an environment that denies writes; the line names the setting that decided and the file |
+| `nobs: denied by nobs.toml: [actions] read = "deny" (/home/me/autocon5/nobs.toml)` | a read in an environment that denies reads |
+| `up every service in autocon5, with docker compose`, then `nobs: needs a yes; run it in a terminal, or add --yes` | the rule asks first, the input is not a terminal, and there is no `--yes` |
+| `nobs: flap cannot run over SSH on srl1 (no topology); it can run: simulated` | `flap` should go over SSH, but nobs cannot reach the device that way here |
+| `no: needs a topology` | in the `HERE` column of `nobs action list`: the action needs a topology file, and the environment has none |
 
 ## Where nobs runs from
 
@@ -2003,6 +2063,7 @@ A duration is a number with a unit: `500ms`, `30s`, `5m` or `1h`. A bare number 
 
 ```
 $ nobs flap-interface
+flap ran in the simulator: srl1 ethernet-1/1
 Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to http://localhost:8085/scenarios
 CASCADE       SCENARIO_NAME                              ENTRIES
 interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  5a1f0c2e, 7b3d9e41, 9c2e5a60
@@ -3388,10 +3449,11 @@ Before nobs sends anything, it asks a question on the standard error, for exampl
 
 For each flap, nobs sends one commit with the device's own timer. The device takes the "down" back by itself when the timer ends, also when nobs stops or the session breaks. nobs never sends an "up" and saves nothing, so a flap leaves no line in the configuration.
 
-For each flap, nobs prints two lines on the standard output: `<name>  <interface> down for <n> seconds` when the device took the "down", and `<name>  <interface> back` when a read of the device shows the interface no longer disabled. nobs starts to read when the delay ends.
+When the device took the first "down", nobs prints `flap ran over SSH on <name>: <interface>` on the standard output. For each flap, nobs then prints two lines: `<name>  <interface> down for <n> seconds` when the device took the "down", and `<name>  <interface> back` when a read of the device shows the interface no longer disabled. nobs starts to read when the delay ends.
 
 ```
 $ nobs device flap srl1 ethernet-1/1 --yes --delay 20
+flap ran over SSH on srl1: ethernet-1/1
 srl1  ethernet-1/1 down for 20 seconds
 srl1  ethernet-1/1 back
 ```
