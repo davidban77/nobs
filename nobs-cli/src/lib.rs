@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use nobs_core::actions::{self, Verdict};
+use nobs_core::actions::{self, Verdict, Way};
 use nobs_core::alertmanager::{Alert, Alertmanager, Silence};
 use nobs_core::cascade;
 use nobs_core::check;
@@ -218,6 +218,30 @@ pub enum Command {
     Setup,
     #[command(about = "Check that this machine can run an environment")]
     Preflight,
+    #[command(about = "The actions nobs knows, and whether each can run here")]
+    Action {
+        #[command(subcommand)]
+        command: ActionCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ActionCommand {
+    #[command(
+        about = "List every action, its kind, what it acts on, its ways and whether it can run here"
+    )]
+    List,
+    #[command(about = "Run one action by its name, with the arguments of its command")]
+    Run {
+        #[arg(help = "Name of the action, as nobs action list shows it")]
+        name: String,
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            help = "Arguments and options of the action's command"
+        )]
+        rest: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1714,6 +1738,12 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             .map(PathBuf::from)
     });
     let given = given.as_deref();
+    if let Some(Command::Action {
+        command: ActionCommand::Run { name, rest },
+    }) = &cli.command
+    {
+        return run_action(name, rest, given, cli.yes, runner);
+    }
     let Some(command) = cli.command else {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
             eprintln!("{}", Cli::command().render_help());
@@ -1726,10 +1756,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         return open_screen(given, flags, true);
     };
     if let Some((name, target, way)) = gated(&command) {
-        let located = current_folder()
-            .ok()
-            .and_then(|here| locate(&here, given).ok());
-        let environment = located.as_ref().map(Located::environment);
+        let environment = found_environment(given);
         let place = environment
             .as_ref()
             .map_or("this folder", |environment| &environment.name);
@@ -1787,6 +1814,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 in_current_folder(|here| run_preflight(runner, here, &HOSTS))
             })
         }
+        Command::Action { .. } => return list_actions(found_environment(given).as_ref()),
     };
     match command {
         DockerCommand::Build { flags, services } => run_compose(flags, given, runner, |compose| {
@@ -2063,7 +2091,7 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
                 "in the simulator and through the API of each service",
             ),
         },
-        Command::Environment { .. } | Command::Preflight => return None,
+        Command::Environment { .. } | Command::Preflight | Command::Action { .. } => return None,
         Command::Setup => ("setup", text("the .env file"), ON_THIS_MACHINE),
     })
 }
@@ -2093,6 +2121,140 @@ fn permit(
                 Err(format!("{name}: not done"))
             }
         }
+    }
+}
+
+fn found_environment(given: Option<&Path>) -> Option<Environment> {
+    current_folder()
+        .ok()
+        .and_then(|here| locate(&here, given).ok())
+        .as_ref()
+        .map(Located::environment)
+}
+
+fn run_action(
+    name: &str,
+    rest: &[String],
+    given: Option<&Path>,
+    yes: bool,
+    runner: &dyn Runner,
+) -> i32 {
+    let Some(action) = actions::action(name) else {
+        eprintln!("nobs: no action {name}; nobs action list shows them");
+        return 1;
+    };
+    let mut words = vec![OsString::from("nobs")];
+    if let Some(dir) = given {
+        words.extend([OsString::from("--environment"), dir.into()]);
+    }
+    if yes {
+        words.push(OsString::from("--yes"));
+    }
+    words.extend(
+        action_words(action.commands[0], rest)
+            .into_iter()
+            .map(OsString::from),
+    );
+    match Cli::try_parse_from(words) {
+        Ok(cli) => run(cli, runner),
+        Err(error) => error.exit(),
+    }
+}
+
+fn action_words(path: &[&str], rest: &[String]) -> Vec<String> {
+    let root = Cli::command();
+    let (last, parents) = path.split_last().expect("every action has a command path");
+    let parent = parents.iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .expect("every command path parses")
+    });
+    let takes_value = |word: &str| {
+        let long = word.strip_prefix("--")?.split('=').next()?;
+        parent
+            .get_arguments()
+            .find(|argument| argument.get_long() == Some(long))
+            .map(|argument| argument.get_action().takes_values() && !word.contains('='))
+    };
+    let (mut moved, mut kept) = (Vec::new(), Vec::new());
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match takes_value(word) {
+            Some(value) => {
+                moved.push(word.clone());
+                if value {
+                    moved.extend(words.next().cloned());
+                }
+            }
+            None => kept.push(word.clone()),
+        }
+    }
+    parents
+        .iter()
+        .map(|word| word.to_string())
+        .chain(moved)
+        .chain([last.to_string()])
+        .chain(kept)
+        .collect()
+}
+
+fn list_actions(environment: Option<&Environment>) -> i32 {
+    let mut lines = vec![["NAME", "KIND", "ON", "WAYS", "HERE"].map(String::from)];
+    lines.extend(actions::ACTIONS.iter().map(|action| {
+        [
+            action.name.to_string(),
+            format!("{:?}", action.kind).to_lowercase(),
+            format!("{:?}", action.on).to_lowercase(),
+            ways_here(environment, action),
+            runs_here(environment, action),
+        ]
+    }));
+    let name = environment.map_or("this folder", |environment| &environment.name);
+    let count = counted(actions::ACTIONS.len(), "action");
+    let frame = Frame {
+        title: &[name, &count],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: None,
+    };
+    println!("{}", styled::table(styled::stdout_paint(), frame, &lines));
+    0
+}
+
+fn ways_here(environment: Option<&Environment>, action: &actions::Action) -> String {
+    let ways: Vec<String> = action
+        .ways
+        .iter()
+        .filter(|way| match (way, environment) {
+            (Way::Simulated, Some(environment)) => environment.devices.reach == Reach::Simulated,
+            (Way::Ssh, Some(environment)) => environment.devices.reach == Reach::Ssh,
+            _ => true,
+        })
+        .map(|way| match way {
+            Way::Simulated => "simulated".to_string(),
+            Way::Ssh => "ssh".to_string(),
+            Way::Api(service) => format!("api {service}"),
+            Way::Docker => "docker".to_string(),
+            Way::Local => "local".to_string(),
+        })
+        .collect();
+    if ways.is_empty() {
+        "none".to_string()
+    } else {
+        ways.join(", ")
+    }
+}
+
+fn runs_here(environment: Option<&Environment>, action: &actions::Action) -> String {
+    match (
+        actions::rule(environment, action),
+        actions::missing(environment, action),
+    ) {
+        (Verdict::Deny(text), _) => format!("no: {text}"),
+        (_, Some(need)) => format!("no: {need}"),
+        (Verdict::Run, None) => "yes".to_string(),
+        (Verdict::Ask, None) => "asks first".to_string(),
     }
 }
 

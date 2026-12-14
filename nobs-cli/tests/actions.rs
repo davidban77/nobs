@@ -266,7 +266,10 @@ const READ_ONLY: &[&[&str]] = &[
     &["environment", "list"],
     &["environment", "show"],
     &["preflight"],
+    &["action", "list"],
 ];
+
+const TAKES_THE_KIND_OF_ITS_ACTION: &[&[&str]] = &[&["action", "run"]];
 
 #[test]
 fn every_subcommand_of_nobs_is_a_table_action_or_known_to_only_read() {
@@ -276,6 +279,7 @@ fn every_subcommand_of_nobs_is_a_table_action_or_known_to_only_read() {
         .iter()
         .flat_map(|entry| entry.commands.iter().copied())
         .chain(READ_ONLY.iter().copied())
+        .chain(TAKES_THE_KIND_OF_ITS_ACTION.iter().copied())
         .collect();
     let unclassified: Vec<String> = found
         .iter()

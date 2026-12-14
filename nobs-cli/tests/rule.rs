@@ -220,12 +220,25 @@ fn under_write_deny_every_write_is_refused_with_the_deciding_line_and_runs_nothi
         "nobs: denied by nobs.toml: [actions] write = \"deny\" ({})\n",
         lab.dir.join("nobs.toml").display()
     );
-    for (_, args, _) in EXAMPLES {
-        let output = lab.nobs(args);
-        assert_eq!(output.status.code(), Some(1), "{args:?}");
-        assert_eq!(stderr(&output), line, "{args:?}");
-        assert_nothing_ran(&lab, args);
+    for (name, args, _) in EXAMPLES {
+        for args in [args.to_vec(), through_action_run(name, args)] {
+            let output = lab.nobs(&args);
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert_eq!(stderr(&output), line, "{args:?}");
+            assert_nothing_ran(&lab, &args);
+        }
     }
+}
+
+fn through_action_run<'a>(name: &'a str, args: &[&'a str]) -> Vec<&'a str> {
+    let path = ACTIONS
+        .iter()
+        .find(|action| action.name == name)
+        .and_then(|action| action.commands.iter().find(|path| args.starts_with(path)))
+        .unwrap_or_else(|| panic!("{args:?} starts with no command path of {name}"));
+    let mut line = vec!["action", "run", name];
+    line.extend(&args[path.len()..]);
+    line
 }
 
 #[test]

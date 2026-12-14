@@ -768,6 +768,24 @@ nobs preflight
 nobs preflight --environment -e
 nobs preflight --yes
 nobs preflight --help -h
+nobs action
+nobs action --environment -e
+nobs action --yes
+nobs action --help -h
+nobs action list
+nobs action list --environment -e
+nobs action list --yes
+nobs action list --help -h
+nobs action run
+nobs action run <name>
+nobs action run <rest>
+nobs action run --environment -e
+nobs action run --yes
+nobs action run --help -h
+nobs action help
+nobs action help list
+nobs action help run
+nobs action help help
 nobs help
 nobs help docker
 nobs help docker build
@@ -853,4 +871,7 @@ nobs help environment list
 nobs help environment show
 nobs help setup
 nobs help preflight
+nobs help action
+nobs help action list
+nobs help action run
 nobs help help
