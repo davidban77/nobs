@@ -2,12 +2,12 @@
  autocon5 › devices › srl1                   ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │ ╭ actions ─────────────────────────────────────────────╮ │
-│▌│ m  maintenance           write · blocked             │ │
-│ │    needs an environment with a nobs.toml             │ │
-│ │ t  type in the terminal  write · blocked             │…│
+│▌│                                                      │ │
+│ │ m  maintenance           write · blocked             │ │
+│ │    needs an environment with a nobs.toml             │…│
+│ │ t  type in the terminal  write · blocked             │ │
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp    warning …    │
+├ ╰──────────────────────────────────────────────────────╯ │
 │ ▲ srl1  BgpSessio… ›││                                   │
 │ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
 ╰─────────────────────╯╰────────────────────────────── ↓7 ─╯

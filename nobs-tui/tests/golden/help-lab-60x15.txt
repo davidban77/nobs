@@ -1,6 +1,7 @@
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
  book-lab › lab › ch1  ·  topology …         ? help  q quit
             ╭ keys  lab workbench ─────────────╮
+            │                                  │
             │move                              │
             │  Tab focus                       │
             │  j/k move                        │
@@ -9,7 +10,6 @@
             │act                               │
             │  D deploy                        │
             │  X destroy                       │
-            │  P purge                         │
             │  a all actions                   │
             ╰──────────────────────────────────╯
  ? all keys  Esc close

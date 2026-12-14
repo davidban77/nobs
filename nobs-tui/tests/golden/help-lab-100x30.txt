@@ -4,8 +4,8 @@
 
 
 
-
                                 ╭ keys  lab workbench ─────────────╮
+                                │                                  │
                                 │move                              │
                                 │  Tab focus                       │
                                 │  j/k move                        │

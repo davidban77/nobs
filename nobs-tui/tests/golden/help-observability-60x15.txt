@@ -1,6 +1,7 @@
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › alerts           ? help  q quit
             ╭ keys  observability workbench ───╮
+            │                                  │
             │move                              │
             │  Tab next view                   │
             │  j/k move                        │
@@ -11,5 +12,4 @@
             │  / filter                        │
             │  r refresh                       │
             ╰──────────────────────────────────╯
-
  ? all keys  Esc close

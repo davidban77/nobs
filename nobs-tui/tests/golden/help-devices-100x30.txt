@@ -9,6 +9,7 @@
 
 
                                 ╭ keys  devices workbench ─────────╮
+                                │                                  │
                                 │move                              │
                                 │  Tab next tab                    │
                                 │  j/k move                        │
@@ -18,7 +19,6 @@
                                 │  / filter                        │
                                 │  r refresh                       │
                                 ╰──────────────────────────────────╯
-
 
 
 

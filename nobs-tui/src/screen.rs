@@ -3596,14 +3596,28 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
     let mut lines = Vec::new();
     for (index, (action, reason)) in rows.iter().enumerate() {
         let kind = crate::actions::kind_words(action, reason.is_some(), model);
+        let (verb, rest) = kind.split_once(" · ").unwrap_or((&kind, ""));
+        let role = if action.writes() {
+            Role::Warning
+        } else {
+            Role::Good
+        };
         let words = model.menu_words(action);
-        let text = format!(" {}  {words:<hint_width$}  {kind} ", action.key);
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(action.key.to_string(), theme.key()),
+            Span::raw(format!("  {words:<hint_width$} ")),
+            chip(verb, theme.chip(role)),
+        ];
+        if !rest.is_empty() {
+            spans.push(Span::raw(format!("· {rest} ")));
+        }
         let style = match (index == row, reason.is_some()) {
             (true, _) => theme.selected_row(),
             (false, true) => theme.dim(),
             (false, false) => theme.base(),
         };
-        lines.push(Line::styled(text, style));
+        lines.push(Line::from(spans).style(style));
         if let Some(reason) = reason {
             lines.push(Line::styled(format!("    {reason} "), theme.dim()));
         }
@@ -3624,12 +3638,14 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         bounds.x,
         bounds.y,
         u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width),
-        u16::try_from(lines.len() + 2)
+        u16::try_from(lines.len() + 3)
             .unwrap_or(u16::MAX)
             .min(bounds.height),
     );
     clear(frame, popup, theme);
-    let block = boxed(model, Holder::Menu).title_top(title);
+    let block = boxed(model, Holder::Menu)
+        .title_top(title)
+        .padding(Padding::top(1));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     frame.render_widget(Paragraph::new(lines), inner);
@@ -3952,8 +3968,8 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
 
 fn run_end(run: &Run, theme: Theme) -> (String, Style) {
     match run.state {
-        RunState::Running => ("running".to_string(), Style::new()),
-        RunState::Stopping => ("stopping".to_string(), Style::new()),
+        RunState::Running => ("running".to_string(), theme.accent()),
+        RunState::Stopping => ("stopping".to_string(), theme.warning()),
         RunState::Ended(End::Exited(0)) => ("exit 0".to_string(), theme.good()),
         RunState::Ended(End::Exited(code)) => (format!("exit {code}"), theme.bad()),
         RunState::Ended(End::Stopped) => ("stopped".to_string(), theme.warning()),
@@ -3963,14 +3979,15 @@ fn run_end(run: &Run, theme: Theme) -> (String, Style) {
 }
 
 fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
+    let dim = model.theme().dim();
     let Some(run) = model.run() else {
         if model.untested().is_empty() {
-            return vec![Span::raw(" run  none")];
+            return vec![Span::styled(" run  none", dim)];
         }
         let room = before_hint.saturating_sub(" run  none  ".len());
         let untested = cut_words(&model.untested().join("; "), room, Keep::Start);
         return vec![
-            Span::raw(" run  none  "),
+            Span::styled(" run  none  ", dim),
             Span::styled(untested, model.theme().warning()),
         ];
     };
@@ -3986,7 +4003,8 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
     let room = before_hint.saturating_sub(" run  ".len() + "  ".len() + state.chars().count() + 1);
     let words = cut_words(&run.words, room, Keep::Start);
     vec![
-        Span::raw(format!(" run  {words}  ")),
+        Span::styled(" run  ", dim),
+        Span::raw(format!("{words}  ")),
         Span::styled(state, style),
     ]
 }
@@ -4369,7 +4387,13 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             .text()
             .split('\n')
             .flat_map(|line| wrapped(&format!(" {line}"), width))
-            .map(Line::from)
+            .map(|row| match row.strip_suffix("y/n") {
+                Some(text) => Line::from(vec![
+                    Span::raw(text.to_string()),
+                    Span::styled("y/n", theme.key()),
+                ]),
+                None => Line::from(row),
+            })
             .collect();
     }
     if let Some(notice) = model.notice() {
@@ -5004,13 +5028,13 @@ pub(crate) fn help_overflow(model: &Model, area: Rect) -> usize {
 fn help(frame: &mut Frame, area: Rect, model: &Model) {
     let name = model.workbench().title(true);
     if !model.help_all() {
-        let lines = help_now(model, usize::from(area.height.saturating_sub(2)));
+        let lines = help_now(model, usize::from(area.height.saturating_sub(3)));
         let longest = lines.iter().map(|line| line.chars().count()).max();
         let width = u16::try_from(longest.unwrap_or(0) + 4)
             .unwrap_or(u16::MAX)
             .max(36)
             .min(area.width);
-        let height = u16::try_from(lines.len() + 2)
+        let height = u16::try_from(lines.len() + 3)
             .unwrap_or(u16::MAX)
             .min(area.height);
         let popup = Rect::new(
@@ -5020,10 +5044,24 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
             height,
         );
         clear(frame, area, model.theme());
-        let block = boxed(model, Holder::Keys).title_top(format!(" keys  {name} workbench "));
+        let block = boxed(model, Holder::Keys)
+            .title_top(format!(" keys  {name} workbench "))
+            .padding(Padding::top(1));
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
-        frame.render_widget(Paragraph::new(lines.join("\n")), inner);
+        let theme = model.theme();
+        let lines: Vec<Line> = lines
+            .iter()
+            .map(|line| match line.strip_prefix("  ") {
+                Some(hint) => {
+                    let mut spans = vec![Span::raw("  ")];
+                    spans.extend(hint_spans(hint, theme));
+                    Line::from(spans)
+                }
+                None => Line::styled(line.clone(), theme.heading()),
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(lines), inner);
         return;
     }
     let HelpLayout {
@@ -5055,11 +5093,11 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
     let (first, second) = entries.split_at(usize::from(rows));
     let middle = inner.width / 2;
     frame.render_widget(
-        Paragraph::new(help_column(first)).scroll((top, 0)),
+        Paragraph::new(help_column(first, model.theme())).scroll((top, 0)),
         column(0, 0, middle, room),
     );
     frame.render_widget(
-        Paragraph::new(help_column(second)).scroll((top, 0)),
+        Paragraph::new(help_column(second, model.theme())).scroll((top, 0)),
         column(middle, 0, inner.width - middle, room),
     );
     frame.render_widget(
@@ -5068,18 +5106,22 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
     );
 }
 
-fn help_column(entries: &[(String, &str)]) -> String {
+fn help_column(entries: &[(String, &str)], theme: Theme) -> Vec<Line<'static>> {
     let key_width = entries
         .iter()
         .map(|(key, _)| key.chars().count())
         .max()
         .unwrap_or(0)
         + 2;
-    let lines: Vec<String> = entries
+    entries
         .iter()
-        .map(|(key, meaning)| format!("{key:<key_width$}{meaning}"))
-        .collect();
-    lines.join("\n")
+        .map(|(key, meaning)| {
+            Line::from(vec![
+                Span::styled(format!("{key:<key_width$}"), theme.key()),
+                Span::raw(meaning.to_string()),
+            ])
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -5424,8 +5466,8 @@ pub(crate) mod tests {
                 let (first, second) = layout.entries.split_at(usize::from(layout.rows));
                 let middle = layout.inner.width / 2;
                 for (entries, width) in [(first, middle), (second, layout.inner.width - middle)] {
-                    for line in help_column(entries).lines() {
-                        if line.chars().count() > usize::from(width) {
+                    for line in help_column(entries, model.theme()) {
+                        if line.width() > usize::from(width) {
                             cut.push(format!("{:?} {width}: {line}", model.workbench()));
                         }
                     }

@@ -9,8 +9,8 @@
 
 
 
-
                                 ╭ keys  services workbench ────────╮
+                                │                                  │
                                 │open                              │
                                 │  → l Enter open                  │
                                 │act                               │

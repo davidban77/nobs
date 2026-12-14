@@ -4,8 +4,8 @@
 
 
 
-
                                 ╭ keys  services workbench ────────╮
+                                │                                  │
                                 │move                              │
                                 │  Tab next tab                    │
                                 │  j/k move                        │

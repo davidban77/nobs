@@ -3,13 +3,13 @@
 
 
             ╭ keys  services workbench ────────╮
+            │                                  │
             │open                              │
             │  → l Enter open                  │
             │act                               │
             │  e environments                  │
             │  r refresh                       │
             ╰──────────────────────────────────╯
-
 
 
  ? all keys  Esc close

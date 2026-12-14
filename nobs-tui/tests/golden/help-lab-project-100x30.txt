@@ -7,8 +7,8 @@
 
 
 
-
                                 ╭ keys  lab workbench ─────────────╮
+                                │                                  │
                                 │move                              │
                                 │  Tab focus                       │
                                 │act                               │

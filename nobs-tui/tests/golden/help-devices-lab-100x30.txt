@@ -7,6 +7,7 @@
 
 
                                 ╭ keys  devices workbench ─────────╮
+                                │                                  │
                                 │move                              │
                                 │  Tab next tab                    │
                                 │  j/k move                        │
@@ -20,7 +21,6 @@
                                 │  G check all                     │
                                 │  t terminal                      │
                                 ╰──────────────────────────────────╯
-
 
 
 

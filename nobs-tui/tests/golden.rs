@@ -1445,6 +1445,68 @@ fn the_devices_action_menu_frame_is_pinned() {
     });
 }
 
+fn is_key(buffer: &Buffer, at: (u16, u16)) -> bool {
+    let key = theme().key();
+    Some(buffer[at].fg) == key.fg && buffer[at].modifier.contains(Modifier::BOLD)
+}
+
+#[test]
+fn the_action_menu_has_a_padding_row_accent_keys_and_the_kind_as_a_chip() {
+    let mut model = devices_model();
+    press(&mut model, KeyCode::Char('a'));
+    let buffer = render(model, 100, 30);
+
+    let title = position(&buffer, "", "╭ actions");
+    let padding: String = (title.0 + 1..title.0 + 50)
+        .map(|x| buffer[(x, title.1 + 1)].symbol())
+        .collect();
+    assert!(padding.trim().is_empty(), "{padding}");
+    let key = position(&buffer, "│ │ ", "m  maintenance");
+    assert!(is_key(&buffer, key));
+    let kind = position(&buffer, "maintenance", "write");
+    let chip = theme().chip(Role::Warning);
+    assert_eq!(Some(buffer[kind].bg), chip.bg);
+    assert_eq!(Some(buffer[(kind.0 - 1, kind.1)].bg), chip.bg);
+    let rest = position(&buffer, "maintenance", "· blocked");
+    assert_ne!(Some(buffer[rest].bg), chip.bg);
+}
+
+#[test]
+fn the_help_shows_bold_groups_and_accent_keys_in_both_sizes() {
+    let buffer = render(pressed('?'), 100, 30);
+    let group = position(&buffer, "│", "move");
+    assert!(buffer[group].modifier.contains(Modifier::BOLD));
+    assert!(is_key(&buffer, position(&buffer, "│  ", "j/k")));
+    let title = position(&buffer, "", "╭ keys");
+    assert_eq!(buffer[(title.0 + 2, title.1 + 1)].symbol(), " ");
+    assert_eq!(group.1, title.1 + 2);
+
+    let mut model = pressed('?');
+    press(&mut model, KeyCode::Char('?'));
+    let buffer = render(model, 100, 30);
+    let key = position(&buffer, "│", "Tab");
+    assert!(is_key(&buffer, key));
+}
+
+#[test]
+fn the_question_shows_its_yes_and_no_keys_in_the_accent() {
+    let mut model = model(false, false);
+    press(&mut model, KeyCode::Char('j'));
+    press(&mut model, KeyCode::Char('X'));
+    let buffer = render(model, 100, 30);
+    let keys = position(&buffer, "volumes.", "y/n");
+    assert!(is_key(&buffer, keys));
+}
+
+#[test]
+fn the_run_title_is_dim_and_a_running_state_is_in_the_accent() {
+    let buffer = render(ran(None, false), 100, 30);
+    let title = position(&buffer, "", " run  ");
+    assert!(buffer[(title.0 + 1, title.1)].modifier.contains(dim()));
+    let running = position(&buffer, " run  ", "running");
+    assert_eq!(Some(buffer[running].fg), theme().accent().fg);
+}
+
 #[test]
 fn the_devices_interfaces_frame_is_pinned() {
     golden("devices-interfaces", || on_tab(1));
