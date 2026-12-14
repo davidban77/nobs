@@ -135,6 +135,15 @@ impl Theme {
         }
     }
 
+    pub fn attention(self, role: Role) -> Style {
+        self.color(look::tint(role))
+            .map_or(self.chip(role), |tint| Style::new().bg(tint))
+    }
+
+    pub fn heading(self) -> Style {
+        self.title().add_modifier(Modifier::BOLD)
+    }
+
     pub fn block(self) -> Style {
         self.surface()
             .map_or(Style::new(), |surface| Style::new().bg(surface))
@@ -386,6 +395,29 @@ mod tests {
             Theme::new(Depth::NoColor).chip(Role::Bad),
             Style::new().add_modifier(Modifier::REVERSED)
         );
+    }
+
+    #[test]
+    fn an_attention_row_is_the_dark_tint_of_its_role_or_its_chip_without_one() {
+        let full = Theme::new(Depth::TrueColor);
+        assert_eq!(
+            full.attention(Role::Bad),
+            Style::new().bg(Color::Rgb(0x3b, 0x23, 0x30))
+        );
+        assert_eq!(
+            full.attention(Role::Warning),
+            Style::new().bg(Color::Rgb(0x3d, 0x36, 0x26))
+        );
+        let sixteen = Theme::new(Depth::Ansi16);
+        assert_eq!(sixteen.attention(Role::Bad), sixteen.chip(Role::Bad));
+    }
+
+    #[test]
+    fn a_heading_is_bold_text() {
+        for depth in DEPTHS {
+            let theme = Theme::new(depth);
+            assert_eq!(theme.heading(), theme.title().add_modifier(Modifier::BOLD));
+        }
     }
 
     #[test]

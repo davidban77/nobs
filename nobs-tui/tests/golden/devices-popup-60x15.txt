@@ -3,7 +3,7 @@
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Timeline   Logs │
 │▌  srl1 ● warn  ▲ 1 ›││                                   │
-│ ● srl2 ● ok        ›││  ╭ alert  13:41:46 ─ Esc close ╮  █
+│ ● srl2 ● ok        ›││  ╭ alert  13:41:46 ─ Esc close ╮  │
 │                     ││  │BgpSessionNotUp  firing      │  █
 │                     ││  │alertname=BgpSessionNotUp    │  █
 │                     ││  │device=srl1                  │  █

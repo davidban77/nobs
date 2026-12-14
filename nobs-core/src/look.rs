@@ -203,6 +203,17 @@ pub const SURFACE: Shade = Shade {
     named: Some(Named::DarkGray),
 };
 
+pub const WARNING_TINT: Shade = Shade {
+    rgb: 0x3d3626,
+    indexed: 58,
+    named: None,
+};
+pub const BAD_TINT: Shade = Shade {
+    rgb: 0x3b2330,
+    indexed: 52,
+    named: None,
+};
+
 pub const RESET: &str = "\x1b[0m";
 pub const BOLD: &str = "\x1b[1m";
 pub const FAINT: &str = "\x1b[2m";
@@ -232,6 +243,14 @@ pub fn shade(role: Role) -> &'static Shade {
         Role::Warning => &WARNING,
         Role::Bad => &BAD,
         Role::Dim => &DIM,
+    }
+}
+
+pub fn tint(role: Role) -> &'static Shade {
+    match role {
+        Role::Warning => &WARNING_TINT,
+        Role::Bad => &BAD_TINT,
+        Role::Good | Role::Dim => &SURFACE,
     }
 }
 

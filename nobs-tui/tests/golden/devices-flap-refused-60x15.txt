@@ -2,7 +2,7 @@
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
-│▌  nob… ○ —     ○ — ›││  NAME             ADMIN  OPER  BGP│
+│▌  nob… ○ —     ○ — ›││  INTERFACE        ADMIN  OPER  BGP│
 │   nob… ○ —     ○ — ›││▌ mgmt0            ○ —    ○ —   ○ —│
 │                     ││                                   │
 │                     ││                                   │

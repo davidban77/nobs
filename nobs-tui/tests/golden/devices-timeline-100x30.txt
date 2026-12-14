@@ -3,18 +3,18 @@
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │    NAME    KIND  HLTH    SYNC    ALRT  ││Overview  Interfaces 4   Timeline 11   Logs             │
 │▌   srl1    —     ● warn  ○ —      ▲ 1 ›││last 30m   alerts 2  flows 3  rca 1  logs 5             │
-│  ● srl2    —     ● ok    ○ —          ›││▌ 13:41:46  alert  BgpSessionNotUp  firing             ›│
-│                                        ││  13:41:17  log    chassis|1044|8|00012|Temperature s… ›│
-│                                        ││  13:41:17  log    BGP neighbor 10.1.7.2: state chang… ›│
-│                                        ││  13:41:07  log    BGP neighbor 10.1.99.2: connection… ›│
-│                                        ││  13:40:57  log    BGP neighbor 10.1.7.2: state chang… ›│
-│                                        ││  13:40:48  rca    AI RCA disabled (set ENABLE_AI_RCA… ›│
-│                                        ││  13:40:48  flow   action | srl1:10.1.99.2  COMPLETED  ›│
-│                                        ││  13:40:47  flow   policy | srl1:10.1.99.2  COMPLETED  ›│
-│                                        ││  13:40:46  flow   evidence | srl1:10.1.99.2  COMPLET… ›│
-│                                        ││  13:40:35  alert  BgpSessionNotUp  silenced           ›│
-│                                        ││  13:40:27  log    BGP neighbor 10.1.99.2: TCP sessio… ›│
-│                                        ││                                                        │
+│  ● srl2    —     ● ok    ○ —          ›││  TIME      KIND     TEXT                               │
+│                                        ││▌ 13:41:46   alert   BgpSessionNotUp  firing           ›│
+│                                        ││  13:41:17   log     chassis|1044|8|00012|Temperature… ›│
+│                                        ││  13:41:17   log     BGP neighbor 10.1.7.2: state cha… ›│
+│                                        ││  13:41:07   log     BGP neighbor 10.1.99.2: connecti… ›│
+│                                        ││  13:40:57   log     BGP neighbor 10.1.7.2: state cha… ›│
+│                                        ││  13:40:48   rca     AI RCA disabled (set ENABLE_AI_R… ›│
+│                                        ││  13:40:48   flow    action | srl1:10.1.99.2  COMPLET… ›│
+│                                        ││  13:40:47   flow    policy | srl1:10.1.99.2  COMPLET… ›│
+│                                        ││  13:40:46   flow    evidence | srl1:10.1.99.2  COMPL… ›│
+│                                        ││  13:40:35   alert   BgpSessionNotUp  silenced         ›│
+│                                        ││  13:40:27   log     BGP neighbor 10.1.99.2: TCP sess… ›│
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

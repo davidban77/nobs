@@ -400,7 +400,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
             match model.tab() {
                 Tab::Overview if services => table_room(content),
                 Tab::Overview | Tab::Logs => usize::from(content.height),
-                Tab::Timeline => usize::from(timeline_layout(model, content).1[1].height),
+                Tab::Timeline => table_room(timeline_layout(model, content).1[1]),
                 Tab::Interfaces => table_room(table_and_footer(content)[0]),
                 Tab::Config => usize::from(config_layout(model, content)[2].height),
                 Tab::Terminal => usize::from(terminal_size(model, area).0),
@@ -2948,7 +2948,7 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     } else {
         &[0, 2, 3, 5]
     };
-    let titles = ["NAME", "INTENT", "ADMIN", "OPER", "PEER", "BGP"];
+    let titles = ["INTERFACE", "INTENT", "ADMIN", "OPER", "PEER", "BGP"];
     let metrics = model.reach(Service::Metrics);
     let cells: Vec<[&str; 6]> = interfaces
         .iter()
@@ -3044,7 +3044,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     };
     let plain = Style::new();
     let theme = model.theme();
-    let heading = bold(theme, false);
+    let heading = theme.heading();
     let mut lines = fact_lines(model, device, width);
     let metrics = model.reach(Service::Metrics);
     let window = model.window();
@@ -3278,7 +3278,7 @@ fn session_lines(
     let down = intended - established;
     let mut lines = vec![whole_parts(
         vec![
-            vec![(title.to_string(), bold(theme, false))],
+            vec![(title.to_string(), theme.heading())],
             vec![(format!("{intended} intended"), theme.dim())],
             vec![(format!("{established} established"), theme.good())],
             vec![(
@@ -3342,7 +3342,7 @@ fn session_lines(
                 let padding = width.saturating_sub(line.width());
                 let mut spans = line.spans;
                 spans.push(Span::raw(" ".repeat(padding)));
-                Line::from(spans).style(theme.chip(Role::Bad))
+                Line::from(spans).style(theme.attention(Role::Bad))
             }
             None => fitted(parts, width),
         };
@@ -3384,9 +3384,9 @@ fn whole_parts(pieces: Vec<Vec<(String, Style)>>, gap: &str, width: usize) -> Li
 
 fn kind_style(kind: devices::Kind, theme: Theme) -> Style {
     match kind {
-        devices::Kind::Alert => theme.bad(),
-        devices::Kind::Flow | devices::Kind::Rca => theme.accent(),
-        devices::Kind::Log => Style::new(),
+        devices::Kind::Alert => theme.chip(Role::Bad),
+        devices::Kind::Flow | devices::Kind::Rca => theme.filled(),
+        devices::Kind::Log => theme.chip(Role::Dim),
     }
 }
 
@@ -3438,19 +3438,21 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
         .iter()
         .map(|entry| devices::clock_of(entry.nanoseconds))
         .collect();
+    let time = "TIME";
     let columns = [
         column(
-            "",
+            time,
             clocks
                 .iter()
                 .map(|clock| clock.chars().count())
+                .chain([time.len()])
                 .max()
                 .unwrap_or(0),
         ),
-        column("", 5),
+        column("KIND", chip_width("alert")),
         Column {
             grow: true,
-            ..column("", 0)
+            ..column("TEXT", 0)
         },
     ];
     let lines = entries
@@ -3459,8 +3461,8 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
         .map(|(entry, clock)| TableRow {
             opens: model.timeline_opens(),
             ..table_row(vec![
-                Line::from(clock),
-                Line::styled(entry.kind.name(), kind_style(entry.kind, theme)),
+                Line::styled(clock, theme.dim()),
+                Line::from(chip(entry.kind.name(), kind_style(entry.kind, theme))),
                 Line::from(entry.text.lines().next().unwrap_or("").to_string()),
             ])
         })
@@ -3589,9 +3591,51 @@ fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
     };
     let start = if following { 0 } else { scroll };
     let rows = lines.iter().map(|(nanoseconds, text)| {
-        Line::from(log_row(*nanoseconds, None, text, usize::from(area.width)))
+        log_line(
+            &devices::clock_of(*nanoseconds),
+            text,
+            usize::from(area.width),
+            model.theme(),
+        )
     });
     pane_rows(frame, area, rows, start, lines.len());
+}
+
+fn log_line(time: &str, text: &str, width: usize, theme: Theme) -> Line<'static> {
+    let mut parts = vec![(format!("{time}  "), theme.dim())];
+    match level(text) {
+        Some((start, end, role)) => parts.extend([
+            (text[..start].to_string(), Style::new()),
+            (text[start..end].to_string(), theme.role(role)),
+            (text[end..].to_string(), Style::new()),
+        ]),
+        None => parts.push((text.to_string(), Style::new())),
+    }
+    fitted(parts, width)
+}
+
+fn level(text: &str) -> Option<(usize, usize, Role)> {
+    let role = |word: &str| match word.to_lowercase().as_str() {
+        "info" => Some(Role::Good),
+        "warn" | "warning" => Some(Role::Warning),
+        "error" => Some(Role::Bad),
+        _ => None,
+    };
+    let mut start = 0;
+    for token in text.split(' ') {
+        let found = match token.strip_prefix("level=") {
+            Some(word) => role(word).map(|role| (start + "level=".len(), word, role)),
+            None if token.chars().all(|c| c.is_ascii_uppercase()) => {
+                role(token).map(|role| (start, token, role))
+            }
+            None => None,
+        };
+        if let Some((at, word, role)) = found {
+            return Some((at, at + word.len(), role));
+        }
+        start += token.len() + 1;
+    }
+    None
 }
 
 fn log_row(nanoseconds: i64, device: Option<(&str, usize)>, text: &str, width: usize) -> String {
@@ -5048,6 +5092,44 @@ pub(crate) mod tests {
             "13:42:03  srl1    up    "
         );
         assert_eq!(log_row(at, None, "up", 12), "13:42:03  up");
+    }
+
+    #[test]
+    fn the_level_of_a_log_line_is_its_level_word_or_an_upper_case_level() {
+        fn of(text: &str) -> Option<(&str, Role)> {
+            level(text).map(|(start, end, role)| (&text[start..end], role))
+        }
+        assert_eq!(of("level=info ts=1 msg=x"), Some(("info", Role::Good)));
+        assert_eq!(of("ts=1 level=warn msg=x"), Some(("warn", Role::Warning)));
+        assert_eq!(of("ts=1 level=warning"), Some(("warning", Role::Warning)));
+        assert_eq!(of("2026 ERROR disk full"), Some(("ERROR", Role::Bad)));
+        assert_eq!(of("WARN low"), Some(("WARN", Role::Warning)));
+        assert_eq!(of("INFO up"), Some(("INFO", Role::Good)));
+        assert_eq!(of("an error in words"), None);
+        assert_eq!(of("level=debug msg=x"), None);
+        assert_eq!(of(""), None);
+    }
+
+    #[test]
+    fn a_log_line_is_a_dim_time_then_the_text_with_the_level_word_in_its_role() {
+        let theme = Theme::new(Depth::Ansi16);
+        let line = super::log_line("13:42:03", "level=error msg=x", 80, theme);
+        let styled: Vec<(&str, Style)> = line
+            .spans
+            .iter()
+            .map(|span| (span.content.as_ref(), span.style))
+            .collect();
+        assert_eq!(
+            styled,
+            [
+                ("13:42:03  ", theme.dim()),
+                ("level=", Style::new()),
+                ("error", theme.bad()),
+                (" msg=x", Style::new()),
+            ]
+        );
+        let plain = super::log_line("13:42:03", "no level", 80, theme);
+        assert_eq!(plain.spans[1].style, Style::new());
     }
 
     #[test]
@@ -7425,7 +7507,7 @@ pub(crate) mod tests {
                 23,
             ),
             ("interfaces", Holder::Pane, || interfaces_of(4), 6, 21),
-            ("timeline", Holder::Pane, || timeline_of(2), 7, 22),
+            ("timeline", Holder::Pane, || timeline_of(2), 6, 21),
             ("config", Holder::Pane, config_tab, 3, 14),
             ("device log", Holder::Pane, || device_log_of(2), 8, 23),
             (

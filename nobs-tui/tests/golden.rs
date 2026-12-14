@@ -2401,7 +2401,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                         })
                     });
                     assert_eq!(alert_row, answered, "{label}");
-                    assert_eq!(all.contains("alert  BgpSessionNotUp"), answered, "{label}");
+                    assert_eq!(all.contains("alert   BgpSessionNotUp"), answered, "{label}");
                 }
                 status::Service::Logs => {
                     assert_eq!(all.contains("state changed to idle"), answered, "{label}");
@@ -4056,7 +4056,7 @@ fn the_unmet_session_row_has_the_bad_background_and_the_severity_is_a_chip() {
         .find(|line| line.contains("10.1.99.2"))
         .unwrap();
     assert!(row.contains("active  expected established"), "{row}");
-    let bad = theme().chip(Role::Bad).bg;
+    let bad = theme().attention(Role::Bad).bg;
     let (x, y) = position(&buffer, "10.1.99.2", "10.1.99.2");
     assert_eq!(buffer[(x, y)].bg, bad.unwrap());
     assert_eq!(buffer[(x + 40, y)].bg, bad.unwrap());
@@ -4064,6 +4064,57 @@ fn the_unmet_session_row_has_the_bad_background_and_the_severity_is_a_chip() {
     assert_ne!(Some(buffer[(x, y)].bg), bad);
     let chip = position(&buffer, "BgpSessionNotUp   ", "warning");
     assert_eq!(Some(buffer[chip].bg), theme().chip(Role::Warning).bg);
+}
+
+#[test]
+fn the_overview_headings_are_bold_and_its_labels_dim() {
+    let (buffer, _) = graph_rows(with_graphs(devices_model()));
+
+    for heading in ["Alerts", "BGP sessions", "Graphs"] {
+        let at = position(&buffer, &format!("││{heading}"), heading);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
+    }
+    for label in ["kind", "site", "maintenance", "seen"] {
+        let at = position(&buffer, "││", label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+        assert!(!buffer[at].modifier.contains(Modifier::BOLD), "{label}");
+    }
+}
+
+#[test]
+fn the_timeline_has_a_header_a_dim_time_and_the_kind_as_a_chip() {
+    let buffer = render(on_tab(2), 100, 30);
+
+    let header = position(&buffer, "││", "TIME");
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    let time = position(&buffer, "▌ ", "13:41:46");
+    assert!(buffer[time].modifier.contains(dim()));
+    let kind = position(&buffer, "13:41:46", "alert");
+    assert_eq!(Some(buffer[kind].bg), theme().chip(Role::Bad).bg);
+    assert_eq!(
+        Some(buffer[(kind.0 - 1, kind.1)].bg),
+        theme().chip(Role::Bad).bg
+    );
+}
+
+#[test]
+fn a_device_log_line_has_a_dim_time_and_its_level_word_in_its_role() {
+    let mut model = on_tab(3);
+    model.apply(Update::DeviceLogs(
+        "srl1".to_string(),
+        Ok(vec![LokiLine {
+            nanoseconds: 1_794_231_723_000_000_000,
+            text: "level=error msg=\"peer down\"".to_string(),
+        }]),
+    ));
+    let buffer = render(model, 100, 30);
+
+    let time = position(&buffer, "││", "13:42:03");
+    assert!(buffer[time].modifier.contains(dim()));
+    let word = position(&buffer, "level=", "error");
+    assert_eq!(buffer[word].fg, bad());
+    let key = position(&buffer, "13:42:03", "level=");
+    assert_eq!(buffer[key].fg, Color::Reset);
 }
 
 #[test]

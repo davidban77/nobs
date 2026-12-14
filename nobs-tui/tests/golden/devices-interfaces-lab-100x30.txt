@@ -2,7 +2,7 @@
  book-lab › devices › nobs-t-srl1 › interfaces  ·  source of truth …                 ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview   Interfaces   Config  Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││  NAME               INTENT  ADMIN  OPER  PEER       BGP│
+│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││  INTERFACE          INTENT  ADMIN  OPER  PEER       BGP│
 │   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││▌ ethernet-1/1       up      ○ —    ○ —   192.0.2.1  ○ —│
 │                                        ││                                                        │
 │                                        ││                                                        │
