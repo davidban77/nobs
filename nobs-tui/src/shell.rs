@@ -849,6 +849,7 @@ pub struct Model {
     question: Option<Question>,
     asked: Option<Asked>,
     notice: Option<String>,
+    untested: Vec<String>,
     versions: Vec<(status::Service, String)>,
     key_frame: Option<ratatui::buffer::Buffer>,
     failed: Vec<Target>,
@@ -998,6 +999,7 @@ impl Model {
             question: None,
             asked: None,
             notice: None,
+            untested: Vec::new(),
             versions: Vec::new(),
             key_frame: None,
             failed: Vec::new(),
@@ -1276,7 +1278,7 @@ impl Model {
             Update::Version(service, version) => {
                 if self.version(service).is_none() {
                     if let Some(sentence) = untested(service, &version) {
-                        self.notice = Some(sentence);
+                        self.untested.push(sentence);
                     }
                 }
                 self.versions.retain(|(known, _)| *known != service);
@@ -3231,6 +3233,10 @@ impl Model {
         self.notice.as_deref()
     }
 
+    pub fn untested(&self) -> &[String] {
+        &self.untested
+    }
+
     pub fn version(&self, service: status::Service) -> Option<&str> {
         self.versions
             .iter()
@@ -4155,6 +4161,8 @@ impl Model {
             KeyCode::Char('k') | KeyCode::Up if self.overview_can_scroll() => {
                 self.overview_scroll = self.overview_scroll.saturating_sub(1);
             }
+            KeyCode::Char('-') => return self.change_window(false),
+            KeyCode::Char('+') => return self.change_window(true),
             _ => {}
         }
         Vec::new()
@@ -7088,6 +7096,17 @@ pub(crate) mod tests {
         });
         model.apply(Update::Devices(Ok(source.devices().unwrap())));
         model
+    }
+
+    #[test]
+    fn minus_and_plus_change_the_window_on_the_device_overview() {
+        let mut model = devices_model(environment_located("infrahub"));
+        code(&mut model, KeyCode::Enter);
+        assert_eq!(model.tab(), Tab::Overview);
+
+        assert_eq!(ch(&mut model, '-'), [Command::Window(15)]);
+        assert_eq!(model.window(), 15);
+        assert_eq!(ch(&mut model, '+'), [Command::Window(30)]);
     }
 
     #[test]

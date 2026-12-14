@@ -3254,7 +3254,15 @@ fn run_end(run: &Run, theme: Theme) -> (String, Style) {
 
 fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
     let Some(run) = model.run() else {
-        return vec![Span::raw(" run  none")];
+        if model.untested().is_empty() {
+            return vec![Span::raw(" run  none")];
+        }
+        let room = before_hint.saturating_sub(" run  none  ".len());
+        let untested = cut_words(&model.untested().join("; "), room, Keep::Start);
+        return vec![
+            Span::raw(" run  none  "),
+            Span::styled(untested, model.theme().warning()),
+        ];
     };
     let (end, style) = run_end(run, model.theme());
     let state = match (run.state, run.ended) {
@@ -5638,19 +5646,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_untested_version_is_said_once_as_a_notice_and_not_as_an_error() {
+    fn untested_versions_are_said_once_each_in_the_run_line_and_not_as_an_error() {
         let mut model = environment_model("[sot]\nbackend = \"file\"\npath = \"lab_vars.yml\"\n");
+        let said = "run  none  Prometheus 2.40.1 is not a version nobs was tested with (tested: 2.52, 3.14); Loki 3.0.0 is not a version nobs was tested with (tested: 3.1, 3.6)";
 
         model.apply(Update::Version(Service::Metrics, "2.40.1".to_string()));
+        model.apply(Update::Version(Service::Logs, "3.0.0".to_string()));
+        model.apply(Update::Version(Service::Metrics, "2.40.1".to_string()));
+        model.apply(Update::Version(Service::Alerts, "0.26.0".to_string()));
+        press(&mut model, 'j');
 
-        assert_eq!(
-            model.notice(),
-            Some("Prometheus 2.40.1 is not a version nobs was tested with (tested: 2.52, 3.14)")
+        let rows = drawn(&mut model, 240, 40);
+        assert!(
+            rows.iter().any(|row| row.contains(said)),
+            "{}",
+            rows.join("\n")
         );
         assert!(model.error().is_none());
-        model.clear_notice();
-        model.apply(Update::Version(Service::Metrics, "2.40.1".to_string()));
-        model.apply(Update::Version(Service::Logs, "3.1.1".to_string()));
         assert_eq!(model.notice(), None);
     }
 

@@ -131,6 +131,14 @@ fn the_history_poller_asks_the_window_with_the_names_of_the_map_and_keys_each_de
         .collect();
     filled.sort_by_key(|(at, _)| *at);
     assert_eq!(points(&Key::Environment(Series::LogLines)), Some(filled));
+    assert_eq!(
+        points(&Key::Environment(Series::TimeSeries)),
+        Some(vec![
+            (1793960370, 4.0),
+            (1793960400, 3.0),
+            (1793960400, 0.0)
+        ])
+    );
 
     let queries: Vec<&str> = asked_first
         .iter()

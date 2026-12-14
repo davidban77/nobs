@@ -775,7 +775,12 @@ fn ranges(
         match answer {
             Ok(found) if !per_device => {
                 let points = found.into_iter().flat_map(|found| found.points).collect();
-                keyed.push((Key::Environment(series), zero_filled(points, &steps)));
+                let points = if series == Series::TimeSeries {
+                    points
+                } else {
+                    zero_filled(points, &steps)
+                };
+                keyed.push((Key::Environment(series), points));
             }
             Ok(found) => keyed.extend(found.into_iter().filter_map(|found| {
                 let key = Key::Device(found.labels.get(device)?.clone(), series);
