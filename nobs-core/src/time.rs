@@ -117,7 +117,9 @@ pub fn remaining_plain(end: &str, now: i64) -> String {
         return "?".to_string();
     };
     let left = end - now;
-    if left > 0 {
+    if left >= 3600 {
+        format!("{}h{:02}m", left / 3600, left % 3600 / 60)
+    } else if left > 0 {
         format!("{}m{}s", left / 60, left % 60)
     } else {
         DASH.to_string()
@@ -300,7 +302,9 @@ mod tests {
     fn remaining_plain_keeps_the_form_scripts_read() {
         let end = "2026-11-06T10:15:30Z";
         assert_eq!(remaining_plain(end, NOW - 125), "2m5s");
-        assert_eq!(remaining_plain(end, NOW - 3600), "60m0s");
+        assert_eq!(remaining_plain(end, NOW - 3599), "59m59s");
+        assert_eq!(remaining_plain(end, NOW - 3600), "1h00m");
+        assert_eq!(remaining_plain(end, NOW - 7620), "2h07m");
         assert_eq!(remaining_plain(end, NOW), "—");
         assert_eq!(remaining_plain("soon", NOW), "?");
     }

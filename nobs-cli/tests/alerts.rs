@@ -360,7 +360,11 @@ fn silences_leaves_out_expired_ones_and_prints_the_columns_of_the_rest() {
     assert_eq!(row[..2], ["0a1b2c3d-4e5…", "active"]);
     assert_eq!(row[2], &rfc3339(now - 3600)[11..19]);
     assert_eq!(row[3], &rfc3339(now + 3600)[11..19]);
-    assert!(row[4].contains('m') && row[4].ends_with('s'), "{}", row[4]);
+    assert!(
+        row[4] == "1h00m" || (row[4].starts_with("59m") && row[4].ends_with('s')),
+        "{}",
+        row[4]
+    );
     assert_eq!(
         row[5..],
         ["alertname=BgpSessionNotUp, device=srl1", "alice-the-very"]
