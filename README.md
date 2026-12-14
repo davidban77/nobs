@@ -100,9 +100,11 @@ The dim line starts with the trail. The trail names the lab, the workbench and t
 | devices | `source of truth`; the system that holds the devices (`Infrahub`, or `file` and the path of the file, or `no file`), with its version when `nobs.toml` names one; the number of devices | `source of truth · Infrahub 1.11 · 2 devices` |
 | services | `services`; how the services run, `compose` or `external`, in an environment; how many services of the selected stack are up, when it defines some | `services · compose · 7 of 7 up` |
 | lab | `topology`; the topology file, from the lab folder | `topology · containerlab/lab.yml` |
-| observability | the address of the metrics, the logs and the alerts service, each with its version when `nobs.toml` names one | `metrics localhost:9090 · logs localhost:3001 · alerts localhost:9093` |
+| observability | the metrics, the logs and the alerts system, each with its version: the version the system reports, else the version `nobs.toml` names | `metrics Prometheus 3.14.0 · logs Loki 3.6.16 · alerts Alertmanager 0.34.0` |
 
 When the dim line is too short, whole pieces leave from its end, and `…` stands in their place.
+
+nobs asks each of the three systems for its version once, after the system first answers. When nobs was not tested with that version, the key line says so once in a plain sentence, not as an error, for example `Prometheus 2.40.1 is not a version nobs was tested with (tested: 2.52, 3.14)`. The sentence stays until the next key. nobs is tested with Prometheus 2.52 and 3.14, Loki 3.1 and 3.6, and Alertmanager 0.26 and 0.34. Only the first two numbers of a version count, so `3.14.2` is a tested version.
 
 When the header is too short, it leaves out parts in this order, one step at a time, until it fits:
 
@@ -274,6 +276,7 @@ The overview tab shows these lines, from the top:
 |---|---|---|
 | identity | `kind —   site lab   role edge` | the kind, the site and the role of the device; `—` when the source of truth does not say |
 | source | `maintenance no   sot infrahub   seen 2s ago` | the maintenance flag, the `sot` word, and how long ago the source of truth answered |
+| `Graphs` | `traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█` | a small graph for each kind of data the device has in the time window: `interfaces up`, `traffic in`, `traffic out` and `BGP sessions up`; each row shows the last value, then the graph, oldest on the left; the section's first line ends with the window, for example `last 30m` (see [Graphs and their history](#graphs-and-their-history)) |
 | count | `bgp sessions  3 intended  2 established  1 other` | how many BGP sessions the source of truth intends, how many of them are up, and how many are in another state or have no state |
 | one per session | `10.1.99.2  ipv4-unicast  active  ! expected established` | the peer, the address family (the kind of routes the session carries, here IPv4) and the live state |
 | alert | `alerts   BgpSessionNotUp  warning  21s` | the newest firing alert of the device, with its severity and age; `alerts   none` when there is none; `alerts   ?` when the alerts service did not answer |
@@ -529,20 +532,22 @@ The `files` line counts the same files that `nobs project render --check` names 
 
 The observability workbench has three views. The alerts view shows every alert of the lab in one table, the newest first. The logs view shows the log lines of every device of the lab in one stream, the newest first. The metrics view shows one row for each device of the lab, with how many of its interfaces and of its BGP sessions are up. It is workbench `3`, or `4` in a lab with containerlab nodes, which has the lab workbench as `3`. Every lab has it. `Tab` and `]` open the next view, `Shift-Tab` and `[` the previous one. The first time you open the workbench, it shows the alerts view. After that, it opens on the view you left it on. A visit to the workbench does not change the open tab of the other workbenches: when you press `1`, the device is still on the tab it had before. The alerts view shows the alerts that the screen already asks for the devices workbench, in the same order as the alerts box, and it sends no request of its own.
 
+Above the views, four panels sum up the environment: `alerts`, `silences`, `metrics` and `logs`. A silence is a rule in Alertmanager that mutes matching alerts for a time. Each panel shows a number, for example `1 firing  1 silenced` or `0 active`, and under it a small graph of that number over the time window (see [Graphs and their history](#graphs-and-their-history)). Before there is any history, a panel says `no data yet`. On a small screen, the four panels fold into one line, for example `alerts 1 firing · silences 0 · metrics — · logs —`.
+
 The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a kept filter it says how many of the lines the filter shows, for example `all devices   2 of 6 lines`. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this lab`, then `to add them, write the address in the lab's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the stack is down`. When the logs service does not answer, the view is empty, and the red line `logs: <error>  <n>s ago` shows above the pane.
 
-The metrics view reads the values that the screen already asks for the devices workbench, and it sends no request of its own. It has one row for each device, in the order of the devices list. `INTERFACES` takes the interfaces that the source of truth wants up and says how many of them are up, for example `1 of 2 up`; an interface that the metrics service does not report, such as a loopback, is not counted. `BGP SESSIONS` says how many intended sessions are established, as the overview tab of the device counts them, for example `2 of 3 up`. A dash means there is nothing to count. When nobs does not know yet whether the stack is up, every cell shows a dash. A row with fewer up than wanted is yellow. When the metrics service answers but has no value for a device, its row says `no data`, in grey. `>` marks one device, at first the first row; `j` and `k` move the mark, `/` filters the devices by name, and `Enter` opens the marked device in the devices workbench, on its interfaces tab. When the lab has no metrics service, the view shows the grey sentence `no metrics in this lab`, then `to add them, write the address in the lab's .env:` and `  METRICS_URL=http://localhost:9090`. When the stack is down, it shows `the stack is down`. Before the first answer, the cells show `?`. When the metrics service does not answer, the cells show `?`, and the red line `metrics: <error>  <n>s ago` shows above the pane. When the lab has no device list, the view shows the same grey note as the devices list.
+The metrics view reads the values that the screen already asks for the devices workbench and the history of the graphs, and it sends no request of its own. It has one row for each device, in the order of the devices list. `INTERFACES UP` takes the interfaces that the source of truth wants up and shows a bar and how many of them are up, for example `████░░░░░ 1/2`; an interface that the metrics service does not report, such as a loopback, is not counted. `BGP SESSIONS UP` shows a bar and how many intended sessions are established, as the overview tab of the device counts them, for example `2/3`. This column shows only when the metrics have BGP data (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)). `TRAFFIC IN` shows a small graph of the traffic into the device over the time window, and its title names the window, for example `TRAFFIC IN, LAST 30m`. A dash means there is nothing to count or draw. Under the rows, a larger chart shows the marked device over the time window, for example `srl1 · interfaces up   last 30 minutes`. When nobs does not know yet whether the stack is up, every cell shows a dash. A row with fewer up than wanted is yellow. When the metrics service answers but has no value for a device, its row says `no data`, in grey. `>` marks one device, at first the first row; `j` and `k` move the mark, `/` filters the devices by name, and `Enter` opens the marked device in the devices workbench, on its interfaces tab. When the lab has no metrics service, the view shows the grey sentence `no metrics in this lab`, then `to add them, write the address in the lab's .env:` and `  METRICS_URL=http://localhost:9090`. When the stack is down, it shows `the stack is down`. Before the first answer, the cells show `?`. When the metrics service does not answer, the cells show `?`, and the red line `metrics: <error>  <n>s ago` shows above the pane. When the lab has no device list, the view shows the same grey note as the devices list.
 
 At 60 by 15 it looks like this:
 
 ```
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › alerts           ? help  q quit
+ alerts 1 firing · silences 0 · metrics — · logs —
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE    │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
 │  BgpSessionNotUp  srl1    warning   ▲ silenced  1m32s  › │
-│                                                          │
 │                                                          │
 │                                                          │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────┤
@@ -586,6 +591,15 @@ When the table is not shown, the key line is `Tab next view  [ ] view  r refresh
 | `/` | in the alerts view, filter the alerts by name, device, severity or state; in the logs view, filter the lines; in the metrics view, filter the devices by name; while you type, `Enter` keeps the filter and `Esc` clears it |
 | `→` `l` `Enter` | in the alerts view, on an alert that names a device of the lab, open that device in the devices workbench, on its timeline tab; in the paused logs view, on a line of a device of the lab, open that device in the devices workbench, on its logs tab; in the metrics view, open the marked device in the devices workbench, on its interfaces tab; on any other alert or line the key line does not offer it, and it says `nothing to open here` |
 | `r` | ask for new data now |
+| `-` `+` | halve or double the time window of the graphs, between 1 minute and 24 hours |
+
+### Graphs and their history
+
+The graphs of the observability workbench and of the device overview draw a history: the recent values of each number. nobs keeps this history in memory only. It writes nothing to disk, so the history starts again each time the screen opens. When the screen opens, nobs fills the history for the whole time window, at first the last 30 minutes. Then it asks for the window again every 15 seconds, so the graphs move with the time. `-` halves the window and `+` doubles it, between 1 minute and 24 hours. These keys work in the timeline tab of a device and in the observability workbench, and both use the same window. A new window fills the history at once.
+
+### What nobs finds in the metrics
+
+nobs asks the metrics service which kinds of data it has for the devices of the source of truth. Today the one kind is BGP sessions. A kind with data gets its column in the metrics view and its section in the device overview. A kind with no data gets nothing: no column, no empty section and no error. For example, in a lab without BGP, the metrics view has no `BGP SESSIONS UP` column, and the health of a device comes from its interfaces. `nobs environment show` lists what it found in its `found` row, interfaces included (see [The commands of an environment](#the-commands-of-an-environment)). nobs finds the data by the names in the map of names (see [The map of names](#the-map-of-names)).
 
 ### Actions
 
@@ -753,7 +767,7 @@ A word that the table does not know gets `○`. The locale is the setting that t
 | `r` | ask for new data now; in the sonda tab, ask the server for the list |
 | `n` | in the sonda tab, ask for the path of a scenario file |
 | `f` | pause the log, or follow it again; this works in the logs tab of the devices workbench and in the logs view of the observability workbench too; with the focus in the run pane, follow the newest line again |
-| `-` `+` | in the timeline tab, halve or double the time window, between 1 minute and 24 hours; the logs tab and the logs view of the observability workbench use the same window |
+| `-` `+` | in the timeline tab and in the observability workbench, halve or double the time window, between 1 minute and 24 hours; the logs tab, the logs view and the graphs use the same window |
 | `u` `d` `X` `R` `p` `s` | in the services workbench, on the selected stack of an environment with a `nobs.toml`: ask to run `nobs up`, `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
 | `m` | ask to set or clear the maintenance flag of the selected device |
 | `g` `s` `G` `P` `F` | in the devices workbench, in a lab with containerlab nodes: `g`, `s` and `G` ask for a missing login first; then `g` runs `nobs device fetch` on the selected device and opens the Config tab, `s` asks for a command on the key line and runs `nobs device run` on it, and `G` runs `nobs device check` on every device and fills the `SYNC` column; `P` asks a yes, then a missing login, and runs `nobs device push` on the selected device; `F` on the Interfaces tab asks a yes, then a missing login, and runs `nobs device flap` on the selected interface (see [Actions](#actions)) |
@@ -1014,6 +1028,7 @@ file           nobs.toml
 sot            infrahub; schema infrahub/schema.yml
 devices        simulated (read and checked; shown only, it does not change how nobs reaches devices); network env-nobs-t-one
 observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          interfaces, BGP sessions
 services       compose; file docker-compose.yml; project nobs-t-one
 actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
@@ -1030,6 +1045,7 @@ file           none; found as a book lab
 sot            file; path containerlab/lab_vars.yml
 devices        ssh (default; shown only, it does not change how nobs reaches devices); topology containerlab/lab.yml; network network-observability
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
+found          metrics not reached
 services       compose; file docker-compose.yml
 actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
 extras         none
@@ -1043,6 +1059,7 @@ extras         none
 | `sot` | the source of truth: `infrahub` with its `schema` and `load_from` when set, or `file; path <file>`; in a folder without a data file, `none: add containerlab/lab_vars.yml or a nobs.toml with a [sot] block` |
 | `devices` | `reach`, then the topology file and the network that nobs uses, when there is one: the ones set in `nobs.toml`, or the ones nobs finds in the folder |
 | `observability` | the back-end of the metrics, the logs and the alerts |
+| `found` | the kinds of data the metrics have for the devices, for example `interfaces, BGP sessions`; `nothing yet` when the metrics have none; `metrics not reached` when the metrics service does not answer (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)) |
 | `services` | `compose` with its file and, when set, its project; or `external` |
 | `actions` | the `read` and `write` rules; `write` is `deny` by default when the services are `external` |
 | `extras` | `[workshop] block: ...` and the seven commands it allows, or `none` |
@@ -1194,7 +1211,49 @@ A source of truth is the system that holds what the lab should look like: its de
 | `[workshop]` `workflow_label` | text | `<name>_quarantine_bgp` | the `workflow` label of the automation in Loki |
 | `[workshop]` `cascade_prefix` | text | `<name>-cascade-` | the start of each cascade scenario name |
 
-Today, `backend = "infrahub"` needs the workshop's Infrahub schema, because nobs asks Infrahub for the kinds of that schema. nobs reads and checks `version`, `reach`, the `[observability]` block and the `[actions]` block, but does not use them yet. `kubernetes`, NetBox and Nautobot are not values yet.
+Today, `backend = "infrahub"` needs the workshop's Infrahub schema, because nobs asks Infrahub for the kinds of that schema. nobs reads and checks `version`, `reach`, the back-ends of the `[observability]` block and the `[actions]` block, but does not use them yet. `kubernetes`, NetBox and Nautobot are not values yet.
+
+#### The map of names
+
+The map of names tells nobs which metric names and label names to ask for. A metric is one kind of measured value in Prometheus, such as `interface_oper_state`. A label is a name and value pair on a metric, such as `device="srl1"`. The defaults are the names of the workshop's lab. `[observability.names]` in `nobs.toml` overrides any of them, and a name you leave out keeps its default. An unknown key is an error.
+
+| Key | Default | What it names |
+|---|---|---|
+| `device` | `"device"` | the label that holds the device name |
+| `interface` | `"name"` | the label that holds the interface name |
+| `interface_state` | `"interface_oper_state"` | the metric of the oper state of an interface |
+| `interface_admin` | `"interface_admin_state"` | the metric of the admin state of an interface |
+| `interface_up` | `1` | the value of those metrics that means up |
+| `traffic_in` | `"interface_in_octets"` | the metric of the bytes into an interface |
+| `traffic_out` | `"interface_out_octets"` | the metric of the bytes out of an interface |
+| `alerts` | `"ALERTS"` | the metric of the active alerts |
+
+The BGP names stand in `[observability.names.bgp]`:
+
+| Key | Default | What it names |
+|---|---|---|
+| `metric` | `"bgp_oper_state"` | the metric of the state of a BGP session |
+| `good` | `1` | the value of that metric that means established |
+| `peer` | `"peer_address"` | the label that holds the address of the peer |
+| `family` | `"afi_safi_name"` | the label that holds the address family |
+| `instance` | `"name"` | the label that holds the network instance |
+| `admin` | `"bgp_admin_state"` | the metric of the admin state of a session |
+| `received_routes` | `"bgp_received_routes"` | the metric of the routes received |
+| `sent_routes` | `"bgp_sent_routes"` | the metric of the routes sent |
+| `active_routes` | `"bgp_active_routes"` | the metric of the active routes |
+| `suppressed_routes` | `"bgp_suppressed_routes"` | the metric of the suppressed routes |
+
+For example, in a lab whose devices carry the label `host`, whose incoming traffic is `if_in_bytes`, and whose BGP metric is `bgp_state` with `6` for established:
+
+```toml
+[observability.names]
+device     = "host"
+traffic_in = "if_in_bytes"
+
+[observability.names.bgp]
+metric = "bgp_state"
+good   = 6
+```
 
 The `[workshop]` block is needed only by the seven `nobs workshop` commands. `flap-interface` and `nobs workshop reset` use `cascade_prefix`; `flap-interface` works without the block and then uses the default, and `flap-interface` uses `title` as the first words of each description (see [flap-interface, incident and scenarios](#flap-interface-incident-and-scenarios)). `nobs workshop reset` uses `silence_hints` to find the silences to expire (see [workshop reset](#workshop-reset)). `nobs workshop cycle` and `nobs workshop try-it` use `workflow_label` as the value of the `workflow` label they look for in Loki (see [workshop cycle and workshop page](#workshop-cycle-and-workshop-page)).
 
