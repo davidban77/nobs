@@ -1,5 +1,5 @@
  nobs   nobs-t-project   1   2 services   3     m○— l○— a○—
- … services › project-two-node               ? help  q quit
+ nobs-t-project › services  ·  services …    ? help  q quit
 ╭ services ───────────╮╭ services ─────────────────────────╮
 │no services in this …││                                   │
 │                     ││                                   │

@@ -6,7 +6,7 @@
 │ ● prometheus    running  ● ok        9090  41s    ›││role     grafana                            │
 │ ● loki          running  ● down      3001  40s    ›││state    ● running  since 41s               │
 │ ● alertmanager  running  ● ok        9093  40s    ›││version  —                                  │
-│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● ok  /api/health                  │
+│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● last result ok · /api/health     │
 │ ● prefect       running  ● ok        4200  37s    ›││                                            │
 │ ● sonda         running  ● ok        8085  36s    ›││Ports                                       │
 ╰────────────────────────────────────────────────────╯╰─────────────────────────────────────── ↓4 ─╯

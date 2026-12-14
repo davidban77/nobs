@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- autocon5 › services › autocon5              ? help  q quit
+ autocon5 › services › grafana               ? help  q quit
             ╭ keys  services workbench ────────╮
             │move                              │
             │  Tab next tab                    │

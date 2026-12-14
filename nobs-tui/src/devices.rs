@@ -377,11 +377,9 @@ pub fn join(
             let bgp = match (session, &states) {
                 (None, _) => String::new(),
                 (Some(_), None) => UNKNOWN.to_string(),
-                (Some(session), Some(states)) => {
-                    states.get(&session.peer).map_or(DASH.to_string(), |value| {
-                        evidence::decode_oper(Some(*value))
-                    })
-                }
+                (Some(session), Some(states)) => states
+                    .get(&session.peer)
+                    .map_or(DASH.to_string(), |value| session_word(names, Some(*value))),
             };
             let differs = !matches!(bgp.as_str(), "up" | UNKNOWN | DASH | "")
                 || (admin == "up" && oper == "down");
@@ -731,6 +729,32 @@ mod tests {
         let states = session_states(&names, &device, Some(&samples));
 
         let words: Vec<&str> = states.iter().map(|(_, state)| state.as_str()).collect();
+        assert_eq!(words, ["up", "not up"]);
+    }
+
+    #[test]
+    fn the_bgp_cell_of_an_interface_follows_the_good_value_of_the_map() {
+        let addressed = |name: &str, address: &str| Interface {
+            address: Some(address.to_string()),
+            ..interface(name, None)
+        };
+        let interfaces = [
+            addressed("ethernet-1/1", "10.1.2.1/30"),
+            addressed("ethernet-1/2", "10.1.7.1/30"),
+        ];
+        let sessions = [session("10.1.2.2"), session("10.1.7.2")];
+        let samples = [peer("10.1.2.2", 6.0), peer("10.1.7.2", 1.0)];
+        let names = Names {
+            bgp: names::Bgp {
+                good: 6.0,
+                ..names::Bgp::default()
+            },
+            ..Names::default()
+        };
+
+        let rows = join(&names, DEVICE, &interfaces, &sessions, Some(&samples));
+
+        let words: Vec<&str> = rows.iter().map(|row| row.bgp.as_str()).collect();
         assert_eq!(words, ["up", "not up"]);
     }
 

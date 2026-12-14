@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
- autocon5 › services › autocon5 › loki › logs  ·  services · compose · 7 of 7 up     ? help  q quit
+ autocon5 › services › loki › logs  ·  services · compose · 7 of 7 up                ? help  q quit
 ╭ services 7 of 7 up ────────────────────────────────╮╭ loki ──────────────────────────────────────╮
 │   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  LOGS                  loki  paused│
 │ ● grafana       running  ● ok        3000  41s    ›││level=info msg="line 10"                    │

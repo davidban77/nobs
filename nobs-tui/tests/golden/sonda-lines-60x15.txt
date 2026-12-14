@@ -1,5 +1,5 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
- … autocon5 › scenarios › details            ? help  q quit
+ … sonda-server › scenarios › details        ? help  q quit
 ╭ services 7 of 7 up ─╮╭ sonda-server ─────────────────────╮
 │   SERVICE  STATE    ││overview  logs  SCENARIOS          │
 │ ● grafana  running ›││http://localhost:8085              │

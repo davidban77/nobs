@@ -797,7 +797,6 @@ pub struct Model {
     chooser: bool,
     chooser_back: Option<usize>,
     services: Vec<Service>,
-    services_at: Option<Instant>,
     health: Vec<Health>,
     service: usize,
     logs: Option<LogsState>,
@@ -950,7 +949,6 @@ impl Model {
             chooser,
             chooser_back: None,
             services: Vec::new(),
-            services_at: None,
             health: Vec::new(),
             service: 0,
             logs: None,
@@ -2400,10 +2398,6 @@ impl Model {
         self.service
     }
 
-    pub fn services_at(&self) -> Option<Instant> {
-        self.services_at
-    }
-
     pub fn logs(&self) -> Option<(&str, Vec<&str>, bool, usize)> {
         self.logs.as_ref().map(|logs| {
             let lines = logs
@@ -2508,9 +2502,10 @@ impl Model {
     }
 
     fn service_actions_reach(&self) -> bool {
-        self.stacks.get(self.selected).is_some_and(|stack| {
-            matches!(stack.kind, StackKind::Environment | StackKind::BookLab) && !external(stack)
-        }) && (self.stack_actions_reach() || self.tab == Tab::Terminal)
+        self.stacks
+            .get(self.selected)
+            .is_some_and(runs_service_actions)
+            && (self.stack_actions_reach() || self.tab == Tab::Terminal)
     }
 
     pub(crate) fn title_row(&self) -> bool {
@@ -3664,14 +3659,12 @@ impl Model {
         }));
         self.services = services;
         self.service = self.service.min(self.services.len().saturating_sub(1));
-        self.services_at = Some(self.now);
     }
 
     fn select(&mut self, index: usize) {
         self.selected = index;
         self.sonda = data::Model::new(self.sonda_address(index));
         self.services.clear();
-        self.services_at = None;
         self.health.clear();
         self.service = 0;
         self.logs = None;
@@ -5064,6 +5057,10 @@ pub(crate) fn watched(stack: &Stack) -> bool {
 
 fn service_session(service: &str) -> String {
     format!("service {service}")
+}
+
+pub(crate) fn runs_service_actions(stack: &Stack) -> bool {
+    matches!(stack.kind, StackKind::Environment | StackKind::BookLab) && !external(stack)
 }
 
 pub(crate) fn external(stack: &Stack) -> bool {
@@ -6472,7 +6469,6 @@ pub(crate) mod tests {
         model.apply(listing(1, Ok(vec![row("x", "running")])));
         assert_eq!(model.stack_state(1).text(), "up 1/1");
         assert_eq!(model.services(), []);
-        assert_eq!(model.services_at(), None);
     }
 
     #[test]
@@ -6774,7 +6770,6 @@ pub(crate) mod tests {
             assert_eq!(services[2].health, None);
             assert_eq!(services[2].port, None);
             assert_eq!(services[2].age.as_deref(), Some("5 minutes"));
-            assert_eq!(model.services_at(), Some(at));
         }
     }
 
@@ -6862,7 +6857,6 @@ pub(crate) mod tests {
         assert_eq!(code(&mut model, KeyCode::Enter), [Command::SelectStack(1)]);
 
         assert_eq!(model.services(), []);
-        assert_eq!(model.services_at(), None);
         assert_eq!(model.logs(), None);
         assert_eq!(model.tab(), Tab::Overview);
         model.apply(listing(1, Ok(vec![row("grafana", "running")])));
@@ -10914,7 +10908,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_shell_is_refused_when_the_environment_denies_writes_and_restart_and_shell_are_not_offered_without_compose(
+    fn restart_and_shell_are_refused_when_the_environment_denies_writes_and_not_offered_without_compose(
     ) {
         let mut environment = environment_located("infrahub").environment();
         environment.actions.write = nobs_core::environment::Allow::Deny;
@@ -10923,6 +10917,13 @@ pub(crate) mod tests {
             ..stack("nobs-t-packt", &[])
         };
         let mut model = on_services(denied);
+        assert_eq!(ch(&mut model, 'b'), []);
+        assert_eq!(model.notice(), Some(crate::actions::WRITES_DENIED));
+        assert!(menu_keys(&model).contains(&(
+            'b',
+            true,
+            Some(crate::actions::WRITES_DENIED.to_string())
+        )));
         assert_eq!(ch(&mut model, 't'), []);
         assert_eq!(model.notice(), Some(crate::actions::WRITES_DENIED));
         assert_ne!(model.tab(), Tab::Terminal);

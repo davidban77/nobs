@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
- autocon5 › services › autocon5 › scenarios  ·  services · compose · 7 of 7 up       ? help  q quit
+ autocon5 › services › sonda-server › scenarios  ·  services · compose · 7 of 7 up   ? help  q quit
 ╭ services 7 of 7 up ────────────────────────────────╮╭ sonda-server ──────────────────────────────╮
 │   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  logs  SCENARIOS                   │
 │ ● grafana       running  ● ok        3000  41s    ›││http://localhost:8085  refreshed 2s ago     │

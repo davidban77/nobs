@@ -4,7 +4,7 @@ use nobs_core::locate::{Kind, Nodes};
 
 use nobs_core::environment::Allow;
 
-use crate::shell::{check_folder, external, Model, Need, Stack, StackKind, Workbench};
+use crate::shell::{check_folder, runs_service_actions, Model, Need, Stack, StackKind, Workbench};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
@@ -415,7 +415,7 @@ pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model)
         .is_some_and(writes_denied);
     match action.row {
         Row::Stack => ENVIRONMENT,
-        Row::Service if action.words == EXEC && denied => WRITES_DENIED,
+        Row::Service if action.writes && denied => WRITES_DENIED,
         Row::Service => ENVIRONMENT,
         Row::Device if environment => SOURCE_DEVICE,
         Row::Device => ENVIRONMENT,
@@ -489,9 +489,8 @@ pub(crate) fn pieces(
             let stack = model
                 .stacks()
                 .get(model.selected_stack())
-                .filter(|stack| matches!(stack.kind, StackKind::Environment | StackKind::BookLab))
-                .filter(|stack| !external(stack))
-                .filter(|stack| action.words != EXEC || !writes_denied(stack))?;
+                .filter(|stack| runs_service_actions(stack))
+                .filter(|stack| !action.writes || !writes_denied(stack))?;
             let chapter = (stack.kind == StackKind::BookLab).then(|| pair("-s", &stack.name));
             let docker = chapter.as_ref().map(|_| vec![OsString::from("docker")]);
             let shell = (action.words == EXEC).then(|| vec![OsString::from("sh")]);

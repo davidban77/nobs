@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
- autocon5 › services › autocon5  ·  services · compose · 7 of 7 up                   ? help  q quit
+ autocon5 › services › grafana  ·  services · compose · 7 of 7 up                    ? help  q quit
  ps packt: exit 1  12s ago
 ╭ services 7 of 7 up ────────────────────────────────╮╭ grafana ───────────────────────────────────╮
 │   SERVICE       STATE    HEALTH      PORT  AGE     ││OVERVIEW  logs                              │
@@ -7,7 +7,7 @@
 │ ● prometheus    running  ● ok        9090  41s    ›││role     grafana                            │
 │ ● loki          running  ● down      3001  40s    ›││state    ● running  since 41s               │
 │ ● alertmanager  running  ● ok        9093  40s    ›││version  —                                  │
-│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● ok  /api/health                  │
+│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● last result ok · /api/health     │
 │ ● prefect       running  ● ok        4200  37s    ›││                                            │
 │ ● sonda         running  ● ok        8085  36s    ›││Ports                                       │
 │                                                    ││3000/tcp   http://localhost:3000            │

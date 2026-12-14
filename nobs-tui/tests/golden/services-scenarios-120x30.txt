@@ -1,5 +1,5 @@
  nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
- autocon5 › services › autocon5 › scenarios  ·  services · compose · 7 of 7 up                           ? help  q quit
+ autocon5 › services › sonda-server › scenarios  ·  services · compose · 7 of 7 up                       ? help  q quit
 ╭ services 7 of 7 up ──────────────────────────────────────────╮╭ sonda-server ────────────────────────────────────────╮
 │   SERVICE       STATE    HEALTH      PORT  AGE  ROLE         ││overview  logs  SCENARIOS                             │
 │ ● grafana       running  ● ok        3000  41s  grafana     ›││http://localhost:8085  refreshed 2s ago               │

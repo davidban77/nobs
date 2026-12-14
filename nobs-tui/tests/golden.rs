@@ -904,6 +904,12 @@ fn the_services_list_frame_is_pinned() {
 
 const PROMETHEUS_PS: &str = r#"{"Service":"prometheus","State":"running","Health":"","Image":"prom/prometheus:v2.52.0","Publishers":[{"URL":"0.0.0.0","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"},{"URL":"::","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"}],"RunningFor":"41 seconds ago"}"#;
 
+const PROMETHEUS_LOG_LINES: [&str; 3] = [
+    r#"level=info ts=13:41:57 msg="Starting Prometheus Server""#,
+    r#"level=info ts=13:41:59 msg="TSDB started""#,
+    r#"level=info ts=13:42:00 msg="Server is ready to receive web requests.""#,
+];
+
 const CONFIG_JSON: &str = r#"{"name":"autocon5","services":{"prometheus":{"image":"prom/prometheus:v2.52.0","depends_on":{"loki":{"condition":"service_started"},"alertmanager":{"condition":"service_started"}}}}}"#;
 
 fn services_overview() -> Shell {
@@ -917,7 +923,9 @@ fn services_overview() -> Shell {
         status::Service::Metrics,
         "2.52.0".to_string(),
     ));
-    let lines = LOG_LINES.iter().map(|line| format!("13:42:02 {line}"));
+    let lines = PROMETHEUS_LOG_LINES
+        .iter()
+        .map(|line| format!("13:42:02 {line}"));
     model.apply(Update::Logs(
         0,
         "prometheus".to_string(),
@@ -1005,16 +1013,16 @@ fn row_of(rows: &[String], name: &str) -> usize {
 
 #[test]
 fn the_services_list_counts_the_running_services_in_its_title_and_names_each_role() {
-    let rows = lines(&render(services_list(), 120, 30));
+    let rows = lines(&render(services_list(), 150, 30));
 
     assert!(rows[2].starts_with("╭ services 7 of 8 up ─"), "{}", rows[2]);
     for (name, role) in [
         ("prometheus", "metrics"),
         ("loki", "logs"),
-        ("alertmana…", "alerts"),
-        ("infrahub-…", "sot"),
-        ("prefect-s…", "flows"),
-        ("sonda-ser…", "simulator"),
+        ("alertmanager", "alerts"),
+        ("infrahub-server", "sot"),
+        ("prefect-server", "flows"),
+        ("sonda-server", "simulator"),
         ("grafana", "grafana"),
     ] {
         let row = &rows[row_of(&rows, name)];
@@ -1039,10 +1047,15 @@ fn a_service_that_needs_attention_has_the_bad_background_and_every_row_its_open_
         buffer[(10, y)].bg
     };
 
-    for name in ["loki", "infrahub-…", "telegraf"] {
+    for name in ["loki", "infrahub-server", "telegraf"] {
         assert_eq!(background(name), bad.unwrap(), "{name}");
     }
-    for name in ["prometheus", "alertmana…", "prefect-s…", "sonda-ser…"] {
+    for name in [
+        "prometheus",
+        "alertmanager",
+        "prefect-server",
+        "sonda-server",
+    ] {
         assert_eq!(background(name), Color::Reset, "{name}");
     }
     assert_eq!(background("grafana"), theme().selected_row().bg.unwrap());
@@ -1070,9 +1083,9 @@ fn a_narrower_services_list_drops_the_role_then_the_age_then_the_port() {
             .join(" ")
     };
 
-    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE ROLE");
-    assert_eq!(header(112), "SERVICE STATE HEALTH PORT AGE");
-    assert_eq!(header(90), "SERVICE STATE HEALTH PORT");
+    assert_eq!(header(150), "SERVICE STATE HEALTH PORT AGE ROLE");
+    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE");
+    assert_eq!(header(100), "SERVICE STATE HEALTH PORT");
     assert_eq!(header(80), "SERVICE STATE HEALTH");
     assert_eq!(header(60), "SERVICE");
 }
@@ -2616,8 +2629,7 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
         "{shown}"
     );
     assert!(
-        services[1]
-            .starts_with(" hand-written › services › hand-written › overview  ·  services · "),
+        services[1].starts_with(" hand-written › services › overview  ·  services · "),
         "{shown}"
     );
     assert!(shown.contains("no services in this lab"), "{shown}");

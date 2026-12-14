@@ -180,6 +180,7 @@ fn painted(start: &str, text: &str) -> String {
 }
 
 fn link(url: &str, text: &str) -> String {
+    let url: String = url.chars().filter(|c| !c.is_control()).collect();
     format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
 }
 
@@ -997,6 +998,14 @@ mod tests {
                 "╰────────────────────────────────────╯",
             ]
             .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_link_drops_control_characters_from_its_url() {
+        assert_eq!(
+            link("http://a\x1b]8;;x\x07\n:1", "a"),
+            "\x1b]8;;http://a]8;;x:1\x1b\\a\x1b]8;;\x1b\\"
         );
     }
 }

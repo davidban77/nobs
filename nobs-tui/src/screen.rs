@@ -766,13 +766,11 @@ fn trail(model: &Model) -> Vec<String> {
         (Workbench::Services, focus) => {
             path.extend(
                 model
-                    .stack_drawn()
-                    .map(|index| model.stacks()[index].name.clone()),
+                    .services()
+                    .get(model.selected_service())
+                    .map(|service| service.name.clone()),
             );
             if inside {
-                if let Some((service, ..)) = model.logs().filter(|_| model.tab() == Tab::Logs) {
-                    path.push(service.to_string());
-                }
                 path.push(model.tab().title(true).to_string());
             }
             if focus == Focus::Lines {
@@ -1068,10 +1066,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
         .map(|(service, (_, health))| {
             [
                 service.name.clone(),
-                match service.exit_code {
-                    Some(code) if service.state == "exited" => format!("exited ({code})"),
-                    _ => service.state.clone(),
-                },
+                state_text(service),
                 health.to_string(),
                 service.port.clone().unwrap_or("—".to_string()),
                 service.age.as_deref().map_or("—".to_string(), short_age),
@@ -1089,9 +1084,10 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
             .sum::<usize>()
     };
     let least = SERVICE_TITLES[0].len();
-    let kept = (0..SERVICE_TITLES.len())
+    let kept = (2..SERVICE_TITLES.len())
         .rev()
-        .find(|kept| least + fixed(*kept) <= room)
+        .find(|kept| widths[0] + fixed(*kept) <= room)
+        .or_else(|| (0..=2).rev().find(|kept| least + fixed(*kept) <= room))
         .unwrap_or(0);
     let name_width = widths[0].min(room.saturating_sub(fixed(kept)));
     let mut header = format!("   {}", fit(SERVICE_TITLES[0], name_width));
@@ -1127,11 +1123,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
                     _ => spans.push(Span::styled(text, theme.dim())),
                 }
             }
-            let roles = [shown.role, health.role];
-            let attention = [Role::Bad, Role::Warning]
-                .into_iter()
-                .find(|role| roles.contains(role));
-            let style = match attention {
+            let style = match attention([shown.role, health.role]) {
                 _ if selected(index) => Some(theme.selected_row()),
                 Some(role) => {
                     spans = spans
@@ -1425,6 +1417,7 @@ pub(crate) fn link(buffer: &mut Buffer, x: u16, y: u16, text: &str, url: &str) {
     let Some(forced) = NonZeroU16::new(width) else {
         return;
     };
+    let url: String = url.chars().filter(|c| !c.is_control()).collect();
     let style = buffer[(x, y)].style();
     buffer[(x, y)]
         .set_symbol(&format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"))
@@ -1433,6 +1426,19 @@ pub(crate) fn link(buffer: &mut Buffer, x: u16, y: u16, text: &str, url: &str) {
     for covered in x + 1..x + width {
         buffer[(covered, y)].set_diff_option(CellDiffOption::Skip);
     }
+}
+
+fn state_text(service: &crate::shell::Service) -> String {
+    match service.exit_code {
+        Some(code) if service.state == "exited" => format!("exited ({code})"),
+        _ => service.state.clone(),
+    }
+}
+
+fn attention(roles: [Role; 2]) -> Option<Role> {
+    [Role::Bad, Role::Warning]
+        .into_iter()
+        .find(|role| roles.contains(role))
 }
 
 fn service_health(service: &crate::shell::Service) -> (&str, &str) {
@@ -1464,20 +1470,21 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         .and_then(|row| model.version(row.service))
         .or(tag)
         .unwrap_or("—");
-    let shown = match service.exit_code {
-        Some(code) if service.state == "exited" => format!("exited ({code})"),
-        _ => service.state.clone(),
-    };
-    let mut state_parts = marked_parts(theme, &service.state, shown);
+    let mut state_parts = marked_parts(theme, &service.state, state_text(service));
     if let Some(age) = service.age.as_deref() {
         state_parts.push((format!("  since {}", short_age(age)), theme.dim()));
     }
     let (health_word, health_text) = service_health(service);
-    let mut health_parts = marked_parts(theme, health_word, health_text.to_string());
-    if let Some(row) =
-        known.filter(|_| service.container_health.is_none() && service.health.is_some())
-    {
-        health_parts.push((format!("  {}", row.health), theme.dim()));
+    let probe = known
+        .filter(|_| service.container_health.is_none() && service.health.is_some())
+        .map(|row| row.health);
+    let health_text = match probe {
+        Some(_) => format!("last result {health_text}"),
+        None => health_text.to_string(),
+    };
+    let mut health_parts = marked_parts(theme, health_word, health_text);
+    if let Some(path) = probe {
+        health_parts.push((format!(" · {path}"), theme.dim()));
     }
     let role = match (role_word(&service.name), known.map(|row| row.service)) {
         (Some(word), Some(Service::Sot)) => format!("{word} {}", model.sot()),
@@ -1495,16 +1502,15 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         vec![("health", health_parts)],
     ];
     let mut lines = grid_lines(&grid, width, theme);
-    let roles = [state(&service.state).role, state(health_word).role];
-    let attention = [Role::Bad, Role::Warning]
-        .into_iter()
-        .find(|role| roles.contains(role));
-    if let Some(role) = attention {
-        let rows = if lines.len() > grid.len() {
-            [2, 4]
-        } else {
-            [1, 2]
-        };
+    if let Some(role) = attention([state(&service.state).role, state(health_word).role]) {
+        let wrapped = lines.len() > grid.len();
+        let rows = [1, 2].map(|row| {
+            if wrapped {
+                grid[..row].iter().map(Vec::len).sum()
+            } else {
+                row
+            }
+        });
         for row in rows {
             let line = &mut lines[row];
             let spans = line
@@ -6161,38 +6167,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_trail_on_the_services_workbench_names_the_stack_the_tab_and_the_sonda_details() {
+    fn the_trail_on_the_services_workbench_names_the_service_the_tab_and_the_sonda_details() {
         let mut model = stack_list(1, 1);
         let start = format!("{} › services", model.place().1);
-        let stack = model.stacks()[0].name.clone();
-        assert_eq!(trail_of(&model), format!("{start} › {stack}"));
-        key(&mut model, KeyCode::Enter);
-        assert_eq!(trail_of(&model), format!("{start} › {stack} › overview"));
-        key(&mut model, KeyCode::Tab);
         let service = model.services()[0].name.clone();
-        assert_eq!(
-            trail_of(&model),
-            format!("{start} › {stack} › {service} › logs")
-        );
+        assert_eq!(trail_of(&model), format!("{start} › {service}"));
+        key(&mut model, KeyCode::Enter);
+        assert_eq!(trail_of(&model), format!("{start} › {service} › overview"));
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), format!("{start} › {service} › logs"));
         press(&mut model, 'o');
         assert_eq!(trail_of(&model), format!("{start} › run"));
 
         let mut model = sonda_of(2);
-        let stack = model.stacks()[0].name.clone();
-        assert_eq!(
-            trail_of(&model),
-            format!("a › services › {stack} › scenarios")
-        );
+        assert_eq!(trail_of(&model), "a › services › sonda-server › scenarios");
         key(&mut model, KeyCode::Enter);
         assert_eq!(
             trail_of(&model),
-            format!("a › services › {stack} › scenarios › details")
+            "a › services › sonda-server › scenarios › details"
         );
         key(&mut model, KeyCode::Esc);
-        assert_eq!(
-            trail_of(&model),
-            format!("a › services › {stack} › scenarios")
-        );
+        assert_eq!(trail_of(&model), "a › services › sonda-server › scenarios");
     }
 
     #[test]
@@ -6535,7 +6530,7 @@ pub(crate) mod tests {
                 );
                 if marked {
                     let deeper = trail(&model);
-                    assert!(deeper.len() > path.len(), "{name}: {path:?} {deeper:?}");
+                    assert_ne!(deeper, path, "{name}");
                 }
             }
         }
@@ -11336,5 +11331,15 @@ pub(crate) mod tests {
     fn settled_rows(model: &mut Model, (width, height): (u16, u16)) -> Vec<String> {
         looped(model, Rect::new(0, 0, width, height));
         settled(model, width, height)
+    }
+
+    #[test]
+    fn a_link_drops_control_characters_from_its_url() {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 1));
+        link(&mut buffer, 0, 0, "ab", "u\x1b]8;;\x07\nv");
+        assert_eq!(
+            buffer[(0, 0)].symbol(),
+            "\x1b]8;;u]8;;v\x1b\\ab\x1b]8;;\x1b\\"
+        );
     }
 }
