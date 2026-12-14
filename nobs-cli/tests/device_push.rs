@@ -141,7 +141,7 @@ fn with_no_terminal_and_no_yes_nothing_is_sent_and_the_line_asks_for_a_yes() {
     let lab = Lab::with("no-terminal", "srl", TEMPLATE);
     assert_fails_with(
         &push(&lab.0, &["nobs-t-srl1"], Some(TEST_PASSWORD)),
-        "push to nobs-t-srl1 in cli-device_push-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
+        "push 2 lines to nobs-t-srl1 in cli-device_push-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
     );
 }
 

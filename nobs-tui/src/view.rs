@@ -269,6 +269,10 @@ fn bottom_line(
 ) -> Line<'static> {
     match model.prompt() {
         Prompt::Path(path) => Line::from(format!("load: {path}")),
+        Prompt::Load(path) => Line::from(format!(
+            "load {path} into the simulator at {}? y/n",
+            model.server()
+        )),
         Prompt::Delete(id) => {
             let name = model
                 .rows()
@@ -594,6 +598,23 @@ mod tests {
         let lines = screen(&model, now, 100, 30);
 
         assert!(lines[29].starts_with("delete name-0? y/n"), "{}", lines[29]);
+    }
+
+    #[test]
+    fn the_bottom_line_holds_the_load_question_with_the_file_and_the_simulator() {
+        let now = Instant::now();
+        let mut model = model(now);
+        model.ask_before_load(true);
+        press(&mut model, KeyCode::Char('n'));
+        for typed in "a.yaml".chars() {
+            press(&mut model, KeyCode::Char(typed));
+        }
+        press(&mut model, KeyCode::Enter);
+
+        let lines = screen(&model, now, 100, 30);
+
+        let question = format!("load a.yaml into the simulator at {}? y/n", model.server());
+        assert!(lines[29].starts_with(&question), "{}", lines[29]);
     }
 
     #[test]

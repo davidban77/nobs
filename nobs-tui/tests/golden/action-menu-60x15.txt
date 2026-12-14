@@ -2,9 +2,9 @@
  autocon5 › devices › srl1                   ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │ ╭ actions ─────────────────────────────────────────────╮ │
-│>│ m  maintenance           write · asks first          │ │
+│>│ m  maintenance           write · blocked             │ │
 │ │    needs an environment with a nobs.toml             │ │
-│ │ t  type in the terminal  write · asks first          │ │
+│ │ t  type in the terminal  write · blocked             │ │
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
 │ ╰──────────────────────────────────────────────────────╯ │
 ├ alerts 2 ───────────┤│                                   │

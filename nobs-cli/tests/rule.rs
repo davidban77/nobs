@@ -10,7 +10,9 @@ const EXAMPLES: &[(&str, &[&str], &str)] = &[
     ("up", &["up"], "every service"),
     ("down", &["down"], "every service"),
     ("destroy", &["destroy"], "every service"),
+    ("destroy", &["docker", "destroy", "grafana"], "grafana"),
     ("build", &["build", "grafana"], "grafana"),
+    ("build", &["docker", "build", "grafana"], "grafana"),
     ("reset", &["workshop", "reset"], "the workshop"),
     (
         "workshop-preflight",
@@ -19,6 +21,7 @@ const EXAMPLES: &[(&str, &[&str], &str)] = &[
     ),
     ("setup", &["setup"], "the .env file"),
     ("restart", &["restart", "grafana"], "grafana"),
+    ("restart", &["docker", "restart", "grafana"], "grafana"),
     ("start", &["docker", "start", "grafana"], "grafana"),
     ("stop", &["docker", "stop", "grafana"], "grafana"),
     ("pull", &["docker", "pull", "grafana"], "grafana"),
@@ -31,6 +34,7 @@ const EXAMPLES: &[(&str, &[&str], &str)] = &[
         "nobs-t-net",
     ),
     ("exec", &["exec", "grafana"], "grafana"),
+    ("exec", &["docker", "exec", "grafana"], "grafana"),
     (
         "maintenance",
         &["maintenance", "-d", "nobs-t-srl1", "--state"],
@@ -46,6 +50,11 @@ const EXAMPLES: &[(&str, &[&str], &str)] = &[
     (
         "flap",
         &["device", "flap", "nobs-t-srl1", "ethernet-1/1"],
+        "ethernet-1/1 on nobs-t-srl1",
+    ),
+    (
+        "flap",
+        &["flap-interface", "-d", "nobs-t-srl1", "-i", "ethernet-1/1"],
         "ethernet-1/1 on nobs-t-srl1",
     ),
     (
@@ -203,14 +212,27 @@ fn assert_nothing_ran(lab: &Lab, args: &[&str]) {
 }
 
 #[test]
-fn every_write_action_has_an_example() {
-    let missing: Vec<&str> = ACTIONS
+fn every_command_path_of_a_write_action_has_an_example() {
+    let missing: Vec<String> = ACTIONS
         .iter()
         .filter(|action| action.kind == Kind::Write)
-        .map(|action| action.name)
-        .filter(|name| !EXAMPLES.iter().any(|(example, _, _)| example == name))
+        .flat_map(|action| action.commands.iter().map(move |path| (action.name, path)))
+        .filter(|(name, path)| {
+            !EXAMPLES
+                .iter()
+                .any(|(example, args, _)| example == name && command_path(name, args) == **path)
+        })
+        .map(|(name, path)| format!("{name}: {}", path.join(" ")))
         .collect();
-    assert_eq!(missing, Vec::<&str>::new());
+    assert_eq!(missing, Vec::<String>::new());
+}
+
+fn command_path(name: &str, args: &[&str]) -> &'static [&'static str] {
+    ACTIONS
+        .iter()
+        .find(|action| action.name == name)
+        .and_then(|action| action.commands.iter().find(|path| args.starts_with(path)))
+        .unwrap_or_else(|| panic!("{args:?} starts with no command path of {name}"))
 }
 
 #[test]
@@ -221,7 +243,9 @@ fn under_write_deny_every_write_is_refused_with_the_deciding_line_and_runs_nothi
         lab.dir.join("nobs.toml").display()
     );
     for (name, args, _) in EXAMPLES {
-        for args in [args.to_vec(), through_action_run(name, args)] {
+        let mut lines = vec![args.to_vec()];
+        lines.extend(through_action_run(name, args));
+        for args in lines {
             let output = lab.nobs(&args);
             assert_eq!(output.status.code(), Some(1), "{args:?}");
             assert_eq!(stderr(&output), line, "{args:?}");
@@ -230,15 +254,14 @@ fn under_write_deny_every_write_is_refused_with_the_deciding_line_and_runs_nothi
     }
 }
 
-fn through_action_run<'a>(name: &'a str, args: &[&'a str]) -> Vec<&'a str> {
-    let path = ACTIONS
-        .iter()
-        .find(|action| action.name == name)
-        .and_then(|action| action.commands.iter().find(|path| args.starts_with(path)))
-        .unwrap_or_else(|| panic!("{args:?} starts with no command path of {name}"));
-    let mut line = vec!["action", "run", name];
-    line.extend(&args[path.len()..]);
-    line
+fn through_action_run<'a>(name: &'a str, args: &[&'a str]) -> Option<Vec<&'a str>> {
+    let path = command_path(name, args);
+    let first = ACTIONS.iter().find(|action| action.name == name)?.commands[0];
+    (path == first).then(|| {
+        let mut line = vec!["action", "run", name];
+        line.extend(&args[path.len()..]);
+        line
+    })
 }
 
 #[test]
@@ -266,16 +289,25 @@ fn under_write_ask_with_no_terminal_and_no_yes_every_write_names_its_target_and_
 #[test]
 fn under_read_deny_a_read_is_refused_with_the_deciding_line() {
     let lab = Lab::new("read-deny", "read = \"deny\"");
-    let output = lab.nobs(&["status"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        stderr(&output),
-        format!(
-            "nobs: denied by nobs.toml: [actions] read = \"deny\" ({})\n",
-            lab.dir.join("nobs.toml").display()
-        )
-    );
-    assert!(!lab.requested());
+    for args in [
+        &["status"][..],
+        &["logs"],
+        &["docker", "logs"],
+        &["scenarios"],
+        &["sonda", "list"],
+    ] {
+        let output = lab.nobs(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            format!(
+                "nobs: denied by nobs.toml: [actions] read = \"deny\" ({})\n",
+                lab.dir.join("nobs.toml").display()
+            ),
+            "{args:?}"
+        );
+        assert_nothing_ran(&lab, args);
+    }
 }
 
 #[test]

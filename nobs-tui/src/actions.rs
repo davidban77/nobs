@@ -584,12 +584,13 @@ pub(crate) fn verdict(action: &Action, model: &Model) -> Verdict {
     table::rule(environment, action.entry())
 }
 
-pub(crate) fn kind_words(action: &Action, model: &Model) -> String {
+pub(crate) fn kind_words(action: &Action, blocked: bool, model: &Model) -> String {
     let kind = if action.writes() { "write" } else { "read" };
-    match verdict(action, model) {
-        Verdict::Run => kind.to_string(),
-        Verdict::Ask => format!("{kind} · asks first"),
-        Verdict::Deny(_) => format!("{kind} · denied by nobs.toml"),
+    match (verdict(action, model), blocked) {
+        (Verdict::Deny(_), _) => format!("{kind} · denied by nobs.toml"),
+        (_, true) => format!("{kind} · blocked"),
+        (Verdict::Run, false) => kind.to_string(),
+        (Verdict::Ask, false) => format!("{kind} · asks first"),
     }
 }
 

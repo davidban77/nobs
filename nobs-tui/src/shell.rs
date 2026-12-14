@@ -4090,6 +4090,8 @@ impl Model {
             self.notice = Some(text);
             return Vec::new();
         }
+        let asks = verdict(&SONDA_ACTIONS[0], self) == Verdict::Ask;
+        self.sonda.ask_before_load(asks);
         self.sonda
             .handle(key)
             .into_iter()
@@ -6367,8 +6369,9 @@ pub(crate) mod tests {
         typed(&mut model, "a1x.ymlo");
         code(&mut model, KeyCode::Backspace);
         assert_eq!(model.sonda().prompt(), &Prompt::Path("a1x.yml".to_string()));
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
         assert_eq!(
-            code(&mut model, KeyCode::Enter),
+            ch(&mut model, 'y'),
             [Command::Sonda(data::Command::Load("a1x.yml".to_string()))]
         );
         assert!(!model.quit());
@@ -11068,6 +11071,42 @@ pub(crate) mod tests {
             let denied = screen.contains("    denied by nobs.toml: [actions] write = \"deny\"");
             assert_eq!(denied, write == Allow::Deny, "{screen}");
         }
+    }
+
+    #[test]
+    fn under_ask_a_sonda_load_names_the_file_and_the_simulator_and_sends_nothing_until_y() {
+        let mut model = sonda_tab();
+        sonda_rows(&mut model);
+        model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Ask));
+        for (answer, sent) in [
+            ('n', vec![]),
+            ('y', vec![data::Command::Load("q.yml".to_string())]),
+        ] {
+            ch(&mut model, 'n');
+            typed(&mut model, "q.yml");
+            assert_eq!(code(&mut model, KeyCode::Enter), []);
+            assert_eq!(model.sonda().prompt(), &Prompt::Load("q.yml".to_string()));
+            let question = "load q.yml into the simulator at http://loca";
+            assert!(
+                screen_text(&model).contains(question),
+                "{}",
+                screen_text(&model)
+            );
+            let commands = ch(&mut model, answer);
+            assert_eq!(
+                commands,
+                sent.into_iter().map(Command::Sonda).collect::<Vec<_>>()
+            );
+            assert_eq!(model.sonda().prompt(), &Prompt::None);
+        }
+
+        model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Allow));
+        ch(&mut model, 'n');
+        typed(&mut model, "q.yml");
+        assert_eq!(
+            code(&mut model, KeyCode::Enter),
+            [Command::Sonda(data::Command::Load("q.yml".to_string()))]
+        );
     }
 
     #[test]

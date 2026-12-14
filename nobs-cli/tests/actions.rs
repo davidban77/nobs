@@ -246,12 +246,10 @@ fn every_command_path_of_the_table_parses_with_nobs() {
 }
 
 const READ_ONLY: &[&[&str]] = &[
-    &["docker", "logs"],
     &["docker", "ps"],
     &["device", "render"],
     &["sonda", "health"],
     &["sonda", "ready"],
-    &["sonda", "list"],
     &["sonda", "show"],
     &["sonda", "stats"],
     &["sonda", "metrics"],

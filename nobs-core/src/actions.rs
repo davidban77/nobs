@@ -246,7 +246,7 @@ pub const ACTIONS: &[Action] = &[
         On::Service,
         COMPOSE,
         DOCKER,
-        &[&["logs"]],
+        &[&["logs"], &["docker", "logs"]],
     ),
     entry(
         "scenarios",
@@ -255,7 +255,7 @@ pub const ACTIONS: &[Action] = &[
         On::Environment,
         SIMULATOR,
         SONDA,
-        &[&["scenarios"]],
+        &[&["scenarios"], &["sonda", "list"]],
     ),
     entry(
         "maintenance",

@@ -21,6 +21,7 @@ pub struct Model {
     prompt: Prompt,
     note: Option<Note>,
     quit: bool,
+    asks_before_load: bool,
 }
 
 #[derive(Debug)]
@@ -45,6 +46,7 @@ pub enum Command {
 pub enum Prompt {
     None,
     Path(String),
+    Load(String),
     Delete(String),
 }
 
@@ -74,6 +76,7 @@ impl Model {
             prompt: Prompt::None,
             note: None,
             quit: false,
+            asks_before_load: false,
         }
     }
 
@@ -119,6 +122,7 @@ impl Model {
         }
         match std::mem::replace(&mut self.prompt, Prompt::None) {
             Prompt::Path(mut path) => match key.code {
+                KeyCode::Enter if self.asks_before_load => self.prompt = Prompt::Load(path),
                 KeyCode::Enter => return vec![Command::Load(path)],
                 KeyCode::Esc => {}
                 KeyCode::Backspace => {
@@ -131,6 +135,11 @@ impl Model {
                 }
                 _ => self.prompt = Prompt::Path(path),
             },
+            Prompt::Load(path) => {
+                if key.code == KeyCode::Char('y') {
+                    return vec![Command::Load(path)];
+                }
+            }
             Prompt::Delete(id) => {
                 if key.code == KeyCode::Char('y') {
                     return vec![Command::Delete(id)];
@@ -187,6 +196,10 @@ impl Model {
 
     pub fn prompt(&self) -> &Prompt {
         &self.prompt
+    }
+
+    pub fn ask_before_load(&mut self, asks: bool) {
+        self.asks_before_load = asks;
     }
 
     pub fn status(&self, now: Instant) -> Option<&str> {

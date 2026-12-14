@@ -186,6 +186,22 @@ fn in_an_ssh_environment_action_run_flap_and_device_flap_reach_the_same_way() {
 }
 
 #[test]
+fn flap_interface_in_an_environment_that_writes_reach_ssh_names_the_way_that_can_run() {
+    let lab = Lab::srl("simulator-refused");
+    lab.write(
+        "nobs.toml",
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.clab.yml\"\n[devices]\nreach = \"ssh\"\n[actions]\nwrite = \"allow\"\n",
+    );
+    assert_fails_with(
+        &nobs(
+            &lab.0,
+            &["flap-interface", "-d", "nobs-t-srl1", "-i", "ethernet-1/1"],
+        ),
+        "nobs: flap cannot run in the simulator on nobs-t-srl1 (reach = \"ssh\" in nobs.toml); it can run: over SSH",
+    );
+}
+
+#[test]
 fn an_environment_with_no_topology_names_the_way_that_can_run() {
     let lab = Lab::new("no-topology");
     lab.write(

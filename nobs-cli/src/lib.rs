@@ -1760,7 +1760,16 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         let place = environment
             .as_ref()
             .map_or("this folder", |environment| &environment.name);
-        let change = format!("{name} {target} in {place}, {way}");
+        let change = || {
+            let target = match &command {
+                Command::Device {
+                    command: DeviceCommand::Push { name: device, .. },
+                } => lines_to_push(given, device)
+                    .map_or_else(|| target.clone(), |lines| format!("{lines} {target}")),
+                _ => target.clone(),
+            };
+            format!("{name} {target} in {place}, {way}")
+        };
         if let Err(text) = permit(environment.as_ref(), name, &change, cli.yes) {
             eprintln!("nobs: {text}");
             return 1;
@@ -1948,7 +1957,8 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
             DockerCommand::Restart { services, .. } => {
                 ("restart", services_named(services), BY_COMPOSE)
             }
-            DockerCommand::Logs { .. } | DockerCommand::Ps { .. } => return None,
+            DockerCommand::Logs { services, .. } => ("logs", services_named(services), BY_COMPOSE),
+            DockerCommand::Ps { .. } => return None,
             DockerCommand::Destroy { services, .. } => {
                 ("destroy", services_named(services), BY_COMPOSE)
             }
@@ -2036,9 +2046,9 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
                 ("scenario-load", file.display().to_string(), BY_SIMULATOR)
             }
             SondaCommand::Event { file } => ("event", file.display().to_string(), BY_SIMULATOR),
+            SondaCommand::List => ("scenarios", text("every scenario"), BY_SIMULATOR),
             SondaCommand::Health
             | SondaCommand::Ready
-            | SondaCommand::List
             | SondaCommand::Show { .. }
             | SondaCommand::Stats { .. }
             | SondaCommand::Metrics
@@ -2104,7 +2114,7 @@ fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
 fn permit(
     environment: Option<&Environment>,
     name: &str,
-    change: &str,
+    change: &dyn Fn() -> String,
     yes: bool,
 ) -> Result<(), String> {
     let action = actions::action(name).unwrap_or_else(|| panic!("no action {name} in the table"));
@@ -2113,11 +2123,11 @@ fn permit(
         Verdict::Deny(text) => Err(text),
         Verdict::Ask if yes => Ok(()),
         Verdict::Ask if !io::stdin().is_terminal() => {
-            eprintln!("{change}");
+            eprintln!("{}", change());
             Err(NEEDS_A_YES.to_string())
         }
         Verdict::Ask => {
-            eprint!("{change}? y/n ");
+            eprint!("{}? y/n ", change());
             let mut answer = String::new();
             let _ = io::stdin().read_line(&mut answer);
             if says_yes(&answer) {
@@ -2127,6 +2137,14 @@ fn permit(
             }
         }
     }
+}
+
+fn lines_to_push(given: Option<&Path>, device: &str) -> Option<String> {
+    let located = locate(&current_folder().ok()?, given).ok()?;
+    load_env(&located.dir).ok()?;
+    let node = ssh_node(&located, device).ok()?;
+    let text = node_intended(&located, &node).ok()?;
+    Some(counted(intended::line_count(&text), "line"))
 }
 
 fn found_environment(given: Option<&Path>) -> Option<Environment> {
@@ -2224,12 +2242,20 @@ fn list_actions(environment: Option<&Environment>) -> i32 {
     }));
     let name = environment.map_or("this folder", |environment| &environment.name);
     let count = counted(actions::ACTIONS.len(), "action");
+    let reads: Vec<&str> = actions::ACTIONS
+        .iter()
+        .filter(|action| action.kind == actions::Kind::Read)
+        .map(|action| action.name)
+        .collect();
     let frame = Frame {
         title: &[name, &count],
         header: true,
         states: &[],
         links: &[],
-        closing: None,
+        closing: Some(format!(
+            "[actions] read covers the read actions of this table: {}; commands that only show something, such as ps or alerts, are outside the rule",
+            reads.join(", ")
+        )),
     };
     println!("{}", styled::table(styled::stdout_paint(), frame, &lines));
     0
@@ -3165,18 +3191,26 @@ fn run_with(
 }
 
 fn read_topology(topology: &Path) -> Result<String, i32> {
+    topology_text(topology).map_err(said)
+}
+
+fn topology_text(topology: &Path) -> Result<String, String> {
     if !topology.is_file() {
-        eprintln!("nobs: topology file not found: {}", topology.display());
-        return Err(1);
+        return Err(format!("topology file not found: {}", topology.display()));
     }
-    fs::read_to_string(topology).map_err(|error| unreadable_topology(topology, error))
+    fs::read_to_string(topology).map_err(|error| unreadable_line(topology, error))
 }
 
 fn unreadable_topology(topology: &Path, error: impl std::fmt::Display) -> i32 {
-    eprintln!(
-        "nobs: cannot read topology file: {}: {error}",
-        topology.display()
-    );
+    said(unreadable_line(topology, error))
+}
+
+fn unreadable_line(topology: &Path, error: impl std::fmt::Display) -> String {
+    format!("cannot read topology file: {}: {error}", topology.display())
+}
+
+fn said(line: String) -> i32 {
+    eprintln!("nobs: {line}");
     1
 }
 
@@ -3237,7 +3271,6 @@ fn run_device(
                     node,
                     transport,
                     &|node| node_intended(located, node),
-                    &mut |_| Some(true),
                     save.as_deref(),
                     &mut io::stdout(),
                     &mut io::stderr(),
@@ -3266,17 +3299,19 @@ fn run_device(
 }
 
 fn device_nodes(located: &Located) -> Result<(PathBuf, Vec<TopologyNode>), i32> {
+    lab_nodes(located).map_err(said)
+}
+
+fn lab_nodes(located: &Located) -> Result<(PathBuf, Vec<TopologyNode>), String> {
     if matches!(located.kind, Kind::Environment(_)) && located.nodes().is_none() {
-        eprintln!(
-            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
+        return Err(format!(
+            "device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
             located.dir.display()
-        );
-        return Err(1);
+        ));
     }
     let topology = located.topology();
-    let text = read_topology(&topology)?;
-    let nodes =
-        lab::topology_nodes(&text).map_err(|error| unreadable_topology(&topology, error))?;
+    let text = topology_text(&topology)?;
+    let nodes = lab::topology_nodes(&text).map_err(|error| unreadable_line(&topology, error))?;
     Ok((topology, nodes))
 }
 
@@ -3324,7 +3359,6 @@ fn push_device(
     node: &TopologyNode,
     transport: &dyn Transport,
     intended_of: &dyn Fn(&TopologyNode) -> Result<String, Failure>,
-    ask: &mut dyn FnMut(&str) -> Option<bool>,
     save: Option<&Path>,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -3349,25 +3383,12 @@ fn push_device(
         device_says(err, PUSH, name, "the intended configuration has no line");
         return 1;
     }
-    let lines = counted(count, "line");
-    let mut answer = None;
-    let pushed = device::push(node, transport, &text, &mut || {
-        answer = ask(&format!("push {lines} to {name}? y/n"));
-        answer == Some(true)
-    });
-    match pushed {
+    match device::push(node, transport, &text, &mut || true) {
         Err(error) => {
             let _ = writeln!(err, "{}", device::error_line(name, &error));
             1
         }
-        Ok(Pushed::Declined) if answer.is_none() => {
-            device_says(err, PUSH, name, NEEDS_A_YES);
-            1
-        }
-        Ok(Pushed::Declined) => {
-            device_says(err, PUSH, name, "not pushed");
-            1
-        }
+        Ok(Pushed::Declined) => unreachable!("the rule asked before the push"),
         Ok(Pushed::Refused(output)) => {
             pass_through(&output, out, err);
             device_says(
@@ -3425,7 +3446,6 @@ fn flap_by(located: &Located, device: &str, by: FlapBy) -> i32 {
                 &node,
                 transport,
                 flap,
-                &mut |_| Some(true),
                 &mut std::thread::sleep,
                 &mut io::stdout(),
                 &mut io::stderr(),
@@ -3441,13 +3461,7 @@ fn flap_by(located: &Located, device: &str, by: FlapBy) -> i32 {
 }
 
 fn ssh_node(located: &Located, device: &str) -> Result<TopologyNode, String> {
-    let topology = located.topology();
-    let no_nodes = matches!(located.kind, Kind::Environment(_)) && located.nodes().is_none();
-    let text = match fs::read_to_string(&topology) {
-        Ok(text) if !no_nodes => text,
-        _ => return Err("no topology".to_string()),
-    };
-    let nodes = lab::topology_nodes(&text)?;
+    let (topology, nodes) = lab_nodes(located).map_err(|_| "no topology".to_string())?;
     let node = topology_node(device, &topology, &nodes).map_err(|error| error.to_string())?;
     device::driver(&node.kind).map_err(|error| error.to_string())?;
     Ok(node.clone())
@@ -3457,7 +3471,6 @@ fn flap_device(
     node: &TopologyNode,
     transport: &dyn Transport,
     flap: &Flap,
-    ask: &mut dyn FnMut(&str) -> Option<bool>,
     wait: &mut dyn FnMut(Duration),
     out: &mut impl Write,
     err: &mut impl Write,
@@ -3465,41 +3478,23 @@ fn flap_device(
     let name = &node.name;
     let interface = flap.interface;
     let seconds = counted(flap.delay.as_secs(), "second");
-    let mut answer = None;
     let mut ran = false;
-    let flapped = device::flap(
-        node,
-        transport,
-        flap,
-        &mut || {
-            answer = ask(&device::flap_question(name, flap));
-            answer == Some(true)
-        },
-        wait,
-        &mut |_, turn| {
-            if !ran {
-                ran = true;
-                let _ = writeln!(out, "flap ran over SSH on {name}: {interface}");
-            }
-            let _ = match turn {
-                Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
-                Turn::Back => writeln!(out, "{name}  {interface} back"),
-            };
-        },
-    );
+    let flapped = device::flap(node, transport, flap, &mut || true, wait, &mut |_, turn| {
+        if !ran {
+            ran = true;
+            let _ = writeln!(out, "flap ran over SSH on {name}: {interface}");
+        }
+        let _ = match turn {
+            Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
+            Turn::Back => writeln!(out, "{name}  {interface} back"),
+        };
+    });
     match flapped {
         Err(error) => {
             let _ = writeln!(err, "{}", device::error_line(name, &error));
             1
         }
-        Ok(Flapped::Declined) if answer.is_none() => {
-            device_says(err, FLAP, name, NEEDS_A_YES);
-            1
-        }
-        Ok(Flapped::Declined) => {
-            device_says(err, FLAP, name, "not flapped");
-            1
-        }
+        Ok(Flapped::Declined) => unreachable!("the rule asked before the flap"),
         Ok(Flapped::Unfit(unfit)) => {
             let _ = writeln!(err, "{}", device::unfit_line(name, &unfit));
             1
@@ -5925,6 +5920,10 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
         sonda_api_key,
         follow,
     } = flags;
+    if environment.devices.reach_written && environment.devices.reach == Reach::Ssh {
+        eprintln!("nobs: flap cannot run in the simulator on {device} (reach = \"ssh\" in nobs.toml); it can run: over SSH");
+        return 1;
+    }
     let sink = service_address(loki_url, ("SONDA_LOKI_SINK_URL", LOKI_SINK), |name| {
         std::env::var(name).ok()
     });
@@ -9339,28 +9338,20 @@ mod tests {
         vec![call(&container("nobs-t-srl1"), &sent)]
     }
 
-    const SRL1_QUESTION: &str = "push 2 lines to nobs-t-srl1? y/n";
-
     fn pushed_with(
         lab: &Path,
         name: &str,
         transport: &dyn Transport,
-        answer: Option<bool>,
         save: Option<&Path>,
-    ) -> (i32, String, String, Vec<String>) {
+    ) -> (i32, String, String) {
         let located = locate(lab, None).unwrap();
         let (topology, nodes) = device_nodes(&located).unwrap();
         let node = topology_node(name, &topology, &nodes).unwrap();
-        let mut asked = Vec::new();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = push_device(
             node,
             transport,
             &|node| node_intended(&located, node),
-            &mut |question| {
-                asked.push(question.to_string());
-                answer
-            },
             save,
             &mut out,
             &mut err,
@@ -9369,7 +9360,6 @@ mod tests {
             code,
             String::from_utf8(out).unwrap(),
             String::from_utf8(err).unwrap(),
-            asked,
         )
     }
 
@@ -9406,8 +9396,7 @@ mod tests {
             let folder = lab.0.join("check");
             let transport = push_then_fetch(taken(), fetch);
 
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!(
                 out,
@@ -9416,7 +9405,6 @@ mod tests {
             );
             assert_eq!(err, "nobs-t-answer-err\n", "case {case}");
             assert_eq!(code, exit, "case {case}");
-            assert_eq!(asked, [SRL1_QUESTION], "case {case}");
             assert_eq!(transport.session.calls(), srl1_session(), "case {case}");
             assert_eq!(
                 transport.fetch.calls(),
@@ -9437,8 +9425,7 @@ mod tests {
             synced("nobs-t-srl1"),
         );
 
-        let (code, out, err, _) =
-            pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
         assert_eq!(out, "nobs-t-answer-out\n");
         assert_eq!(
@@ -9459,8 +9446,7 @@ mod tests {
         let folder = lab.0.join("check");
         let transport = push_then_fetch(Err(device::Error::NoAnswer), synced("nobs-t-srl1"));
 
-        let (code, out, err, _) =
-            pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
         assert_eq!(out, "");
         assert_eq!(
@@ -9494,8 +9480,7 @@ mod tests {
             let folder = lab.0.join("check");
             let transport = push_then_fetch(session, synced("nobs-t-srl1"));
 
-            let (code, out, err, _) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "case {case}");
             assert!(transport.fetch.calls().is_empty(), "case {case}");
@@ -9510,43 +9495,13 @@ mod tests {
         fs::write(lab.0.join("templates/ceos.j2"), CHECK_TEMPLATE).unwrap();
         let transport = push_then_fetch(taken(), synced("x1"));
 
-        let (code, out, err, asked) = pushed_with(&lab.0, "x1", &transport, Some(true), None);
+        let (code, out, err) = pushed_with(&lab.0, "x1", &transport, None);
 
         assert_eq!(
             (code, out.as_str(), err.as_str()),
             (1, "", "nobs: ssh x1: no driver for the kind ceos yet\n")
         );
-        assert!(asked.is_empty());
         assert!(transport.session.calls().is_empty() && transport.fetch.calls().is_empty());
-    }
-
-    #[test]
-    fn a_no_or_no_answer_to_the_question_sends_nothing_and_logs_in_nowhere() {
-        set_credentials();
-        for (answered, line) in [
-            (Some(false), "nobs: push nobs-t-srl1: not pushed\n"),
-            (
-                None,
-                "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
-            ),
-        ] {
-            let lab = push_lab("push-no");
-            let transport = push_then_fetch(taken(), synced("nobs-t-srl1"));
-
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, answered, None);
-
-            assert_eq!(
-                (code, out.as_str(), err.as_str()),
-                (1, "", line),
-                "{answered:?}"
-            );
-            assert_eq!(asked, [SRL1_QUESTION], "{answered:?}");
-            assert!(
-                transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
-                "{answered:?}"
-            );
-        }
     }
 
     #[test]
@@ -9579,10 +9534,9 @@ mod tests {
         ] {
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, asked) = pushed_with(dir, name, &transport, Some(true), None);
+            let (code, out, err) = pushed_with(dir, name, &transport, None);
 
             assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "{name}");
-            assert!(asked.is_empty(), "{name}");
             assert!(
                 transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
                 "{name}"
@@ -9615,8 +9569,7 @@ mod tests {
         {
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, name, &transport, Some(true), Some(folder));
+            let (code, out, err) = pushed_with(&lab.0, name, &transport, Some(folder));
 
             assert_eq!(
                 (code, out.as_str(), err),
@@ -9627,7 +9580,6 @@ mod tests {
                 ),
                 "case {case}"
             );
-            assert!(asked.is_empty(), "case {case}");
             assert!(
                 transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
                 "case {case}"
@@ -9646,8 +9598,7 @@ mod tests {
             let before = listing(&lab.0);
             let transport = push_then_fetch(taken(), synced("nobs-t-srl1"));
 
-            let (code, ..) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, ..) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!(code, 1, "{}", folder.display());
             assert_eq!(listing(&lab.0), before, "{}", folder.display());
@@ -9670,56 +9621,36 @@ mod tests {
         fs::write(lab.0.join("templates/ceos.j2"), CHECK_TEMPLATE).unwrap();
         let empty = push_lab("push-save-removed-empty");
         fs::write(empty.0.join("templates/srl.j2"), "\n  \n").unwrap();
-        for (dir, name, answered, line) in [
+        for (dir, name, line) in [
             (
                 &lab.0,
                 "nobs-t-linux1",
-                Some(true),
                 "nobs: push nobs-t-linux1: no template for kind linux: expected templates/linux.j2\n",
             ),
             (
                 &lab.0,
                 "nobs-t-srl9",
-                Some(true),
                 "nobs: push nobs-t-srl9: device nobs-t-srl9 not found in the source of truth.\n",
             ),
             (
                 &empty.0,
                 "nobs-t-srl1",
-                Some(true),
                 "nobs: push nobs-t-srl1: the intended configuration has no line\n",
             ),
             (
                 &lab.0,
                 "x1",
-                Some(true),
                 "nobs: ssh x1: no driver for the kind ceos yet\n",
-            ),
-            (
-                &lab.0,
-                "nobs-t-srl1",
-                Some(false),
-                "nobs: push nobs-t-srl1: not pushed\n",
-            ),
-            (
-                &lab.0,
-                "nobs-t-srl1",
-                None,
-                "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
             ),
         ] {
             let folder = dir.join("check");
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, _) = pushed_with(dir, name, &transport, answered, Some(&folder));
+            let (code, out, err) = pushed_with(dir, name, &transport, Some(&folder));
 
-            assert_eq!(
-                (code, out.as_str(), err.as_str()),
-                (1, "", line),
-                "{name} {answered:?}"
-            );
-            assert!(!folder.exists(), "{name} {answered:?}");
-            assert!(transport.session.calls().is_empty(), "{name} {answered:?}");
+            assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "{name}");
+            assert!(!folder.exists(), "{name}");
+            assert!(transport.session.calls().is_empty(), "{name}");
         }
     }
 
@@ -9731,7 +9662,7 @@ mod tests {
         let folder = lab.0.join("check");
         let transport = push_then_fetch(taken(), synced(name));
 
-        let (code, out, err, _) = pushed_with(&lab.0, name, &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, name, &transport, Some(&folder));
 
         assert_eq!(
             out,
@@ -9775,7 +9706,7 @@ mod tests {
             let sent = srl_sent(intended::lines(&text));
             let transport = push_then_fetch(taken(), Ok(answer(0, "", "")));
 
-            pushed_with(&lab.0, name, &transport, Some(true), None);
+            pushed_with(&lab.0, name, &transport, None);
 
             assert_eq!(
                 transport.session.calls(),
@@ -9805,7 +9736,6 @@ mod tests {
                 made.set(made.get() + 1);
                 node_intended(&located, node)
             },
-            &mut |_| Some(true),
             None,
             &mut out,
             &mut err,
@@ -9864,7 +9794,7 @@ mod tests {
         });
         let transport = push_then_fetch(taken(), fetch);
 
-        let (code, out, err, _) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), None);
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, None);
 
         assert_eq!(code, 0, "{err}");
         for text in [&out, &err] {
@@ -9991,30 +9921,19 @@ mod tests {
         code: i32,
         out: String,
         err: String,
-        asked: Vec<(String, usize)>,
         waits: Vec<(u64, String)>,
     }
 
-    fn flapped_with(
-        transport: &FakeTransport,
-        node: &str,
-        flap: &Flap,
-        answer: Option<bool>,
-    ) -> Flapping {
+    fn flapped_with(transport: &FakeTransport, node: &str, flap: &Flap) -> Flapping {
         let (_, nodes) = device_lab();
         let node = nodes.iter().find(|found| found.name == node).unwrap();
         let (out, mut err) = (Seen::default(), Vec::new());
-        let mut asked = Vec::new();
         let mut waits = Vec::new();
         let seen = out.clone();
         let code = flap_device(
             node,
             transport,
             flap,
-            &mut |question| {
-                asked.push((question.to_string(), transport.calls().len()));
-                answer
-            },
             &mut |delay| waits.push((delay.as_secs(), seen.text())),
             &mut out.clone(),
             &mut err,
@@ -10023,7 +9942,6 @@ mod tests {
             code,
             out: out.text(),
             err: String::from_utf8(err).unwrap(),
-            asked,
             waits,
         }
     }
@@ -10062,8 +9980,6 @@ mod tests {
 
     const SRL1_RAN: &str = "flap ran over SSH on nobs-t-srl1: ethernet-1/1\n";
 
-    const SRL1_FLAP_QUESTION: &str = "flap ethernet-1/1 of nobs-t-srl1? It goes down for 20 seconds, 3 times; the device brings it back. y/n";
-
     #[test]
     fn a_flap_that_worked_prints_a_down_and_a_back_line_on_stdout_for_each_flap_and_ends_with_0() {
         set_credentials();
@@ -10073,12 +9989,7 @@ mod tests {
         }
         let transport = FakeTransport::in_order(answers);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 3),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 20, 3));
 
         assert_eq!(
             flapped.out,
@@ -10088,29 +9999,19 @@ mod tests {
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);
-        assert_eq!(flapped.asked, [(SRL1_FLAP_QUESTION.to_string(), 0)]);
         assert_eq!(transport.calls().len(), 7);
     }
 
     #[test]
-    fn a_delay_of_one_second_says_1_second_in_the_down_line_and_the_question() {
+    fn a_delay_of_one_second_says_1_second_in_the_down_line() {
         set_credentials();
         let transport = back_after_one_flap();
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 1, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 1, 1));
 
         assert_eq!(
             flapped.out,
             format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n")
-        );
-        assert_eq!(
-            flapped.asked[0].0,
-            "flap ethernet-1/1 of nobs-t-srl1? It goes down for 1 second, 1 time; the device brings it back. y/n"
         );
         assert_eq!(flapped.code, 0);
     }
@@ -10120,12 +10021,7 @@ mod tests {
         set_credentials();
         let transport = back_after_one_flap();
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 20, 1));
 
         assert_eq!(
             flapped.waits,
@@ -10134,53 +10030,6 @@ mod tests {
                 format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 20 seconds\n")
             )]
         );
-    }
-
-    #[test]
-    fn a_no_or_no_terminal_sends_nothing_and_says_why_after_the_question() {
-        set_credentials();
-        let cases = [
-            (Some(false), "nobs: flap nobs-t-srl1: not flapped\n"),
-            (
-                None,
-                "nobs: flap nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
-            ),
-        ];
-        for (answer, line) in cases {
-            let transport = FakeTransport::in_order(Vec::new());
-
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-1/1", 20, 3),
-                answer,
-            );
-
-            assert_eq!(flapped.err, line);
-            assert_eq!(flapped.out, "");
-            assert_eq!(flapped.code, 1);
-            assert_eq!(flapped.asked, [(SRL1_FLAP_QUESTION.to_string(), 0)]);
-            assert!(transport.calls().is_empty());
-        }
-    }
-
-    #[test]
-    fn the_push_and_the_flap_lines_name_their_own_verb() {
-        set_credentials();
-        let lab = push_lab("push-own-verb");
-        let transport = FakeTransport::in_order(Vec::new());
-
-        let (_, _, pushed, _) = pushed_with(&lab.0, "nobs-t-srl1", &transport, None, None);
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 3),
-            None,
-        );
-
-        let words = "nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n";
-        assert_eq!(pushed, format!("nobs: push {words}"));
-        assert_eq!(flapped.err, format!("nobs: flap {words}"));
     }
 
     #[test]
@@ -10206,13 +10055,11 @@ mod tests {
                 &transport,
                 "nobs-t-srl1",
                 &srl1_flap(interface, delay, count),
-                Some(true),
             );
 
             assert_eq!(flapped.err, format!("nobs: flap nobs-t-srl1: {words}\n"));
             assert_eq!(flapped.out, "");
             assert_eq!(flapped.code, 1, "{words}");
-            assert!(flapped.asked.is_empty(), "{words}");
             assert!(transport.calls().is_empty(), "{words}");
         }
     }
@@ -10221,26 +10068,15 @@ mod tests {
     fn a_node_with_no_driver_or_a_failed_first_read_prints_the_ssh_line_and_ends_with_1() {
         set_credentials();
         let transport = FakeTransport::in_order(Vec::new());
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-ceos1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-ceos1", &srl1_flap("ethernet-1/1", 5, 1));
         assert_eq!(
             flapped.err,
             "nobs: ssh nobs-t-ceos1: no driver for the kind ceos yet\n"
         );
         assert_eq!(flapped.code, 1);
-        assert!(flapped.asked.is_empty());
 
         let transport = FakeTransport::in_order(vec![Err(device::Error::AuthenticationFailed)]);
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
         assert_eq!(
             flapped.err,
             "nobs: ssh nobs-t-srl1: authentication failed\n"
@@ -10258,12 +10094,7 @@ mod tests {
             "",
         ))]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/3", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/3", 5, 1));
 
         assert_eq!(
             flapped.err,
@@ -10283,12 +10114,8 @@ mod tests {
             let calls = answers.len();
             let transport = FakeTransport::in_order(answers);
 
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-9/99", 5, 1),
-                Some(true),
-            );
+            let flapped =
+                flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-9/99", 5, 1));
 
             assert_eq!(flapped.out, "nobs-t-answer-out\n");
             assert_eq!(
@@ -10306,12 +10133,7 @@ mod tests {
         let transport =
             FakeTransport::in_order(vec![admin_state("enable"), Err(device::Error::NoAnswer)]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(flapped.out, "");
         assert_eq!(
@@ -10342,12 +10164,7 @@ mod tests {
         for (answers, err) in cases {
             let transport = FakeTransport::in_order(answers);
 
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-1/1", 5, 1),
-                Some(true),
-            );
+            let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
             assert_eq!(
                 flapped.out,
@@ -10366,12 +10183,7 @@ mod tests {
         answers.extend((1..=10).map(busy));
         let transport = FakeTransport::in_order(answers);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(
             flapped.out,
@@ -10395,12 +10207,7 @@ mod tests {
             admin_state("enable"),
         ]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(
             flapped.out,
