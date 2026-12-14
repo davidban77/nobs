@@ -6846,11 +6846,18 @@ fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
 }
 
 fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
-    let header = ["Service", "URL", "State"].map(String::from);
-    let mut lines = vec![header];
+    let header = match paint {
+        Some(_) => ["Service", "Address", "State"],
+        None => ["Service", "URL", "State"],
+    };
+    let mut lines = vec![header.map(String::from)];
     lines.extend(probes.iter().map(|probe| {
+        let row = status::row(probe.target.service);
         [
-            status::row(probe.target.service).label(),
+            match paint {
+                Some(_) => row.word.to_string(),
+                None => row.label(),
+            },
             probe.target.base.clone(),
             match (&probe.state, paint) {
                 (State::Down(reason), Some(_)) => format!("down ({})", plain_reason(reason)),

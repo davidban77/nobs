@@ -103,7 +103,7 @@ pub fn checks(
             };
             vec![
                 Cell {
-                    text: format!("{} {}", glyph(mark, paint.ascii), check.status.word()),
+                    text: glyph(mark, paint.ascii).to_string(),
                     start: role_sgr(role, paint.depth),
                 },
                 Cell::plain(&check.name),
@@ -252,7 +252,10 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
                     false => cell.start.as_str(),
                 };
                 let text = folded[column].get(part).map_or("", String::as_str);
-                let shown = painted(start, text);
+                let shown = match header {
+                    true => painted(start, &text.to_uppercase()),
+                    false => painted(start, text),
+                };
                 match !header && !text.is_empty() && frame.links.contains(&column) {
                     true => line.push_str(&link(&cell.text, &shown)),
                     false => line.push_str(&shown),
@@ -421,12 +424,10 @@ mod tests {
             out,
             [
                 "╭─ packt · 3 services ─────────────────╮",
-                "│ Service  URL      State              │",
+                "│ SERVICE  ADDRESS  STATE              │",
                 "│ grafana  http:/…  ● ok               │",
                 "│ logs     http:/…  ● down (no answer) │",
-                "│ (Loki)                               │",
                 "│ metrics  http:/…  ● ok               │",
-                "│ (Prome…                              │",
                 "╰──────────────────────────────────────╯",
                 "1 of 3 services is not up yet. Run nobs status again in a few seconds.",
             ]
@@ -579,18 +580,18 @@ mod tests {
         assert_eq!(
             plain(&out),
             [
-                "╭─ this machine ────────────────╮",
-                "│ ✓ ok    docker  Docker 29.8.2 │",
-                "│ ● warn  memory  7 GiB         │",
-                "│ ✗ fail  disk    4 GiB free    │",
-                "╰───────────────────────────────╯",
+                "╭─ this machine ───────────╮",
+                "│ ✓  docker  Docker 29.8.2 │",
+                "│ ●  memory  7 GiB         │",
+                "│ ✗  disk    4 GiB free    │",
+                "╰──────────────────────────╯",
                 "Fix disk.",
             ]
             .join("\n")
         );
-        assert!(out.contains("\x1b[32m✓ ok\x1b[0m"), "{out:?}");
-        assert!(out.contains("\x1b[33m● warn\x1b[0m"), "{out:?}");
-        assert!(out.contains("\x1b[31m✗ fail\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[32m✓\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[33m●\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[31m✗\x1b[0m"), "{out:?}");
     }
 
     #[test]
@@ -643,12 +644,12 @@ mod tests {
         assert_eq!(
             plain(&out),
             [
-                "╭─ packt · 3 services ────────────────────────────────────────────╮",
-                "│ Service               URL                    State              │",
-                "│ grafana               http://localhost:3000  ● ok               │",
-                "│ logs (Loki)           http://localhost:3001  ● down (no answer) │",
-                "│ metrics (Prometheus)  http://localhost:9090  ● ok               │",
-                "╰─────────────────────────────────────────────────────────────────╯",
+                "╭─ packt · 3 services ───────────────────────────────╮",
+                "│ SERVICE  ADDRESS                STATE              │",
+                "│ grafana  http://localhost:3000  ● ok               │",
+                "│ logs     http://localhost:3001  ● down (no answer) │",
+                "│ metrics  http://localhost:9090  ● ok               │",
+                "╰────────────────────────────────────────────────────╯",
                 "1 of 3 services is not up yet. Run nobs status again in a few seconds.",
             ]
             .join("\n")
@@ -685,10 +686,10 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "│ logs (Loki)            http://localhost:3001  ● down (no answer)         │",
-                "│ metrics (Prometheus)   http://localhost:9090  ● down (no answer in time) │",
-                "│ alerts (Alertmanager)  http://nowhere:9093    ● down (host not found)    │",
-                "│ sot (Infrahub)         http://localhost:8000  ● down (cannot reach)      │",
+                "│ logs     http://localhost:3001  ● down (no answer)         │",
+                "│ metrics  http://localhost:9090  ● down (no answer in time) │",
+                "│ alerts   http://nowhere:9093    ● down (host not found)    │",
+                "│ sot      http://localhost:8000  ● down (cannot reach)      │",
             ]
         );
         let plain_table = crate::status_table(&refused, "packt", None);
@@ -703,6 +704,8 @@ mod tests {
     fn status_without_paint_is_the_plain_table_and_with_every_service_up_has_no_closing_line() {
         let plain_table = crate::status_table(&probes(), "packt", None);
         assert!(plain_table.starts_with("Service "), "{plain_table}");
+        assert!(plain_table.contains(" URL "), "{plain_table}");
+        assert!(plain_table.contains("logs (Loki)"), "{plain_table}");
         assert!(!plain_table.contains('│'), "{plain_table}");
         assert!(!plain_table.contains('\x1b'), "{plain_table}");
         let up = [probe(Service::Grafana, "http://localhost:3000", Probed::Ok)];
@@ -726,13 +729,13 @@ mod tests {
         assert_eq!(
             plain(&out),
             [
-                "╭─ this machine ──────────────────────────────────╮",
-                "│ ✓ ok    docker   Docker version 29.8.2          │",
-                "│ ✓ ok    compose  Docker Compose version v2.40.0 │",
-                "│ ✓ ok    memory   16 GiB                         │",
-                "│ ✗ fail  disk     4 GiB free                     │",
-                "│ ● warn  network  no answer from github.com      │",
-                "╰─────────────────────────────────────────────────╯",
+                "╭─ this machine ─────────────────────────────╮",
+                "│ ✓  docker   Docker version 29.8.2          │",
+                "│ ✓  compose  Docker Compose version v2.40.0 │",
+                "│ ✓  memory   16 GiB                         │",
+                "│ ✗  disk     4 GiB free                     │",
+                "│ ●  network  no answer from github.com      │",
+                "╰────────────────────────────────────────────╯",
                 "Fix disk, then run nobs setup again.",
             ]
             .join("\n")
@@ -773,7 +776,7 @@ mod tests {
             plain(&out),
             [
                 "╭─ alerts ──────────────────────────────────────────────────────╮",
-                "│ Alertname        Severity  Device / target  State       Age   │",
+                "│ ALERTNAME        SEVERITY  DEVICE / TARGET  STATE       AGE   │",
                 "│ BgpSessionNotUp  critical  srl1             ▲ firing    5m00s │",
                 "│ InterfaceDown    warning   srl2             ▲ silenced  5m00s │",
                 "╰───────────────────────────────────────────────────────────────╯",
@@ -805,7 +808,7 @@ mod tests {
             plain(&out),
             [
                 "╭─ silences ──────────────────────────────────────────────────────────────────────────╮",
-                "│ ID             State      Starts (UTC)  Ends (UTC)  Remaining  Matchers     Creator │",
+                "│ ID             STATE      STARTS (UTC)  ENDS (UTC)  REMAINING  MATCHERS     CREATOR │",
                 "│ 0123456789ab…  ● active   10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
                 "│ fedcba987654…  ○ expired  10:00:00      11:00:00    55m0s      device=srl1  nobs    │",
                 "╰─────────────────────────────────────────────────────────────────────────────────────╯",
