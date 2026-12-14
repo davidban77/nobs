@@ -321,31 +321,45 @@ The alerts box is still filled.
 
 The services workbench is workbench `2`. The screen opens on it, except in an environment with a `nobs.toml`, which opens on the devices workbench, and in a lab with containerlab nodes, which opens on the lab workbench. It has two sides.
 
-The left side is the list of stacks, titled `stacks <n>`. A book lab lists its chapters first and then the environments nobs finds. `>` marks the selected stack, and the right side shows that stack. The state of each stack comes from two calls, run for every stack. `docker compose config --services` gives the services that the compose file of the stack defines. `docker compose ps --all --format json` gives the containers of the stack. When one of the calls fails, the red error row names it: `config <stack>` or `ps <stack>`.
+One screen shows one environment. Press `e` (environments) to open the chooser again and pick another one. In the chooser, `Esc` goes back to the environment you had.
 
-| State | Meaning | Mark and colour |
-|---|---|---|
-| `up n/m` | the compose file defines `m` services, and `n` of them have a running container | `●`, green when `n` is `m`, else yellow |
-| `down 0/m` | the compose file defines `m` services, and none of them has a running container | `●`, red |
-| `?` | not known yet, or one of the two calls failed | `○`, dim |
+The left side is the list of the services of the environment. Its title says how many are up, for example `services 21 of 22 up`. `>` marks the selected service, and `j` and `k` move over the services. The list comes from `docker compose ps --all --format json`, and the defined services from `docker compose config --services`. A cell shows `—` when there is no value.
 
-The right side is titled with the name of the stack and `refreshed <n>s ago`, or `no answer yet`. At 100 columns and wider, the title also shows, after the name, how many services the stack defines, for example `22 services`, or `?` when this is not known. Under the title are three tabs, `overview`, `logs` and `sonda`, with the open tab in capital letters. When no stack defines a service, the list of stacks shows the grey sentence `no services in this lab`, and the right side shows no tabs. Then `Tab`, `[` and `]` change nothing, the key line does not offer them, and `Tab` says `no tabs here`.
+| Column | What it shows |
+|---|---|
+| `SERVICE` | the name of the service, after its mark |
+| `STATE` | `running`, `exited (<code>)` and so on, as Docker reports it |
+| `HEALTH` | the Docker health check when the container has one, else the HTTP check (see below) |
+| `PORT` | the first published port |
+| `AGE` | how long the container has run |
+| `ROLE` | the part the service plays in the environment, for example `metrics`, `logs`, `alerts`, `sot` or `simulator` |
 
-The overview tab is a table with one row for each container that Docker Compose lists for the selected stack. After these rows comes one row for each defined service that has no container, with `—` under `STATE`, `HEALTH`, `PORT` and `AGE`. A cell shows `—` when there is no value.
+The right side shows the selected service, with tabs. The open tab is in capital letters. A tab that a service cannot have is not drawn.
 
-| Column | What it shows | Where it comes from |
-|---|---|---|
-| `SERVICE` | the name of the service | `docker compose ps --all --format json`; for a row with no container, `docker compose config --services` |
-| `STATE` | `running`, `exited` and so on, as Docker reports it; `—` for a row with no container | `docker compose ps --all --format json` |
-| `HEALTH` | `ok`, `http <code>` or `down` when the container is `running`; `—` for any other state and for a row with no container | an HTTP check of the service (see below) |
-| `PORT` | the first published port | `docker compose ps --all --format json` |
-| `AGE` | how long the container has run | the same call |
+- `overview`: the image and its version, the state and since when, the health, the ports with the address to open, the role, the services it depends on, and the last lines of its log.
+- `logs`: the log of the service (see below).
+- `terminal`: a shell inside the service, after you press `t` (see below).
+- `scenarios`: only on the simulator, the scenarios of Sonda (see [The Sonda tab](#the-sonda-tab)).
+
+In a terminal that supports links, each address in the overview is a link: click it to open the service. The output of `nobs status` and the addresses that `nobs up` prints are links in the same way.
+
+These keys act on the selected service. They are also rows of the action menu (`a`), which name the service:
+
+| Key | What it does |
+|---|---|
+| `b` | restart the service: asks `y/n`, then runs `nobs restart <service>` |
+| `f` | open the logs tab and follow the log |
+| `t` | open a shell in the service, in the terminal tab: runs `nobs exec <service> sh` |
+
+For a chapter of a book lab, `b` and `t` run `nobs docker restart -s <chapter> <service>` and `nobs docker exec -s <chapter> <service> sh`. Opening a shell is a write action: when the environment's `nobs.toml` sets `write = "deny"` under `[actions]`, `t` shows `needs an environment that allows writes; its nobs.toml sets [actions] write = "deny"` and opens nothing. On `sonda only` and on an external host, `b` and `t` are not offered. In the terminal tab, `Ctrl-]` leaves the shell and keeps it open, `t` types in it again and `c` closes it.
+
+The environment actions `u`, `d`, `X`, `R`, `p` and `s` act on every service. They work from any service row, and from the title row of the list: press `k` on the first service to select the title row. Their menu rows and their `y/n` questions say so, for example `up: start every service of autocon5` and `run nobs --environment <folder> up? It acts on every service. y/n`. `b` works on a service row only.
 
 The HTTP check is the probe of `nobs status`. It sends one HTTP GET request to each of the seven services that command asks (see [status](#status)), and it finds each address in the same way: the shell variable, then the `.env` file of the stack, then the default address. For Sonda, `--server` comes first, then the shell variable, then the `.env` file of the stack, then the default address. It checks a service only while the lab has it and its stack is up. The seven services have these names in the compose file: `grafana`, `prometheus`, `loki`, `alertmanager`, `infrahub-server`, `prefect-server` and `sonda-server`. Every other service shows `—` under `HEALTH`. `ok` means the service answered with a status code below 400, `http <code>` means 400 or more, and `down` means no answer.
 
 A state is shown after its mark and in colour (see [Colours](#colours)): green for `running` and `ok`; yellow for `paused`, `restarting` and every `http <code>`; red for `down`, `exited` and `dead`; dim for `created`. `AGE` is dim.
 
-The logs tab shows the log of one service. Press `→`, `l` or `Enter` on a service in the overview tab to open it. nobs asks Docker Compose for the end of the log, then for the new lines. At the right end of the tab row, nobs shows `<service>  following` while the log follows new lines, and `<service>  paused` after you press `f` (only `following` or `paused` when the line is too short). `f` pauses and resumes. While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. `k` scrolls back and `j` forward; while the log follows, `k` pauses it first, unless the log has only one line, and `j` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. `/` filters the lines: type the text, then press `Enter` to keep the filter or `Esc` to clear it (to clear a kept filter, press `/` and then `Esc`). `Esc` closes the logs and returns to the stack list.
+The logs tab shows the log of one service. Press `→`, `l` or `Enter` on a service in the overview tab to open it. nobs asks Docker Compose for the end of the log, then for the new lines. At the right end of the tab row, nobs shows `<service>  following` while the log follows new lines, and `<service>  paused` after you press `f` (only `following` or `paused` when the line is too short). `f` pauses and resumes. While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. `k` scrolls back and `j` forward; while the log follows, `k` pauses it first, unless the log has only one line, and `j` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. `/` filters the lines: type the text, then press `Enter` to keep the filter or `Esc` to clear it (to clear a kept filter, press `/` and then `Esc`). `Esc` closes the logs and returns to the list.
 
 ### How often the screen asks
 
@@ -615,6 +629,8 @@ An action is a nobs command that the screen runs for you. This table lists every
 | `R` | the same as `u` | `nobs --environment <environment folder> workshop reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
 | `p` | the same as `u` | `nobs --environment <environment folder> workshop preflight` | asks `y/n` and says `It flaps srl1, leaves it in maintenance and can take 13 minutes.` |
 | `s` | the same as `u` | `nobs --environment <environment folder> status` | runs at once |
+| `b` | the services workbench, on a service row of an environment or a chapter | `nobs --environment <folder> restart <service>`; for a chapter, `nobs --environment <folder> docker restart -s <chapter> <service>` | asks `y/n` |
+| `t` | the services workbench, on a service of an environment or a chapter, when the environment allows writes | `nobs --environment <folder> exec <service> sh`; for a chapter, `nobs --environment <folder> docker exec -s <chapter> <service> sh` | opens the shell in the terminal tab at once |
 | `m` | the devices workbench of an environment with a `nobs.toml`, with a device selected | `nobs --environment <environment folder> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `y/n` |
 | `g` | the devices workbench, in a lab with containerlab nodes, with a device selected | `nobs --environment <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
 | `s` | the same as `g` | `nobs --environment <lab folder> device run <device> "<command>"` | asks on the key line for a missing login, then for the command; `Enter` runs it, `Esc` cancels |
@@ -763,7 +779,8 @@ A word that the table does not know gets `○`. The locale is the setting that t
 | `j` `k` and the arrow keys | move the selection: the stack in the list, the service in the overview tab, the scenario in the sonda tab, the row in the chooser; in the devices workbench, the device in the list and then the alert in the alerts box, the row in the interfaces tab and the row in the timeline tab; in the lab workbench, the chapter or the node; in the observability workbench, the alert in the table, or the mark in the logs view; in the overview tab of a device, in the box of a timeline row, in the overview of the lab workbench and in the right panel of the sonda tab, move the text by one line; scroll a log and the Config tab; in a log that follows, the key that leaves the newest line pauses it first, and `f` follows again; a log with only one line keeps following; with the focus in the run pane, scroll it by one row |
 | `PgUp` `PgDn` | wherever `j` and `k` move, move one page: the rows the box shows, less one, so the last row you saw stays on the screen |
 | `[` `]` | open the previous or the next tab, like `Shift-Tab` and `Tab`, when the focus is on the tabs, or on the right panel of the sonda tab; the devices workbench has four tabs, six in a lab with containerlab nodes; in the observability workbench, open the previous or the next view |
-| `t` | in the devices workbench, in a lab with containerlab nodes: open the terminal tab of the selected device and type in it; on a closed session, connect again |
+| `t` | in the devices workbench, in a lab with containerlab nodes: open the terminal tab of the selected device and type in it; on a closed session, connect again; in the services workbench, open a shell in the selected service |
+| `b` | in the services workbench, on a service row: ask to restart the service |
 | `→` `l` `Enter` | go in: in the list, move the focus to the tabs; in the overview tab, open the logs of the selected service; in the sonda tab, move the focus to the right panel; in the chooser, open the row; in the lab workbench, move the focus from the chapters to the nodes, and from the nodes nothing opens; in the devices workbench, on a device move the focus to the tabs, on an alert select its device and open the timeline tab, and in the timeline tab open the full text of the row; in the observability workbench, on an alert that names a device of the lab, open that device in the devices workbench, on its timeline tab; in the paused logs view, on a line of a device of the lab, open that device in the devices workbench, on its logs tab; where nothing opens, the key line says `nothing to open here`; a question or a filter you are typing keeps its own keys, and there `Enter` confirms it |
 | `/` | filter the stacks or the devices by name, the alerts by name, device, severity or state, or the lines of the log or of the Config tab; while you type, `Enter` keeps the filter and `Esc` clears it; when the filter hides the selected stack or device, the selection moves to the first row shown, and the right side follows; when the filter shows no row, the selection stays |
 | `r` | ask for new data now; in the sonda tab, ask the server for the list |
