@@ -595,9 +595,17 @@ pub fn rule_before_confirm(environment: Option<&Environment>, action: &Action) -
     let (allow, line) = match action.kind {
         Read => (actions.read, "[actions] read = \"deny\""),
         Write if actions.written => (actions.write, "[actions] write = \"deny\""),
+        Write if actions.block && environment.services.host == Host::External => (
+            actions.write,
+            "[services] host = \"external\" and no write key under [actions]",
+        ),
         Write if environment.services.host == Host::External => (
             actions.write,
             "[services] host = \"external\" and no [actions] block",
+        ),
+        Write if actions.block => (
+            actions.write,
+            "[devices] reach = \"ssh\" and no write key under [actions]",
         ),
         Write => (
             actions.write,
@@ -675,7 +683,9 @@ mod tests {
             denied(external_line)
         );
         assert_eq!(rule(Some(&at_file(ssh)), named("push")), denied(ssh_line));
-        for (settings, line) in [(external, external_line), (ssh, ssh_line)] {
+        let external_key = "[services] host = \"external\" and no write key under [actions]";
+        let ssh_key = "[devices] reach = \"ssh\" and no write key under [actions]";
+        for (settings, line) in [(external, external_key), (ssh, ssh_key)] {
             assert_eq!(rule(Some(&at_file(settings)), named("fetch")), Verdict::Run);
             let with_block = at_file(&format!("{settings}[actions]\nread = \"allow\"\n"));
             assert_eq!(rule(Some(&with_block), named("push")), denied(line));

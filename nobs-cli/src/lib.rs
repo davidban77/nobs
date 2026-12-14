@@ -4948,7 +4948,7 @@ fn local_or_remote(infrahub: &Infrahub, remote: bool) -> Result<(), String> {
     if !remote && !is_local_address(infrahub.address()) {
         return Err(format!(
             "refusing to load into {}, which is not a local address; give --remote to load anyway",
-            infrahub.address()
+            status::without_login(infrahub.address())
         ));
     }
     Ok(())
@@ -7210,6 +7210,14 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn the_refusal_to_load_into_a_remote_address_hides_its_login() {
+        let infrahub = Infrahub::new("http://nobs-t-x:nobs-t-not-a-secret@sot.example:8000", "");
+        let refusal = local_or_remote(&infrahub, false).unwrap_err();
+        assert!(!refusal.contains("nobs-t-not-a-secret"), "{refusal}");
+        assert!(refusal.contains("sot.example:8000"), "{refusal}");
+    }
 
     struct Scratch(PathBuf);
 

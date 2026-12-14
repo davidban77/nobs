@@ -567,7 +567,7 @@ pub(crate) fn cut_words(text: &str, width: usize, keep: Keep) -> String {
 
 fn cut_whole(pieces: &[&str], gap: &str, width: usize, keep: Keep) -> String {
     let text = pieces.join(gap);
-    if text.chars().count() <= width {
+    if text_width(&text) <= width {
         return text;
     }
     let shown = |count: usize| match keep {
@@ -577,7 +577,7 @@ fn cut_whole(pieces: &[&str], gap: &str, width: usize, keep: Keep) -> String {
     (1..pieces.len())
         .rev()
         .map(shown)
-        .find(|cut| cut.chars().count() <= width)
+        .find(|cut| text_width(cut) <= width)
         .unwrap_or_else(|| "…".chars().take(width).collect())
 }
 
@@ -1194,7 +1194,7 @@ fn stack_list(
     frame.render_widget(block, area);
     let longest = indices
         .iter()
-        .map(|index| model.stacks()[*index].name.chars().count())
+        .map(|index| text_width(&model.stacks()[*index].name))
         .max()
         .unwrap_or(0);
     let columns = [
@@ -1772,7 +1772,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         lines.extend([Line::raw(""), Line::styled("Ports", heading)]);
         let widest = ports
             .iter()
-            .map(|(text, _)| text.chars().count())
+            .map(|(text, _)| text_width(text))
             .max()
             .unwrap_or(0);
         for (text, url) in ports {
@@ -1787,7 +1787,10 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
                 links.push((at(column), at(lines.len()), address.clone(), url));
             }
             let parts = vec![
-                (format!("{text:<widest$}   "), Style::new()),
+                (
+                    format!("{text}{}   ", " ".repeat(widest - text_width(&text))),
+                    Style::new(),
+                ),
                 (address, theme.accent().add_modifier(Modifier::UNDERLINED)),
             ];
             lines.push(fitted(parts, width));
@@ -1842,7 +1845,7 @@ type Fact<'a> = (&'a str, Vec<(String, Style)>);
 
 fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme, fold: bool) -> Vec<Line<'static>> {
     let size = |parts: &[(String, Style)]| -> usize {
-        parts.iter().map(|(text, _)| text.chars().count()).sum()
+        parts.iter().map(|(text, _)| text_width(text)).sum()
     };
     let label = |column: usize| {
         grid.iter()
@@ -3359,7 +3362,7 @@ fn session_lines(
     )];
     let peer = states
         .iter()
-        .map(|(session, _)| session.peer.chars().count())
+        .map(|(session, _)| text_width(&session.peer))
         .max()
         .unwrap_or(0);
     let family_of = |session: &Session| session.afi_safi.clone().unwrap_or("—".to_string());
@@ -5301,6 +5304,26 @@ pub(crate) mod tests {
         assert_eq!(line.spans[1].style, theme.dim());
         let line = super::log_line("13:42:03", None, "up", 12, theme);
         assert_eq!(line.to_string(), "13:42:03  up");
+    }
+
+    #[test]
+    fn a_wide_grid_value_keeps_the_next_column_aligned() {
+        let theme = Theme::new(Depth::NoColor);
+        let fact = |label, value: &str| (label, vec![(value.to_string(), Style::new())]);
+        let grid = vec![
+            vec![fact("name", "日本語"), fact("kind", "a")],
+            vec![fact("name", "🚀🚀 up"), fact("kind", "b")],
+            vec![fact("name", "plain"), fact("kind", "c")],
+        ];
+        let starts: Vec<usize> = grid_lines(&grid, 80, theme, false)
+            .iter()
+            .map(|line| {
+                let text = line.to_string();
+                text_width(&text[..text.find("kind").unwrap()])
+            })
+            .collect();
+        assert_eq!(starts, vec![starts[0]; 3]);
+        assert_eq!(starts[0], "name  ".len() + 7 + "   ".len());
     }
 
     #[test]

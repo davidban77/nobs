@@ -92,6 +92,7 @@ pub struct Actions {
     pub read: Allow,
     pub write: Allow,
     pub written: bool,
+    pub block: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,6 +247,7 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
     let name = raw.name.unwrap_or_else(|| folder.to_string());
     let services = services(raw.services)?;
     let devices = devices(raw.devices)?;
+    let block = raw.actions.is_some();
     let actions = raw.actions.unwrap_or_default();
     let written = actions.write.is_some();
     Ok(Environment {
@@ -266,6 +268,7 @@ pub fn read_environment(text: &str, folder: &str) -> Result<Environment, String>
                 write_default(&services.host, &devices),
             )?,
             written,
+            block,
         },
         devices,
         services,
@@ -299,6 +302,7 @@ pub fn derived_environment(folder: &str, backend: Backend) -> Environment {
             read: Allow::Allow,
             write: write_default(&host, &devices),
             written: false,
+            block: false,
         },
         devices,
         services: Services { host },
@@ -601,6 +605,7 @@ silence_hints = ["Workshop"]
                     read: Allow::Allow,
                     write: Allow::Ask,
                     written: true,
+                    block: true,
                 },
                 workshop: Some(Extras {
                     evidence_query: "{device=\"{device}\"}".to_string(),
@@ -648,6 +653,7 @@ silence_hints = ["Workshop"]
                     read: Allow::Allow,
                     write: Allow::Allow,
                     written: false,
+                    block: false,
                 },
                 workshop: None,
                 file: None,
@@ -878,6 +884,7 @@ silence_hints = ["Workshop"]
                 read: Allow::Allow,
                 write: Allow::Allow,
                 written: true,
+                block: true,
             }
         );
         assert_eq!(
@@ -889,6 +896,7 @@ silence_hints = ["Workshop"]
                 read: Allow::Ask,
                 write: Allow::Deny,
                 written: true,
+                block: true,
             }
         );
     }
