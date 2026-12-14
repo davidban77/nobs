@@ -19,7 +19,7 @@ use nobs_core::locate::{Located, Nodes};
 use nobs_core::names;
 use nobs_core::project::Rendered;
 use nobs_core::sot::{Device, Session};
-use nobs_core::status::{row, Service};
+use nobs_core::status::{row, Service, SERVICES};
 use nobs_core::time;
 
 use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
@@ -29,8 +29,8 @@ use crate::history::{window_start, Key, Series};
 use crate::run::End;
 use crate::shell::{
     absent, kind_text, Agreement, Cursor, Focus, IntendedView, LoginEntry, Model, Need, Reach, Run,
-    RunMeasure, RunState, StackKind, StackState, Tab, Workbench, NO_BREAK, OBSERVABILITY_TABS,
-    SERVICES_TABS,
+    RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL, NO_BREAK,
+    OBSERVABILITY_TABS, RUNNING, SERVICES_TABS,
 };
 use crate::terminal::{When, SHELL};
 use crate::theme::{state, Mark, Role, Theme};
@@ -38,8 +38,8 @@ use crate::view;
 
 const WIDE: u16 = 100;
 const LEFT_NARROW: u16 = 23;
-const LEFT_WIDE: u16 = 32;
 const LEFT_DEVICES: u16 = 42;
+const HALVES: u16 = 80;
 const TOO_SMALL: &str = "terminal too small: needs 60 columns and 15 rows";
 const CONFIG_HINT: &str = "press g to get the running config";
 const INTENDED_HINT: &str = "press g to compare with the device";
@@ -142,6 +142,7 @@ const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
     ("?", "close", &[]),
 ];
 const KEYS_HINT: [&str; 2] = ["? help", "q quit"];
+const ENVIRONMENTS_HINT: &str = "e environments";
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
 const HELP_MORE: &str = "j/k more";
@@ -170,7 +171,7 @@ enum Holder {
     Keys,
     Menu,
     Entry,
-    Stacks,
+    Services,
     Chapters,
     Nodes,
     Overview,
@@ -193,7 +194,7 @@ fn holder(model: &Model) -> Holder {
     }
     match (model.workbench(), model.focus()) {
         (_, Focus::Run) => Holder::Run,
-        (Workbench::Services, Focus::List) => Holder::Stacks,
+        (Workbench::Services, Focus::List) => Holder::Services,
         (Workbench::Services, Focus::Tabs) if model.tab() == Tab::Sonda => {
             Holder::Sonda(view::Part::Scenarios)
         }
@@ -379,7 +380,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
         Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(body))),
-        Holder::Stacks => inside(service_panes(body)[0]),
+        Holder::Services => table_room(Block::bordered().inner(service_panes(body)[0])),
         Holder::Chapters => inside(lab_panes(model, device_panes(body)[0])[1]),
         Holder::Nodes => {
             let [nodes, _] = lab_panes(model, device_panes(body)[0]);
@@ -578,10 +579,14 @@ fn cut_whole(pieces: &[&str], gap: &str, width: usize, keep: Keep) -> String {
 }
 
 fn highlighted(line: Line<'static>, width: u16, theme: Theme) -> Line<'static> {
+    row_style(line, width, theme.selected_row())
+}
+
+fn row_style(line: Line<'static>, width: u16, style: Style) -> Line<'static> {
     let padding = usize::from(width).saturating_sub(line.width());
     let mut spans = line.spans;
     spans.push(Span::raw(" ".repeat(padding)));
-    Line::from(spans).style(theme.selected_row())
+    Line::from(spans).style(style)
 }
 
 fn header(frame: &mut Frame, area: Rect, model: &Model) {
@@ -823,13 +828,7 @@ fn behind(model: &Model) -> Vec<String> {
                     Host::External => "external".to_string(),
                 });
             }
-            match model.stack_state(model.selected_stack()) {
-                StackState::Up { running, total } if *total > 0 => {
-                    pieces.push(format!("{running} of {total} up"))
-                }
-                StackState::Down { total } if *total > 0 => pieces.push(format!("0 of {total} up")),
-                _ => {}
-            }
+            pieces.extend(up_count(model));
             pieces
         }
         Workbench::Observability => {
@@ -935,17 +934,21 @@ pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], colum
 
 fn services(frame: &mut Frame, area: Rect, model: &Model) {
     let [left, right] = service_panes(area);
-    stacks(frame, left, model);
+    service_list(frame, left, model);
     detail(frame, right, model, area.width >= WIDE);
 }
 
+fn panes(area: Rect, left_width: u16) -> [Rect; 2] {
+    Layout::horizontal([Constraint::Length(left_width), Constraint::Min(0)]).areas(area)
+}
+
 fn service_panes(area: Rect) -> [Rect; 2] {
-    let left_width = if area.width >= WIDE {
-        LEFT_WIDE
+    let left_width = if area.width >= HALVES {
+        area.width / 2 + 4
     } else {
         LEFT_NARROW
     };
-    Layout::horizontal([Constraint::Length(left_width), Constraint::Min(0)]).areas(area)
+    panes(area, left_width)
 }
 
 pub(crate) fn sonda_overflow(model: &Model, area: Rect) -> usize {
@@ -959,22 +962,24 @@ fn service_content(body: Rect) -> Rect {
     content
 }
 
-fn stacks(frame: &mut Frame, area: Rect, model: &Model) {
-    let visible = model.visible_stacks();
-    let selected = Some(model.selected_stack());
-    let block = boxed(model, Holder::Stacks).title_top(format!(" stacks {} ", visible.len()));
-    if !model.tab_line_shown() {
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
-        dim_line(
-            frame,
-            inner,
-            "no services in this lab".to_string(),
-            model.theme(),
-        );
+fn service_list(frame: &mut Frame, area: Rect, model: &Model) {
+    let title = match up_count(model) {
+        Some(count) => format!(" services {count} "),
+        None => " services ".to_string(),
+    };
+    let block = boxed(model, Holder::Services).title_top(title);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if model.services().is_empty() {
+        if !model.tab_line_shown() {
+            let sentence = "no services in this lab".to_string();
+            dim_line(frame, inner, sentence, model.theme());
+        }
         return;
     }
-    stack_list(frame, area, model, block, &visible, selected, Target::Stack);
+    let first = service_rows(frame, inner, model);
+    let total = model.services().len();
+    rows_mark(frame, border_below(inner), first, table_room(inner), total);
 }
 
 fn stack_list(
@@ -1031,6 +1036,170 @@ fn stack_list(
         model.theme(),
     );
     rows_mark(frame, border_below(inner), first, room, indices.len());
+}
+
+fn up_count(model: &Model) -> Option<String> {
+    let services = model.services();
+    let up = services
+        .iter()
+        .filter(|service| {
+            service.state == RUNNING
+                || (service.state == EXTERNAL && service.health.as_deref() == Some("ok"))
+        })
+        .count();
+    (!services.is_empty()).then(|| format!("{up} of {} up", services.len()))
+}
+
+const SERVICE_TITLES: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PORT", "AGE", "ROLE"];
+
+fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
+    let theme = model.theme();
+    let services = model.services();
+    let healths: Vec<(&str, &str)> = services
+        .iter()
+        .map(|service| match service.container_health.as_deref() {
+            Some("healthy") => ("ok", "healthy"),
+            Some("unhealthy") => ("failed", "unhealthy"),
+            Some(health) => (health, health),
+            None => {
+                let probed = service.health.as_deref().unwrap_or("—");
+                (probed, probed)
+            }
+        })
+        .collect();
+    let cells: Vec<[String; 6]> = services
+        .iter()
+        .zip(&healths)
+        .map(|(service, (_, health))| {
+            [
+                service.name.clone(),
+                match service.exit_code {
+                    Some(code) if service.state == "exited" => format!("exited ({code})"),
+                    _ => service.state.clone(),
+                },
+                health.to_string(),
+                service.port.clone().unwrap_or("—".to_string()),
+                service.age.as_deref().map_or("—".to_string(), short_age),
+                role_word(&service.name).unwrap_or_default().to_string(),
+            ]
+        })
+        .collect();
+    let mut widths = widest(SERVICE_TITLES, &cells);
+    widths[2] = widths[2].max(marked_width(&cells, 2));
+    let room = usize::from(area.width).saturating_sub(3 + OPENS_WIDTH);
+    let fixed = |kept: usize| {
+        widths[1..=kept]
+            .iter()
+            .map(|width| width + 2)
+            .sum::<usize>()
+    };
+    let least = SERVICE_TITLES[0].len();
+    let kept = (0..SERVICE_TITLES.len())
+        .rev()
+        .find(|kept| least + fixed(*kept) <= room)
+        .unwrap_or(0);
+    let name_width = widths[0].min(room.saturating_sub(fixed(kept)));
+    let mut header = format!("   {}", fit(SERVICE_TITLES[0], name_width));
+    for (title, width) in SERVICE_TITLES.iter().zip(widths).take(kept + 1).skip(1) {
+        header.push_str(&format!("  {}", fit(title, width)));
+    }
+    let at = model.selected_service();
+    let rows = services
+        .iter()
+        .zip(&cells)
+        .zip(&healths)
+        .enumerate()
+        .map(|(index, ((service, row), (health_word, _)))| {
+            let shown = state(&service.state);
+            let health = state(health_word);
+            let mut spans = vec![
+                Span::raw(marker(index == at)),
+                Span::styled(theme.glyph(shown.mark), theme.role(shown.role)),
+                Span::raw(format!(" {}", fit(&row[0], name_width))),
+            ];
+            for column in 1..=kept {
+                spans.push(Span::raw("  "));
+                let text = fit(&row[column], widths[column]);
+                match column {
+                    1 => spans.push(Span::styled(text, theme.role(shown.role))),
+                    2 => {
+                        spans.extend(theme.marked(health_word, row[2].clone()));
+                        let pad = widths[2].saturating_sub(row[2].chars().count() + MARK_WIDTH);
+                        spans.push(Span::raw(" ".repeat(pad)));
+                    }
+                    3 => spans.push(Span::raw(text)),
+                    _ => spans.push(Span::styled(text, theme.dim())),
+                }
+            }
+            let roles = [shown.role, health.role];
+            let attention = [Role::Bad, Role::Warning]
+                .into_iter()
+                .find(|role| roles.contains(role));
+            let style = match attention {
+                _ if index == at => Some(theme.selected_row()),
+                Some(role) => {
+                    spans = spans
+                        .into_iter()
+                        .map(|span| Span::raw(span.content))
+                        .collect();
+                    Some(theme.chip(role))
+                }
+                None => None,
+            };
+            (Line::from(spans), style)
+        })
+        .collect();
+    let opens = services.iter().map(|_| model.stack_drawn().is_some());
+    list_rows(frame, area, header, rows, at, opens, theme)
+}
+
+fn role_word(name: &str) -> Option<&'static str> {
+    SERVICES
+        .iter()
+        .find(|row| row.compose == name)
+        .map(|row| match row.service {
+            Service::Sonda => "simulator",
+            _ => row.word,
+        })
+}
+
+fn short_age(age: &str) -> String {
+    let count = age
+        .split(' ')
+        .find_map(|word| word.parse::<u32>().ok())
+        .unwrap_or(u32::from(!age.starts_with("Less")));
+    let unit = age.rsplit(' ').next().unwrap_or_default();
+    let letter = if unit.starts_with("month") {
+        "mo"
+    } else {
+        unit.get(..1).unwrap_or_default()
+    };
+    format!("{count}{letter}")
+}
+
+fn list_rows(
+    frame: &mut Frame,
+    area: Rect,
+    header: String,
+    rows: Vec<(Line<'static>, Option<Style>)>,
+    at: usize,
+    opens: impl IntoIterator<Item = bool>,
+    theme: Theme,
+) -> usize {
+    let start = first_row(at, table_room(area));
+    let mut lines = vec![Line::styled(header, theme.table_header())];
+    lines.extend(
+        rows.into_iter()
+            .skip(start)
+            .map(|(line, style)| match style {
+                Some(style) => row_style(line, area.width, style),
+                None => line,
+            }),
+    );
+    frame.render_widget(Paragraph::new(lines), area);
+    let [_, body] = header_and_rows(area);
+    open_marks(frame, body, start, opens, theme);
+    start
 }
 
 fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
@@ -1371,7 +1540,7 @@ fn device_panes(area: Rect) -> [Rect; 2] {
     } else {
         LEFT_NARROW
     };
-    Layout::horizontal([Constraint::Length(left_width), Constraint::Min(0)]).areas(area)
+    panes(area, left_width)
 }
 
 fn tab_content(area: Rect) -> [Rect; 2] {
@@ -1543,12 +1712,9 @@ fn device_rows(
         .iter()
         .position(|index| cursor == Cursor::Device(*index))
         .unwrap_or(0);
-    let start = first_row(at, table_room(area));
     let theme = model.theme();
-    let mut lines = vec![Line::styled(header, theme.table_header())];
-    for ((row, index), (alert_word, count)) in
-        rows.iter().zip(visible).zip(&alert_cells).skip(start)
-    {
+    let mut lines = Vec::new();
+    for ((row, index), (alert_word, count)) in rows.iter().zip(visible).zip(&alert_cells) {
         let selected = cursor == Cursor::Device(*index);
         let open = model
             .session_of(&row.name)
@@ -1588,20 +1754,12 @@ fn device_rows(
         if !count.is_empty() {
             spans.extend(theme.marked(alert_word, count.clone()));
         }
-        let line = Line::from(spans);
-        lines.push(if selected {
-            highlighted(line, area.width, theme)
-        } else {
-            line
-        });
+        lines.push((Line::from(spans), selected.then(|| theme.selected_row())));
     }
-    frame.render_widget(Paragraph::new(lines), area);
-    let [_, body] = header_and_rows(area);
     let opens = visible
         .iter()
         .map(|index| model.row_opens(Cursor::Device(*index)).is_some());
-    open_marks(frame, body, start, opens, theme);
-    start
+    list_rows(frame, area, header, lines, at, opens, theme)
 }
 
 fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
@@ -3227,17 +3385,18 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         .skip(first)
         .map(|(index, (stack, path))| {
             let selected = index == model.selected_stack();
+            let marker = row_marker(model, selected, &Target::Stack(index));
             let spans = if stack.kind == StackKind::Sonda {
                 vec![Span::raw(format!(
                     "{}{}  {}",
-                    marker(selected),
+                    marker,
                     fit(&stack.name, name_width),
                     model.sonda_address(index)
                 ))]
             } else {
                 let mut spans = vec![Span::raw(format!(
                     "{}{}  {}  {}  ",
-                    marker(selected),
+                    marker,
                     fit(&stack.name, name_width),
                     fit(kind_text(stack.kind), kind_width),
                     fit(path, path_width)
@@ -3799,9 +3958,13 @@ pub(crate) fn help_text(model: &Model) -> Vec<String> {
 
 fn place_hints(model: &Model, wide: bool) -> Vec<String> {
     if model.chooser() {
-        return ["j/k select", "Enter open", "q quit"]
+        let back = model.chooser_reopened().then_some("Esc back");
+        return ["j/k select", "Enter open"]
+            .into_iter()
+            .chain(back)
+            .chain(["q quit"])
             .map(String::from)
-            .to_vec();
+            .collect();
     }
     let actions = action_hints(model).into_iter().map(|hint| (true, hint));
     let hints: Vec<(bool, String)> = match (model.workbench(), model.focus(), model.tab()) {
@@ -3825,8 +3988,8 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
         (Workbench::Services, Focus::List, _) => owned(vec![
             (model.services_list_tabs(), "Tab next tab"),
             (model.stack_drawn().is_some(), "Enter open"),
-            (model.stacks_can_step(), "j/k move"),
-            (true, "/ filter"),
+            (model.services_can_step(), "j/k move"),
+            (true, ENVIRONMENTS_HINT),
             (true, "r refresh"),
         ])
         .chain(actions)
@@ -4176,8 +4339,10 @@ fn help_note(workbench: Workbench) -> Option<(&'static str, &'static [Need])> {
 
 pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
     if model.chooser() {
+        let back = model.chooser_reopened().then_some(&("← h Esc", "back"));
         return HELP_CHOOSER
             .iter()
+            .chain(back)
             .map(|(key, words)| (key.to_string(), *words))
             .collect();
     }
@@ -4209,12 +4374,15 @@ pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
             "q" if model.lab_with_nodes() => (key.to_string(), HELP_QUIT_SESSION),
             _ => (key.to_string(), meaning),
         });
-    [(switch.join(" "), "switch workbench")]
-        .into_iter()
-        .chain(fixed)
-        .chain(actions)
-        .chain(quit)
-        .collect()
+    [
+        (switch.join(" "), "switch workbench"),
+        ("e".to_string(), "environments"),
+    ]
+    .into_iter()
+    .chain(fixed)
+    .chain(actions)
+    .chain(quit)
+    .collect()
 }
 
 struct HelpLayout {
@@ -4558,13 +4726,13 @@ pub(crate) mod tests {
             })
             .collect();
         let mut model = Model::new(start(stacks));
+        for _ in 1..12 {
+            press(&mut model, 'j');
+        }
         handle(
             &mut model,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         );
-        for _ in 1..12 {
-            press(&mut model, 'j');
-        }
         model.apply(listing(11, Ok(vec![row("grafana", "running")])));
         sonda_rows(&mut model);
         model
@@ -4720,10 +4888,10 @@ pub(crate) mod tests {
             },
             Bench {
                 build: services_bench,
-                selected: ">stack-12",
+                selected: ">● grafana",
                 run: 'u',
                 question: 'p',
-                filter: Some("stack"),
+                filter: None,
                 detail: " stack-12 ",
                 tabs: &[
                     (Tab::Overview, "grafana"),
@@ -4954,18 +5122,15 @@ pub(crate) mod tests {
         assert_eq!(
             given_way,
             [
-                ">stack-12 Sonda 60x15 error true Question pane false",
-                ">stack-12 Sonda 60x15 error true Question pane true",
+                ">● grafana Sonda 60x15 error true Question pane false",
+                ">● grafana Sonda 60x15 error true Question pane true",
             ]
         );
     }
 
     #[test]
     fn the_first_shown_row_carries_the_mark_after_the_filter_hides_the_cursor_row() {
-        let cases = [
-            (devices_bench(), "2", " devices ", "srl2"),
-            (services_bench(), "-0", " stacks ", "stack-01"),
-        ];
+        let cases = [(devices_bench(), "2", " devices ", "srl2")];
         for (mut model, filter, list, name) in cases {
             press(&mut model, '/');
             filter.chars().for_each(|typed| press(&mut model, typed));
@@ -5321,8 +5486,9 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  ● down 0/22"));
-        assert!(row_with(&screen, "╭ stacks").contains("╭ packt  22 services  "));
+        assert!(row_with(&screen, "╭ services").contains("╭ packt  22 services  "));
+        press(&mut model, 'e');
+        assert!(row_with(&drawn(&mut model, 100, 30), "│>packt").contains("● down 0/22"));
 
         let three = vec![row("a", "running"), row("b", "running"), row("c", "exited")];
         model.apply(Update::Services(
@@ -5332,8 +5498,9 @@ pub(crate) mod tests {
         ));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains(">packt  ○ ?"));
-        assert!(row_with(&screen, "╭ stacks").contains("╭ packt  ?  "));
+        assert!(row_with(&screen, "│>packt").contains("○ ?"));
+        handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(row_with(&drawn(&mut model, 100, 30), "╭ services").contains("╭ packt  ?  "));
     }
 
     #[test]
@@ -5376,6 +5543,7 @@ pub(crate) mod tests {
     fn a_long_stack_name_gives_way_so_the_state_stays_whole_at_60_columns() {
         let mut model = opened("nobs-t-packt");
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
+        press(&mut model, 'e');
         let screen = drawn(&mut model, 60, 15);
 
         assert!(row_with(&screen, "│>nobs").contains("  ● down 0/22 ›│"));
@@ -5400,7 +5568,7 @@ pub(crate) mod tests {
             let mut model = opened(&"a".repeat(length));
             model.apply(Update::Services(0, names(22), Ok(Vec::new())));
             let screen = drawn(&mut model, 100, 30);
-            let top = row_with(&screen, "╭ stacks");
+            let top = row_with(&screen, "╭ services");
             let title = &top[top.find("╮╭").unwrap()..];
 
             assert!(
@@ -5436,7 +5604,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .clone()
         };
-        for mark in ["↓4", "↑1 ↓3", "↑2 ↓2"] {
+        for mark in ["↓5", "↑1 ↓4", "↑2 ↓3"] {
             model.set_help_overflow(help_overflow(&model, Rect::new(0, 0, 60, 15)));
             let rows = drawn(&mut model, 60, 15);
             let screen = rows.join("\n");
@@ -5964,7 +6132,7 @@ pub(crate) mod tests {
     }
 
     fn stack_list_of_two() -> Model {
-        stack_list(2, 1)
+        stack_list(1, 2)
     }
 
     fn lab_of_two() -> Model {
@@ -5988,7 +6156,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_chooser_row_and_a_stack_row_end_with_the_open_mark_and_nothing_else_has_one() {
+    fn a_chooser_row_and_a_service_row_end_with_the_open_mark_and_nothing_else_has_one() {
         let mut chooser = chooser_of_three();
         let rows = drawn(&mut chooser, 100, 30);
         assert_eq!(
@@ -5998,12 +6166,10 @@ pub(crate) mod tests {
         let marks: usize = rows.iter().map(|row| row.matches('›').count()).sum();
         assert_eq!(marks, 3, "{}", rows.join("\n"));
 
-        let model = stack_list_of_two();
-        let service = model.services()[0].name.clone();
         assert_marks(
-            model,
-            &["s01", "s02", "SERVICE", &service],
-            &[true, true, false, true],
+            stack_list_of_two(),
+            &["s01", "s02", "SERVICE"],
+            &[true, true, false],
         );
     }
 
@@ -6412,7 +6578,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_filter_line_moves_a_hint_that_does_not_fit_whole_to_the_next_row() {
-        let mut model = services_bench();
+        let mut model = devices_bench();
         press(&mut model, '/');
         let text = "s".repeat(44);
         text.chars().for_each(|typed| press(&mut model, typed));
@@ -6801,10 +6967,10 @@ pub(crate) mod tests {
                 Holder::Keys,
                 || moved(devices_bench(), '?', 1),
                 7,
-                8,
+                9,
             ),
             ("entry", Holder::Entry, boxed_entry, 4, 19),
-            ("stacks", Holder::Stacks, services_bench, 9, 24),
+            ("services", Holder::Services, services_bench, 8, 23),
             ("chapters", Holder::Chapters, || lab_bench(2), 2, 2),
             ("nodes", Holder::Nodes, || tabbed(lab_bench(2), 1), 4, 19),
             (
@@ -7127,6 +7293,7 @@ pub(crate) mod tests {
             (bare, vec![row('?')]),
             (long_details, vec![]),
             (services_box, vec![]),
+            (|| stacks_of(20), vec![]),
             (|| services_log_of(forty_lines()), vec![]),
             (config_tab, vec![]),
         ];
@@ -7234,12 +7401,12 @@ pub(crate) mod tests {
                 "Observability Metrics",
                 "Overview",
                 "Run",
+                "Services",
                 "Services Logs following",
                 "Services Logs paused",
                 "Services Overview",
                 "Sonda(Details)",
-                "Sonda(Scenarios)",
-                "Stacks"
+                "Sonda(Scenarios)"
             ]
         );
     }
@@ -7557,7 +7724,8 @@ pub(crate) mod tests {
         assert!(line.starts_with(" Esc close  j/k move"), "{line}");
 
         let entries = help_entries(&lab_bench(1));
-        assert_eq!(entries[1], ("Tab".to_string(), "focus next pane"));
+        assert_eq!(entries[1], ("e".to_string(), "environments"));
+        assert_eq!(entries[2], ("Tab".to_string(), "focus next pane"));
         assert!(entries.contains(&("Esc".to_string(), "close/fold/back")));
         assert!(HELP_LAB
             .iter()
@@ -7569,14 +7737,14 @@ pub(crate) mod tests {
         type Steps = &'static [(usize, &'static str, &'static str)];
         let cases: [(&str, Build, char, &str, Steps); 10] = [
             (
-                "stacks",
+                "services list",
                 || stacks_of(20),
                 'j',
                 "╯",
                 &[
-                    (0, "↓11", ">s01"),
-                    (10, "↑2 ↓9", ">s11"),
-                    (19, "↑11", ">s20"),
+                    (0, "↓12", ">○ s01"),
+                    (10, "↑3 ↓9", ">○ s11"),
+                    (19, "↑12", ">○ s20"),
                 ],
             ),
             (
@@ -7918,7 +8086,7 @@ pub(crate) mod tests {
     fn a_selected_row_the_open_tab_and_the_open_workbench_are_drawn_three_ways_in_every_depth() {
         for depth in DEPTHS {
             let buffer = drawn_buffer(&mut themed(depth), 100, 30);
-            let row = cell_style(&buffer, ">stack-12");
+            let row = cell_style(&buffer, ">● grafana");
             let tab = cell_style(&buffer, "OVERVIEW");
             let bench = cell_style(&buffer, "2 services");
             let closed = cell_style(&buffer, "1 devices");
@@ -7934,7 +8102,10 @@ pub(crate) mod tests {
                 (bench, theme.filled()),
                 (closed, theme.block()),
                 (cell_style(&buffer, "SERVICE"), theme.table_header()),
-                (cell_style(&buffer, "stacks 12"), theme.focused_title()),
+                (
+                    cell_style(&buffer, "services 1 of 1 up"),
+                    theme.focused_title(),
+                ),
             ] {
                 assert!(shows(cell, style), "{depth:?} {cell:?} {style:?}");
             }
@@ -7976,7 +8147,7 @@ pub(crate) mod tests {
         let rows = rows_of(&buffer);
         let y = rows
             .iter()
-            .position(|row| row.contains("╭ stacks"))
+            .position(|row| row.contains("╭ services"))
             .unwrap();
         let corner = |nth: usize| {
             let (x, _) = rows[y]
@@ -8002,7 +8173,7 @@ pub(crate) mod tests {
     fn a_box_on_top_draws_the_double_border_and_the_pane_under_it_the_single_one() {
         let escape = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         let builds: [(Build, &str); 3] = [
-            (services_bench, "stacks"),
+            (services_bench, "services"),
             (devices_bench, "devices"),
             (|| lab_bench(2), "chapters"),
         ];
@@ -8080,7 +8251,7 @@ pub(crate) mod tests {
 
         let row = |text: &str| Some(text.to_string());
         let untitled = || vec![String::new()];
-        let stacks = || vec!["stacks 1".to_string()];
+        let stacks = || vec!["services 7 of 7 up".to_string()];
         assert_eq!(
             seen,
             [
@@ -8130,19 +8301,23 @@ pub(crate) mod tests {
 
     #[test]
     fn a_question_or_the_filter_leaves_the_double_border_on_the_box_that_had_it() {
-        let cases: [(Build, char, &str, &str); 2] = [
-            (services_bench, 'u', "stack", "stacks"),
-            (devices_bench, 'm', "srl", "devices"),
+        let cases: [(Build, char, Option<&str>, &str); 2] = [
+            (services_bench, 'u', None, "services"),
+            (devices_bench, 'm', Some("srl"), "devices"),
         ];
         for (build, question, filter, title) in cases {
             let mut asked = build();
             press(&mut asked, question);
             assert!(asked.question().is_some(), "{title}");
-            let mut filtered = build();
-            press(&mut filtered, '/');
-            filter.chars().for_each(|typed| press(&mut filtered, typed));
-            assert!(filtered.typed_filter().is_some(), "{title}");
-            for mut model in [build(), asked, filtered] {
+            let mut models = vec![build(), asked];
+            if let Some(filter) = filter {
+                let mut filtered = build();
+                press(&mut filtered, '/');
+                filter.chars().for_each(|typed| press(&mut filtered, typed));
+                assert!(filtered.typed_filter().is_some(), "{title}");
+                models.push(filtered);
+            }
+            for mut model in models {
                 let buffer = drawn_buffer(&mut model, 60, 15);
 
                 assert!(
@@ -9019,15 +9194,13 @@ pub(crate) mod tests {
         two.apply(every_service_up(0));
         two.apply(listing(1, Ok(Vec::new())));
         let at_a = every_overlay(&mut two);
+        press(&mut two, 'e');
         press(&mut two, 'j');
+        handle(&mut two, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         let at_b = every_overlay(&mut two);
-        filtered(&mut two, "b");
-        let only_b = every_overlay(&mut two);
 
         assert_eq!(two.selected_stack(), 1);
-        assert_eq!(two.visible_stacks(), [1]);
         assert_eq!(at_b, at_a);
-        assert_eq!(only_b, at_a);
 
         let mut devices = environment();
         let first = every_overlay(&mut devices);
@@ -9112,12 +9285,6 @@ pub(crate) mod tests {
         let mut model = stack_list(1, services);
         focus_tabs(&mut model);
         assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
-        model
-    }
-
-    fn hidden_stack() -> Model {
-        let mut model = stack_list(1, 1);
-        filtered(&mut model, "zz");
         model
     }
 
@@ -10571,15 +10738,15 @@ pub(crate) mod tests {
                 pin("chooser", chooser_of_three, Enter, "Enter open", true, true),
                 pin("chooser", chooser_of_three, Char('q'), "q quit", true, true),
                 pin(
-                    "services list, two stacks",
-                    || stack_list(2, 1),
+                    "services list, two services",
+                    || stack_list(1, 2),
                     Char('j'),
                     "j/k move",
                     true,
                     true,
                 ),
                 pin(
-                    "services list, one stack",
+                    "services list, one service",
                     || stack_list(1, 1),
                     Char('j'),
                     "j/k move",
@@ -10603,14 +10770,6 @@ pub(crate) mod tests {
                     true,
                 ),
                 pin(
-                    "services list, the filter hides the stack",
-                    hidden_stack,
-                    Enter,
-                    "Enter open",
-                    false,
-                    false,
-                ),
-                pin(
                     "services list",
                     || stack_list(1, 1),
                     Next,
@@ -10631,6 +10790,14 @@ pub(crate) mod tests {
                     || stack_list(1, 1),
                     Char('/'),
                     "/ filter",
+                    false,
+                    false,
+                ),
+                pin(
+                    "services list",
+                    || stack_list(1, 1),
+                    Char('e'),
+                    "e environments",
                     true,
                     true,
                 ),

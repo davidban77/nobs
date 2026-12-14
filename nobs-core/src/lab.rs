@@ -248,12 +248,20 @@ pub struct Service {
     pub health: String,
     pub port: Option<String>,
     pub age: Option<String>,
+    pub image: Option<String>,
+    pub exit_code: Option<i32>,
+    pub status: Option<String>,
+    pub publishers: Vec<Publisher>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Publisher {
-    published_port: Option<u16>,
+pub struct Publisher {
+    #[serde(rename = "URL")]
+    pub url: Option<String>,
+    pub published_port: Option<u16>,
+    pub target_port: Option<u16>,
+    pub protocol: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +272,9 @@ struct ServiceRow {
     health: Option<String>,
     publishers: Option<Vec<Publisher>>,
     running_for: Option<String>,
+    image: Option<String>,
+    exit_code: Option<i32>,
+    status: Option<String>,
 }
 
 pub fn services(ps_json: &str) -> Result<Vec<Service>, String> {
@@ -279,19 +290,24 @@ pub fn services(ps_json: &str) -> Result<Vec<Service>, String> {
     };
     Ok(rows
         .into_iter()
-        .map(|row| Service {
-            name: row.service,
-            state: row.state,
-            health: row.health.unwrap_or_default(),
-            port: row
-                .publishers
-                .unwrap_or_default()
-                .iter()
-                .find_map(|publisher| publisher.published_port.filter(|port| *port != 0))
-                .map(|port| port.to_string()),
-            age: row
-                .running_for
-                .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string()),
+        .map(|row| {
+            let publishers = row.publishers.unwrap_or_default();
+            Service {
+                name: row.service,
+                state: row.state,
+                health: row.health.unwrap_or_default(),
+                port: publishers
+                    .iter()
+                    .find_map(|publisher| publisher.published_port.filter(|port| *port != 0))
+                    .map(|port| port.to_string()),
+                age: row
+                    .running_for
+                    .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string()),
+                image: row.image,
+                exit_code: row.exit_code,
+                status: row.status,
+                publishers,
+            }
         })
         .collect())
 }
@@ -429,6 +445,10 @@ mod tests {
             health: health.to_string(),
             port: None,
             age: None,
+            image: None,
+            exit_code: None,
+            status: None,
+            publishers: Vec::new(),
         }
     }
 
@@ -805,6 +825,36 @@ mod tests {
     fn services_takes_the_first_publisher_with_a_port_that_is_not_zero() {
         let text = "{\"Service\":\"a\",\"State\":\"running\",\"Publishers\":[{\"TargetPort\":80,\"PublishedPort\":0},{\"TargetPort\":9090,\"PublishedPort\":9090}]}";
         assert_eq!(services(text).unwrap()[0].port, Some("9090".to_string()));
+    }
+
+    #[test]
+    fn services_reads_the_image_the_exit_code_the_status_and_every_publisher() {
+        let text = "{\"Service\":\"telegraf\",\"State\":\"exited\",\"Health\":\"\",\"Image\":\"telegraf:1.30\",\"ExitCode\":137,\"Status\":\"Exited (137) 2 minutes ago\",\"Publishers\":[{\"URL\":\"0.0.0.0\",\"TargetPort\":8125,\"PublishedPort\":8125,\"Protocol\":\"udp\"},{\"URL\":\"::\",\"TargetPort\":9273,\"PublishedPort\":0,\"Protocol\":\"tcp\"}]}";
+        let found = services(text).unwrap();
+        assert_eq!(found[0].image.as_deref(), Some("telegraf:1.30"));
+        assert_eq!(found[0].exit_code, Some(137));
+        assert_eq!(
+            found[0].status.as_deref(),
+            Some("Exited (137) 2 minutes ago")
+        );
+        assert_eq!(
+            found[0].publishers,
+            [
+                Publisher {
+                    url: Some("0.0.0.0".to_string()),
+                    published_port: Some(8125),
+                    target_port: Some(8125),
+                    protocol: Some("udp".to_string()),
+                },
+                Publisher {
+                    url: Some("::".to_string()),
+                    published_port: Some(0),
+                    target_port: Some(9273),
+                    protocol: Some("tcp".to_string()),
+                },
+            ]
+        );
+        assert_eq!(services(LINES).unwrap()[0].image, None);
     }
 
     #[test]

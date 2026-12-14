@@ -27,8 +27,8 @@ use crate::book;
 use crate::data;
 use crate::history::{since_1970, window_start, Key, Points, Series};
 use crate::shell::{
-    env_value, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start, Tab,
-    Update, DOCKER_LOGS, WINDOW_MINUTES,
+    env_value, external, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start,
+    Tab, Update, DOCKER_LOGS, EXTERNAL, WINDOW_MINUTES,
 };
 
 pub(crate) const PS_PERIOD: Duration = Duration::from_secs(2);
@@ -160,8 +160,9 @@ impl Pollers {
         });
         let ps = {
             let (runner, stacks) = (Arc::clone(&runner), Arc::clone(&stacks));
+            let server = sonda.server.clone();
             spawn("ps", &updates, move |inbox, out| {
-                ps(runner.as_ref(), &stacks, inbox, out)
+                ps(runner.as_ref(), &stacks, server.as_deref(), inbox, out)
             })
         };
         let health = {
@@ -365,6 +366,7 @@ fn wake(inbox: &Receiver<Command>, received: Result<Command, RecvTimeoutError>) 
 fn ps(
     runner: &dyn Runner,
     stacks: &[Stack],
+    server: Option<&str>,
     inbox: &Receiver<Command>,
     out: &Sender<Update>,
 ) -> bool {
@@ -374,7 +376,9 @@ fn ps(
             .enumerate()
             .filter(|(_, stack)| watched(stack))
         {
-            let (defined, listed) = if stack.compose.is_file() {
+            let (defined, listed) = if external(stack) {
+                (Ok(Vec::new()), Ok(external_rows(stack, server)))
+            } else if stack.compose.is_file() {
                 (defined(runner, stack), services(runner, stack))
             } else {
                 (Ok(Vec::new()), Ok(Vec::new()))
@@ -996,6 +1000,31 @@ fn stack_urls(stack: &Stack, server: Option<&str>, shell: &dyn Fn(&str) -> Optio
     }
 }
 
+fn external_rows(stack: &Stack, server: Option<&str>) -> Vec<lab::Service> {
+    let urls = stack_urls(stack, server, &|name| std::env::var(name).ok());
+    SERVICES
+        .iter()
+        .zip(status::targets(&urls))
+        .map(|(row, target)| lab::Service {
+            name: row.compose.to_string(),
+            state: EXTERNAL.to_string(),
+            health: String::new(),
+            port: address_port(&target.base),
+            age: None,
+            image: None,
+            exit_code: None,
+            status: None,
+            publishers: Vec::new(),
+        })
+        .collect()
+}
+
+fn address_port(address: &str) -> Option<String> {
+    let host = address.split("://").last()?.split('/').next()?;
+    let (_, port) = host.rsplit_once(':')?;
+    port.parse::<u16>().ok().map(|port| port.to_string())
+}
+
 fn probe(stack: &Stack, server: Option<&str>, asked: &[Service]) -> Vec<Health> {
     let urls = stack_urls(stack, server, &|name| std::env::var(name).ok());
     SERVICES
@@ -1018,7 +1047,9 @@ mod tests {
     use nobs_core::locate::{Kind, Located};
 
     use super::*;
-    use crate::shell::tests::{environment_source, stack, start};
+    use nobs_core::environment::Host;
+
+    use crate::shell::tests::{environment_located, environment_source, stack, start};
 
     fn lab_start(nodes: Option<Nodes>, topology: Option<PathBuf>) -> Start {
         Start {
@@ -1031,6 +1062,35 @@ mod tests {
             source_error: Some("refused".to_string()),
             ..start(Vec::new())
         }
+    }
+
+    #[test]
+    fn an_external_stack_lists_each_service_of_the_status_table_with_the_port_of_its_address() {
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let stack = Stack {
+            environment: Some(environment),
+            ..stack("ext", &[])
+        };
+
+        let rows = external_rows(&stack, Some("http://sonda.example:8085"));
+
+        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+        let compose: Vec<&str> = SERVICES.iter().map(|row| row.compose).collect();
+        assert_eq!(names, compose);
+        assert!(rows.iter().all(|row| row.state == EXTERNAL));
+        let sonda = rows.iter().find(|row| row.name == "sonda-server").unwrap();
+        assert_eq!(sonda.port.as_deref(), Some("8085"));
+    }
+
+    #[test]
+    fn the_port_of_an_address_is_the_number_after_the_host() {
+        assert_eq!(
+            address_port("http://localhost:9090/").as_deref(),
+            Some("9090")
+        );
+        assert_eq!(address_port("http://[::1]:3100").as_deref(), Some("3100"));
+        assert_eq!(address_port("https://grafana.example/"), None);
     }
 
     #[test]

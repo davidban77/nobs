@@ -16,7 +16,7 @@ use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::count::counted;
 use nobs_core::device::{self, Password, Syntax};
 use nobs_core::env::{read_env, EnvPairs};
-use nobs_core::environment::{Backend, Environment};
+use nobs_core::environment::{Backend, Environment, Host};
 use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
@@ -57,7 +57,8 @@ const LAB_DEVICE_TABS: [Tab; 6] = [
 ];
 pub(crate) const OBSERVABILITY_TABS: [Tab; 3] = [Tab::Alerts, Tab::Logs, Tab::Metrics];
 const MIN_SIZE: (u16, u16) = (60, 15);
-const RUNNING: &str = "running";
+pub(crate) const RUNNING: &str = "running";
+pub(crate) const EXTERNAL: &str = "external";
 pub(crate) const DOCKER_LOGS: &str = "docker logs";
 
 pub type ShownDeviceLogs<'a> = (&'a str, Vec<(i64, &'a str)>, bool, usize);
@@ -338,6 +339,11 @@ pub struct Service {
     pub health: Option<String>,
     pub port: Option<String>,
     pub age: Option<String>,
+    pub container_health: Option<String>,
+    pub exit_code: Option<i32>,
+    pub image: Option<String>,
+    pub status: Option<String>,
+    pub publishers: Vec<lab::Publisher>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -781,7 +787,7 @@ pub struct Model {
     focus: Focus,
     tab: Tab,
     chooser: bool,
-    filter: TypedText,
+    chooser_back: Option<usize>,
     services: Vec<Service>,
     services_at: Option<Instant>,
     health: Vec<Health>,
@@ -930,7 +936,7 @@ impl Model {
                 Tab::Overview
             },
             chooser,
-            filter: TypedText::default(),
+            chooser_back: None,
             services: Vec::new(),
             services_at: None,
             health: Vec::new(),
@@ -2216,6 +2222,10 @@ impl Model {
         self.chooser
     }
 
+    pub(crate) fn chooser_reopened(&self) -> bool {
+        self.chooser_back.is_some()
+    }
+
     pub fn workbench(&self) -> Workbench {
         self.workbench
     }
@@ -2244,19 +2254,12 @@ impl Model {
         self.selected
     }
 
-    pub fn visible_stacks(&self) -> Vec<usize> {
-        (0..self.stacks.len())
-            .filter(|index| self.filter.matches(&self.stacks[*index].name))
-            .collect()
-    }
-
     pub fn sonda_address(&self, index: usize) -> String {
         sonda_url(self.server.as_deref(), self.stacks.get(index))
     }
 
     pub fn typing(&self) -> bool {
         self.asked.is_some()
-            || self.filter.typing
             || self.device_filter.typing
             || self.device_logs.filter.typing
             || self.lab_logs.filter.typing
@@ -2297,9 +2300,6 @@ impl Model {
     }
 
     pub fn typed_filter(&self) -> Option<&str> {
-        if self.filter.typing {
-            return self.filter.text.as_deref();
-        }
         if self.device_filter.typing {
             return self.device_filter.text.as_deref();
         }
@@ -2886,24 +2886,13 @@ impl Model {
     }
 
     pub(crate) fn tab_line_shown(&self) -> bool {
-        let visible = self.visible_stacks();
         self.workbench != Workbench::Services
-            || visible.is_empty()
-            || visible
-                .iter()
-                .any(|index| self.stack_state(*index).total() != Some(0))
-    }
-
-    pub(crate) fn stacks_can_step(&self) -> bool {
-        self.visible_stacks()
-            .iter()
-            .any(|index| *index != self.selected)
+            || self.stacks.is_empty()
+            || self.states.iter().any(|state| state.total() != Some(0))
     }
 
     pub(crate) fn stack_drawn(&self) -> Option<usize> {
-        self.visible_stacks()
-            .contains(&self.selected)
-            .then_some(self.selected)
+        (self.selected < self.stacks.len()).then_some(self.selected)
     }
 
     fn stack_actions_reach(&self) -> bool {
@@ -3490,6 +3479,11 @@ impl Model {
                 state: row.state,
                 port: row.port,
                 age: row.age,
+                container_health: Some(row.health).filter(|health| !health.is_empty()),
+                exit_code: row.exit_code,
+                image: row.image,
+                status: row.status,
+                publishers: row.publishers,
             })
             .collect();
         services.extend(without_row.into_iter().map(|name| Service {
@@ -3498,6 +3492,11 @@ impl Model {
             state: "—".to_string(),
             port: None,
             age: None,
+            container_health: None,
+            exit_code: None,
+            image: None,
+            status: None,
+            publishers: Vec::new(),
         }));
         self.services = services;
         self.service = self.service.min(self.services.len().saturating_sub(1));
@@ -3514,9 +3513,14 @@ impl Model {
         self.logs = None;
         self.lab_logs.clear();
         self.lab_mark = None;
-        if self.tab == Tab::Logs {
+        if self.tab == Tab::Logs && self.workbench == Workbench::Services {
             self.tab = Tab::Overview;
         }
+    }
+
+    fn open_chooser(&mut self) {
+        self.chooser = true;
+        self.chooser_back = Some(self.selected);
     }
 
     fn open_help(&mut self) {
@@ -3533,6 +3537,12 @@ impl Model {
             KeyCode::Char('k') | KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Char('a' | ' ') => self.menu = Some(0),
             KeyCode::Char('?') => self.open_help(),
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                if let Some(back) = self.chooser_back.take() {
+                    self.selected = back;
+                    self.chooser = false;
+                }
+            }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let index = self.selected;
                 let Some(stack) = self.stacks.get(index) else {
@@ -3544,10 +3554,13 @@ impl Model {
                     Tab::Overview
                 };
                 self.chooser = false;
+                self.chooser_back = None;
                 self.select(index);
-                self.tab = tab;
-                if tab == Tab::Sonda {
-                    self.focus = Focus::Tabs;
+                if self.workbench == Workbench::Services {
+                    self.tab = tab;
+                    if tab == Tab::Sonda {
+                        self.focus = Focus::Tabs;
+                    }
                 }
                 return vec![Command::SelectStack(index)];
             }
@@ -3588,10 +3601,6 @@ impl Model {
                 asked.typed.password = Some(Password::new(value));
             }
             return self.login_then(asked.then, asked.args, asked.target, asked.typed);
-        }
-        if self.filter.typing {
-            self.filter.type_key(key.code);
-            return self.show_cursor();
         }
         if self.device_filter.typing {
             self.device_filter.type_key(key.code);
@@ -3643,6 +3652,7 @@ impl Model {
         }
         match key.code {
             KeyCode::Char('?') => self.open_help(),
+            KeyCode::Char('e') => self.open_chooser(),
             KeyCode::Char('x') => self.dismiss_error(),
             KeyCode::Char('a' | ' ') if self.focus != Focus::Run => self.menu = Some(0),
             KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
@@ -4015,10 +4025,6 @@ impl Model {
     fn show_cursor(&mut self) -> Vec<Command> {
         self.leave_hidden_alert();
         let mut commands = Vec::new();
-        let stacks = self.visible_stacks();
-        if let Some(&first) = stacks.first().filter(|_| !stacks.contains(&self.selected)) {
-            commands.extend(self.go_stack(first));
-        }
         let devices = self.visible_devices();
         if let (Cursor::Device(at), Some(&first)) = (self.cursor, devices.first()) {
             if !devices.contains(&at) {
@@ -4281,35 +4287,11 @@ impl Model {
 
     fn list_key(&mut self, code: KeyCode) -> Vec<Command> {
         match code {
-            KeyCode::Char('j') | KeyCode::Down if self.stacks_can_step() => {
-                return self.step_stack(true)
-            }
-            KeyCode::Char('k') | KeyCode::Up if self.stacks_can_step() => {
-                return self.step_stack(false)
-            }
-            KeyCode::Char('/') => self.filter.start(),
             KeyCode::Enter if self.stack_drawn().is_some() => self.focus = Focus::Tabs,
-            _ => {}
+            KeyCode::Enter => {}
+            _ => return self.overview_key(code),
         }
         Vec::new()
-    }
-
-    fn step_stack(&mut self, down: bool) -> Vec<Command> {
-        let mut visible = self.visible_stacks().into_iter();
-        let next = if down {
-            visible.find(|index| *index > self.selected)
-        } else {
-            visible.rev().find(|index| *index < self.selected)
-        };
-        match next {
-            Some(index) => self.go_stack(index),
-            None => Vec::new(),
-        }
-    }
-
-    fn go_stack(&mut self, index: usize) -> Vec<Command> {
-        self.select(index);
-        vec![Command::SelectStack(index)]
     }
 
     fn overview_key(&mut self, code: KeyCode) -> Vec<Command> {
@@ -4437,7 +4419,7 @@ enum Out {
     Focus(Focus),
 }
 
-pub(crate) const KNOWN_KEYS: [KeyCode; 41] = [
+pub(crate) const KNOWN_KEYS: [KeyCode; 42] = [
     KeyCode::Char('j'),
     KeyCode::Char('k'),
     KeyCode::Up,
@@ -4463,6 +4445,7 @@ pub(crate) const KNOWN_KEYS: [KeyCode; 41] = [
     KeyCode::Char('+'),
     KeyCode::Char('x'),
     KeyCode::Char('c'),
+    KeyCode::Char('e'),
     KeyCode::Char('y'),
     KeyCode::Char('t'),
     KeyCode::Char('r'),
@@ -4547,7 +4530,7 @@ impl Model {
             'l' => "nothing to open here",
             'h' => "already at the top",
             '[' | ']' => "[ ] change the tab where there are tabs",
-            '/' => "/ filters the stacks, the devices, the alerts or a log",
+            '/' => "/ filters the devices, the alerts or a log",
             'f' => "f pauses or follows a log or the run pane",
             'n' | 'N' => "n N find differences in the Config tab; n loads in Sonda",
             'v' => "v switches the view of the Config tab",
@@ -4643,7 +4626,7 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     }
     if quit {
         model.quit = true;
-        model.exit_code = i32::from(model.chooser);
+        model.exit_code = i32::from(model.chooser && model.chooser_back.is_none());
         return model.quit_commands();
     }
     if control || alt || model.too_small() {
@@ -4860,12 +4843,19 @@ pub(crate) fn watched(stack: &Stack) -> bool {
     stack.kind != StackKind::Sonda
 }
 
+pub(crate) fn external(stack: &Stack) -> bool {
+    stack
+        .environment
+        .as_ref()
+        .is_some_and(|environment| environment.services.host == Host::External)
+}
+
 fn error_source(service: status::Service) -> &'static str {
     status::row(service).word
 }
 
 fn health_of(health: &[Health], name: &str, state: &str) -> Option<String> {
-    if state != RUNNING {
+    if state != RUNNING && state != EXTERNAL {
         return None;
     }
     health
@@ -5048,6 +5038,10 @@ pub(crate) mod tests {
             health: String::new(),
             port: None,
             age: None,
+            image: None,
+            exit_code: None,
+            status: None,
+            publishers: Vec::new(),
         }
     }
 
@@ -5154,13 +5148,46 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn e_reopens_the_chooser_from_any_workbench_and_esc_h_or_left_go_back_to_the_view_it_left() {
+        for bench in ['1', '2', '3'] {
+            for back in [KeyCode::Esc, KeyCode::Char('h'), KeyCode::Left] {
+                let mut model = opened(&["a", "b"]);
+                ch(&mut model, bench);
+                code(&mut model, KeyCode::Tab);
+                let before = snapshot(&model);
+
+                assert_eq!(ch(&mut model, 'e'), []);
+                assert!(model.chooser() && model.chooser_reopened(), "{bench}");
+                ch(&mut model, 'j');
+                code(&mut model, back);
+
+                assert_eq!(snapshot(&model), before, "{bench} {back:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn enter_in_the_reopened_chooser_selects_the_stack_and_q_there_exits_with_0() {
+        let mut model = opened(&["a", "b"]);
+
+        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
+        assert!(!model.chooser());
+        assert_eq!(model.selected_stack(), 1);
+        assert_eq!(model.workbench(), Workbench::Services);
+
+        ch(&mut model, 'e');
+        assert_eq!(ch(&mut model, 'q'), [Command::Quit]);
+        assert_eq!(model.exit_code(), 0);
+    }
+
     fn with(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
     }
 
     #[test]
     fn q_is_a_typed_letter_while_typing_and_in_a_sonda_question_and_ctrl_c_still_quits() {
-        let mut model = opened(&["a", "b"]);
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, '/');
         assert_eq!(ch(&mut model, 'q'), []);
         assert!(!model.quit());
@@ -5298,15 +5325,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn esc_closes_the_filter_then_the_pane_then_the_question_then_moves_to_the_list() {
+    fn esc_closes_the_pane_then_the_question_then_moves_to_the_list() {
         let mut model = opened(&["a"]);
-        ch(&mut model, '/');
-        ch(&mut model, 'z');
-        assert!(model.visible_stacks().is_empty());
-        code(&mut model, KeyCode::Esc);
-        assert!(!model.typing());
-        assert_eq!(model.visible_stacks(), [0]);
-
         ch(&mut model, 'o');
         ch(&mut model, '3');
         ch(&mut model, '2');
@@ -5867,10 +5887,10 @@ pub(crate) mod tests {
         assert_eq!(model.workbench(), Workbench::Observability);
 
         ch(&mut model, '2');
-        ch(&mut model, 'j');
+        pick_stack(&mut model, 'j');
         model.ask_changes();
         let at_b = (model.reach(status::Service::Alerts), selected_words(&model));
-        ch(&mut model, 'k');
+        pick_stack(&mut model, 'k');
         model.ask_changes();
         model.apply(Update::Alerts(Ok(three_alerts())));
 
@@ -5932,24 +5952,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_list_keys_move_filter_enter_and_open_the_logs() {
+    fn the_list_keys_move_over_the_services_enter_opens_the_tabs_and_open_the_logs() {
         let mut model = opened(&["a", "b", "c"]);
+        with_services(&mut model, &["grafana", "loki", "sonda"]);
         assert_eq!(ch(&mut model, 'k'), []);
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
-        assert_eq!(code(&mut model, KeyCode::Down), [Command::SelectStack(2)]);
         assert_eq!(ch(&mut model, 'j'), []);
-        assert_eq!(model.selected_stack(), 2);
-        assert_eq!(code(&mut model, KeyCode::Up), [Command::SelectStack(1)]);
-        assert_eq!(ch(&mut model, 'k'), [Command::SelectStack(0)]);
-
-        assert_eq!(ch(&mut model, 'l'), []);
-        assert_eq!(model.tab(), Tab::Overview);
+        assert_eq!(code(&mut model, KeyCode::Down), []);
+        assert_eq!(ch(&mut model, 'j'), []);
+        assert_eq!(model.selected_service(), 2);
+        assert_eq!(code(&mut model, KeyCode::Up), []);
+        assert_eq!(ch(&mut model, 'k'), []);
+        assert_eq!((model.selected_service(), model.selected_stack()), (0, 0));
+        assert_eq!(model.focus(), Focus::List);
 
         assert_eq!(code(&mut model, KeyCode::Enter), []);
-        assert_eq!(model.focus(), Focus::Tabs);
+        assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Overview));
         code(&mut model, KeyCode::Esc);
 
-        with_services(&mut model, &["grafana"]);
         ch(&mut model, 'l');
         assert_eq!(
             ch(&mut model, 'l'),
@@ -5964,7 +5983,7 @@ pub(crate) mod tests {
 
     #[test]
     fn typing_a_filter_takes_every_character_and_backspace_enter_keeps_and_esc_clears() {
-        let mut model = opened(&["a", "b"]);
+        let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, '/');
         assert!(model.typing());
         assert_eq!(model.typed_filter(), Some(""));
@@ -5973,21 +5992,21 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::Down);
         code(&mut model, KeyCode::Backspace);
         assert_eq!(model.typed_filter(), Some("x1j"));
-        assert_eq!(model.workbench(), Workbench::Services);
+        assert_eq!(model.workbench(), Workbench::Devices);
         assert_eq!(model.focus(), Focus::List);
         assert_eq!(model.selected_stack(), 0);
         assert!(!model.help());
 
         assert_eq!(code(&mut model, KeyCode::Enter), []);
         assert!(!model.typing());
-        assert!(model.visible_stacks().is_empty());
+        assert!(model.visible_devices().is_empty());
 
         ch(&mut model, '/');
         assert!(model.typing());
         assert_eq!(model.typed_filter(), Some("x1j"));
         code(&mut model, KeyCode::Esc);
         assert!(!model.typing());
-        assert_eq!(model.visible_stacks(), [0, 1]);
+        assert_eq!(model.visible_devices(), [0, 1]);
     }
 
     #[test]
@@ -6499,9 +6518,21 @@ pub(crate) mod tests {
                     health: Some("ok".to_string()),
                     port: Some("3000".to_string()),
                     age: Some("2 hours".to_string()),
+                    container_health: Some("healthy".to_string()),
+                    exit_code: None,
+                    image: None,
+                    status: None,
+                    publishers: vec![lab::Publisher {
+                        url: None,
+                        published_port: Some(3000),
+                        target_port: None,
+                        protocol: None,
+                    }],
                 }
             );
             assert_eq!(services[1].health.as_deref(), Some("http 503"));
+            assert_eq!(services[1].container_health.as_deref(), Some("unhealthy"));
+            assert_eq!(services[2].container_health, None);
             assert_eq!(services[1].port.as_deref(), Some("3100"));
             assert_eq!(services[2].name, "sleeper");
             assert_eq!(services[2].state, "exited");
@@ -6540,12 +6571,12 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::Enter);
         assert_eq!(url_of(&model), "http://x:1");
 
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
+        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
         assert_eq!(url_of(&model), "http://localhost:8085");
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(2)]);
+        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(2)]);
         assert_eq!(url_of(&model), "http://localhost:8085");
-        assert_eq!(ch(&mut model, 'k'), [Command::SelectStack(1)]);
-        assert_eq!(ch(&mut model, 'k'), [Command::SelectStack(0)]);
+        assert_eq!(pick_stack(&mut model, 'k'), [Command::SelectStack(1)]);
+        assert_eq!(pick_stack(&mut model, 'k'), [Command::SelectStack(0)]);
         assert_eq!(url_of(&model), "http://x:1");
     }
 
@@ -6591,7 +6622,9 @@ pub(crate) mod tests {
         ch(&mut model, 'o');
         ch(&mut model, 'o');
 
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
+        ch(&mut model, 'e');
+        ch(&mut model, 'j');
+        assert_eq!(code(&mut model, KeyCode::Enter), [Command::SelectStack(1)]);
 
         assert_eq!(model.services(), []);
         assert_eq!(model.services_at(), None);
@@ -6599,24 +6632,6 @@ pub(crate) mod tests {
         assert_eq!(model.tab(), Tab::Overview);
         model.apply(listing(1, Ok(vec![row("grafana", "running")])));
         assert_eq!(model.services()[0].health, None);
-    }
-
-    #[test]
-    fn a_typed_filter_leaves_only_the_stacks_whose_name_contains_it() {
-        let mut model = opened(&["autocon5", "packt", "paper"]);
-        assert_eq!(model.visible_stacks(), [0, 1, 2]);
-
-        ch(&mut model, '/');
-        typed(&mut model, "pa");
-        code(&mut model, KeyCode::Enter);
-
-        assert_eq!(model.visible_stacks(), [1, 2]);
-        assert_eq!(model.selected_stack(), 1);
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(2)]);
-        assert_eq!(ch(&mut model, 'j'), []);
-        assert_eq!(ch(&mut model, 'k'), [Command::SelectStack(1)]);
-        assert_eq!(ch(&mut model, 'k'), []);
-        assert_eq!(model.selected_stack(), 1);
     }
 
     fn timed(lines: &[&str]) -> Vec<String> {
@@ -6793,17 +6808,20 @@ pub(crate) mod tests {
     fn too_small_is_true_below_60_columns_or_15_rows_and_blocks_every_key_but_quit() {
         for (columns, rows) in [(59, 15), (60, 14)] {
             let mut model = opened(&["a", "b"]);
+            with_services(&mut model, &["grafana", "loki"]);
             small(&mut model, columns, rows);
             assert!(model.too_small(), "{columns}x{rows}");
-            assert_eq!(ch(&mut model, 'j'), []);
-            assert_eq!(model.selected_stack(), 0);
+            ch(&mut model, 'j');
+            assert_eq!(model.selected_service(), 0);
             assert_eq!(ch(&mut model, 'q'), [Command::Quit]);
             assert!(model.quit());
         }
         let mut model = opened(&["a", "b"]);
+        with_services(&mut model, &["grafana", "loki"]);
         small(&mut model, 60, 15);
         assert!(!model.too_small());
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
+        ch(&mut model, 'j');
+        assert_eq!(model.selected_service(), 1);
     }
 
     #[test]
@@ -6904,7 +6922,7 @@ pub(crate) mod tests {
             chooser: false,
             ..start(vec![own, stack("other", &[])])
         });
-        ch(&mut model, 'j');
+        pick_stack(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
         assert_eq!(
             place_and_sot(&model),
@@ -7680,6 +7698,12 @@ pub(crate) mod tests {
         row.map(|at| (rows[at].1, rows[at].2))
     }
 
+    pub(crate) fn pick_stack(model: &mut Model, row: char) -> Vec<Command> {
+        ch(model, 'e');
+        ch(model, row);
+        code(model, KeyCode::Enter)
+    }
+
     pub(crate) fn filtered(model: &mut Model, text: &str) {
         ch(model, '/');
         typed(model, text);
@@ -8180,12 +8204,14 @@ pub(crate) mod tests {
         typed(&mut model, "3[j");
         assert_eq!(marked_device(&model), Some("srl2"));
 
-        typed(&mut model, "2j");
+        ch(&mut model, '2');
+        pick_stack(&mut model, 'j');
         model.ask_changes();
         ch(&mut model, '3');
         assert_eq!(model.selected_stack(), 1);
         assert_eq!(marked_device(&model), Some("srl2"));
-        typed(&mut model, "2k");
+        ch(&mut model, '2');
+        pick_stack(&mut model, 'k');
         model.apply(named(&["srl1", "srl3"]));
         ch(&mut model, '3');
 
@@ -8844,21 +8870,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_filter_in_the_stacks_list_changes_no_need() {
-        let mut model = opened(&["a", "b"]);
-        model.apply(every_service_up(0));
-        model.apply(listing(1, Ok(Vec::new())));
-        let needs = [Need::ComposeServices, Need::Service(status::Service::Logs)];
-        let before = needs.map(|need| model.has(&[need]));
-
-        filtered(&mut model, "b");
-
-        assert_eq!(model.visible_stacks(), [1]);
-        assert_eq!(before, [true, true]);
-        assert_eq!(needs.map(|need| model.has(&[need])), before);
-    }
-
-    #[test]
     fn an_environment_stack_is_had_when_any_stack_of_the_list_is_an_environment() {
         let environment_need = [Need::EnvironmentStack];
 
@@ -9470,7 +9481,7 @@ pub(crate) mod tests {
         ch(&mut model, 'n');
         assert_eq!(model.notice(), Some("not run: up"));
 
-        assert_eq!(ch(&mut model, 'j'), [Command::SelectStack(1)]);
+        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
 
         assert_eq!(model.notice(), None);
     }
@@ -9524,13 +9535,13 @@ pub(crate) mod tests {
         assert_eq!(model.run().unwrap().lines, ["late"]);
         assert_eq!(state(&model), RunState::Ended(End::Exited(1)));
 
-        ch(&mut model, 'j');
+        pick_stack(&mut model, 'j');
         running(&mut model);
         model.apply(Update::ActionEnded(End::Exited(0)));
         assert!(model.failed(&Target::Stack(0)));
         assert!(!model.failed(&Target::Stack(1)));
 
-        ch(&mut model, 'k');
+        pick_stack(&mut model, 'k');
         running(&mut model);
         model.apply(Update::ActionEnded(End::Exited(0)));
         assert!(!model.failed(&Target::Stack(0)));
@@ -10334,32 +10345,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_typed_filter_moves_the_cursor_only_off_a_hidden_row_and_starts_what_j_starts() {
-        let on_beta = || {
-            let mut model = opened(&["alpha", "beta", "gamma"]);
-            ch(&mut model, 'j');
-            model
-        };
-        let mut twin = on_beta();
-        let by_j = ch(&mut twin, 'j');
-        assert_eq!(by_j, [Command::SelectStack(2)]);
-        let mut model = on_beta();
-        ch(&mut model, '/');
-        assert_eq!(ch(&mut model, 'g'), by_j);
-        code(&mut model, KeyCode::Enter);
-        assert_eq!(snapshot(&model), snapshot(&twin));
-        ch(&mut model, '/');
-        assert_eq!(code(&mut model, KeyCode::Esc), []);
-        assert_eq!(model.selected_stack(), 2);
-
-        let mut model = on_beta();
-        ch(&mut model, '/');
-        assert_eq!(ch(&mut model, 'a'), []);
-        code(&mut model, KeyCode::Backspace);
-        assert_eq!(ch(&mut model, 'z'), []);
-        assert_eq!(ch(&mut model, 'z'), []);
-        assert!(model.visible_stacks().is_empty());
-        assert_eq!(model.selected_stack(), 1);
-
         let devices = || devices_model(environment_located("infrahub"));
         let mut twin = devices();
         let by_j = ch(&mut twin, 'j');
@@ -10564,16 +10549,8 @@ pub(crate) mod tests {
 
     #[test]
     fn with_the_cursor_on_nothing_the_row_keys_and_the_row_actions_do_nothing() {
-        let services = || {
-            let mut model = opened(&["nobs-t-packt"]);
-            model.apply(listing(0, Ok(vec![row("grafana", "running")])));
-            model
-        };
         let devices = || devices_model(environment_located("infrahub"));
-        let cases: [(fn() -> Model, KeyCode); 7] = [
-            (services, KeyCode::Char('l')),
-            (services, KeyCode::Enter),
-            (services, KeyCode::Char('u')),
+        let cases: [(fn() -> Model, KeyCode); 4] = [
             (devices, KeyCode::Enter),
             (devices, KeyCode::Char('m')),
             (lab_devices_model, KeyCode::Char('t')),
@@ -14016,7 +13993,6 @@ pub(crate) mod tests {
         }
         let filters = |model: &Model| {
             [
-                model.filter.typing,
                 model.device_filter.typing,
                 model.device_logs.filter.typing,
                 model.lab_logs.filter.typing,
@@ -14026,11 +14002,11 @@ pub(crate) mod tests {
                 model.logs.as_ref().is_some_and(|logs| logs.filter.typing),
             ]
         };
-        let seen = contexts.iter().fold([false; 8], |seen, (build, keys)| {
+        let seen = contexts.iter().fold([false; 7], |seen, (build, keys)| {
             let typing = filters(&reach(*build, keys));
             std::array::from_fn(|at| seen[at] || typing[at])
         });
-        assert_eq!(seen, [true; 8]);
+        assert_eq!(seen, [true; 7]);
         contexts.extend([
             (
                 lab_devices_model as fn() -> Model,

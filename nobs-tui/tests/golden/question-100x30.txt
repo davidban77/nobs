@@ -1,30 +1,30 @@
- nobs   environment packt   1 devices   2 services   3 obs                     m○— l○— a○— 13:42:07
- packt › services › packt  ·  services · compose · 0 of 2 up                         ? help  q quit
-╭ stacks 3 ────────────────────╮╭ packt  2 services  no answer yet ────────────────────────────────╮
-│ autocon5  ● up 7/7          ›││OVERVIEW  logs  sonda                                             │
-│>packt     ● down 0/2        ›││ SERVICE  STATE  HEALTH  PORT  AGE                                │
-│ demo      ● down 0/3        ›││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
+ autocon5 › services › autocon5  ·  services · compose · 7 of 7 up                   ? help  q quit
+╭ services 7 of 7 up ────────────────────────────────╮╭ autocon5  7 services  refreshed 2s ago ────╮
+│   SERVICE       STATE    HEALTH      PORT  AGE     ││OVERVIEW  logs  sonda                       │
+│ ● grafana       running  ● ok        3000  41s    ›││   STATE      HEALTH      PORT  AGE         │
+│>● prometheus    running  ● ok        9090  41s    ›││   ● running  ● ok        3000  41 seconds ›│
+│ ● loki          running  ● down      3001  40s    ›││   ● running  ● ok        9090  41 seconds ›│
+│ ● alertmanager  running  ● ok        9093  40s    ›││   ● running  ● down      3001  40 seconds ›│
+│ ● infrahub      running  ● http 503  8000  38s    ›││   ● running  ● ok        9093  40 seconds ›│
+│ ● prefect       running  ● ok        4200  37s    ›││   ● running  ● http 503  8000  38 seconds ›│
+│ ● sonda         running  ● ok        8085  36s    ›││   ● running  ● ok        4200  37 seconds ›│
+│                                                    ││   ● running  ● ok        8085  36 seconds ›│
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  none                                                                                   o open
- run nobs --environment /home/me/ws/packt up? y/n
+ run nobs --environment /home/me/ws/autocon5 up? y/n

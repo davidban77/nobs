@@ -3290,8 +3290,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lab_help_covers_the_open_pane_and_j_brings_all_seventeen_entries_into_view_at_60_by_15()
-    {
+    fn the_lab_help_covers_the_open_pane_and_j_brings_all_eighteen_entries_into_view_at_60_by_15() {
         let mut model = lab_model();
 
         let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?'), ch('?')]);
@@ -3307,7 +3306,7 @@ mod tests {
         assert!(model.run_pane());
         assert!(rows[2].contains("╭ keys"), "{screen}");
         assert!(rows[13].contains('╰'), "{screen}");
-        assert_eq!(entries.len(), 17);
+        assert_eq!(entries.len(), 18);
         for entry in &entries {
             assert!(
                 shows_entry(&rows, entry) || shows_entry(&scrolled, entry),
@@ -3877,7 +3876,10 @@ mod tests {
             |_| false,
         );
         let at_the_first = (model.reach(Service::Sonda), counter.count());
-        let moved = handle(&mut model, key(KeyCode::Char('j')));
+        let moved: Vec<Command> = [KeyCode::Char('e'), KeyCode::Char('j'), KeyCode::Enter]
+            .into_iter()
+            .flat_map(|code| handle(&mut model, key(code)))
+            .collect();
         for command in &moved {
             pollers.send(command.clone());
         }

@@ -13,7 +13,7 @@
                                 │open                              │
                                 │  → l Enter open                  │
                                 │act                               │
-                                │  / filter                        │
+                                │  e environments                  │
                                 │  r refresh                       │
                                 │  u up                            │
                                 │  d down                          │

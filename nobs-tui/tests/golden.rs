@@ -855,6 +855,162 @@ fn the_services_frame_is_pinned() {
     golden("services", || model(false, false));
 }
 
+const COMPOSE_PS: [&str; 8] = [
+    r#"{"Service":"grafana","State":"running","Health":"","Publishers":[{"PublishedPort":3000}],"RunningFor":"41 seconds ago"}"#,
+    r#"{"Service":"prometheus","State":"running","Health":"","Publishers":[{"PublishedPort":9090}],"RunningFor":"41 seconds ago"}"#,
+    r#"{"Service":"loki","State":"running","Health":"","Publishers":[{"PublishedPort":3100}],"RunningFor":"40 seconds ago"}"#,
+    r#"{"Service":"alertmanager","State":"running","Health":"","Publishers":[{"PublishedPort":9093}],"RunningFor":"40 seconds ago"}"#,
+    r#"{"Service":"infrahub-server","State":"running","Health":"unhealthy","Publishers":[{"PublishedPort":8000}],"RunningFor":"About a minute ago"}"#,
+    r#"{"Service":"prefect-server","State":"running","Health":"healthy","Publishers":[{"PublishedPort":4200}],"RunningFor":"2 minutes ago"}"#,
+    r#"{"Service":"sonda-server","State":"running","Health":"","Publishers":[{"PublishedPort":8085}],"RunningFor":"2 hours ago"}"#,
+    r#"{"Service":"telegraf","State":"exited","Health":"","ExitCode":1,"Publishers":[],"RunningFor":"3 days ago"}"#,
+];
+
+fn services_list() -> Shell {
+    let mut model = model(false, false);
+    model.apply(listing(0, services(&COMPOSE_PS.join("\n")).unwrap()));
+    let probes = [
+        "grafana",
+        "prometheus",
+        "loki",
+        "alertmanager",
+        "infrahub-server",
+        "prefect-server",
+        "sonda-server",
+    ]
+    .map(|name| Health {
+        service: name.to_string(),
+        state: if name == "loki" { "down" } else { "ok" }.to_string(),
+    });
+    model.apply(Update::Health(0, probes.to_vec()));
+    model
+}
+
+#[test]
+fn the_services_list_frame_is_pinned() {
+    pinned(services_list(), "services-list", 120, 30);
+    pinned(services_list(), "services-list", 80, 24);
+}
+
+fn row_of(rows: &[String], name: &str) -> usize {
+    rows.iter()
+        .position(|row| {
+            ["●", "○"]
+                .iter()
+                .any(|mark| row.contains(&format!("{mark} {name} ")))
+        })
+        .unwrap_or_else(|| panic!("{name} not in\n{}", rows.join("\n")))
+}
+
+#[test]
+fn the_services_list_counts_the_running_services_in_its_title_and_names_each_role() {
+    let rows = lines(&render(services_list(), 120, 30));
+
+    assert!(rows[2].starts_with("╭ services 7 of 8 up ─"), "{}", rows[2]);
+    for (name, role) in [
+        ("prometheus", "metrics"),
+        ("loki", "logs"),
+        ("alertmana…", "alerts"),
+        ("infrahub-…", "sot"),
+        ("prefect-s…", "flows"),
+        ("sonda-ser…", "simulator"),
+        ("grafana", "grafana"),
+    ] {
+        let row = &rows[row_of(&rows, name)];
+        let left = row.split('│').nth(1).unwrap();
+        assert!(
+            left.trim_end_matches('›').trim_end().ends_with(role),
+            "{row}"
+        );
+    }
+    let telegraf = &rows[row_of(&rows, "telegraf")];
+    assert!(telegraf.contains("exited (1)"), "{telegraf}");
+    assert!(!telegraf.split('│').nth(1).unwrap().contains("  ROLE"));
+}
+
+#[test]
+fn a_service_that_needs_attention_has_the_bad_background_and_every_row_its_open_mark() {
+    let buffer = render(services_list(), 120, 30);
+    let rows = lines(&buffer);
+    let bad = theme().chip(Role::Bad).bg;
+    let background = |name: &str| {
+        let y = u16::try_from(row_of(&rows, name)).unwrap();
+        buffer[(10, y)].bg
+    };
+
+    for name in ["loki", "infrahub-…", "telegraf"] {
+        assert_eq!(background(name), bad.unwrap(), "{name}");
+    }
+    for name in ["prometheus", "alertmana…", "prefect-s…", "sonda-ser…"] {
+        assert_eq!(background(name), Color::Reset, "{name}");
+    }
+    assert_eq!(background("grafana"), theme().selected_row().bg.unwrap());
+    for name in ["grafana", "loki", "telegraf"] {
+        let left = rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .to_string();
+        assert!(left.ends_with('›'), "{left}");
+    }
+}
+
+#[test]
+fn a_narrower_services_list_drops_the_role_then_the_age_then_the_port() {
+    let header = |width: u16| {
+        let rows = lines(&render(services_list(), width, 30));
+        let y = rows.iter().position(|row| row.contains("SERVICE")).unwrap();
+        rows[y]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE ROLE");
+    assert_eq!(header(112), "SERVICE STATE HEALTH PORT AGE");
+    assert_eq!(header(90), "SERVICE STATE HEALTH PORT");
+    assert_eq!(header(80), "SERVICE STATE HEALTH");
+    assert_eq!(header(60), "SERVICE");
+}
+
+#[test]
+fn an_external_service_shows_external_and_the_probe_health_and_counts_as_up_when_it_answers() {
+    let mut model = model(false, false);
+    let listed = [
+        r#"{"Service":"grafana","State":"external","Publishers":[{"PublishedPort":3000}]}"#,
+        r#"{"Service":"loki","State":"external","Publishers":[{"PublishedPort":3100}]}"#,
+    ];
+    model.apply(listing(0, services(&listed.join("\n")).unwrap()));
+    let probes = [("grafana", "ok"), ("loki", "down")].map(|(name, state)| Health {
+        service: name.to_string(),
+        state: state.to_string(),
+    });
+    model.apply(Update::Health(0, probes.to_vec()));
+    let rows = lines(&render(model, 120, 30));
+
+    assert!(rows[2].starts_with("╭ services 1 of 2 up ─"), "{}", rows[2]);
+    let left = |name: &str| {
+        rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let words = |name: &str| {
+        left(name)
+            .split_whitespace()
+            .skip(2)
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(words("grafana"), "external ● ok 3000");
+    assert_eq!(words("loki"), "external ● down 3100");
+}
+
 #[test]
 fn the_following_logs_frame_is_pinned() {
     golden("logs-following", || logs_model(false));
@@ -937,7 +1093,7 @@ fn inside_a_stack_at_60_columns_a_sonda_error_stands_alone_with_its_end_and_its_
 
 #[test]
 fn a_wide_sonda_top_line_keeps_the_server_the_age_and_a_short_error() {
-    let rows = lines(&render(sonda_failed("refused"), 100, 30));
+    let rows = lines(&render(sonda_failed("refused"), 140, 30));
 
     assert!(
         rows.iter()
@@ -2012,9 +2168,13 @@ fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
         .filter_map(|line| panes_of(line).get(pane).copied())
         .map(|text| text.split_whitespace().collect::<Vec<_>>())
         .find(|cells| {
-            cells
-                .iter()
-                .any(|cell| cell.trim_start_matches('>') == first)
+            cells.iter().any(|cell| {
+                let cell = cell.trim_start_matches('>');
+                cell == first
+                    || cell
+                        .strip_suffix('…')
+                        .is_some_and(|kept| first.starts_with(kept))
+            })
         })
         .unwrap_or_default()
 }
@@ -2057,7 +2217,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 Reach::StackDown => Some("—"),
                 Reach::Unknown | Reach::NotInLab => None,
             };
-            let health_cell = cells_after(services, 3, row.compose).get(4).copied();
+            let health_cell = cells_after(services, 1, row.compose).get(4).copied();
             assert_eq!(health_cell, checked, "{} {reach:?}\n{services}", row.word);
             let answered = reach == Reach::Answers;
             let list = &screens[0];
@@ -2109,7 +2269,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 status::Service::Sonda => {
                     let sonda = &screens[screens.len() - 3..].join("\n");
                     let kept = matches!(reach, Reach::Answers | Reach::NoAnswer);
-                    assert_eq!(sonda.contains("running 12"), kept, "{label}");
+                    assert_eq!(sonda.contains("> cpu"), kept, "{label}");
                     let refused = sonda.contains("connection refused");
                     assert_eq!(refused, reach == Reach::NoAnswer, "{label}");
                 }
@@ -2129,8 +2289,10 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
         .filter(|(at, tool)| {
             let (before, after) = (&lower[..*at], &lower[at + tool.len()..]);
             let after = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-            let service_row =
-                before.trim_end_matches([' ', '>']).ends_with('│') && after.starts_with("  ");
+            let cut = after.starts_with('…');
+            let after = after.trim_start_matches('…');
+            let service_row = before.trim_end_matches([' ', '>', '●', '○']).ends_with('│')
+                && (after.starts_with("  ") || (cut && after.starts_with(' ')));
             let followed = after.starts_with("  following") || after.starts_with("  paused");
             let log_line = before.contains("msg=\"");
             !(service_row || followed || log_line)
@@ -2477,7 +2639,14 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: the action did not stop", "nobs:");
     assert_eq!(buffer[(x, y)].fg, bad());
-    assert!(lines(&buffer).iter().any(|line| line.contains("!autocon5")));
+    let mut chooser = not_stopped();
+    press(&mut chooser, KeyCode::Char('e'));
+    let rows = lines(&render(chooser, 100, 30));
+    assert!(
+        rows.iter().any(|line| line.contains("!autocon5")),
+        "{}",
+        rows.join("\n")
+    );
 }
 
 #[test]
@@ -3847,7 +4016,7 @@ fn paused_logs_scroll_back_by_the_offset() {
     let mut model = logs_model(true);
     press(&mut model, KeyCode::Char('k'));
 
-    let screen = lines(&render(model, 100, 30)).join("\n");
+    let screen = lines(&render(model, 120, 30)).join("\n");
 
     assert!(screen.contains("ring state ACTIVE"), "{screen}");
     assert!(!screen.contains("Loki started"), "{screen}");
@@ -3855,18 +4024,21 @@ fn paused_logs_scroll_back_by_the_offset() {
 
 #[test]
 fn the_state_colours_are_fixed() {
-    let buffer = render(model(false, false), 100, 30);
+    let buffer = render(model(false, false), 120, 30);
     let cell = |anchor: &str, needle: &str| {
         let (x, y) = position(&buffer, anchor, needle);
         buffer[(x, y)].clone()
     };
+    let mut chooser = model(false, false);
+    press(&mut chooser, KeyCode::Char('e'));
+    let chooser = render(chooser, 100, 30);
 
     assert_eq!(cell("grafana", "running").fg, good());
-    assert_eq!(cell("loki", "down").fg, bad());
-    assert_eq!(cell("infrahub", "http 503").fg, warning());
+    assert_eq!(cell("│ loki", "down").fg, bad());
+    assert_eq!(cell("│ infrahub", "http 503").fg, warning());
     assert!(cell("grafana", "41 seconds").modifier.contains(dim()));
-    assert_eq!(cell("autocon5", "up 7/7").fg, good());
-    assert_eq!(cell("demo", "down 0/3").fg, bad());
+    assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
+    assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
 }
 
 #[test]
@@ -3898,18 +4070,21 @@ fn mark_and_word(buffer: &Buffer, anchor: &str, marked: &str) -> [ratatui::buffe
 #[test]
 fn a_state_is_a_coloured_mark_and_its_word() {
     let devices = render(devices_model(), 100, 30);
-    let services = render(model(false, false), 100, 30);
+    let services = render(model(false, false), 120, 30);
+    let mut chooser = model(false, false);
+    press(&mut chooser, KeyCode::Char('e'));
+    let chooser = render(chooser, 100, 30);
     let observed = render(observability(), 100, 30);
 
     for (buffer, anchor, marked, colour) in [
         (&devices, "srl2", "● ok", good()),
         (&devices, "srl1", "● warn", warning()),
         (&devices, "srl1  ", "▲ 1", warning()),
-        (&services, "loki", "● down", bad()),
-        (&services, "demo", "● down 0/3", bad()),
+        (&services, "│ loki", "● down", bad()),
+        (&chooser, "demo", "● down 0/3", bad()),
         (&services, "grafana", "● running", good()),
-        (&services, "infrahub", "● http 503", warning()),
-        (&services, "autocon5", "● up 7/7", good()),
+        (&services, "│ infrahub", "● http 503", warning()),
+        (&chooser, "autocon5", "● up 7/7", good()),
         (&observed, "BgpSessionNotUp", "▲ firing", bad()),
     ] {
         for cell in mark_and_word(buffer, anchor, marked) {
@@ -4165,7 +4340,7 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         (
             "services overview list",
             || model(false, false),
-            Title(" stacks "),
+            Title(" services "),
         ),
         (
             "services overview tabs",
@@ -4180,30 +4355,30 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         (
             "services logs list",
             || after(logs_model(false), &[Char('o'), Char('o')]),
-            Title(" stacks "),
+            Title(" services "),
         ),
         (
             "sonda list",
             || after(sonda_model(), &[Esc]),
-            Title(" stacks "),
+            Title(" services "),
         ),
-        ("sonda tabs", sonda_model, At([(24, 5), (33, 5)])),
+        ("sonda tabs", sonda_model, At([(24, 5), (55, 5)])),
         (
             "sonda lines",
             || after(sonda_model(), &[Enter]),
-            At([(44, 5), (69, 5)]),
+            At([(44, 5), (79, 5)]),
         ),
         (
             "sonda without rows",
             || sonda_failed("refused"),
-            At([(24, 5), (33, 5)]),
+            At([(24, 5), (55, 5)]),
         ),
         (
             "sonda prompt",
             || after(sonda_model(), &[Char('n')]),
-            At([(24, 5), (33, 5)]),
+            At([(24, 5), (55, 5)]),
         ),
-        ("sonda only stack", sonda_only_stack, At([(24, 5), (33, 5)])),
+        ("sonda only stack", sonda_only_stack, At([(24, 5), (55, 5)])),
         ("devices list", devices_model, Title(" devices 2 ")),
         (
             "devices without a device",
@@ -4243,12 +4418,12 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             || after(devices_model(), &[Char('?')]),
             Title(" keys "),
         ),
-        ("error row", || model(false, true), Title(" stacks ")),
+        ("error row", || model(false, true), Title(" services ")),
         ("run pane opened by o", || pressed('o'), Title(" run ")),
         (
             "run pane folded",
             || ran(Some(End::Exited(0)), true),
-            Title(" stacks "),
+            Title(" services "),
         ),
         (
             "run pane with the focus",
@@ -4261,11 +4436,11 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             || after(refused(), &[Esc]),
             Title(" chapters "),
         ),
-        ("question", || pressed('u'), Title(" stacks ")),
+        ("question", || pressed('u'), Title(" services ")),
         (
             "filter",
-            || after(model(false, false), &[Char('/'), Char('a')]),
-            Title(" stacks "),
+            || after(devices_model(), &[Char('/'), Char('s')]),
+            Title(" devices 2 "),
         ),
     ];
     for (state, build, corner) in states {

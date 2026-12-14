@@ -1,14 +1,14 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  … services › autocon5 › loki › logs         ? help  q quit
-╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
-│>autoc…  ● up 7/7   ›││overview  LOGS  sonda  loki  paused│
-│ packt   ● down 0/2 ›││level=info msg="line 25"           │
-│ demo    ● down 0/3 ›││level=info msg="line 26"           │
-│                     ││level=info msg="line 27"           │
-│                     ││level=info msg="line 28"           │
-│                     ││level=info msg="line 29"           │
-│                     ││level=info msg="line 30"           │
-│                     ││level=info msg="line 31"           │
+╭ services 7 of 7 up ─╮╭ autocon5  refreshed 2s ago ───────╮
+│   SERVICE  STATE    ││overview  LOGS  sonda  loki  paused│
+│ ● grafana  running ›││level=info msg="line 25"           │
+│ ● promet…  running ›││level=info msg="line 26"           │
+│>● loki     running ›││level=info msg="line 27"           │
+│ ● alertm…  running ›││level=info msg="line 28"           │
+│ ● infrah…  running ›││level=info msg="line 29"           │
+│ ● prefect  running ›││level=info msg="line 30"           │
+│ ● sonda    running ›││level=info msg="line 31"           │
 │                     ││level=info msg="line 32"           │
 ╰─────────────────────╯╰────────────────────────── ↑29 ↓3 ─╯
  run  none                                           o open

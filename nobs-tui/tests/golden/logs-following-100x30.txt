@@ -1,30 +1,30 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  autocon5 › services › autocon5 › loki › logs  ·  services · compose · 7 of 7 up     ? help  q quit
-╭ stacks 3 ────────────────────╮╭ autocon5  7 services  refreshed 2s ago ──────────────────────────╮
-│>autocon5  ● up 7/7          ›││overview  LOGS  sonda                              loki  following│
-│ packt     ● down 0/2        ›││level=warn ts=13:41:58 msg="ingester not ready"                   │
-│ demo      ● down 0/3        ›││level=info ts=13:41:59 msg="ring state JOINING"                   │
-│                              ││level=info ts=13:42:01 msg="ring state ACTIVE"                    │
-│                              ││level=info ts=13:42:01 msg="Loki started"                         │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+╭ services 7 of 7 up ────────────────────────────────╮╭ autocon5  7 services  refreshed 2s ago ────╮
+│   SERVICE       STATE    HEALTH      PORT  AGE     ││overview  LOGS  sonda        loki  following│
+│ ● grafana       running  ● ok        3000  41s    ›││level=warn ts=13:41:58 msg="ingester not re…│
+│ ● prometheus    running  ● ok        9090  41s    ›││level=info ts=13:41:59 msg="ring state JOIN…│
+│>● loki          running  ● down      3001  40s    ›││level=info ts=13:42:01 msg="ring state ACTI…│
+│ ● alertmanager  running  ● ok        9093  40s    ›││level=info ts=13:42:01 msg="Loki started"   │
+│ ● infrahub      running  ● http 503  8000  38s    ›││                                            │
+│ ● prefect       running  ● ok        4200  37s    ›││                                            │
+│ ● sonda         running  ● ok        8085  36s    ›││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  none                                                                                   o open
  [ ] tab  Esc back to list  f pause  / filter  a actions  ? help

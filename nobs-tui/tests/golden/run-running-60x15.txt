@@ -1,13 +1,13 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › autocon5              ? help  q quit
-╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
-│>autoc…  ● up 7/7   ›││OVERVIEW  logs  sonda              │
-│ packt   ● down 0/2 ›││ NAME   STATE     HLTH       PORT  │
-│ demo    ● down 0/3 ›││ grafa… ● running ● ok       3000 ›│
-│                     ││ prome… ● running ● ok       9090 ›│
-│                     ││ loki   ● running ● down     3001 ›│
-│                     ││ alert… ● running ● ok       9093 ›│
-╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
+╭ services 7 of 7 up ─╮╭ autocon5  refreshed 2s ago ───────╮
+│   SERVICE  STATE    ││OVERVIEW  logs  sonda              │
+│>● grafana  running ›││ NAME   STATE     HLTH       PORT  │
+│ ● promet…  running ›││ grafa… ● running ● ok       3000 ›│
+│ ● loki     running ›││ prome… ● running ● ok       9090 ›│
+│ ● alertm…  running ›││ loki   ● running ● down     3001 ›│
+│ ● infrah…  running ›││ alert… ● running ● ok       9093 ›│
+╰──────────────── ↓2 ─╯╰────────────────────────────── ↓3 ─╯
 ╭ run  autocon5 up  running 2s ────────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up              │
 │ Container autocon5-grafana-1  Started                    │

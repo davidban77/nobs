@@ -1,6 +1,6 @@
  nobs   nobs-t-project   1   2 services   3     m○— l○— a○—
  … services › project-two-node               ? help  q quit
-╭ stacks 1 ───────────╮╭ project-two-node  refreshed 2s ago╮
+╭ services ───────────╮╭ project-two-node  refreshed 2s ago╮
 │no services in this …││                                   │
 │                     ││ NAME STATE HLTH PORT              │
 │                     ││                                   │
@@ -12,4 +12,4 @@
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
- Enter open  / filter  r refresh  a actions  ? help
+ Enter open  e environments  r refresh  a actions  ? help

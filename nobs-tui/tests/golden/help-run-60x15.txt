@@ -8,7 +8,7 @@
             │open                              │
             │  → l Enter open                  │
             │act                               │
-            │  / filter                        │
+            │  e environments                  │
             │  r refresh                       │
             │  a all actions                   │
             ╰──────────────────────────────────╯
