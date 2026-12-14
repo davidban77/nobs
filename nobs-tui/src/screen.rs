@@ -25,6 +25,7 @@ use nobs_core::status::{row, targets, Service, SERVICES};
 use nobs_core::time;
 
 use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
+use crate::book::NodeRow;
 use crate::devices;
 use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
 use crate::history::{window_start, Key, Series};
@@ -382,7 +383,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
     let (_, [_, _, _, body, bottom, _]) = regions(model, area);
     let inside = |area: Rect| usize::from(Block::bordered().inner(area).height);
     match holder(model) {
-        Holder::Chooser => inside(chooser_layout(model, body).0),
+        Holder::Chooser => table_room(Block::bordered().inner(chooser_layout(model, body).0)),
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
         Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(body))),
@@ -2174,7 +2175,7 @@ fn device_rows(
         } else {
             Span::raw(" ")
         };
-        let gap = " ".repeat(MARK_WIDTH.saturating_sub(mark.width()));
+        let gap = " ".repeat(MARK_WIDTH.saturating_sub(mark.width()).max(1));
         let mut cells = vec![Line::from(vec![
             mark,
             Span::raw(format!("{gap}{}", row.name)),
@@ -3212,6 +3213,9 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         ];
         lines.insert(2, whole_parts(vec![fact], "   ", width));
     }
+    if lines.len() > height {
+        lines.retain(|line| line.width() > 0);
+    }
     lines
 }
 
@@ -3893,12 +3897,7 @@ fn pane_rows<'a>(
 fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
     let theme = model.theme();
     let (popup, columns, rows) = chooser_layout(model, area);
-    let block = boxed(model, Holder::Chooser)
-        .title_top(" environments found ")
-        .title_bottom(Line::styled(
-            " Enter open  j/k select  q quit ",
-            theme.dim(),
-        ));
+    let block = boxed(model, Holder::Chooser).title_top(" environments found ");
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     table(
@@ -3943,13 +3942,13 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
         .max()
         .unwrap_or(0);
     let columns = [
-        column("", name_width),
-        column("", kind_width),
+        column("NAME", name_width.max("NAME".len())),
+        column("KIND", kind_width.max("KIND".len())),
         Column {
             grow: true,
-            ..column("", place_width)
+            ..column("PLACE", place_width)
         },
-        column("", state_width),
+        column("STATE", state_width.max("STATE".len())),
     ];
     let rows: Vec<TableRow> = stacks
         .iter()
@@ -3979,23 +3978,32 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
     let width = u16::try_from(inside + 2)
         .unwrap_or(u16::MAX)
         .min(area.width);
+    let height = u16::try_from(rows.len() + 3)
+        .unwrap_or(u16::MAX)
+        .min(area.height);
     let popup = Rect {
         x: area.x + (area.width - width) / 2,
         width,
+        height,
         ..area
     };
     (popup, columns, rows)
 }
 
 fn run_end(run: &Run, theme: Theme) -> (String, Style) {
+    let (end, role) = run_end_role(run);
+    (end, role.map_or(theme.accent(), |role| theme.role(role)))
+}
+
+fn run_end_role(run: &Run) -> (String, Option<Role>) {
     match run.state {
-        RunState::Running => ("running".to_string(), theme.accent()),
-        RunState::Stopping => ("stopping".to_string(), theme.warning()),
-        RunState::Ended(End::Exited(0)) => ("exit 0".to_string(), theme.good()),
-        RunState::Ended(End::Exited(code)) => (format!("exit {code}"), theme.bad()),
-        RunState::Ended(End::Stopped) => ("stopped".to_string(), theme.warning()),
-        RunState::Ended(End::NotStopped { .. }) => ("not stopped".to_string(), theme.bad()),
-        RunState::NotRun => ("not run".to_string(), theme.warning()),
+        RunState::Running => ("running".to_string(), None),
+        RunState::Stopping => ("stopping".to_string(), Some(Role::Warning)),
+        RunState::Ended(End::Exited(0)) => ("exit 0".to_string(), Some(Role::Good)),
+        RunState::Ended(End::Exited(code)) => (format!("exit {code}"), Some(Role::Bad)),
+        RunState::Ended(End::Stopped) => ("stopped".to_string(), Some(Role::Warning)),
+        RunState::Ended(End::NotStopped { .. }) => ("not stopped".to_string(), Some(Role::Bad)),
+        RunState::NotRun => ("not run".to_string(), Some(Role::Warning)),
     }
 }
 
@@ -4193,14 +4201,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             .unwrap_or(0)
             .max(4)
     };
-    let states: Vec<&str> = rows
-        .iter()
-        .map(|row| match row.state.as_deref() {
-            _ if !model.nodes_ok() => "?",
-            None => "—",
-            Some(state) => state,
-        })
-        .collect();
+    let states: Vec<&str> = rows.iter().map(|row| node_state(model, row)).collect();
     let kind_width = width(rows.iter().map(|row| row.kind.as_str()).collect());
     let state_width = states
         .iter()
@@ -4260,7 +4261,11 @@ fn lab_overview(frame: &mut Frame, area: Rect, model: &Model) {
         )),
         tab_row,
     );
-    let lines = lab_lines(model, usize::from(content.width));
+    let lines = lab_lines(
+        model,
+        usize::from(content.width),
+        usize::from(content.height),
+    );
     let (room, total) = (usize::from(content.height), lines.len());
     let first = model.lab_scroll().min(total.saturating_sub(room));
     let shown: Vec<Line> = lines.into_iter().skip(first).collect();
@@ -4282,9 +4287,13 @@ pub(crate) fn lab_overflow(model: &Model, area: Rect) -> usize {
     }
     let (_, [_, _, _, body, _, _]) = regions(model, area);
     let content = device_content(body);
-    lab_lines(model, usize::from(content.width))
-        .len()
-        .saturating_sub(usize::from(content.height))
+    lab_lines(
+        model,
+        usize::from(content.width),
+        usize::from(content.height),
+    )
+    .len()
+    .saturating_sub(usize::from(content.height))
 }
 
 fn files_text(files: Option<&Rendered>) -> String {
@@ -4297,69 +4306,118 @@ fn files_text(files: Option<&Rendered>) -> String {
     }
 }
 
-fn lab_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
+fn lab_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'static>> {
     let chapter = model.selected_chapter();
     let lab = model.located();
-    let topology = topology_text(model);
-    let nodes = model.nodes();
-    let running = nodes
-        .iter()
-        .filter(|node| node.state.as_deref() == Some("running"))
-        .count();
-    let nodes = if model.nodes_ok() {
-        format!("{running} of {} running", nodes.len())
-    } else {
-        "?".to_string()
-    };
-    let services = chapter.map(|chapter| match model.stack_state(chapter) {
-        StackState::Up { running, total } => format!("{running} of {total} running"),
-        StackState::Down { total } => format!("0 of {total} running"),
-        StackState::Unknown | StackState::Failed => "?".to_string(),
-    });
-    let files = (model.nodes_from() == Some(Nodes::Project)).then(|| files_text(model.files()));
-    let row = |label: &str, value: String| format!("{label:<8}  {value}");
-    let target = chapter.map_or(Target::Lab, Target::Chapter);
-    let last = model.run().filter(|run| run.target == target);
-    let (last, end) = match last {
-        Some(run) => {
-            let (end, style) = run_end(run, model.theme());
-            let used = row("last", String::new()).chars().count() + "  ".len();
-            let room = width.saturating_sub(used + end.chars().count());
-            (
-                format!("{}  ", cut_words(&run.words, room, Keep::Start)),
-                (end, style),
-            )
-        }
-        None => ("—".to_string(), (String::new(), Style::new())),
-    };
     let theme = model.theme();
+    let heading = theme.heading();
+    let section = |title: &str, count: Option<String>| {
+        let mut pieces = vec![vec![(title.to_string(), heading)]];
+        pieces.extend(count.map(|count| vec![(count, bold(theme, false))]));
+        whole_parts(pieces, "   ", width)
+    };
     let fact = |label: &str, value: String| {
         fitted(
             vec![
-                (row(label, String::new()), theme.dim()),
+                (format!("{label:<8}  "), theme.dim()),
                 (value, Style::new()),
             ],
             width,
         )
     };
-    let project = lab
-        .and_then(Located::project)
-        .map(|project| fact("project", project.to_string()));
-    [fact("topology", topology)]
-        .into_iter()
-        .chain(project)
-        .chain([fact("nodes", nodes)])
-        .chain(services.map(|services| fact("services", services)))
-        .chain(files.map(|files| fact("files", files)))
-        .chain([fitted(
-            vec![
-                (row("last", String::new()), theme.dim()),
-                (last, Style::new()),
-                end,
-            ],
-            width,
-        )])
-        .collect()
+    let mut lines = vec![section(
+        if chapter.is_some() { "Chapter" } else { "Lab" },
+        None,
+    )];
+    lines.push(fact("topology", topology_text(model)));
+    lines.extend(
+        lab.and_then(Located::project)
+            .map(|project| fact("project", project.to_string())),
+    );
+    if model.nodes_from() == Some(Nodes::Project) {
+        lines.push(fact("files", files_text(model.files())));
+    }
+    let nodes = model.nodes();
+    let running = nodes
+        .iter()
+        .filter(|node| node.state.as_deref() == Some("running"))
+        .count();
+    let count = if model.nodes_ok() {
+        format!("{running} of {} running", nodes.len())
+    } else {
+        "?".to_string()
+    };
+    lines.push(Line::raw(""));
+    lines.push(section("Nodes", Some(count)));
+    let name_width = nodes
+        .iter()
+        .map(|node| node.name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let kind_width = nodes
+        .iter()
+        .map(|node| node.kind.chars().count())
+        .max()
+        .unwrap_or(0);
+    for node in nodes {
+        let word = node_state(model, node);
+        let mut parts = marked_parts(theme, word, String::new());
+        parts.push((format!("{:<name_width$}  ", node.name), Style::new()));
+        parts.push((format!("{:<kind_width$}  ", node.kind), theme.dim()));
+        parts.push((word.to_string(), theme.role(state(word).role)));
+        let line = fitted(parts, width);
+        lines.push(if model.nodes_ok() && word != "running" {
+            row_style(
+                line,
+                u16::try_from(width).unwrap_or(u16::MAX),
+                theme.attention(Role::Warning),
+            )
+        } else {
+            line
+        });
+    }
+    if let Some(chapter) = chapter {
+        let count = match model.stack_state(chapter) {
+            StackState::Up { running, total } => format!("{running} of {total} running"),
+            StackState::Down { total } => format!("0 of {total} running"),
+            StackState::Unknown | StackState::Failed => "?".to_string(),
+        };
+        lines.push(Line::raw(""));
+        lines.push(section("Services", Some(count)));
+    }
+    lines.push(Line::raw(""));
+    let title = LAST_RUN;
+    let target = chapter.map_or(Target::Lab, Target::Chapter);
+    lines.push(match model.run().filter(|run| run.target == target) {
+        Some(run) => {
+            let (end, role) = run_end_role(run);
+            let room = width.saturating_sub(title.len() + 3 + chip_width(&end) + 2);
+            let words = cut_words(&run.words, room, Keep::Start);
+            Line::from(vec![
+                Span::styled(title, heading),
+                Span::raw(format!("   {words}  ")),
+                chip(&end, role.map_or(theme.filled(), |role| theme.chip(role))),
+            ])
+        }
+        None => Line::from(vec![
+            Span::styled(title, heading),
+            Span::styled("   none", theme.dim()),
+        ]),
+    });
+    if lines.len() > height {
+        lines.retain(|line| line.width() > 0);
+    }
+    lines
+}
+
+const LAST_RUN: &str = "Last run";
+
+fn node_state<'a>(model: &Model, node: &'a NodeRow) -> &'a str {
+    match node.state.as_deref() {
+        _ if !model.nodes_ok() => "?",
+        None => "absent",
+        Some(state) => state,
+    }
 }
 
 fn action_hints(model: &Model) -> Vec<String> {
@@ -5049,13 +5107,14 @@ pub(crate) fn help_overflow(model: &Model, area: Rect) -> usize {
 fn help(frame: &mut Frame, area: Rect, model: &Model) {
     let name = model.workbench().title(true);
     if !model.help_all() {
-        let lines = help_now(model, usize::from(area.height.saturating_sub(3)));
+        let lines = help_now(model, usize::from(area.height.saturating_sub(2)));
+        let padded = lines.len() + 3 <= usize::from(area.height);
         let longest = lines.iter().map(|line| line.chars().count()).max();
         let width = u16::try_from(longest.unwrap_or(0) + 4)
             .unwrap_or(u16::MAX)
             .max(36)
             .min(area.width);
-        let height = u16::try_from(lines.len() + 3)
+        let height = u16::try_from(lines.len() + 2 + usize::from(padded))
             .unwrap_or(u16::MAX)
             .min(area.height);
         let popup = Rect::new(
@@ -5067,7 +5126,7 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         clear(frame, area, model.theme());
         let block = boxed(model, Holder::Keys)
             .title_top(format!(" keys  {name} workbench "))
-            .padding(Padding::top(1));
+            .padding(Padding::top(u16::from(padded)));
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
         let theme = model.theme();
@@ -5842,7 +5901,7 @@ pub(crate) mod tests {
             let mut model = devices_bench();
             open_tab(&mut model, tab);
             wide.extend(boxed(&drawn_buffer(&mut model, 100, 30), " srl1 ", false));
-            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 16), " srl1 ", false));
+            narrow.extend(boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false));
         }
         let mut cut = 0;
         for start in ["kind ", "maintenance ", "BGP sessions   ", "last "] {
@@ -5880,7 +5939,7 @@ pub(crate) mod tests {
         )])));
         open_tab(&mut model, Tab::Overview);
 
-        let rows = boxed(&drawn_buffer(&mut model, 60, 16), " srl1 ", false);
+        let rows = boxed(&drawn_buffer(&mut model, 60, 15), " srl1 ", false);
 
         let screen = rows.join("\n");
         assert!(rows.iter().any(|row| row.contains("a00")), "{screen}");
@@ -6030,6 +6089,7 @@ pub(crate) mod tests {
             let words = &model.run().unwrap().words.replace(NO_BREAK, " ");
             let shown_after = |anchor: &str| {
                 rows.iter()
+                    .filter(|row| anchor.contains(LAST_RUN) || !row.contains(LAST_RUN))
                     .find_map(|row| row.split_once(anchor))
                     .and_then(|(_, rest)| rest.split("  ").next())
             };
@@ -6039,7 +6099,7 @@ pub(crate) mod tests {
                     "{label}\n{screen}"
                 );
             }
-            if let Some(last) = shown_after("│ last      ") {
+            if let Some(last) = shown_after("│ Last run   ") {
                 assert!(cut_at_a_word(last, words, Keep::Start), "{label}\n{screen}");
             }
             if let Some((source, text, _)) = model.error() {
@@ -6128,7 +6188,7 @@ pub(crate) mod tests {
             let rows = drawn(&mut model, width, height);
             let screen = rows.join("\n");
 
-            assert!(screen.contains(" services  0 of 1 running"), "{screen}");
+            assert!(screen.contains(" Services   0 of 1 running"), "{screen}");
             assert!(
                 row_with(&rows, "▌ ch1 ").contains(" ● down 0/1"),
                 "{screen}"
@@ -6151,7 +6211,7 @@ pub(crate) mod tests {
 
         assert_eq!(model.stack_state(0).text(), "?");
         assert_eq!(model.stack_state(0).total(), None);
-        assert!(screen.contains(" services  ?"), "{screen}");
+        assert!(screen.contains(" Services   ?"), "{screen}");
         let (source, text, _) = model.error().unwrap();
         assert_eq!((source, text), ("config ch1", "no such file"));
 
@@ -6159,7 +6219,7 @@ pub(crate) mod tests {
         let screen = drawn(&mut model, 100, 30).join("\n");
 
         assert_eq!(model.stack_state(0).text(), "up 1/1");
-        assert!(screen.contains(" services  1 of 1 running"), "{screen}");
+        assert!(screen.contains(" Services   1 of 1 running"), "{screen}");
         assert_eq!(model.error(), None);
     }
 
@@ -7599,10 +7659,10 @@ pub(crate) mod tests {
             rows.join("\n")
         };
         let steps = [
-            ('j', 0, "↓16", "kind ", true),
-            ('j', 1, "↑1 ↓15", "kind ", false),
-            ('j', 20, "↑16", "││ none", true),
-            ('k', 1, "↑15 ↓1", "││ none", false),
+            ('j', 0, "↓13", "kind ", true),
+            ('j', 1, "↑1 ↓12", "kind ", false),
+            ('j', 20, "↑13", "││ none", true),
+            ('k', 1, "↑12 ↓1", "││ none", false),
         ];
         for (key, times, mark, line, shown) in steps {
             let screen = turn(&mut model, key, times);
@@ -7639,8 +7699,8 @@ pub(crate) mod tests {
                 "chooser",
                 Holder::Chooser,
                 || Model::new(start(many_stacks(4))),
-                10,
-                25,
+                4,
+                4,
             ),
             (
                 "keys",
@@ -8552,10 +8612,10 @@ pub(crate) mod tests {
 
         let screens = [rows_of(&before).join("\n"), rows_of(&after).join("\n")];
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
-        assert!(!screens[0].contains("│ last"), "{}", screens[0]);
-        assert!(bottom(&before).ends_with("─ ↓1 ─╯"), "{}", screens[0]);
-        assert!(screens[1].contains("│ last"), "{}", screens[1]);
-        assert!(bottom(&after).ends_with("─ ↑1 ─╯"), "{}", screens[1]);
+        assert!(!screens[0].contains("│ ● nobs-t-srl1"), "{}", screens[0]);
+        assert!(bottom(&before).ends_with("─ ↓3 ─╯"), "{}", screens[0]);
+        assert!(screens[1].contains("│ ● nobs-t-srl1"), "{}", screens[1]);
+        assert!(bottom(&after).ends_with("─ ↑1 ↓2 ─╯"), "{}", screens[1]);
     }
 
     #[test]

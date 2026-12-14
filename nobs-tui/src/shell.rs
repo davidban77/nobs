@@ -3386,7 +3386,7 @@ impl Model {
 
     pub fn place(&self) -> (&'static str, String) {
         if self.chooser {
-            return ("no lab here", String::new());
+            return ("no environment here", String::new());
         }
         let stack = self.stacks.get(self.selected);
         let (name, kind) = match (&self.lab, stack) {
@@ -7242,7 +7242,10 @@ pub(crate) mod tests {
         });
         assert_eq!(place_and_sot(&model), "environment lab  sot file");
 
-        assert_eq!(chooser(&["a"]).place(), ("no lab here", String::new()));
+        assert_eq!(
+            chooser(&["a"]).place(),
+            ("no environment here", String::new())
+        );
 
         let model = Model::new(Start {
             chooser: false,

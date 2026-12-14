@@ -3,17 +3,17 @@
 ╭ nodes 2 ───────────────────────────────╮╭ ch1 ───────────────────────────────────────────────────╮
 │  NAME          KIND           STATE    ││ Overview                                               │
 │  nobs-t-srl1   nokia_srlinux  ● running││                                                        │
-│  nobs-t-srl2   nokia_srlinux  ○ —      ││ topology  containerlab/lab.yml                         │
+│  nobs-t-srl2   nokia_srlinux  ○ absent ││ Chapter                                                │
+│                                        ││ topology  containerlab/lab.yml                         │
 │                                        ││ project   netobs                                       │
-│                                        ││ nodes     1 of 2 running                               │
-│                                        ││ services  1 of 1 running                               │
-│                                        ││ last      —                                            │
 │                                        ││                                                        │
+│                                        ││ Nodes   1 of 2 running                                 │
+│                                        ││ ● nobs-t-srl1  nokia_srlinux  running                  │
+│                                        ││ ○ nobs-t-srl2  nokia_srlinux  absent                   │
 │                                        ││                                                        │
+│                                        ││ Services   1 of 1 running                              │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Last run   none                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

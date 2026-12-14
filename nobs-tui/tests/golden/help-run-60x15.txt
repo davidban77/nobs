@@ -1,7 +1,6 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › grafana               ? help  q quit
             ╭ keys  services workbench ────────╮
-            │                                  │
             │move                              │
             │  Tab next tab                    │
             │  j/k move                        │
@@ -10,6 +9,7 @@
             │  → l Enter open                  │
             │act                               │
             │  e environments                  │
+            │  r refresh                       │
             │  a all actions                   │
             ╰──────────────────────────────────╯
  ? all keys  Esc close

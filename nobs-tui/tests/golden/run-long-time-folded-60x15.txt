@@ -3,13 +3,13 @@
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME       STATE    ││ Overview                          │
 │ nobs-t-sr… ● running││                                   │
-│ nobs-t-sr… ○ —      ││ topology  containerlab/lab.yml    │
+│ nobs-t-sr… ○ absent ││ Chapter                           │
+│                     ││ topology  containerlab/lab.yml    │
 │                     ││ project   netobs                  │
-│                     ││ nodes     1 of 2 running          │
-╰─────────────────────╯│ services  1 of 1 running          │
-╭ chapters 2 ─────────╮│ last      lab deploy …  exit 0    │
-│▌ ch1    ● up 1/1   ›││                                   │
-│  ch2    ● down 0/1 ›││                                   │
-╰─────────────────────╯╰───────────────────────────────────╯
+╰─────────────────────╯│ Nodes   1 of 2 running            │
+╭ chapters 2 ─────────╮│ ● nobs-t-srl1  nokia_srlinux  run…│
+│▌ ch1    ● up 1/1   ›││ ○ nobs-t-srl2  nokia_srlinux  abs…│
+│  ch2    ● down 0/1 ›││ Services   1 of 1 running         │
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  lab deploy --sudo-no-prompt …  exit 0  120s    o open
  Tab focus  j/k move  D deploy  X destroy  a actions  ? help

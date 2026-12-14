@@ -3234,8 +3234,8 @@ mod tests {
         let screens = [before.join("\n"), after.join("\n")];
         assert_eq!(model.focus(), Focus::Lines);
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
-        assert!(!screens[0].contains("  last "), "{}", screens[0]);
-        assert!(screens[1].contains("  last "), "{}", screens[1]);
+        assert!(!screens[0].contains("  Services   ?"), "{}", screens[0]);
+        assert!(screens[1].contains("  Services   ?"), "{}", screens[1]);
         assert!(focus_drawn_on(&model, "ch1"), "{}", screens[1]);
     }
 

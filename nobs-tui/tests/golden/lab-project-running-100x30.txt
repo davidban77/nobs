@@ -3,15 +3,15 @@
 ╭ nodes 2 ───────────────────────────────╮╭ project-two-node ──────────────────────────────────────╮
 │  NAME          KIND           STATE    ││ Overview                                               │
 │▌ nobs-t-srl1   nokia_srlinux  ● running││                                                        │
-│  nobs-t-srl2   nokia_srlinux  ● running││ topology  containerlab/lab.clab.yml                    │
-│                                        ││ nodes     2 of 2 running                               │
+│  nobs-t-srl2   nokia_srlinux  ● running││ Lab                                                    │
+│                                        ││ topology  containerlab/lab.clab.yml                    │
 │                                        ││ files     as rendered                                  │
-│                                        ││ last      project deploy --sudo-no-prompt  exit 0      │
 │                                        ││                                                        │
+│                                        ││ Nodes   2 of 2 running                                 │
+│                                        ││ ● nobs-t-srl1  nokia_srlinux  running                  │
+│                                        ││ ● nobs-t-srl2  nokia_srlinux  running                  │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Last run   project deploy --sudo-no-prompt   exit 0    │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

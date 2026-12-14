@@ -875,8 +875,16 @@ fn the_chooser_is_a_centered_box_with_bold_names_dim_kinds_marked_states_and_dim
     let right = position(&buffer, "environments found", "╮");
     assert_eq!(left.0, 99 - right.0);
     assert!(left.0 > 0);
-    let keys = position(&buffer, "╰", "Enter open");
-    assert!(buffer[keys].modifier.contains(dim()));
+    let header = position(&buffer, "│  ", "NAME");
+    assert!(buffer[header].modifier.contains(dim()));
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    let screen = lines(&buffer);
+    assert!(screen[29].contains("Enter open"), "{}", screen[29]);
+    assert!(
+        !screen[..29].iter().any(|row| row.contains("Enter open")),
+        "{}",
+        screen.join("\n")
+    );
 }
 
 #[test]
@@ -885,14 +893,14 @@ fn the_lab_overview_labels_are_dim_and_their_values_are_not() {
     press(&mut model, KeyCode::Esc);
     let buffer = render(model, 100, 30);
 
-    for (label, value) in [
-        ("topology", "containerlab"),
-        ("nodes", "1 of 2"),
-        ("last", "lab deploy"),
-    ] {
+    for (label, value) in [("topology", "containerlab"), ("project", "netobs")] {
         let at = position(&buffer, &format!("││ {label} "), label);
         assert!(buffer[at].modifier.contains(dim()), "{label}");
         let at = position(&buffer, &format!("││ {label} "), value);
+        assert!(!buffer[at].modifier.contains(dim()), "{value}");
+    }
+    for (anchor, value) in [("││ Nodes", "1 of 2"), ("││ ", "lab deploy")] {
+        let at = position(&buffer, anchor, value);
         assert!(!buffer[at].modifier.contains(dim()), "{value}");
     }
 }
@@ -1391,6 +1399,13 @@ fn the_sonda_key_line_shows_only_with_the_focus_on_the_tabs() {
 #[test]
 fn the_help_frame_is_pinned() {
     golden("help", || pressed('?'));
+}
+
+#[test]
+fn the_short_help_at_60x15_still_shows_the_up_key() {
+    let screen = lines(&render(pressed('?'), 60, 15)).join("\n");
+    assert!(screen.contains("  u up "), "{screen}");
+    assert!(screen.contains("  a all actions "), "{screen}");
 }
 
 #[test]
@@ -2675,6 +2690,34 @@ fn the_lab_frame_is_pinned() {
 }
 
 #[test]
+fn the_lab_overview_has_headed_sections_node_state_words_and_a_bold_node_count() {
+    let mut model = deployed(End::Exited(0));
+    press(&mut model, KeyCode::Esc);
+    let buffer = render(model, 100, 30);
+    let screen = lines(&buffer).join("\n");
+    for heading in ["Chapter", "Nodes", "Services", "Last run"] {
+        let (x, y) = position(&buffer, "││", &format!(" {heading} "));
+        assert!(
+            buffer[(x + 1, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "{heading}\n{screen}"
+        );
+    }
+    assert!(
+        screen.contains("○ nobs-t-srl2  nokia_srlinux  absent"),
+        "{screen}"
+    );
+    let (x, y) = position(&buffer, " Nodes ", "1 of 2 running");
+    assert!(
+        buffer[(x, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD),
+        "{screen}"
+    );
+}
+
+#[test]
 fn the_lab_overview_with_the_focus_frame_is_pinned() {
     golden("lab-lines", || {
         let mut model = lab_model();
@@ -2852,7 +2895,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         "{screen}"
     );
     assert!(screen.contains("nobs-t-sr… ● running│"), "{screen}");
-    assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
+    assert!(screen.contains("│ Nodes   2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
 
@@ -3050,14 +3093,14 @@ fn nodes_show_question_marks_until_a_good_answer_whatever_the_error_row_does() {
     };
     let unknown = |screen: &[String]| {
         let text = screen.join("\n");
-        assert!(text.contains("│ nodes     ?"), "{text}");
+        assert!(text.contains("│ Nodes   ?"), "{text}");
         for name in ["nobs-t-srl1", "nobs-t-srl2"] {
             let row = left_of(screen, name);
             assert!(row.contains('?') && !row.contains("running"), "{row}");
         }
     };
     let waiting = lines(&render(unpolled_lab_model(LAB_DIR), 100, 30)).join("\n");
-    assert!(waiting.contains("│ nodes     ?"), "{waiting}");
+    assert!(waiting.contains("│ Nodes   ?"), "{waiting}");
 
     let mut model = lab_model();
     model.apply(Update::Nodes(Err("docker is gone".to_string())));
@@ -3088,7 +3131,7 @@ fn nodes_show_question_marks_until_a_good_answer_whatever_the_error_row_does() {
     )])));
     let answered = lines(&render(model, 100, 30));
     assert!(left_of(&answered, "nobs-t-srl1").contains("running"));
-    assert!(answered.join("\n").contains("│ nodes     1 of 1 running"));
+    assert!(answered.join("\n").contains("│ Nodes   1 of 1 running"));
 }
 
 #[test]
@@ -3158,10 +3201,14 @@ fn a_sudo_without_a_password_shows_not_run_in_yellow_with_no_time() {
 
     let buffer = render(not_run(), 100, 30);
 
-    for anchor in [" run  lab destroy --sudo-no-prompt -s ch1", " last "] {
-        let (x, y) = position(&buffer, anchor, "not run");
-        assert_eq!(buffer[(x, y)].fg, warning(), "{anchor}");
-    }
+    let (x, y) = position(
+        &buffer,
+        " run  lab destroy --sudo-no-prompt -s ch1",
+        "not run",
+    );
+    assert_eq!(buffer[(x, y)].fg, warning());
+    let (x, y) = position(&buffer, "│ Last run", "not run");
+    assert_eq!(buffer[(x, y)].bg, warning());
 }
 
 #[test]
@@ -3697,6 +3744,19 @@ fn a_row_with_an_emoji_keeps_the_alert_table_aligned() {
     assert_eq!(devices[0], devices[1]);
     let severities = column("warning");
     assert_eq!(severities[0], severities[1]);
+}
+
+#[test]
+fn a_maintenance_emoji_keeps_a_space_before_the_device_name() {
+    let mut model = devices_model();
+    model.set_theme(theme().with_emoji(true));
+    let buffer = render(model, 100, 30);
+    let screen = lines(&buffer).join("\n");
+    let y = (0..buffer.area.height)
+        .find(|&y| cell_x(&buffer, y, "🔧").is_some())
+        .unwrap_or_else(|| panic!("{screen}"));
+    let mark = cell_x(&buffer, y, "🔧").unwrap();
+    assert_eq!(cell_x(&buffer, y, "srl2"), Some(mark + 3), "{screen}");
 }
 
 #[test]

@@ -1,7 +1,6 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1            ? help  q quit
             ╭ keys  devices workbench ─────────╮
-            │                                  │
             │move                              │
             │  Tab next tab                    │
             │  j/k move                        │
@@ -10,6 +9,7 @@
             │act                               │
             │  / filter                        │
             │  r refresh                       │
+            │  g fetch                         │
             │  a all actions                   │
             ╰──────────────────────────────────╯
  ? all keys  Esc close

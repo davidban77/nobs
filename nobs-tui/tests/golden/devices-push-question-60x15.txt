@@ -4,11 +4,11 @@
 │   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
 │   nob… ○ —     ○ — ›││ kind         —    site  lab …     │
 │▌  nob… ○ —     ○ — ›││ maintenance  no   sot   file …    │
-│                     ││                                   │
-├ alerts — ───────────┤│ Graphs                    last 30m│
-│no alerts in this en…││ no metrics in this environment    │
-│                     ││                                   │
-╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
+│                     ││ Graphs                    last 30m│
+├ alerts — ───────────┤│ no metrics in this environment    │
+│no alerts in this en…││ Alerts                            │
+│                     ││ —                                 │
+╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  push the intended configuration to nobs-t-srl2? 6 lines, 2
 missing; it changes the running configuration of the device.

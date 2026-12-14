@@ -3,12 +3,12 @@
 ╭ nodes 2 ────────────╮╭ hand-written ─────────────────────╮
 │ NAME       STATE    ││ Overview                          │
 │▌nobs-t-sr… ● running││                                   │
-│ nobs-t-sr… ● running││ topology  containerlab/lab.clab.y…│
-│                     ││ nodes     2 of 2 running          │
-│                     ││ last      containerlab …  exit 0  │
-│                     ││                                   │
-│                     ││                                   │
-│                     ││                                   │
+│ nobs-t-sr… ● running││ Lab                               │
+│                     ││ topology  containerlab/lab.clab.y…│
+│                     ││ Nodes   2 of 2 running            │
+│                     ││ ● nobs-t-srl1  nokia_srlinux  run…│
+│                     ││ ● nobs-t-srl2  nokia_srlinux  run…│
+│                     ││ Last run   …   exit 0             │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  containerlab deploy …  exit 0  30s             o open

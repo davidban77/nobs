@@ -2,11 +2,11 @@
  book-lab › lab › ch1  ·  topology …         ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
 │ NAME       STATE    ││ Overview                          │
-│ nobs-t-sr… ● running█│ topology  containerlab/lab.yml    │
-╰─────────────────────╯│ project   netobs                  │
-╭ chapters 2 ─────────╮│ nodes     1 of 2 running          │
-│▌ ch1    ● up 1/1   ›█│ services  1 of 1 running          │
-╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
+│ nobs-t-sr… ● running█│ Chapter                           │
+╰─────────────────────╯│ topology  containerlab/lab.yml    │
+╭ chapters 2 ─────────╮│ project   netobs                  │
+│▌ ch1    ● up 1/1   ›█│ Nodes   1 of 2 running            │
+╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
 ╭ run  lab destroy --sudo-no-prompt …  not run ── Esc fold ╮
 │$ nobs --environment /home/me/book-lab lab destroy --yes  │
 │--sudo-no-prompt -s ch1                                   │
