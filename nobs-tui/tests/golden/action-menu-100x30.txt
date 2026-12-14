@@ -3,28 +3,28 @@
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │    NAME    KIND  HLTH    SYNC    ALRT  ││ Overview   Interfaces 4  Timeline 11  Logs             │
 │▌   srl1    —     ● warn  ○ —      ▲ 1 ›││                                                        │
-│  ● srl2    —     ● ok    ○ —          ›││ kind         —    site  lab        role  edge          │
-│                                        ││ maintenance  no   sot   infrahub   seen  2s ago        │
-│                                        ││ reach        ssh                                       │
-│                                        ││                                                        │
-│                                        ││╭ actions ─────────────────────────────────────────────╮│
+│  ● srl2    —     ● ok    ○ —          ›││╭ actions ─────────────────────────────────────────────╮│
 │                                        │││                                                      ││
 │                                        │││ m  maintenance: set on srl1  write · cannot run here ││
 │                                        │││    needs an environment with a nobs.toml             ││
+│                                        │││    type nobs maintenance                             ││
 │                                        │││ g  fetch                     read · cannot run here  ││
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
+│                                        │││    type nobs device fetch                            ││
 │                                        │││ s  run                       write · cannot run here ││
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
+│                                        │││    type nobs device run                              ││
 │                                        │││ G  check all                 read · cannot run here  ││
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
+│                                        │││    type nobs device check                            ││
 │                                        │││ P  push                      write · cannot run here ││
 ├ alerts 2 ──────────────────────────────┤││    needs a lab with nodes that nobs reaches over SSH ││
-│ ▲ BgpSessionNot… srl1 firing      21s ›│││ t  type in the terminal      write · cannot run here ││
-│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›│││    needs a lab with nodes that nobs reaches over SSH ││
+│ ▲ BgpSessionNot… srl1 firing      21s ›│││    type nobs device push                             ││
+│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›│││ t  type in the terminal      write · cannot run here ││
+│                                        │││    needs a lab with nodes that nobs reaches over SSH ││
+│                                        │││    type nobs device shell                            ││
 │                                        │││ F  flap                      write · cannot run here ││
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
-│                                        │││    incident                  write · cannot run here ││
-│                                        │││    type nobs incident                                ││
 ╰────────────────────────────────────────╯╰╰──────────────────────────────────────────────────────╯╯
  run  no action has run yet · a actions
  j/k select  Enter run  Esc close

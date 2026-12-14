@@ -701,6 +701,10 @@ pub(crate) struct FlapForm {
     login: Login,
 }
 
+fn typed(entry: &core_actions::Action) -> String {
+    format!("type nobs {}", entry.commands[0].join(" "))
+}
+
 fn simulated_flap() -> (u64, u32) {
     let [total, up, down] = [cascade::FLAP_DURATION, cascade::FLAP_UP, cascade::FLAP_DOWN]
         .map(|duration| cascade::seconds(duration).unwrap_or(0.0));
@@ -2415,10 +2419,11 @@ impl Model {
         };
         if simulated(self) {
             if (down, times) != simulated_flap() {
+                let up = cascade::seconds(cascade::FLAP_UP).unwrap_or(0.0) as u64;
                 args.extend([
-                    pair("--up-duration", format!("{down}s")),
+                    pair("--up-duration", cascade::FLAP_UP.to_string()),
                     pair("--down-duration", format!("{down}s")),
-                    pair("--duration", format!("{}s", 2 * down * u64::from(times))),
+                    pair("--duration", format!("{}s", (down + up) * u64::from(times))),
                 ]);
             }
         } else {
@@ -2830,10 +2835,19 @@ impl Model {
             hands_back: HandsBack::Nothing,
             login: false,
         };
-        let reason = self
-            .denied(&action)
-            .unwrap_or_else(|| format!("type nobs {}", entry.commands[0].join(" ")));
+        let reason = self.denied(&action).unwrap_or_else(|| typed(entry));
         (action, Some(reason))
+    }
+
+    pub(crate) fn menu_typed(&self, action: &Action) -> Option<String> {
+        if action.key == ' ' {
+            return None;
+        }
+        self.menu_on()?
+            .iter()
+            .flat_map(|on| core_actions::ACTIONS.iter().filter(|entry| entry.on == *on))
+            .find(|entry| entry.name == action.name)
+            .map(typed)
     }
 
     pub(crate) fn menu_words(&self, action: &Action) -> String {
@@ -13497,11 +13511,11 @@ pub(crate) mod tests {
                     "-i",
                     "ethernet-1/10",
                     "--up-duration",
-                    "9s",
+                    "30s",
                     "--down-duration",
                     "9s",
                     "--duration",
-                    "36s",
+                    "78s",
                 ]),
                 login: Login::default(),
                 allowed: granted(),
@@ -13557,11 +13571,11 @@ pub(crate) mod tests {
         flags.extend(
             [
                 "--up-duration",
-                "60s",
+                "30s",
                 "--down-duration",
                 "60s",
                 "--duration",
-                "360s",
+                "270s",
             ]
             .map(String::from),
         );

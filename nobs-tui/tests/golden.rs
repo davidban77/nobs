@@ -1827,6 +1827,38 @@ fn the_action_menu_of_an_interface_row_frame_is_pinned() {
 }
 
 #[test]
+fn the_action_menu_leaves_a_selected_interface_in_the_lower_half_visible() {
+    let mut model = on_lab_interfaces();
+    let mut devices = lab_vars_source(&PathBuf::from(BOOK_LAB).join("containerlab/lab_vars.yml"))
+        .devices()
+        .unwrap();
+    let first = devices[0].interfaces[0].clone();
+    devices[0].interfaces = (1..=16)
+        .map(|number| {
+            let mut interface = first.clone();
+            interface.name = format!("ethernet-1/{number}");
+            interface
+        })
+        .collect();
+    model.apply(Update::Devices(Ok(devices)));
+    for _ in 1..16 {
+        press(&mut model, KeyCode::Char('j'));
+    }
+    press(&mut model, KeyCode::Char('a'));
+    let shown = lines(&render(model, 100, 30));
+    let row = shown
+        .iter()
+        .position(|line| line.contains("▌ ethernet-1/16"))
+        .unwrap_or_else(|| panic!("the selected interface is covered\n{}", shown.join("\n")));
+    assert!(row >= 15, "{}", shown.join("\n"));
+    assert!(
+        shown.iter().any(|line| line.contains("╭ actions")),
+        "{}",
+        shown.join("\n")
+    );
+}
+
+#[test]
 fn the_flap_refused_frame_is_pinned() {
     golden("devices-flap-refused", || {
         let mut model = on_lab_interfaces();

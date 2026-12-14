@@ -3625,6 +3625,15 @@ fn menu_area(area: Rect) -> Rect {
     )
 }
 
+fn selected_line(buffer: &Buffer, area: Rect, mark: Style) -> Option<u16> {
+    area.rows().rev().map(|row| row.y).find(|&y| {
+        area.columns().any(|column| {
+            let cell = &buffer[(column.x, y)];
+            cell.modifier.contains(mark.add_modifier) && mark.bg.is_none_or(|bg| cell.bg == bg)
+        })
+    })
+}
+
 fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
     let theme = model.theme();
     let rows = model.menu_rows();
@@ -3634,6 +3643,7 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .max()
         .unwrap_or(0);
     let mut lines = Vec::new();
+    let mut typed_lines = Vec::new();
     let mut chosen = 0;
     for (index, (action, reason)) in rows.iter().enumerate() {
         let word = crate::actions::menu_word(action, reason.is_some(), model);
@@ -3661,30 +3671,49 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         lines.push(Line::from(spans).style(style));
         if let Some(reason) = reason {
             lines.push(Line::styled(format!("    {reason} "), theme.dim()));
+            if let Some(typed) = model.menu_typed(action) {
+                typed_lines.push((lines.len(), typed));
+            }
         }
     }
     if rows.is_empty() {
         lines.push(Line::styled(" no actions here ", theme.dim()));
     }
     let title = " actions ";
-    let width = lines
+    let content = lines
         .iter()
         .map(Line::width)
         .chain([title.len()])
         .max()
-        .unwrap_or(0)
-        + 2;
+        .unwrap_or(0);
     let bounds = menu_area(area);
-    let width = u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width);
+    let room = usize::from(bounds.width.saturating_sub(2)).min(content);
+    chosen += typed_lines
+        .iter()
+        .filter(|(index, _)| *index <= chosen)
+        .count();
+    for (index, typed) in typed_lines.into_iter().rev() {
+        let typed = cut_words(&typed, room.saturating_sub(5), Keep::Start);
+        lines.insert(index, Line::styled(format!("    {typed} "), theme.dim()));
+    }
+    let width = u16::try_from(content + 2)
+        .unwrap_or(u16::MAX)
+        .min(bounds.width);
     let height = u16::try_from(lines.len() + 3)
         .unwrap_or(u16::MAX)
         .min(bounds.height);
-    let popup = Rect::new(
-        bounds.right() - width,
-        bounds.bottom() - height,
-        width,
-        height,
-    );
+    let selected = selected_line(frame.buffer_mut(), area, theme.selected_row());
+
+    let top = selected.is_some_and(|y| y >= area.y + area.height / 2);
+    let (y, height) = match selected {
+        Some(y) if top => (bounds.y, height.min(y.saturating_sub(bounds.y))),
+        Some(y) => {
+            let y = (bounds.bottom() - height).max(y + 1);
+            (y, bounds.bottom().saturating_sub(y))
+        }
+        None => (bounds.bottom() - height, height),
+    };
+    let popup = Rect::new(bounds.right() - width, y, width, height);
     clear(frame, popup, theme);
     let block = boxed(model, Holder::Menu)
         .title_top(title)

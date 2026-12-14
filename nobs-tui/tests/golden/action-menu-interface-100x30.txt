@@ -10,20 +10,20 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
 │                             ╭ actions ──────────────────────────────────────────────────────────╮│
 │                             │                                                                   ││
 │                             │ F  flap                             write · asks first            ││
 │                             │    incident                         write · cannot run here       ││
 │                             │    type nobs incident                                             ││
 │                             │ m  maintenance: set on nobs-t-srl1  write · cannot run here       ││
-├ alerts — ───────────────────│    needs an environment with a nobs.toml                          ││
-│no alerts in this environment│ g  fetch                            read · runs at once           ││
-│                             │ s  run                              write · asks first            ││
+│                             │    needs an environment with a nobs.toml                          ││
+│                             │    type nobs maintenance                                          ││
+├ alerts — ───────────────────│ g  fetch                            read · runs at once           ││
+│no alerts in this environment│ s  run                              write · asks first            ││
 │                             │ G  check all                        read · runs at once           ││
 │                             │ P  push                             write · cannot run here       ││
 │                             │    needs intended config for this device from the source of truth ││
+│                             │    type nobs device push                                          ││
 │                             │ t  type in the terminal             write · runs at once          ││
 ╰─────────────────────────────╰───────────────────────────────────────────────────────────────────╯╯
  run  no action has run yet · a actions
