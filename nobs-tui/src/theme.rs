@@ -2,12 +2,13 @@ use nobs_core::look::{self, Named, Shade, ACCENT, BACKGROUND, BORDER, SURFACE, T
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 
-pub use nobs_core::look::{depth, state, utf8, Depth, Mark, Role, State};
+pub use nobs_core::look::{depth, emoji_on, state, utf8, Depth, Emoji, Mark, Role, State};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Theme {
     depth: Depth,
     ascii: bool,
+    emoji: bool,
 }
 
 impl Theme {
@@ -15,11 +16,20 @@ impl Theme {
         Theme {
             depth,
             ascii: false,
+            emoji: false,
         }
     }
 
     pub fn with_ascii(self, ascii: bool) -> Theme {
         Theme { ascii, ..self }
+    }
+
+    pub fn with_emoji(self, emoji: bool) -> Theme {
+        Theme { emoji, ..self }
+    }
+
+    pub fn emoji(self, which: Emoji) -> Option<&'static str> {
+        (self.emoji && !self.ascii).then(|| look::emoji(which))
     }
 
     pub fn ascii(self) -> bool {

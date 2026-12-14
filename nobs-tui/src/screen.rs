@@ -35,7 +35,7 @@ use crate::shell::{
     OBSERVABILITY_TABS, RUNNING,
 };
 use crate::terminal::{When, SHELL};
-use crate::theme::{state, Mark, Role, Theme};
+use crate::theme::{state, Emoji, Mark, Role, Theme};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -1933,13 +1933,24 @@ pub(crate) fn rows_mark(frame: &mut Frame, free: Rect, first: usize, room: usize
 }
 
 fn fitted(parts: Vec<(String, Style)>, width: usize) -> Line<'static> {
-    let total: usize = parts.iter().map(|(text, _)| text.chars().count()).sum();
+    let total: usize = parts
+        .iter()
+        .map(|(text, _)| Span::raw(text.as_str()).width())
+        .sum();
     let cut = total > width;
     let mut left = if cut { width.saturating_sub(1) } else { total };
     let mut spans = Vec::new();
     for (text, style) in parts {
-        let kept: String = text.chars().take(left).collect();
-        left -= kept.chars().count();
+        let mut kept = String::new();
+        for sign in text.chars() {
+            let size = Span::raw(sign.to_string()).width();
+            if size > left {
+                left = 0;
+                break;
+            }
+            left -= size;
+            kept.push(sign);
+        }
         spans.push(Span::styled(kept, style));
     }
     if cut {
@@ -2156,11 +2167,18 @@ fn device_rows(
             Span::raw("t")
         } else if row.maintenance {
             let maintenance = state("maintenance");
-            Span::styled(theme.glyph(maintenance.mark), theme.role(maintenance.role))
+            let sign = theme
+                .emoji(Emoji::Maintenance)
+                .unwrap_or(theme.glyph(maintenance.mark));
+            Span::styled(sign, theme.role(maintenance.role))
         } else {
             Span::raw(" ")
         };
-        let mut cells = vec![Line::from(vec![mark, Span::raw(format!(" {}", row.name))])];
+        let gap = " ".repeat(MARK_WIDTH.saturating_sub(mark.width()));
+        let mut cells = vec![Line::from(vec![
+            mark,
+            Span::raw(format!("{gap}{}", row.name)),
+        ])];
         if wide {
             cells.push(Line::from(fit(&row.kind, 4)));
         }
@@ -2903,7 +2921,10 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
                 style: Some(alert_style(&alerts[index], theme)),
                 opens: model.alert_device(&alerts[index]).is_some(),
                 ..table_row(vec![
-                    Line::from(name),
+                    match theme.emoji(Emoji::Firing).filter(|_| state == "firing") {
+                        Some(sign) => Line::from(format!("{sign} {name}")),
+                        None => Line::from(name),
+                    },
                     Line::from(device),
                     Line::from(chip(&severity, theme.chip(role))),
                     Line::from(chip(&state, theme.chip(crate::theme::state(&state).role))),
@@ -11932,5 +11953,14 @@ pub(crate) mod tests {
             buffer[(0, 0)].symbol(),
             "\x1b]8;;u]8;;v\x1b\\ab\x1b]8;;\x1b\\"
         );
+    }
+
+    #[test]
+    fn a_fitted_line_counts_an_emoji_as_two_cells() {
+        let line = fitted(vec![("🔥 abc".to_string(), Style::new())], 4);
+        assert_eq!(line.to_string(), "🔥 …");
+        assert_eq!(line.width(), 4);
+        let whole = fitted(vec![("🔥 ab".to_string(), Style::new())], 5);
+        assert_eq!(whole.to_string(), "🔥 ab");
     }
 }

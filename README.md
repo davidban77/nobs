@@ -773,6 +773,8 @@ Every state word has a mark. One table in nobs gives each word its mark and its 
 
 A word that the table does not know gets `○`. The locale is the setting that tells programs which language and which characters the terminal uses. nobs reads the first of `LC_ALL`, `LC_CTYPE` and `LANG` that is set and not empty. When that value holds `UTF-8` or `utf8`, in any case, nobs uses the marks of the first column. Otherwise, and when none of the three is set, it uses the ASCII marks.
 
+With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` before a firing alert and `🔧` for a device in maintenance; set `NOBS_EMOJI=0` to turn them off.
+
 ### Keys
 
 | Key | What it does |

@@ -3654,6 +3654,59 @@ fn the_alerts_table_keeps_one_space_before_the_border() {
     }
 }
 
+fn cell_x(buffer: &Buffer, y: u16, needle: &str) -> Option<u16> {
+    let signs: Vec<String> = needle.chars().map(String::from).collect();
+    (0..buffer.area.width).find(|&x| {
+        signs.iter().enumerate().all(|(offset, sign)| {
+            let at = x + u16::try_from(offset).unwrap();
+            at < buffer.area.width && buffer[(at, y)].symbol() == sign
+        })
+    })
+}
+
+fn alerts_with(theme: Theme) -> Buffer {
+    let mut model = observability();
+    model.set_theme(theme);
+    render(model, 100, 30)
+}
+
+fn shows(buffer: &Buffer, sign: &str) -> bool {
+    lines(buffer).iter().any(|row| row.contains(sign))
+}
+
+#[test]
+fn a_firing_alert_carries_its_emoji_only_while_emoji_are_on() {
+    assert!(shows(&alerts_with(theme().with_emoji(true)), "🔥"));
+    assert!(!shows(&alerts_with(theme().with_emoji(false)), "🔥"));
+    assert!(!shows(&alerts_with(theme()), "🔥"));
+}
+
+#[test]
+fn a_row_with_an_emoji_keeps_the_alert_table_aligned() {
+    let buffer = alerts_with(theme().with_emoji(true));
+    let rows: Vec<u16> = (0..buffer.area.height)
+        .filter(|&y| cell_x(&buffer, y, "BgpSessionNotUp").is_some())
+        .filter(|&y| cell_x(&buffer, y, "warning").is_some())
+        .collect();
+    assert_eq!(rows.len(), 2, "{}", lines(&buffer).join("\n"));
+    let fire = cell_x(&buffer, rows[0], "🔥").unwrap();
+    let name = cell_x(&buffer, rows[0], "BgpSessionNotUp").unwrap();
+    assert_eq!(name, fire + 3);
+    let column = |needle: &str| [rows[0], rows[1]].map(|y| cell_x(&buffer, y, needle).unwrap());
+    let devices = column("srl1");
+    assert_eq!(devices[0], devices[1]);
+    let severities = column("warning");
+    assert_eq!(severities[0], severities[1]);
+}
+
+#[test]
+fn the_ascii_theme_has_no_emoji() {
+    let buffer = alerts_with(theme().with_emoji(true).with_ascii(true));
+    let screen = lines(&buffer).join("\n");
+    assert!(screen.chars().all(|sign| sign < '\u{1F000}'), "{screen}");
+    assert!(shows(&buffer, "firing"), "{screen}");
+}
+
 #[test]
 fn the_observability_frames_are_pinned() {
     golden("observability", observability);

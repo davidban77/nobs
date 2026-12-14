@@ -83,7 +83,8 @@ pub fn run(
             variable("LC_ALL").as_deref(),
             variable("LC_CTYPE").as_deref(),
             variable("LANG").as_deref(),
-        )),
+        ))
+        .with_emoji(theme::emoji_on(variable("NOBS_EMOJI").as_deref())),
     );
     model.set_links(io::stdout().is_terminal() && variable("TERM").as_deref() != Some("dumb"));
     let mut actions = Actions::new(launcher, asker);

@@ -29,6 +29,23 @@ pub fn utf8(lc_all: Option<&str>, lc_ctype: Option<&str>, lang: Option<&str>) ->
         })
 }
 
+pub fn emoji_on(nobs_emoji: Option<&str>) -> bool {
+    nobs_emoji != Some("0")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Emoji {
+    Firing,
+    Maintenance,
+}
+
+pub fn emoji(which: Emoji) -> &'static str {
+    match which {
+        Emoji::Firing => "🔥",
+        Emoji::Maintenance => "🔧",
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     Good,
@@ -322,6 +339,13 @@ mod tests {
         assert!(utf8(Some(""), None, Some("de_DE.UTF-8")));
         assert!(!utf8(None, None, Some("POSIX")));
         assert!(!utf8(None, None, None));
+    }
+
+    #[test]
+    fn emoji_are_on_unless_nobs_emoji_is_0() {
+        assert!(emoji_on(None));
+        assert!(emoji_on(Some("1")));
+        assert!(!emoji_on(Some("0")));
     }
 
     #[test]
