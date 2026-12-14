@@ -212,6 +212,7 @@ impl Lab {
 
     fn run_from(&self, from: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+            .arg("--yes")
             .args(args)
             .current_dir(from)
             .env_clear()

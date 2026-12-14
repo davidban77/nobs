@@ -19,7 +19,7 @@
 │ ch2  ● down 0/1                       ›││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
 ╭ run  lab destroy --sudo-no-prompt -s ch1  not run ───────────────────────────────────── Esc fold ╮
-│$ nobs --environment /home/me/book-lab lab destroy --sudo-no-prompt -s ch1                        │
+│$ nobs --environment /home/me/book-lab lab destroy --yes --sudo-no-prompt -s ch1                  │
 │nobs: lab destroy: sudo got no password; nothing ran                                              │
 │                                                                                                  │
 │                                                                                                  │

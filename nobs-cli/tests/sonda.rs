@@ -25,6 +25,7 @@ fn nobs(server: &str, args: &[&str]) -> Output {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sonda-no-dot-env");
     std::fs::create_dir_all(&folder).unwrap();
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["sonda", "--server", server])
         .args(args)
         .env_remove("SONDA_SERVER_URL")
@@ -58,6 +59,7 @@ fn the_server_flag_is_accepted_after_the_command() {
     let stub = Stub::start(&[("GET", "/scenarios", 200, r#"{"scenarios":[]}"#)]);
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["sonda", "list", "--server", stub.url()])
         .env_remove("SONDA_SERVER_URL")
         .env_remove("SONDA_API_KEY")
@@ -274,6 +276,7 @@ fn health_against_a_closed_port_exits_1_and_says_cannot_reach() {
 #[test]
 fn tui_help_names_the_two_flags_and_says_what_the_screen_is() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["tui", "--help"])
         .output()
         .unwrap();
@@ -295,6 +298,7 @@ fn tui_without_a_terminal_exits_1_with_the_reason_and_prints_nothing() {
     std::fs::create_dir_all(&folder).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["tui", "--server", "http://127.0.0.1:1"])
         .env_remove("SONDA_SERVER_URL")
         .env_remove("SONDA_API_KEY")

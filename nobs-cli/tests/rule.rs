@@ -1,0 +1,275 @@
+use std::fs;
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use nobs_core::actions::{Kind, ACTIONS};
+
+const EXAMPLES: &[(&str, &[&str], &str)] = &[
+    ("up", &["up"], "every service"),
+    ("down", &["down"], "every service"),
+    ("destroy", &["destroy"], "every service"),
+    ("build", &["build", "grafana"], "grafana"),
+    ("reset", &["workshop", "reset"], "the workshop"),
+    (
+        "workshop-preflight",
+        &["workshop", "preflight"],
+        "the workshop",
+    ),
+    ("setup", &["setup"], "the .env file"),
+    ("restart", &["restart", "grafana"], "grafana"),
+    ("start", &["docker", "start", "grafana"], "grafana"),
+    ("stop", &["docker", "stop", "grafana"], "grafana"),
+    ("pull", &["docker", "pull", "grafana"], "grafana"),
+    ("remove", &["docker", "rm", "grafana"], "grafana"),
+    ("update", &["docker", "update", "grafana"], "grafana"),
+    ("debug", &["docker", "debug", "grafana"], "grafana"),
+    (
+        "network",
+        &["docker", "network", "create", "--name", "nobs-t-net"],
+        "nobs-t-net",
+    ),
+    ("exec", &["exec", "grafana"], "grafana"),
+    (
+        "maintenance",
+        &["maintenance", "-d", "nobs-t-srl1", "--state"],
+        "nobs-t-srl1",
+    ),
+    (
+        "run",
+        &["device", "run", "nobs-t-srl1", "show version"],
+        "nobs-t-srl1",
+    ),
+    ("push", &["device", "push", "nobs-t-srl1"], "to nobs-t-srl1"),
+    ("shell", &["device", "shell", "nobs-t-srl1"], "nobs-t-srl1"),
+    (
+        "flap",
+        &["device", "flap", "nobs-t-srl1", "ethernet-1/1"],
+        "ethernet-1/1 on nobs-t-srl1",
+    ),
+    (
+        "incident",
+        &["incident", "-d", "nobs-t-srl1"],
+        "nobs-t-srl1",
+    ),
+    (
+        "scenario-load",
+        &["sonda", "load", "nobs-t-scenario.yml"],
+        "nobs-t-scenario.yml",
+    ),
+    (
+        "scenario-delete",
+        &["sonda", "delete", "nobs-t-id"],
+        "nobs-t-id",
+    ),
+    (
+        "event",
+        &["sonda", "event", "nobs-t-event.yml"],
+        "nobs-t-event.yml",
+    ),
+    ("sot-load", &["sot", "load"], "the lab variables"),
+    ("sot-schema", &["sot", "schema"], "a schema"),
+    ("nautobot-load", &["utils", "load-nautobot"], "the lab"),
+    ("nautobot-delete", &["utils", "delete-nautobot"], "the lab"),
+    ("try-it", &["workshop", "try-it"], "the workshop"),
+    (
+        "cycle",
+        &["workshop", "cycle", "nobs-t-srl1", "10.0.0.2"],
+        "nobs-t-srl1 and 10.0.0.2",
+    ),
+    ("lab-deploy", &["lab", "deploy", "-s", "ch1"], "chapter ch1"),
+    (
+        "lab-destroy",
+        &["lab", "destroy", "-s", "ch1"],
+        "chapter ch1",
+    ),
+    ("lab-purge", &["lab", "purge"], "every scenario"),
+    (
+        "lab-prepare",
+        &["lab", "prepare", "-s", "ch1"],
+        "chapter ch1",
+    ),
+    ("lab-update", &["lab", "update", "grafana"], "grafana"),
+    ("lab-rebuild", &["lab", "rebuild", "grafana"], "grafana"),
+    ("project-deploy", &["project", "deploy"], "the topology"),
+    (
+        "project-render",
+        &["project", "render"],
+        "the containerlab files",
+    ),
+    (
+        "containerlab-deploy",
+        &["containerlab", "deploy"],
+        "the topology",
+    ),
+    (
+        "containerlab-destroy",
+        &["containerlab", "destroy"],
+        "the topology",
+    ),
+];
+
+const PROGRAMS: &[&str] = &["docker", "containerlab", "sudo", "clab", "ssh"];
+
+const URLS: &[&str] = &[
+    "METRICS_URL",
+    "PROMETHEUS_URL",
+    "LOGS_URL",
+    "LOKI_URL",
+    "ALERTS_URL",
+    "ALERTMANAGER_URL",
+    "INFRAHUB_ADDRESS",
+    "PREFECT_API_URL",
+    "SONDA_SERVER_URL",
+    "GRAFANA_URL",
+    "NAUTOBOT_URL",
+    "WEBHOOK_URL",
+];
+
+struct Lab {
+    dir: PathBuf,
+    listener: TcpListener,
+}
+
+impl Lab {
+    fn new(name: &str, actions: &str) -> Lab {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rule-{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(
+            dir.join("nobs.toml"),
+            format!("[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n[actions]\n{actions}\n"),
+        )
+        .unwrap();
+        for program in PROGRAMS {
+            let path = dir.join("bin").join(program);
+            let calls = dir.join("calls");
+            fs::write(
+                &path,
+                format!(
+                    "#!/bin/sh\necho \"{program} $*\" >> '{}'\n",
+                    calls.display()
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        Lab { dir, listener }
+    }
+
+    fn nobs(&self, args: &[&str]) -> Output {
+        let url = format!("http://{}", self.listener.local_addr().unwrap());
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+        command
+            .args(args)
+            .current_dir(&self.dir)
+            .env_remove("NOBS_ENVIRONMENT")
+            .env("PATH", self.dir.join("bin"));
+        for name in URLS {
+            command.env(name, &url);
+        }
+        command.output().unwrap()
+    }
+
+    fn calls(&self) -> String {
+        fs::read_to_string(self.dir.join("calls")).unwrap_or_default()
+    }
+
+    fn requested(&self) -> bool {
+        self.listener.accept().is_ok()
+    }
+
+    fn place(&self) -> String {
+        self.dir.file_name().unwrap().to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn assert_nothing_ran(lab: &Lab, args: &[&str]) {
+    assert_eq!(lab.calls(), "", "{args:?}");
+    assert!(!lab.requested(), "{args:?}");
+}
+
+#[test]
+fn every_write_action_has_an_example() {
+    let missing: Vec<&str> = ACTIONS
+        .iter()
+        .filter(|action| action.kind == Kind::Write)
+        .map(|action| action.name)
+        .filter(|name| !EXAMPLES.iter().any(|(example, _, _)| example == name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}
+
+#[test]
+fn under_write_deny_every_write_is_refused_with_the_deciding_line_and_runs_nothing() {
+    let lab = Lab::new("deny", "write = \"deny\"");
+    let line = format!(
+        "nobs: denied by nobs.toml: [actions] write = \"deny\" ({})\n",
+        lab.dir.join("nobs.toml").display()
+    );
+    for (_, args, _) in EXAMPLES {
+        let output = lab.nobs(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stderr(&output), line, "{args:?}");
+        assert_nothing_ran(&lab, args);
+    }
+}
+
+#[test]
+fn under_write_ask_with_no_terminal_and_no_yes_every_write_names_its_target_and_runs_nothing() {
+    let lab = Lab::new("ask", "write = \"ask\"");
+    let place = lab.place();
+    for (name, args, target) in EXAMPLES {
+        let output = lab.nobs(args);
+        let stderr = stderr(&output);
+        let lines: Vec<&str> = stderr.lines().collect();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(lines.len(), 2, "{stderr}");
+        assert!(
+            lines[0].starts_with(&format!("{name} {target} in {place}, ")),
+            "{stderr}"
+        );
+        assert_eq!(
+            lines[1],
+            "nobs: needs a yes; run it in a terminal, or add --yes"
+        );
+        assert_nothing_ran(&lab, args);
+    }
+}
+
+#[test]
+fn under_read_deny_a_read_is_refused_with_the_deciding_line() {
+    let lab = Lab::new("read-deny", "read = \"deny\"");
+    let output = lab.nobs(&["status"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "nobs: denied by nobs.toml: [actions] read = \"deny\" ({})\n",
+            lab.dir.join("nobs.toml").display()
+        )
+    );
+    assert!(!lab.requested());
+}
+
+#[test]
+fn under_write_allow_a_write_runs_without_a_question() {
+    let lab = Lab::new("allow", "write = \"allow\"");
+    let output = lab.nobs(&["docker", "network", "ls"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert_eq!(lab.calls(), "docker network ls\n");
+}

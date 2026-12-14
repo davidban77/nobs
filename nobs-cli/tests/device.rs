@@ -13,6 +13,7 @@ use nobs_core::device::{self, Error};
 
 fn nobs(here: &Path, args: &[&str], user: Option<&str>, password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command
         .args(args)
         .current_dir(here)

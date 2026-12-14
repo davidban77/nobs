@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use nobs_core::actions::{self, Verdict};
 use nobs_core::alertmanager::{Alert, Alertmanager, Silence};
 use nobs_core::cascade;
 use nobs_core::check;
@@ -17,7 +18,9 @@ use nobs_core::device::{
     self, Credentials, Flap, Flapped, NotBack, Pushed, Terminal, Transport, Turn,
 };
 use nobs_core::env::{load_env, read_env};
-use nobs_core::environment::{Allow, Backend, Devices, Extras, Host, Reach, Sot, System};
+use nobs_core::environment::{
+    Allow, Backend, Devices, Environment, Extras, Host, Reach, Sot, System,
+};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
@@ -124,6 +127,12 @@ pub struct Cli {
         help = "Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too"
     )]
     pub environment: Option<PathBuf>,
+    #[arg(
+        long,
+        global = true,
+        help = "Run a write without asking, when nobs.toml lets it run after a yes"
+    )]
+    pub yes: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -1213,8 +1222,6 @@ pub enum DeviceCommand {
     Push {
         #[arg(help = "Node name in the lab's topology file")]
         name: String,
-        #[arg(long, help = "Push without asking")]
-        yes: bool,
         #[arg(long, value_name = "FOLDER", help = SAVE_HELP)]
         save: Option<PathBuf>,
     },
@@ -1233,8 +1240,6 @@ pub enum DeviceCommand {
         name: String,
         #[arg(help = "The device's own name of the interface, such as ethernet-1/1")]
         interface: String,
-        #[arg(long, help = "Flap without asking")]
-        yes: bool,
         #[arg(
             long,
             value_name = "SECONDS",
@@ -1720,6 +1725,20 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         };
         return open_screen(given, flags, true);
     };
+    if let Some((name, target, way)) = gated(&command) {
+        let located = current_folder()
+            .ok()
+            .and_then(|here| locate(&here, given).ok());
+        let environment = located.as_ref().map(Located::environment);
+        let place = environment
+            .as_ref()
+            .map_or("this folder", |environment| &environment.name);
+        let change = format!("{name} {target} in {place}, {way}");
+        if let Err(text) = permit(environment.as_ref(), name, &change, cli.yes) {
+            eprintln!("nobs: {text}");
+            return 1;
+        }
+    }
     let command = match command {
         Command::Docker { command } => command,
         Command::Containerlab { command } => {
@@ -1854,6 +1873,226 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 ),
             )
         }),
+    }
+}
+
+const BY_COMPOSE: &str = "with docker compose";
+const BY_LAB: &str = "with docker compose and containerlab";
+const BY_CONTAINERLAB: &str = "with containerlab";
+const BY_SSH: &str = "over SSH";
+const BY_SIMULATOR: &str = "in the simulator";
+const BY_API: &str = "through the API of each service";
+const BY_SOT: &str = "in the source of truth";
+const BY_NAUTOBOT: &str = "in Nautobot";
+const ON_THIS_MACHINE: &str = "on this machine";
+const EVERY_SERVICE: &str = "every service";
+const WORKSHOP: &str = "the workshop";
+const TOPOLOGY: &str = "the topology";
+
+fn services_named(services: &[String]) -> String {
+    if services.is_empty() {
+        EVERY_SERVICE.to_string()
+    } else {
+        services.join(" ")
+    }
+}
+
+fn chapter_named(scenario: Option<&str>) -> String {
+    scenario.map_or("the lab".to_string(), |name| format!("chapter {name}"))
+}
+
+fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
+    let text = str::to_string;
+    Some(match command {
+        Command::Docker { command } => match command {
+            DockerCommand::Build { services, .. } => {
+                ("build", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Pull { services, .. } => ("pull", services_named(services), BY_COMPOSE),
+            DockerCommand::Exec { service, .. } => ("exec", service.clone(), BY_COMPOSE),
+            DockerCommand::Debug { services, .. } => {
+                ("debug", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Start { services, .. } => {
+                ("start", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Stop { services, .. } => ("stop", services_named(services), BY_COMPOSE),
+            DockerCommand::Restart { services, .. } => {
+                ("restart", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Logs { .. } | DockerCommand::Ps { .. } => return None,
+            DockerCommand::Destroy { services, .. } => {
+                ("destroy", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Rm { services, .. } => ("remove", services_named(services), BY_COMPOSE),
+            DockerCommand::Update { services, .. } => {
+                ("update", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Network { action, name, .. } => (
+                "network",
+                name.clone().unwrap_or_else(|| text(action.word())),
+                "with docker",
+            ),
+        },
+        Command::Containerlab { command } => match command {
+            ContainerlabCommand::Deploy { .. } => {
+                ("containerlab-deploy", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+            ContainerlabCommand::Destroy { .. } => {
+                ("containerlab-destroy", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+            ContainerlabCommand::Inspect { .. } => {
+                ("containerlab-inspect", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+        },
+        Command::Lab { command } => match command {
+            LabCommand::Deploy { flags, .. } => (
+                "lab-deploy",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Destroy { flags } => (
+                "lab-destroy",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Purge { .. } => ("lab-purge", text("every scenario"), BY_LAB),
+            LabCommand::Show { flags } => {
+                ("lab-show", chapter_named(flags.scenario.as_deref()), BY_LAB)
+            }
+            LabCommand::Prepare { flags, .. } => (
+                "lab-prepare",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Update { services, .. } => {
+                ("lab-update", services_named(services), BY_COMPOSE)
+            }
+            LabCommand::Rebuild { services, .. } => {
+                ("lab-rebuild", services_named(services), BY_COMPOSE)
+            }
+        },
+        Command::Utils { command } => match command {
+            UtilsCommand::LoadNautobot { .. } => ("nautobot-load", text("the lab"), BY_NAUTOBOT),
+            UtilsCommand::DeleteNautobot { .. } => {
+                ("nautobot-delete", text("the lab"), BY_NAUTOBOT)
+            }
+        },
+        Command::Project { command, .. } => match command {
+            ProjectCommand::Render { .. } => (
+                "project-render",
+                text("the containerlab files"),
+                ON_THIS_MACHINE,
+            ),
+            ProjectCommand::Deploy { .. } => ("project-deploy", text(TOPOLOGY), BY_CONTAINERLAB),
+        },
+        Command::Device { command } => match command {
+            DeviceCommand::Fetch { name } => ("fetch", name.clone(), BY_SSH),
+            DeviceCommand::Run { name, .. } => ("run", name.clone(), BY_SSH),
+            DeviceCommand::Shell { name } => ("shell", name.clone(), BY_SSH),
+            DeviceCommand::Render { .. } => return None,
+            DeviceCommand::Push { name, .. } => ("push", format!("to {name}"), BY_SSH),
+            DeviceCommand::Check { .. } => ("check", text("every device"), BY_SSH),
+            DeviceCommand::Flap {
+                name, interface, ..
+            } => ("flap", format!("{interface} on {name}"), BY_SSH),
+        },
+        Command::Sonda { command, .. } => match command {
+            SondaCommand::Delete { id } => ("scenario-delete", id.clone(), BY_SIMULATOR),
+            SondaCommand::Load { file } => {
+                ("scenario-load", file.display().to_string(), BY_SIMULATOR)
+            }
+            SondaCommand::Event { file } => ("event", file.display().to_string(), BY_SIMULATOR),
+            SondaCommand::Health
+            | SondaCommand::Ready
+            | SondaCommand::List
+            | SondaCommand::Show { .. }
+            | SondaCommand::Stats { .. }
+            | SondaCommand::Metrics
+            | SondaCommand::Version => return None,
+        },
+        Command::Tui { .. } => return None,
+        Command::Plain(command) => match command {
+            PlainCommand::Up { services, .. } => ("up", services_named(services), BY_COMPOSE),
+            PlainCommand::Down => ("down", text(EVERY_SERVICE), BY_COMPOSE),
+            PlainCommand::Destroy => ("destroy", text(EVERY_SERVICE), BY_COMPOSE),
+            PlainCommand::Restart { services } => ("restart", services_named(services), BY_COMPOSE),
+            PlainCommand::Ps { .. }
+            | PlainCommand::Alerts { .. }
+            | PlainCommand::Devices { .. } => return None,
+            PlainCommand::Logs { service, .. } => (
+                "logs",
+                service.clone().unwrap_or_else(|| text(EVERY_SERVICE)),
+                BY_COMPOSE,
+            ),
+            PlainCommand::Exec { service, .. } => ("exec", service.clone(), BY_COMPOSE),
+            PlainCommand::Build { services } => ("build", services_named(services), BY_COMPOSE),
+            PlainCommand::Status { .. } => ("status", text(EVERY_SERVICE), BY_API),
+            PlainCommand::Silences { .. } => ("silences", text("the alerts service"), BY_API),
+            PlainCommand::Maintenance { flags } => ("maintenance", flags.device.clone(), BY_SOT),
+            PlainCommand::FlapInterface { flags } => (
+                "flap",
+                format!("{} on {}", flags.interface, flags.device),
+                BY_SIMULATOR,
+            ),
+            PlainCommand::Incident { flags } => ("incident", flags.device.clone(), BY_SIMULATOR),
+            PlainCommand::Scenarios { .. } => ("scenarios", text("every scenario"), BY_SIMULATOR),
+        },
+        Command::Sot { command } => match command {
+            SotCommand::Load { .. } => ("sot-load", text("the lab variables"), BY_SOT),
+            SotCommand::Schema { .. } => ("sot-schema", text("a schema"), BY_SOT),
+        },
+        Command::Workshop { command } => match command {
+            ExtraCommand::Rca { .. }
+            | ExtraCommand::Evidence { .. }
+            | ExtraCommand::Page { .. } => return None,
+            ExtraCommand::Cycle { flags } => (
+                "cycle",
+                format!("{} and {}", flags.device, flags.peer),
+                BY_API,
+            ),
+            ExtraCommand::TryIt { .. } => ("try-it", text(WORKSHOP), BY_API),
+            ExtraCommand::Reset { .. } => (
+                "reset",
+                text(WORKSHOP),
+                "through the API of each service and docker compose",
+            ),
+            ExtraCommand::Preflight { .. } => (
+                "workshop-preflight",
+                text(WORKSHOP),
+                "in the simulator and through the API of each service",
+            ),
+        },
+        Command::Environment { .. } | Command::Preflight => return None,
+        Command::Setup => ("setup", text("the .env file"), ON_THIS_MACHINE),
+    })
+}
+
+fn permit(
+    environment: Option<&Environment>,
+    name: &str,
+    change: &str,
+    yes: bool,
+) -> Result<(), String> {
+    let action = actions::action(name).unwrap_or_else(|| panic!("no action {name} in the table"));
+    match actions::rule(environment, action) {
+        Verdict::Run => Ok(()),
+        Verdict::Deny(text) => Err(text),
+        Verdict::Ask if yes => Ok(()),
+        Verdict::Ask if !io::stdin().is_terminal() => {
+            eprintln!("{change}");
+            Err(NEEDS_A_YES.to_string())
+        }
+        Verdict::Ask => {
+            eprint!("{change}? y/n ");
+            let mut answer = String::new();
+            let _ = io::stdin().read_line(&mut answer);
+            if says_yes(&answer) {
+                Ok(())
+            } else {
+                Err(format!("{name}: not done"))
+            }
+        }
     }
 }
 
@@ -2795,7 +3034,7 @@ fn run_device(
             DeviceCommand::Render { name } => {
                 return render_device(name, located, &topology, &nodes);
             }
-            DeviceCommand::Push { name, yes, save } => {
+            DeviceCommand::Push { name, save } => {
                 let node = match topology_node(name, &topology, &nodes) {
                     Ok(node) => node,
                     Err(error) => {
@@ -2807,7 +3046,7 @@ fn run_device(
                     node,
                     transport,
                     &|node| node_intended(located, node),
-                    &mut |question| asked(*yes, question),
+                    &mut |_| Some(true),
                     save.as_deref(),
                     &mut io::stdout(),
                     &mut io::stderr(),
@@ -2816,7 +3055,6 @@ fn run_device(
             DeviceCommand::Flap {
                 name,
                 interface,
-                yes,
                 delay,
                 count,
             } => {
@@ -2836,7 +3074,7 @@ fn run_device(
                     node,
                     transport,
                     &flap,
-                    &mut |question| asked(*yes, question),
+                    &mut |_| Some(true),
                     &mut std::thread::sleep,
                     &mut io::stdout(),
                     &mut io::stderr(),
@@ -3107,24 +3345,6 @@ fn flap_device(
         }
         Ok(Flapped::Back) => 0,
     }
-}
-
-fn asked(yes: bool, question: &str) -> Option<bool> {
-    if yes {
-        Some(true)
-    } else {
-        asked_on_terminal(question)
-    }
-}
-
-fn asked_on_terminal(question: &str) -> Option<bool> {
-    if !io::stdin().is_terminal() {
-        return None;
-    }
-    eprint!("{question} ");
-    let mut answer = String::new();
-    let _ = io::stdin().read_line(&mut answer);
-    Some(says_yes(&answer))
 }
 
 fn says_yes(answer: &str) -> bool {
@@ -9402,7 +9622,6 @@ mod tests {
         let code = run_device(
             DeviceCommand::Push {
                 name: "nobs-t-srl2".to_string(),
-                yes: true,
                 save: None,
             },
             Some(&lab.0),

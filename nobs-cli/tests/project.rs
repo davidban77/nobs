@@ -69,6 +69,7 @@ fn expected(name: &str) -> String {
 
 fn nobs(args: &[&str], cwd: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(args)
         .current_dir(cwd)
         .env_remove("NOBS_ENVIRONMENT")
@@ -135,7 +136,7 @@ impl Runner for Recording {
 }
 
 fn deploy_cli(copy: &Copy, flags: &[&str]) -> Cli {
-    let mut args = vec!["nobs", "--environment", copy.shown(), "project"];
+    let mut args = vec!["nobs", "--yes", "--environment", copy.shown(), "project"];
     args.extend_from_slice(flags);
     args.push("deploy");
     Cli::try_parse_from(args).unwrap()
@@ -392,6 +393,7 @@ fn nobs_on_path(copy: &Copy, bin: &Copy, args: &[&str]) -> Output {
     let mut all = vec!["--environment", copy.shown()];
     all.extend_from_slice(args);
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(all)
         .current_dir(copy.dir())
         .env_clear()
@@ -508,6 +510,7 @@ fn in_a_project_folder_deploy_destroy_and_inspect_name_the_rendered_topology() {
         let runner = FakeRunner::returning(0);
         let cli = Cli::try_parse_from([
             "nobs",
+            "--yes",
             "--environment",
             copy.shown(),
             "containerlab",

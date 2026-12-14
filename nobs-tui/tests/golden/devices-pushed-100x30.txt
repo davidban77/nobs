@@ -26,5 +26,5 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  device push --yes nobs-t-srl2  exit 0  0s                                              o open
+ run  device push nobs-t-srl2  exit 0  0s                                                    o open
  Tab next tab  Enter open  j/k move  / filter  a actions  ? help

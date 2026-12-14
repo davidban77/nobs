@@ -181,6 +181,10 @@ fn environment_file(dir: &Path) -> Result<Option<Kind>, LocateError> {
     let environment = fs::read_to_string(&file)
         .map_err(|error| error.to_string())
         .and_then(|text| read_environment(&text, &folder_of(&file)))
+        .map(|environment| Environment {
+            file: Some(file.clone()),
+            ..environment
+        })
         .map_err(|reason| LocateError::Settings {
             path: file.clone(),
             reason,

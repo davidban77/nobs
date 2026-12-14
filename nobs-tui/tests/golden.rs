@@ -2824,7 +2824,8 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
             " It removes the chapter's volumes, every node and the other chapters' services.",
         ),
     ] {
-        let command = format!("nobs --environment {LAB_DIR} lab {word} --sudo-no-prompt -s ch1");
+        let command =
+            format!("nobs --environment {LAB_DIR} lab {word} --yes --sudo-no-prompt -s ch1");
         let asking = || {
             let mut model = lab_model();
             press(&mut model, KeyCode::Char(key));

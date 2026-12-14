@@ -30,7 +30,7 @@ impl Drop for Bare {
 
 fn nobs(args: &[&str]) -> (i32, FakeRunner) {
     let runner = FakeRunner::returning(0);
-    let mut line = vec!["nobs"];
+    let mut line = vec!["nobs", "--yes"];
     line.extend(args);
     let code = run(Cli::try_parse_from(line).unwrap(), &runner);
     (code, runner)

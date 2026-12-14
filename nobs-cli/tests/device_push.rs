@@ -61,7 +61,7 @@ fn push(dir: &Path, args: &[&str], password: Option<&str>) -> Output {
 fn a_kind_with_no_template_is_not_pushed_and_names_the_template() {
     let lab = Lab::with("no-template", "linux", TEMPLATE);
     assert_fails_with(
-        &push(&lab.0, &["nobs-t-srl1"], None),
+        &push(&lab.0, &["nobs-t-srl1", "--yes"], None),
         "nobs: push nobs-t-srl1: no template for kind linux: expected templates/linux.j2",
     );
 }
@@ -141,7 +141,7 @@ fn with_no_terminal_and_no_yes_nothing_is_sent_and_the_line_asks_for_a_yes() {
     let lab = Lab::with("no-terminal", "srl", TEMPLATE);
     assert_fails_with(
         &push(&lab.0, &["nobs-t-srl1"], Some(TEST_PASSWORD)),
-        "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes",
+        "push to nobs-t-srl1 in cli-device_push-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
     );
 }
 
@@ -173,7 +173,7 @@ fn the_push_help_gives_its_row_its_arguments_and_the_save_words_of_check() {
     for words in [
         "Usage: nobs device push [OPTIONS] <NAME>",
         "  <NAME>  Node name in the lab's topology file",
-        "      --yes                 Push without asking",
+        "      --yes                 Run a write without asking, when nobs.toml lets it run after a yes",
         "      --save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
     ] {
         assert!(push.contains(words), "{push}");

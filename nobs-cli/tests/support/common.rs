@@ -63,7 +63,7 @@ pub fn enter(dir: &Path) -> PathBuf {
 }
 
 pub fn parse(args: &[&str]) -> Cli {
-    Cli::try_parse_from(args).unwrap()
+    Cli::try_parse_from(args[..1].iter().chain(&["--yes"]).chain(&args[1..])).unwrap()
 }
 
 pub fn words(list: &[&str]) -> Vec<OsString> {

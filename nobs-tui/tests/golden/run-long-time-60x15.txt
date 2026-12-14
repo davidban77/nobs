@@ -9,7 +9,7 @@
 │ ch2  ● down 0/1    ›││ last      lab deploy …  exit 0    │
 ╰─────────────────────╯╰───────────────────────────────────╯
 ╭ run  lab deploy …  exit 0  120s ─────────────── Esc fold ╮
-│$ nobs --environment /home/me/book-lab lab deploy         │
+│$ nobs --environment /home/me/book-lab lab deploy --yes   │
 │--sudo-no-prompt -s ch1                                   │
 ╰──────────────────────────────────────────────────────────╯
  Tab focus  j/k move  D deploy  X destroy  a actions  ? help

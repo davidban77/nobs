@@ -67,6 +67,7 @@ impl Lab {
 
 fn nobs(here: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(args)
         .current_dir(here)
         .env_remove("NOBS_ENVIRONMENT")

@@ -58,6 +58,7 @@ fn an_action_ends_on_the_screen_with_the_exit_code_and_last_line_of_its_command(
         .find(|action| action.words() == ["project", "render"])
         .unwrap();
     let args: Vec<OsString> = [
+        OsString::from("--yes"),
         OsString::from("--environment"),
         here.0.clone().into_os_string(),
     ]

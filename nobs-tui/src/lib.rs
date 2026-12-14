@@ -1882,8 +1882,16 @@ mod tests {
         let book = fixture("book-lab").to_string_lossy().into_owned();
         let environment = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
-            (environment(), 'u', vec!["--environment", "/ws", "up"]),
-            (environment(), 'd', vec!["--environment", "/ws", "down"]),
+            (
+                environment(),
+                'u',
+                vec!["--environment", "/ws", "up", "--yes"],
+            ),
+            (
+                environment(),
+                'd',
+                vec!["--environment", "/ws", "down", "--yes"],
+            ),
             (
                 devices_model(),
                 'm',
@@ -1891,6 +1899,7 @@ mod tests {
                     "--environment",
                     &one,
                     "maintenance",
+                    "--yes",
                     "-d",
                     "srl1",
                     "--state",
@@ -1904,6 +1913,7 @@ mod tests {
                     &book,
                     "lab",
                     "deploy",
+                    "--yes",
                     "--sudo-no-prompt",
                     "-s",
                     "ch1",
@@ -1917,6 +1927,7 @@ mod tests {
                     &book,
                     "lab",
                     "destroy",
+                    "--yes",
                     "--sudo-no-prompt",
                     "-s",
                     "ch1",
@@ -1969,6 +1980,7 @@ mod tests {
             &dir,
             "containerlab",
             "destroy",
+            "--yes",
             "--sudo-no-prompt",
         ];
         assert_eq!(launcher.calls(), [(PathBuf::from("nobs"), args(&words))]);
@@ -2137,7 +2149,7 @@ mod tests {
                     book.clone().into_os_string()
                 ]
                 .into_iter()
-                .chain(args(&["device", "shell", "srl1"]))
+                .chain(args(&["device", "shell", "--yes", "srl1"]))
                 .collect(),
                 dir: book,
                 size: (13, 78),

@@ -87,6 +87,7 @@ impl Drop for Copy {
 
 fn nobs(copy: &Copy, args: &[String], envs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command.args(args).current_dir(copy.dir());
     for name in NAMES {
         command.env_remove(name);

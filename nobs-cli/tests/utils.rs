@@ -149,6 +149,7 @@ fn nobs(cwd: &Path, args: &[&str]) -> Output {
 
 fn nobs_env(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command.args(args).current_dir(cwd);
     for name in [
         "NAUTOBOT_URL",

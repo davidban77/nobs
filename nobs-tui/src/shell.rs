@@ -32,7 +32,7 @@ use nobs_core::time;
 
 use crate::actions::{
     fits, flat, need_text, pieces, Action, Ask, HandsBack, Row, Target, ACTIONS, EXEC, SAVE,
-    SCENARIO,
+    SCENARIO, YES,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -607,7 +607,7 @@ fn words(pieces: &[Vec<OsString>]) -> String {
     let said: Vec<Vec<OsString>> = pieces
         .iter()
         .skip(1)
-        .filter(|piece| piece.first().is_none_or(|flag| flag != SAVE))
+        .filter(|piece| piece.first().is_none_or(|flag| flag != SAVE && flag != YES))
         .cloned()
         .collect();
     joined(&said)
@@ -8739,10 +8739,13 @@ pub(crate) mod tests {
             assert_eq!(
                 model.question().unwrap().text(),
                 format!(
-                    "run nobs --environment{NO_BREAK}{ws} {word}? It acts on every service. y/n"
+                    "run nobs --environment{NO_BREAK}{ws} {word} --yes? It acts on every service. y/n"
                 )
             );
-            assert_eq!(ch(&mut model, 'y'), [nobs(&["--environment", ws, word])]);
+            assert_eq!(
+                ch(&mut model, 'y'),
+                [nobs(&["--environment", ws, word, "--yes"])]
+            );
             assert!(model.run_pane());
             assert_eq!(model.question(), None);
             assert_eq!(model.run().unwrap().words, format!("nobs-t-packt {word}"));
@@ -8753,7 +8756,7 @@ pub(crate) mod tests {
             ch(&mut model, typed);
             assert_eq!(
                 ch(&mut model, 'y'),
-                [nobs(&["--environment", ws, "workshop", word])]
+                [nobs(&["--environment", ws, "workshop", word, "--yes"])]
             );
         }
 
@@ -8766,6 +8769,7 @@ pub(crate) mod tests {
                 "--environment",
                 &one,
                 "maintenance",
+                "--yes",
                 "-d",
                 "srl1",
                 "--state"
@@ -8783,6 +8787,7 @@ pub(crate) mod tests {
                     &lab,
                     "lab",
                     word,
+                    "--yes",
                     "--sudo-no-prompt",
                     "-s",
                     "ch1"
@@ -8803,6 +8808,7 @@ pub(crate) mod tests {
                 &lab,
                 "lab",
                 "purge",
+                "--yes",
                 "--sudo-no-prompt"
             ])]
         );
@@ -8853,7 +8859,7 @@ pub(crate) mod tests {
         assert_eq!(
             model.question().unwrap().text(),
             format!(
-                "run nobs --environment{NO_BREAK}{} maintenance -d{NO_BREAK}srl1 --clear? y/n",
+                "run nobs --environment{NO_BREAK}{} maintenance --yes -d{NO_BREAK}srl1 --clear? y/n",
                 fixture("env-one").display()
             )
         );
@@ -8864,7 +8870,7 @@ pub(crate) mod tests {
             .question()
             .unwrap()
             .text()
-            .ends_with(&format!("maintenance -d{NO_BREAK}srl2 --state? y/n")));
+            .ends_with(&format!("maintenance --yes -d{NO_BREAK}srl2 --state? y/n")));
 
         let mut model = book_model();
         model.apply(Update::Devices(Ok(environment_source().devices().unwrap())));
@@ -9382,9 +9388,9 @@ pub(crate) mod tests {
     fn each_lab_key_gives_its_whole_command_in_each_folder_with_nodes() {
         let yaml = project_with_yaml("keys-yaml");
         let (project, topology) = (fixture("project-two-node"), fixture("labcli-example"));
-        let deploy: &[&str] = &["project", "deploy", "--sudo-no-prompt"];
-        let destroy: &[&str] = &["containerlab", "destroy", "--sudo-no-prompt"];
-        let render: &[&str] = &["project", "render"];
+        let deploy: &[&str] = &["project", "deploy", "--yes", "--sudo-no-prompt"];
+        let destroy: &[&str] = &["containerlab", "destroy", "--yes", "--sudo-no-prompt"];
+        let render: &[&str] = &["project", "render", "--yes"];
         let show: &[&str] = &["containerlab", "inspect", "--sudo-no-prompt"];
         let cases = [
             (&project, 'D', Some(deploy)),
@@ -9398,7 +9404,7 @@ pub(crate) mod tests {
             (
                 &topology,
                 'D',
-                Some(&["containerlab", "deploy", "--sudo-no-prompt"][..]),
+                Some(&["containerlab", "deploy", "--yes", "--sudo-no-prompt"][..]),
             ),
             (&topology, 'X', Some(destroy)),
             (&topology, 'R', None),
@@ -10462,6 +10468,7 @@ pub(crate) mod tests {
             &lab,
             "lab",
             "deploy",
+            "--yes",
             "--sudo-no-prompt",
             "-s",
             "ch2",
@@ -10852,11 +10859,11 @@ pub(crate) mod tests {
         assert_eq!(ch(&mut model, 'b'), []);
         assert_eq!(
             model.question().unwrap().text(),
-            format!("run nobs --environment{NO_BREAK}{ws} restart loki? y/n")
+            format!("run nobs --environment{NO_BREAK}{ws} restart --yes loki? y/n")
         );
         assert_eq!(
             ch(&mut model, 'y'),
-            [nobs(&["--environment", ws, "restart", "loki"])]
+            [nobs(&["--environment", ws, "restart", "--yes", "loki"])]
         );
 
         let mut model = on_services(chapter_stack());
@@ -10868,6 +10875,7 @@ pub(crate) mod tests {
                 "/ws/ch1",
                 "docker",
                 "restart",
+                "--yes",
                 "-s",
                 "ch1",
                 "grafana"
@@ -10882,7 +10890,14 @@ pub(crate) mod tests {
         assert_eq!(
             shell_opened(&commands),
             Some((
-                os(&["--environment", "/ws/nobs-t-packt", "exec", "grafana", "sh"]),
+                os(&[
+                    "--environment",
+                    "/ws/nobs-t-packt",
+                    "exec",
+                    "--yes",
+                    "grafana",
+                    "sh"
+                ]),
                 PathBuf::from("/ws/nobs-t-packt")
             ))
         );
@@ -10899,6 +10914,7 @@ pub(crate) mod tests {
                 "/ws/ch1",
                 "docker",
                 "exec",
+                "--yes",
                 "-s",
                 "ch1",
                 "grafana",
@@ -10957,7 +10973,7 @@ pub(crate) mod tests {
         ch(&mut model, 'u');
         assert_eq!(
             model.question().unwrap().text(),
-            format!("run nobs --environment{NO_BREAK}/ws/nobs-t-packt up? It acts on every service. y/n")
+            format!("run nobs --environment{NO_BREAK}/ws/nobs-t-packt up --yes? It acts on every service. y/n")
         );
         let up = ACTIONS.iter().find(|action| action.key == 'u').unwrap();
         assert_eq!(
@@ -12446,7 +12462,7 @@ pub(crate) mod tests {
             "push the intended configuration to nobs-t-srl2? 2 lines; it changes the running configuration of the device. y/n"
         );
         assert_eq!(ch(&mut model, 'y'), [push_run(SRL2, Login::default())]);
-        assert_eq!(model.run().unwrap().words, "device push --yes nobs-t-srl2");
+        assert_eq!(model.run().unwrap().words, "device push nobs-t-srl2");
     }
 
     #[test]
@@ -12502,7 +12518,7 @@ pub(crate) mod tests {
             assert!(model.login_entry().is_none(), "{pressed:?}");
             assert_eq!(
                 model.notice(),
-                Some("not run: device push --yes nobs-t-srl1"),
+                Some("not run: device push nobs-t-srl1"),
                 "{pressed:?}"
             );
         }
@@ -12599,7 +12615,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             model.run().unwrap().words,
-            "device flap --yes nobs-t-srl1 ethernet-1/2"
+            "device flap nobs-t-srl1 ethernet-1/2"
         );
     }
 
@@ -12726,7 +12742,7 @@ pub(crate) mod tests {
             assert!(model.login_entry().is_none(), "{pressed:?}");
             assert_eq!(
                 model.notice(),
-                Some("not run: device flap --yes nobs-t-srl1 ethernet-1/1"),
+                Some("not run: device flap nobs-t-srl1 ethernet-1/1"),
                 "{pressed:?}"
             );
         }
@@ -13283,6 +13299,7 @@ pub(crate) mod tests {
                 &lab,
                 "device",
                 "run",
+                "--yes",
                 "nobs-t-srl1",
                 "show version"
             ])]
@@ -13393,6 +13410,7 @@ pub(crate) mod tests {
                 lab,
                 "device",
                 "run",
+                "--yes",
                 "nobs-t-srl1",
                 "show version",
             ]),
@@ -14831,7 +14849,7 @@ pub(crate) mod tests {
         let id = opened_id(&commands).unwrap();
         let args: Vec<OsString> = ["--environment".into(), dir.clone().into_os_string()]
             .into_iter()
-            .chain(["device", "shell", SRL1].map(OsString::from))
+            .chain(["device", "shell", "--yes", SRL1].map(OsString::from))
             .collect();
         assert_eq!(
             commands.last(),

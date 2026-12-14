@@ -150,7 +150,7 @@ fn with_no_terminal_and_no_yes_nothing_is_sent_and_the_line_asks_for_a_yes() {
     let lab = Lab::srl("no-terminal");
     assert_fails_with(
         &flap(&lab, &["nobs-t-srl1", "ethernet-1/1"]),
-        "nobs: flap nobs-t-srl1: needs a yes; run it in a terminal, or add --yes",
+        "flap ethernet-1/1 on nobs-t-srl1 in cli-device_flap-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
     );
 }
 
@@ -185,7 +185,7 @@ fn the_flap_help_gives_its_row_its_arguments_and_its_defaults() {
         "Usage: nobs device flap [OPTIONS] <NAME> <INTERFACE>",
         "  <NAME>       Node name in the lab's topology file",
         "  <INTERFACE>  The device's own name of the interface, such as ethernet-1/1",
-        "      --yes                 Flap without asking",
+        "      --yes                 Run a write without asking, when nobs.toml lets it run after a yes",
         "      --delay <SECONDS>     The time the interface stays down, and up before the next flap; 1 to 300 seconds [default: 5]",
         "      --count <N>           How many times to flap the interface; 1 to 10 [default: 1]",
     ] {

@@ -25,6 +25,7 @@ sonda                  http://localhost:8085
 #[test]
 fn a_missing_compose_file_exits_1_and_names_the_file() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["docker", "ps", "--compose", "missing.yml"])
         .output()
         .unwrap();
@@ -39,6 +40,7 @@ fn a_missing_compose_file_exits_1_and_names_the_file() {
 fn nobs_exits_1_and_says_so_when_docker_cannot_start() {
     let empty = empty_folder();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["docker", "ps", "--compose"])
         .arg(compose_fixture())
         .env("PATH", &empty)
@@ -100,6 +102,7 @@ fn every_command_exits_with_the_code_of_the_docker_program_on_path() {
 
     for command in commands {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+            .arg("--yes")
             .arg("docker")
             .args(&command)
             .env("PATH", &path)
@@ -117,6 +120,7 @@ fn a_value_from_dot_env_reaches_the_docker_child() {
     let dir = fake_docker("dot-env");
     std::fs::write(dir.join(".env"), "NOBS_T_CODE=5\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["docker", "ps", "--compose"])
         .arg(compose_fixture())
         .current_dir(&dir)
@@ -135,6 +139,7 @@ fn an_empty_key_in_dot_env_exits_1_before_docker_starts() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(".env"), "=x\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["docker", "ps", "--compose"])
         .arg(compose_fixture())
         .current_dir(&dir)
@@ -151,6 +156,7 @@ fn an_empty_key_in_dot_env_exits_1_before_docker_starts() {
 #[test]
 fn a_missing_topology_exits_1_and_names_the_file() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["containerlab", "deploy", "missing.clab.yml"])
         .output()
         .unwrap();
@@ -164,6 +170,7 @@ fn a_missing_topology_exits_1_and_names_the_file() {
 #[test]
 fn nobs_exits_1_and_says_so_when_sudo_cannot_start() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["containerlab", "deploy"])
         .arg(topology_fixture())
         .env("PATH", empty_folder())
@@ -197,6 +204,7 @@ fn every_containerlab_command_gives_sudo_the_variable_names_and_exits_with_its_c
 
     for (command, tail) in cases {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+            .arg("--yes")
             .args(["containerlab", command])
             .arg(&topology)
             .env("PATH", path_with(&dir))
@@ -222,6 +230,7 @@ fn a_value_from_dot_env_reaches_the_containerlab_child() {
     let dir = fake_sudo("fake-sudo-dot-env");
     std::fs::write(dir.join(".env"), "NOBS_T_LABEL=nobs-t-from-dot-env\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["containerlab", "deploy"])
         .arg(topology_fixture())
         .current_dir(&dir)
@@ -366,6 +375,7 @@ fn the_dot_env_of_the_environment_folder_reaches_docker_from_below_it() {
     let bin = probe_docker("probe-docker-below");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("ps")
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
@@ -392,6 +402,7 @@ fn nobs_environment_names_the_environment_folder_from_a_bare_folder() {
     let bin = probe_docker("probe-docker-nobs-environment");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("ps")
         .current_dir(empty_folder())
         .env("PATH", path_with(&bin))
@@ -417,6 +428,7 @@ fn the_dot_env_of_the_lab_folder_reaches_docker_compose_from_below_it() {
     let bin = probe_docker("probe-docker-compose-below");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["docker", "ps"])
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
@@ -444,6 +456,7 @@ fn the_dot_env_of_an_environment_named_below_the_current_folder_reaches_docker()
     let named = std::fs::canonicalize(&copy).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["-e", named.to_str().unwrap(), "ps"])
         .current_dir(copy.parent().unwrap())
         .env("PATH", path_with(&bin))
@@ -470,6 +483,7 @@ fn environment_show_in(dir: &Path) -> String {
 
 fn environment_show_with(dir: &Path, metrics: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["environment", "show"])
         .current_dir(dir)
         .env_remove("NOBS_ENVIRONMENT")
@@ -676,6 +690,7 @@ fn environment_list_lists_the_environment_below_the_current_folder() {
     let repo = fixture_path("environments-repo");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["environment", "list"])
         .current_dir(&repo)
         .env_remove("NOBS_ENVIRONMENT")
@@ -694,6 +709,7 @@ fn environment_list_lists_the_environment_below_the_current_folder() {
 #[test]
 fn the_help_page_in_an_environment_lists_ps() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("--help")
         .current_dir(fixture_path("env-one"))
         .env_remove("NOBS_ENVIRONMENT")
@@ -716,6 +732,7 @@ fn a_bare_up_from_below_an_environment_runs_compose_up_and_prints_the_seven_addr
     let bin = probe_docker("probe-docker-up");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("up")
         .current_dir(copy.join("sub"))
         .env("PATH", path_with(&bin))
@@ -742,6 +759,7 @@ fn restart_with_no_service_prints_the_seven_labelled_addresses() {
     let bin = probe_docker("probe-docker-restart");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("restart")
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
@@ -760,6 +778,7 @@ fn a_failing_docker_makes_up_exit_with_its_code_and_print_no_address() {
     let bin = fake_docker("fake-docker-up-fails");
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("up")
         .current_dir(&copy)
         .env("PATH", path_with(&bin))
@@ -805,6 +824,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     let named = std::fs::canonicalize(&one).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["-e", named.to_str().unwrap(), "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
@@ -824,6 +844,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert!(!bin.join("seen").exists());
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["-e", "environments/nobs-t-one", "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
@@ -876,6 +897,7 @@ fn a_guard_question_that_fails_still_lets_up_go_on_and_shows_the_docker_error() 
     let named = std::fs::canonicalize(&one).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["-e", named.to_str().unwrap(), "up"])
         .current_dir(&scratch)
         .env("PATH", path_with(&bin))
@@ -1000,6 +1022,7 @@ fn stderr_of(output: &Output) -> String {
 
 fn nobs_in(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(args)
         .current_dir(dir)
         .env_remove("NOBS_ENVIRONMENT")
@@ -1009,6 +1032,7 @@ fn nobs_in(dir: &Path, args: &[&str]) -> Output {
 
 fn nobs_from_a_bare_folder(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(args)
         .current_dir(empty_folder())
         .env("PATH", empty_folder())
@@ -1067,6 +1091,7 @@ fn sonda_folder(name: &str, dot_env: Option<&str>) -> PathBuf {
 
 fn nobs_sonda(dir: &Path, args: &[&str], shell: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .arg("sonda")
         .args(args)
         .current_dir(dir)

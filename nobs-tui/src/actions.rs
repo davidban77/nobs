@@ -87,6 +87,7 @@ impl Action {
 
 const OTHER_CHAPTERS_DOWN: &str = "takes the other chapters' services down";
 pub(crate) const SAVE: &str = "--save";
+pub(crate) const YES: &str = "--yes";
 pub(crate) const EXEC: &[&str] = &["exec"];
 const WITH_NODES: &[Nodes] = &[Nodes::Project, Nodes::Topology];
 
@@ -386,7 +387,7 @@ pub const ACTIONS: [Action; 26] = [
         workbench: Workbench::Devices,
         row: Row::Node,
         name: "push",
-        flags: &["--yes"],
+        flags: &[],
         hint: "push",
         ask: Ask::Push,
         sudo: false,
@@ -398,7 +399,7 @@ pub const ACTIONS: [Action; 26] = [
         workbench: Workbench::Devices,
         row: Row::Interface,
         name: "flap",
-        flags: &["--yes"],
+        flags: &[],
         hint: "flap",
         ask: Ask::Flap,
         sudo: false,
@@ -468,6 +469,7 @@ fn command_words(action: &Action) -> impl Iterator<Item = Vec<OsString>> {
     action
         .words()
         .into_iter()
+        .chain(action.writes().then_some(YES))
         .chain(action.sudo.then_some("--sudo-no-prompt"))
         .map(|word| vec![OsString::from(word)])
 }

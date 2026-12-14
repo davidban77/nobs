@@ -16,7 +16,7 @@
 │ ch2  ● down 0/1                       ›││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
 ╭ run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s ────────────────────────────────── Esc fold ╮
-│$ nobs --environment /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                         │
+│$ nobs --environment /home/me/book-lab lab deploy --yes --sudo-no-prompt -s ch1                   │
 │ Step 01  done                                                                                    │
 │ Step 02  done                                                                                    │
 │ Step 03  done                                                                                    │

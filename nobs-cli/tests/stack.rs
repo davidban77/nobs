@@ -66,7 +66,7 @@ fn repo_copy(name: &str) -> (Scratch, PathBuf) {
 }
 
 fn nobs_with(runner: FakeRunner, args: &[&str]) -> (i32, FakeRunner) {
-    let mut line = vec!["nobs"];
+    let mut line = vec!["nobs", "--yes"];
     line.extend(args);
     let code = run(Cli::try_parse_from(line).unwrap(), &runner);
     (code, runner)

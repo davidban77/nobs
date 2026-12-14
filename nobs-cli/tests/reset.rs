@@ -125,6 +125,7 @@ impl Stubs {
 
 fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command
         .args(["workshop", "reset"])
         .args(args)
@@ -890,6 +891,7 @@ fn a_missing_compose_file_warns_for_every_docker_step_and_the_http_steps_still_r
 #[test]
 fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(["workshop", "reset", "--help"])
         .current_dir(fixture())
         .env_remove("NOBS_ENVIRONMENT")

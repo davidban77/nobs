@@ -1,7 +1,7 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › run  ·  services …    ? help  q quit
 ╭ run  autocon5 up  exit 0  41s ───────────────── Esc fold ╮
-│$ nobs --environment /home/me/ws/autocon5 up              │
+│$ nobs --environment /home/me/ws/autocon5 up --yes        │
 │ Container autocon5-grafana-1  Starting                   │
 │ Container autocon5-grafana-1  Started                    │
 │ Step 01  done                                            │
