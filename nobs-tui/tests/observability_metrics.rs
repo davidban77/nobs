@@ -81,6 +81,50 @@ fn opening_and_leaving_the_metrics_view_sends_no_new_request() {
 }
 
 #[test]
+fn the_metrics_poller_asks_the_version_once_and_again_only_after_a_failed_ask() {
+    let stub = Stub::start(&[
+        ("GET", "/api/v1/query*", 200, PROMETHEUS_BODY),
+        ("GET", "/api/v1/status/buildinfo", 500, ""),
+        (
+            "GET",
+            "/api/v1/status/buildinfo",
+            200,
+            r#"{"status":"success","data":{"version":"3.1.0"}}"#,
+        ),
+    ]);
+    let (pollers, updates) = start_pollers(&stub);
+    let mut model = shell(Workbench::Devices);
+    send(&pollers, model.apply(prometheus_listed()));
+    let versions = Cell::new(0);
+    for _ in 0..4 {
+        let metrics = |update: &Update| {
+            if matches!(update, Update::Version(Service::Metrics, _)) {
+                versions.set(versions.get() + 1);
+            }
+            matches!(update, Update::Metrics(Ok(_)))
+        };
+        assert!(pump_until(
+            &mut model,
+            &pollers,
+            &updates,
+            Duration::from_secs(5),
+            metrics
+        ));
+        pollers.send(Command::Refresh);
+    }
+    pollers.send(Command::Quit);
+
+    let asked = stub
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/api/v1/status/buildinfo")
+        .count();
+    assert_eq!(asked, 2);
+    assert_eq!(versions.get(), 1);
+    assert_eq!(model.version(Service::Metrics), Some("3.1.0"));
+}
+
+#[test]
 fn the_metrics_query_names_the_metrics_of_the_map() {
     let stub = Stub::start(&[("GET", "/api/v1/query*", 200, PROMETHEUS_BODY)]);
     let mut names = Names::default();

@@ -13,6 +13,7 @@ pub const DEFAULT_URL: &str = row(Service::Metrics).default;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PATH: &str = "/api/v1/query";
 const RANGE_PATH: &str = "/api/v1/query_range";
+const BUILDINFO_PATH: &str = "/api/v1/status/buildinfo";
 const BODY_CUT: usize = 200;
 
 pub struct Prometheus {
@@ -99,6 +100,14 @@ impl Prometheus {
             ("step", step.to_string()),
         ];
         parse_matrix(&self.body(RANGE_PATH, &params)?).map_err(Error::Body)
+    }
+
+    pub fn version(&self) -> Result<String, Error> {
+        let body = self.body(BUILDINFO_PATH, &[])?;
+        serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|answer| Some(answer.pointer("/data/version")?.as_str()?.to_string()))
+            .ok_or_else(|| Error::Body("the reply has no data.version".to_string()))
     }
 
     fn body(&self, path: &str, params: &[(&str, String)]) -> Result<String, Error> {
@@ -438,5 +447,31 @@ mod tests {
             Error::Body("the reply is not JSON".to_string()).to_string(),
             "the metrics service answered with text nobs cannot read: the reply is not JSON"
         );
+    }
+
+    #[test]
+    fn version_asks_the_build_info_and_returns_data_version() {
+        let stub = Stub::start(&[(
+            "GET",
+            "/api/v1/status/buildinfo",
+            200,
+            r#"{"status":"success","data":{"version":"3.1.0","revision":"x"}}"#,
+        )]);
+
+        assert_eq!(
+            Prometheus::new(stub.url()).version(),
+            Ok("3.1.0".to_string())
+        );
+        assert_eq!(stub.requests().len(), 1);
+    }
+
+    #[test]
+    fn a_build_info_without_a_version_is_a_body_error() {
+        let stub = Stub::start(&[("GET", "/api/v1/status/buildinfo", 200, "{}")]);
+
+        assert!(matches!(
+            Prometheus::new(stub.url()).version(),
+            Err(Error::Body(_))
+        ));
     }
 }

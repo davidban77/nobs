@@ -188,10 +188,17 @@ impl Pollers {
                 status::row(Service::Alerts).word,
                 &updates,
                 move |inbox, out| {
+                    let mut versioned = false;
                     every(ALERTS_PERIOD, true, inbox, out, || {
                         let silences = client.silences().map_err(|error| error.to_string());
                         let _ = out.send(Update::Silences(silences));
-                        Update::Alerts(client.alerts(true, true).map_err(|error| error.to_string()))
+                        let alerts = client.alerts(true, true).map_err(|error| error.to_string());
+                        if alerts.is_ok() {
+                            version_once(&mut versioned, Service::Alerts, out, || {
+                                client.version().ok()
+                            });
+                        }
+                        Update::Alerts(alerts)
                     })
                 },
             )
@@ -216,8 +223,15 @@ impl Pollers {
                 status::row(Service::Metrics).word,
                 &updates,
                 move |inbox, out| {
+                    let mut versioned = false;
                     every(METRICS_PERIOD, true, inbox, out, || {
-                        Update::Metrics(client.samples(&query).map_err(|error| error.to_string()))
+                        let samples = client.samples(&query).map_err(|error| error.to_string());
+                        if samples.is_ok() {
+                            version_once(&mut versioned, Service::Metrics, out, || {
+                                client.version().ok()
+                            });
+                        }
+                        Update::Metrics(samples)
                     })
                 },
             )
@@ -499,12 +513,28 @@ fn every(
     }
 }
 
+fn version_once(
+    versioned: &mut bool,
+    service: Service,
+    out: &Sender<Update>,
+    ask: impl FnOnce() -> Option<String>,
+) {
+    if *versioned {
+        return;
+    }
+    if let Some(version) = ask() {
+        *versioned = true;
+        let _ = out.send(Update::Version(service, version));
+    }
+}
+
 fn device_logs(
     client: &Loki,
     label: &str,
     inbox: &Receiver<Command>,
     out: &Sender<Update>,
 ) -> bool {
+    let mut versioned = false;
     let mut device: Option<String> = None;
     let mut tab = Tab::Overview;
     let mut window = WINDOW_MINUTES;
@@ -562,6 +592,9 @@ fn device_logs(
                     now,
                 )
                 .map_err(|error| error.to_string());
+            if lines.is_ok() {
+                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+            }
             if out
                 .send(Update::DeviceLogs(name.to_string(), lines))
                 .is_err()
@@ -586,6 +619,9 @@ fn device_logs(
                     now,
                 )
                 .map_err(|error| error.to_string());
+            if lines.is_ok() {
+                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+            }
             if out.send(Update::LabLogs(lines)).is_err() {
                 return true;
             }

@@ -835,20 +835,25 @@ fn behind(model: &Model) -> Vec<String> {
         Workbench::Observability => {
             let observability = environment.map(|environment| &environment.observability);
             [
-                ("metrics", observability.map(|o| &o.metrics)),
-                ("logs", observability.map(|o| &o.logs)),
-                ("alerts", observability.map(|o| &o.alerts)),
+                (
+                    "metrics",
+                    Service::Metrics,
+                    observability.map(|o| &o.metrics),
+                ),
+                ("logs", Service::Logs, observability.map(|o| &o.logs)),
+                ("alerts", Service::Alerts, observability.map(|o| &o.alerts)),
             ]
             .into_iter()
-            .map(|(label, system)| match system {
-                Some(system) => {
-                    let mut shown = format!("{label} {}", capitalised(&system.backend));
-                    if let Some(version) = &system.version {
-                        shown = format!("{shown} {version}");
-                    }
-                    shown
+            .map(|(label, service, system)| {
+                let mut shown = label.to_string();
+                if let Some(system) = system {
+                    shown = format!("{shown} {}", capitalised(&system.backend));
                 }
-                None => label.to_string(),
+                let configured = system.and_then(|system| system.version.as_deref());
+                if let Some(version) = model.version(service).or(configured) {
+                    shown = format!("{shown} {version}");
+                }
+                shown
             })
             .collect()
         }
@@ -5614,6 +5619,39 @@ pub(crate) mod tests {
         press(&mut lab, '3');
         assert_eq!(lab.workbench(), Workbench::Lab);
         assert_eq!(behind(&lab), ["topology", "containerlab/lab.yml"]);
+    }
+
+    #[test]
+    fn the_dim_line_shows_the_asked_version_over_the_one_of_nobs_toml() {
+        let mut model = environment_model(
+            "[sot]\nbackend = \"file\"\npath = \"lab_vars.yml\"\n\
+             [observability]\nmetrics = { backend = \"prometheus\", version = \"2.53\" }\n\
+             logs = { backend = \"loki\", version = \"3.1\" }\n",
+        );
+
+        model.apply(Update::Version(Service::Metrics, "3.1.0".to_string()));
+
+        assert_eq!(
+            behind_each_from(&mut model)[2],
+            "metrics Prometheus 3.1.0 · logs Loki 3.1 · alerts Alertmanager"
+        );
+    }
+
+    #[test]
+    fn an_untested_version_is_said_once_as_a_notice_and_not_as_an_error() {
+        let mut model = environment_model("[sot]\nbackend = \"file\"\npath = \"lab_vars.yml\"\n");
+
+        model.apply(Update::Version(Service::Metrics, "2.40.1".to_string()));
+
+        assert_eq!(
+            model.notice(),
+            Some("Prometheus 2.40.1 is not a version nobs was tested with (tested: 2.52, 3.14)")
+        );
+        assert!(model.error().is_none());
+        model.clear_notice();
+        model.apply(Update::Version(Service::Metrics, "2.40.1".to_string()));
+        model.apply(Update::Version(Service::Logs, "3.1.1".to_string()));
+        assert_eq!(model.notice(), None);
     }
 
     #[test]

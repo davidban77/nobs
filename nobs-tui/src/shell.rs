@@ -362,6 +362,7 @@ pub enum Update {
     Metrics(Result<Vec<Sample>, String>),
     Alerts(Result<Vec<Alert>, String>),
     Silences(Result<Vec<Silence>, String>),
+    Version(status::Service, String),
     History(Result<Vec<(Key, Points)>, String>),
     DeviceLogs(String, Result<Vec<Line>, String>),
     Rcas(String, Result<Vec<Line>, String>),
@@ -848,6 +849,7 @@ pub struct Model {
     question: Option<Question>,
     asked: Option<Asked>,
     notice: Option<String>,
+    versions: Vec<(status::Service, String)>,
     key_frame: Option<ratatui::buffer::Buffer>,
     failed: Vec<Target>,
     configs: BTreeMap<String, Config>,
@@ -996,6 +998,7 @@ impl Model {
             question: None,
             asked: None,
             notice: None,
+            versions: Vec::new(),
             key_frame: None,
             failed: Vec::new(),
             configs: BTreeMap::new(),
@@ -1270,6 +1273,15 @@ impl Model {
             }
             Update::Sonda(update) => self.sonda.apply(update),
             Update::Note(note) => self.sonda.note(note.text, note.at),
+            Update::Version(service, version) => {
+                if self.version(service).is_none() {
+                    if let Some(sentence) = untested(service, &version) {
+                        self.notice = Some(sentence);
+                    }
+                }
+                self.versions.retain(|(known, _)| *known != service);
+                self.versions.push((service, version));
+            }
             Update::Stopped(source) => {
                 let service = SERVICES
                     .iter()
@@ -3219,6 +3231,13 @@ impl Model {
         self.notice.as_deref()
     }
 
+    pub fn version(&self, service: status::Service) -> Option<&str> {
+        self.versions
+            .iter()
+            .find(|(known, _)| *known == service)
+            .map(|(_, version)| version.as_str())
+    }
+
     pub fn failed(&self, target: &Target) -> bool {
         self.failed.contains(target)
     }
@@ -4560,6 +4579,24 @@ fn works_on(action: &Action) -> String {
         Row::Lab(_) | Row::EveryNode => "a lab",
     };
     format!("{} works on {thing}", action.key)
+}
+
+const TESTED: [(status::Service, &[&str]); 3] = [
+    (status::Service::Metrics, &["2.52", "3.14"]),
+    (status::Service::Logs, &["3.1", "3.6"]),
+    (status::Service::Alerts, &["0.26", "0.34"]),
+];
+
+fn untested(service: status::Service, version: &str) -> Option<String> {
+    let (_, tested) = TESTED.iter().find(|(known, _)| *known == service)?;
+    let name = status::row(service).tool;
+    let minor: Vec<&str> = version.trim_start_matches('v').split('.').take(2).collect();
+    (!tested.contains(&minor.join(".").as_str())).then(|| {
+        format!(
+            "{name} {version} is not a version nobs was tested with (tested: {})",
+            tested.join(", ")
+        )
+    })
 }
 
 fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
