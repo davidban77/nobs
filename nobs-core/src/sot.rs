@@ -91,6 +91,15 @@ impl fmt::Display for Error {
                 let body: String = body.chars().take(BODY_CUT).collect();
                 write!(f, "the source of truth answered {status} on {path}: {body}")
             }
+            Error::Graphql(message)
+                if message.starts_with("Cannot query field")
+                    && message.contains("on type 'Query'") =>
+            {
+                write!(
+                    f,
+                    "the source of truth is empty: no schema is loaded yet; run nobs sot load"
+                )
+            }
             Error::Graphql(message) => write!(f, "the source of truth: {message}"),
             Error::NotReady(kinds) => write!(
                 f,

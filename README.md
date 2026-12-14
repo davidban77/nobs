@@ -1636,6 +1636,7 @@ These three variables follow the same rule as the Infrahub variables: the shell 
 | 1 | Infrahub did not answer: `nobs: cannot reach <address>: <reason>` |
 | 1 | Infrahub answered with a status code other than 200: `nobs: the source of truth answered <status> on <path>: <answer>`, where `<answer>` is the first 200 characters of the answer |
 | 1 | Infrahub answered 200 with an error message: `nobs: the source of truth: <message>` |
+| 1 | Infrahub has no schema yet, so it does not know the kind of node nobs asks for: `nobs: the source of truth is empty: no schema is loaded yet; run nobs sot load` |
 | 1 | Infrahub did not show all three kinds of node in 30 seconds: `nobs: the Infrahub schema kinds nobs needs (<kinds>) are not visible to the source of truth after 30 s`, where `<kinds>` are the ones still missing |
 | 1 | `maintenance` found no such node: `nobs: <kind> <device> not found in the source of truth.` |
 | 1 | the post to Sonda failed: `nobs: sonda /events post failed: <error>`; the flag stays saved in Infrahub |
@@ -2070,19 +2071,32 @@ A duration is a number with a unit: `500ms`, `30s`, `5m` or `1h`. A bare number 
 | 2 | reads `lab_vars.yml` and finds the peers, unless `--no-cascade` is given |
 | 3 | builds every body; nothing is printed or sent before all of them are built |
 | 4 | prints the warning, when there is no healthy peer and `--no-cascade` is not given |
-| 5 | prints the line that starts with `Posting` |
+| 5 | with `--verbose`, prints the line that starts with `Posting` |
 | 6 | posts the interface body, then the BGP body of each peer, one after the other |
-| 7 | prints the table, then the `registered` line and three hint lines, or follows the scenarios |
+| 7 | with `--verbose`, prints the table |
+| 8 | says what flaps, one line for the interface and one for each peer, then `flap started; ends in about <duration>`; in a terminal these lines are a box with a mark on each line |
+| 9 | follows the scenarios, or, with `--verbose`, prints the `registered` line and three hint lines |
 
 `incident` checks the kind, posts its body, prints the table and then the `registered` line and two hint lines, or follows the scenarios. In both examples below, the IDs come from Sonda's answer, and so do the names and the states in the `incident` table; the values here are only an example. This is `flap-interface`:
 
 ```
 $ nobs flap-interface
-flap ran in the simulator: srl1 ethernet-1/1
+srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator
+the session to 10.1.2.2 follows
+flap started; ends in about 4m
+```
+
+With `--verbose`:
+
+```
+$ nobs --verbose flap-interface
 Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to http://localhost:8085/scenarios
 FLAP          SCENARIO_NAME                              ENTRIES
 interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  5a1f0c2e, 7b3d9e41, 9c2e5a60
 bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       1d4f7a90, 2e5a8b01, 3f6b9c12, 4a7cad23, 5b8dbe34, 6c9ecf45, 7daf0056
+srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator
+the session to 10.1.2.2 follows
+flap started; ends in about 4m
 registered 10 scenario(s) in 2 flap(s); duration 4m
   The baseline scenarios run again when the flap ends (~4m).
   See them:   nobs sonda list
@@ -2324,14 +2338,8 @@ Data check — wait until the metrics and logs arrive
   [  0.1s] OK   interface_oper_state intf_role=peer convergence — count = 6
   [  4.1s] OK   logs pipeline convergence (UPDOWN) — pipelines = direct, vector
 Data check — flap an interface, peers not flapped
-flap ran in the simulator: srl1 ethernet-1/1
-Posting the flap scenarios for srl1:ethernet-1/1 (peers: not flapped, duration 30s, cycle 3s up / 3s down) to http://localhost:8085/scenarios
-FLAP       SCENARIO_NAME                              ENTRIES
-interface  nobs-t-one-cascade-srl1-intf-ethernet-1-1  5a1f0c2e, 7b3d9e41, 9c2e5a60
-registered 3 scenario(s) in 1 flap(s); duration 30s
-  The baseline scenarios run again when the flap ends (~30s).
-  See them:   nobs sonda list
-  Stop early: nobs sonda delete <id>
+srl1 ethernet-1/1 goes down for 3s, up for 3s, again and again for 30s, in the simulator
+flap started; ends in about 30s
 Data check — switch the maintenance flag of a device
 srl1.maintenance: false → true
 The next alert for this device will be SKIPPED by the policy.
@@ -3465,13 +3473,14 @@ Before nobs sends anything, it asks a question on the standard error, for exampl
 
 For each flap, nobs sends one commit with the device's own timer. The device takes the "down" back by itself when the timer ends, also when nobs stops or the session breaks. nobs never sends an "up" and saves nothing, so a flap leaves no line in the configuration.
 
-When the device took the first "down", nobs prints `flap ran over SSH on <name>: <interface>` on the standard output. For each flap, nobs then prints two lines: `<name>  <interface> down for <n> seconds` when the device took the "down", and `<name>  <interface> back` when a read of the device shows the interface no longer disabled. nobs starts to read when the delay ends.
+When the device took the first "down", nobs prints `flap started over SSH: <name> <interface> goes down for <n> seconds, <count> times` on the standard output. For each flap, nobs then prints two lines: `<name>  <interface> down for <n> seconds` when the device took the "down", and `<name>  <interface> back` when a read of the device shows the interface no longer disabled. nobs starts to read when the delay ends. When the last flap is back, nobs prints `flap done: <name> <interface> is back`.
 
 ```
 $ nobs device flap srl1 ethernet-1/1 --yes --delay 20
-flap ran over SSH on srl1: ethernet-1/1
+flap started over SSH: srl1 ethernet-1/1 goes down for 20 seconds, 1 time
 srl1  ethernet-1/1 down for 20 seconds
 srl1  ethernet-1/1 back
+flap done: srl1 ethernet-1/1 is back
 ```
 
 While a timer runs, the device refuses a push or a second flap.

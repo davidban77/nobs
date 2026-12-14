@@ -125,6 +125,18 @@ fn an_option_of_the_parent_command_given_after_the_name_reaches_the_parent() {
 }
 
 #[test]
+fn a_flap_without_its_target_names_action_run_and_how_to_find_the_names() {
+    let lab = Lab::new("flap-no-target", "");
+    let output = lab.nobs(&["action", "run", "flap"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Usage: nobs action run flap <device> <interface>\nnobs devices lists the devices; the screen (nobs) lists the interfaces of a device in its interfaces tab\n"
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
 fn an_unknown_action_names_the_list() {
     let lab = Lab::new("unknown", "");
     let output = lab.nobs(&["action", "run", "nobs-t-none"]);

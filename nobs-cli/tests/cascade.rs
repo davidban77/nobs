@@ -137,22 +137,38 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
         posted(&stub),
         [interface_body("ethernet-1/1", LOKI), bgp_body()]
     );
+    assert_eq!(stdout(&output), FLAP_STORY);
+    assert_eq!(stderr(&output), "");
+}
+
+const FLAP_STORY: &str =
+    "srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator\n\
+     the session to 10.1.2.2 follows\n\
+     flap started; ends in about 4m\n";
+
+#[test]
+fn flap_interface_with_verbose_also_names_the_scenarios_and_how_to_stop_them() {
+    let stub = cascade_stub();
+    let copy = copy_for("flap-verbose", &stub);
+
+    let output = run(&copy, &["--verbose", "flap-interface"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let url = stub.url();
     assert_eq!(
         stdout(&output),
         format!(
-            "flap ran in the simulator: srl1 ethernet-1/1\n\
-             Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
+            "Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
              FLAP          SCENARIO_NAME                              ENTRIES\n\
              interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  a1b2c3d4\n\
              bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       e5f6a7b8\n\
+             {FLAP_STORY}\
              registered 2 scenario(s) in 2 flap(s); duration 4m\n\
              \x20 The baseline scenarios run again when the flap ends (~4m).\n\
              \x20 See them:   nobs sonda list\n\
              \x20 Stop early: nobs sonda delete <id>\n"
         )
     );
-    assert_eq!(stderr(&output), "");
 }
 
 #[test]
@@ -167,10 +183,7 @@ fn action_run_flap_in_a_simulated_environment_posts_what_flap_interface_posts() 
         posted(&stub),
         [interface_body("ethernet-1/1", LOKI), bgp_body()]
     );
-    assert_eq!(
-        stdout(&output).lines().next(),
-        Some("flap ran in the simulator: srl1 ethernet-1/1")
-    );
+    assert_eq!(stdout(&output), FLAP_STORY);
 }
 
 #[test]
@@ -268,7 +281,7 @@ fn no_cascade_posts_only_the_interface_body_and_does_not_read_lab_vars() {
     let copy = copy_for("flap-no-cascade", &stub);
     fs::remove_file(copy.dir().join("lab_vars.yml")).unwrap();
 
-    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+    let output = run(&copy, &["--verbose", "flap-interface", "--no-cascade"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(posted(&stub), [interface_body("ethernet-1/1", LOKI)]);
@@ -287,7 +300,15 @@ fn a_link_with_no_healthy_peer_flaps_the_interface_alone_and_warns() {
     let stub = cascade_stub();
     let copy = copy_for("flap-no-peer", &stub);
 
-    let output = run(&copy, &["flap-interface", "--interface", "ethernet-1/11"]);
+    let output = run(
+        &copy,
+        &[
+            "--verbose",
+            "flap-interface",
+            "--interface",
+            "ethernet-1/11",
+        ],
+    );
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(posted(&stub), [interface_body("ethernet-1/11", LOKI)]);

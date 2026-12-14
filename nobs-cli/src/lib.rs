@@ -2253,7 +2253,58 @@ fn run_action(
     words.extend(action_words(path, &rest).into_iter().map(OsString::from));
     match Cli::try_parse_from(words) {
         Ok(cli) => run(cli, runner),
+        Err(error) if error.kind() == clap::error::ErrorKind::MissingRequiredArgument => {
+            eprintln!("{}", action_usage(action));
+            2
+        }
         Err(error) => error.exit(),
+    }
+}
+
+fn action_usage(action: &actions::Action) -> String {
+    let root = Cli::command();
+    let command = action.commands[0].iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .expect("every command path parses")
+    });
+    let mut usage = format!("Usage: nobs action run {}", action.name);
+    let mut values = Vec::new();
+    for argument in command
+        .get_arguments()
+        .filter(|argument| argument.is_required_set() && !argument.is_hide_set())
+    {
+        let value = argument
+            .get_value_names()
+            .and_then(|names| names.first())
+            .map_or_else(|| argument.get_id().to_string(), |name| name.to_string())
+            .to_lowercase();
+        let value = if value == "name" {
+            "device".to_string()
+        } else {
+            value
+        };
+        match argument.get_long() {
+            Some(long) => usage.push_str(&format!(" --{long} <{value}>")),
+            None => usage.push_str(&format!(" <{value}>")),
+        }
+        values.push(value);
+    }
+    let has = |value: &str| values.iter().any(|given| given == value);
+    let hint = if has("interface") {
+        Some("nobs devices lists the devices; the screen (nobs) lists the interfaces of a device in its interfaces tab")
+    } else if has("device") {
+        Some("nobs devices lists the devices")
+    } else if has("service") {
+        Some("nobs ps lists the services")
+    } else if has("id") {
+        Some("nobs scenarios lists the scenarios and their ids")
+    } else {
+        None
+    };
+    match hint {
+        Some(hint) => format!("{usage}\n{hint}"),
+        None => usage,
     }
 }
 
@@ -2854,16 +2905,16 @@ fn addresses_table(paint: Option<Paint>, place: Place<'_>) -> String {
         links: &[1],
         closing: None,
     };
-    styled::table(
-        paint,
-        frame,
-        &SERVICES.map(|row| {
+    let lines: Vec<[String; 2]> = status::targets(&Urls::from_lookup(&[place]))
+        .iter()
+        .map(|target| {
             [
-                row.label(),
-                status::without_login(&status::address(row.service, &[], &[place])),
+                status::row(target.service).label(),
+                status::without_login(&target.base),
             ]
-        }),
-    )
+        })
+        .collect();
+    styled::table(paint, frame, &lines)
 }
 
 impl PlainCommand {
@@ -3581,7 +3632,11 @@ fn flap_device(
     let flapped = device::flap(node, transport, flap, &mut || true, wait, &mut |_, turn| {
         if !ran {
             ran = true;
-            let _ = writeln!(out, "flap ran over SSH on {name}: {interface}");
+            let _ = writeln!(
+                out,
+                "flap started over SSH: {name} {interface} goes down for {seconds}, {}",
+                counted(flap.count, "time")
+            );
         }
         let _ = match turn {
             Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
@@ -3647,7 +3702,10 @@ fn flap_device(
             );
             4
         }
-        Ok(Flapped::Back) => 0,
+        Ok(Flapped::Back) => {
+            let _ = writeln!(out, "flap done: {name} {interface} is back");
+            0
+        }
     }
 }
 
@@ -5022,18 +5080,13 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
         Ok(seed) => seed,
         Err(error) => return infrahub_failed(error),
     };
-    println!("{}", seed_table(&seed));
-    let nodes: u64 = seed
-        .rows
-        .iter()
-        .map(|(_, created, updated)| u64::from(*created) + u64::from(*updated))
-        .sum();
-    println!(
+    let done = format!(
         "Done: {} across {}. Open Infrahub at {}.",
-        counted(nodes, "node"),
+        counted(seed_nodes(&seed), "node"),
         counted(seed.rows.len(), "type"),
         infrahub.address()
     );
+    println!("{}", seed_table(&seed, &done, styled::stdout_paint()));
     if devices_seeded(&seed) == 0 {
         eprintln!(
             "nobs: no devices found in {}: is --lab-vars the right file?",
@@ -5043,7 +5096,7 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
     0
 }
 
-fn seed_table(seed: &Seed) -> String {
+fn seed_table(seed: &Seed, done: &str, paint: Option<Paint>) -> String {
     let header = ["Node type", "Created", "Updated", "Total"].map(String::from);
     let mut lines = vec![header];
     lines.extend(seed.rows.iter().map(|(kind, created, updated)| {
@@ -5054,7 +5107,26 @@ fn seed_table(seed: &Seed) -> String {
             (u64::from(*created) + u64::from(*updated)).to_string(),
         ]
     }));
-    pad_lines(&lines)
+    let nodes = counted(seed_nodes(seed), "node");
+    let frame = Frame {
+        title: &["sot load", &nodes],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: paint.is_some().then(|| done.to_string()),
+    };
+    let table = styled::table(paint, frame, &lines);
+    match paint {
+        Some(_) => table,
+        None => format!("{table}\n{done}"),
+    }
+}
+
+fn seed_nodes(seed: &Seed) -> u64 {
+    seed.rows
+        .iter()
+        .map(|(_, created, updated)| u64::from(*created) + u64::from(*updated))
+        .sum()
 }
 
 fn run_schema_load(file: &Path, remote: bool, flags: InfrahubFlags) -> i32 {
@@ -6102,10 +6174,12 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     };
     let sonda = cascade_client(sonda_url, sonda_api_key, |name| std::env::var(name).ok());
     let url = status::without_login(sonda.url());
-    println!("flap ran in the simulator: {device} {interface}");
-    println!(
-        "Posting the flap scenarios for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
-    );
+    let verbose = VERBOSE.load(Ordering::Relaxed);
+    if verbose {
+        println!(
+            "Posting the flap scenarios for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
+        );
+    }
     let mut lines = vec![["FLAP", "SCENARIO_NAME", "ENTRIES"].map(String::from)];
     let mut ids = Vec::new();
     let mut total = 0;
@@ -6146,20 +6220,78 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
                 .filter(|id| !id.is_empty()),
         );
     }
-    println!("{}", pad_lines(&lines));
+    if verbose {
+        println!("{}", pad_lines(&lines));
+    }
+    let addresses: Vec<&str> = peers.iter().map(|peer| peer.address.as_str()).collect();
+    let flap = SimulatedFlap {
+        device: &device,
+        interface: &interface,
+        down: &down_duration,
+        up: &up_duration,
+        duration: &duration,
+        peers: &addresses,
+    };
+    println!("{}", flap_story(&flap, styled::stdout_paint()));
     if follow {
         follow_scenarios(&sonda, &ids, &["finished", "stopped"]);
         println!("all flap scenarios finished or stopped; the baseline scenarios run again");
         return 0;
     }
-    println!(
-        "registered {total} scenario(s) in {} flap(s); duration {duration}",
-        posts.len()
-    );
-    println!("  The baseline scenarios run again when the flap ends (~{duration}).");
-    println!("  See them:   nobs sonda list");
-    println!("  Stop early: nobs sonda delete <id>");
+    if verbose {
+        println!(
+            "registered {total} scenario(s) in {} flap(s); duration {duration}",
+            posts.len()
+        );
+        println!("  The baseline scenarios run again when the flap ends (~{duration}).");
+        println!("  See them:   nobs sonda list");
+        println!("  Stop early: nobs sonda delete <id>");
+    }
     0
+}
+
+struct SimulatedFlap<'a> {
+    device: &'a str,
+    interface: &'a str,
+    down: &'a str,
+    up: &'a str,
+    duration: &'a str,
+    peers: &'a [&'a str],
+}
+
+fn flap_story(flap: &SimulatedFlap, paint: Option<Paint>) -> String {
+    let mut checks = vec![Check {
+        name: format!("{} {}", flap.device, flap.interface),
+        status: Status::Ok,
+        detail: format!(
+            "goes down for {}, up for {}, again and again for {}, in the simulator",
+            flap.down, flap.up, flap.duration
+        ),
+    }];
+    checks.extend(flap.peers.iter().map(|peer| Check {
+        name: format!("the session to {peer}"),
+        status: Status::Ok,
+        detail: "follows".to_string(),
+    }));
+    let closing = format!("flap started; ends in about {}", flap.duration);
+    match paint {
+        Some(_) => styled::checks(
+            paint,
+            &[
+                "flap",
+                &format!("{} {}", flap.device, flap.interface),
+                &counted(flap.peers.len(), "BGP session"),
+            ],
+            &checks,
+            Some(closing),
+        ),
+        None => checks
+            .iter()
+            .map(|check| format!("{} {}", check.name, check.detail))
+            .chain([closing])
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
 }
 
 const INCIDENT_KIND: &str = "link-failover";
@@ -7666,6 +7798,40 @@ mod tests {
 
             assert_eq!(build, expected, "{line:?}");
         }
+    }
+
+    #[test]
+    fn every_action_that_needs_a_target_names_action_run_and_its_targets() {
+        let usages: Vec<String> = actions::ACTIONS
+            .iter()
+            .filter(|action| {
+                let words = ["nobs".to_string()]
+                    .into_iter()
+                    .chain(action_words(action.commands[0], &[]));
+                Cli::try_parse_from(words).is_err_and(|error| {
+                    error.kind() == clap::error::ErrorKind::MissingRequiredArgument
+                })
+            })
+            .map(action_usage)
+            .collect();
+        let interfaces = "nobs devices lists the devices; the screen (nobs) lists the interfaces of a device in its interfaces tab";
+        assert_eq!(
+            usages,
+            [
+                "Usage: nobs action run network <action>".to_string(),
+                "Usage: nobs action run exec <service>\nnobs ps lists the services".to_string(),
+                "Usage: nobs action run maintenance --device <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run fetch <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run run <device> <command>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run push <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run shell <device>\nnobs devices lists the devices".to_string(),
+                format!("Usage: nobs action run flap <device> <interface>\n{interfaces}"),
+                "Usage: nobs action run scenario-load <file>".to_string(),
+                "Usage: nobs action run scenario-delete <id>\nnobs scenarios lists the scenarios and their ids".to_string(),
+                "Usage: nobs action run event <file>".to_string(),
+                "Usage: nobs action run cycle <device> <peer>\nnobs devices lists the devices".to_string(),
+            ]
+        );
     }
 
     #[test]
@@ -10187,7 +10353,13 @@ mod tests {
         ])
     }
 
-    const SRL1_RAN: &str = "flap ran over SSH on nobs-t-srl1: ethernet-1/1\n";
+    fn srl1_started(seconds: &str, times: &str) -> String {
+        format!(
+            "flap started over SSH: nobs-t-srl1 ethernet-1/1 goes down for {seconds}, {times}\n"
+        )
+    }
+
+    const SRL1_DONE: &str = "flap done: nobs-t-srl1 ethernet-1/1 is back\n";
 
     #[test]
     fn a_flap_that_worked_prints_a_down_and_a_back_line_on_stdout_for_each_flap_and_ends_with_0() {
@@ -10202,9 +10374,9 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            SRL1_RAN.to_string()
+            srl1_started("20 seconds", "3 times")
                 + &"nobs-t-srl1  ethernet-1/1 down for 20 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
-                    .repeat(3)
+                    .repeat(3) + SRL1_DONE
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);
@@ -10220,7 +10392,7 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n")
+            format!("{}nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n{SRL1_DONE}", srl1_started("1 second", "1 time"))
         );
         assert_eq!(flapped.code, 0);
     }
@@ -10236,7 +10408,10 @@ mod tests {
             flapped.waits,
             [(
                 20,
-                format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 20 seconds\n")
+                format!(
+                    "{}nobs-t-srl1  ethernet-1/1 down for 20 seconds\n",
+                    srl1_started("20 seconds", "1 time")
+                )
             )]
         );
     }
@@ -10377,7 +10552,10 @@ mod tests {
 
             assert_eq!(
                 flapped.out,
-                format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n")
+                format!(
+                    "{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n",
+                    srl1_started("5 seconds", "1 time")
+                )
             );
             assert_eq!(flapped.err, err);
             assert_eq!(flapped.code, 4);
@@ -10396,7 +10574,10 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n")
+            format!(
+                "{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n",
+                srl1_started("5 seconds", "1 time")
+            )
         );
         assert_eq!(
             flapped.err,
@@ -10420,7 +10601,7 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n")
+            format!("{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n{SRL1_DONE}", srl1_started("5 seconds", "1 time"))
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);

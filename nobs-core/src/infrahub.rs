@@ -1099,6 +1099,20 @@ mod tests {
     }
 
     #[test]
+    fn a_query_before_the_schema_is_loaded_says_the_source_of_truth_is_empty() {
+        assert_eq!(
+            Error::Graphql("Cannot query field 'WorkshopDevice' on type 'Query'.".to_string())
+                .to_string(),
+            "the source of truth is empty: no schema is loaded yet; run nobs sot load"
+        );
+        assert_eq!(
+            Error::Graphql("Cannot query field 'nobs-t-x' on type 'WorkshopDevice'.".to_string())
+                .to_string(),
+            "the source of truth: Cannot query field 'nobs-t-x' on type 'WorkshopDevice'."
+        );
+    }
+
+    #[test]
     fn the_error_texts_are_the_ones_the_commands_print() {
         assert_eq!(
             Error::Reach {

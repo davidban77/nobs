@@ -977,6 +977,87 @@ mod tests {
     }
 
     #[test]
+    fn the_flap_says_what_goes_down_and_what_follows_in_a_box_or_in_plain_lines() {
+        let flap = crate::SimulatedFlap {
+            device: "srl1",
+            interface: "ethernet-1/1",
+            down: "60s",
+            up: "30s",
+            duration: "4m",
+            peers: &["10.1.2.2"],
+        };
+        let styled = crate::flap_story(&flap, COLOUR);
+        assert_eq!(
+            plain(&styled),
+            [
+                "╭─ flap · srl1 ethernet-1/1 · 1 BGP session ──────────────────────────────────────────────────────────╮",
+                "│ ✓  srl1 ethernet-1/1        goes down for 60s, up for 30s, again and again for 4m, in the simulator │",
+                "│ ✓  the session to 10.1.2.2  follows                                                                 │",
+                "╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+                "flap started; ends in about 4m",
+            ]
+            .join("\n")
+        );
+        let out = crate::flap_story(&flap, None);
+        assert_eq!(
+            out,
+            "srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator\nthe session to 10.1.2.2 follows\nflap started; ends in about 4m"
+        );
+    }
+
+    #[test]
+    fn sot_load_is_a_box_with_its_node_count_or_the_plain_table_and_the_done_line() {
+        let seed = nobs_core::infrahub::Seed {
+            rows: vec![
+                ("WorkshopDevice".to_string(), 2, 0),
+                ("WorkshopInterface".to_string(), 0, 8),
+            ],
+        };
+        let done = "Done: 10 nodes across 2 types. Open Infrahub at http://localhost:8000.";
+        assert_eq!(
+            plain(&crate::seed_table(&seed, done, COLOUR)),
+            [
+                "╭─ sot load · 10 nodes ──────────────────────╮",
+                "│ NODE TYPE          CREATED  UPDATED  TOTAL │",
+                "│ WorkshopDevice     2        0        2     │",
+                "│ WorkshopInterface  0        8        8     │",
+                "╰────────────────────────────────────────────╯",
+                done,
+            ]
+            .join("\n")
+        );
+        assert_eq!(
+            crate::seed_table(&seed, done, None),
+            format!("Node type          Created  Updated  Total\nWorkshopDevice     2        0        2\nWorkshopInterface  0        8        8\n{done}")
+        );
+    }
+
+    #[test]
+    fn the_addresses_after_up_are_the_ones_status_shows() {
+        let given = |name: &str| {
+            (name == "INFRAHUB_ADDRESS").then(|| "http://infrahub-server:8000".to_string())
+        };
+        let urls = nobs_core::status::Urls::from_lookup(&[&given]);
+        let probes: Vec<Probe> = nobs_core::status::targets(&urls)
+            .into_iter()
+            .map(|target| Probe {
+                target,
+                state: Probed::Ok,
+            })
+            .collect();
+        let status = crate::status_table(&probes, "packt", None);
+        let out = crate::addresses_table(None, &given);
+        assert!(
+            out.contains("sot (Infrahub)         http://localhost:8000"),
+            "{out}"
+        );
+        assert!(!out.contains("infrahub-server"), "{out}");
+        for line in out.lines() {
+            assert!(status.contains(line.trim_end()), "{line}\n{status}");
+        }
+    }
+
+    #[test]
     fn environment_show_is_a_box_named_after_the_environment() {
         let dir = Path::new("../tests/fixtures/env-one");
         let located = nobs_core::locate::locate(dir, Some(dir)).unwrap();
