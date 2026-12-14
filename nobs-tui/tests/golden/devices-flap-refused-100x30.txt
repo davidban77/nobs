@@ -1,9 +1,9 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
  book-lab › devices › nobs-t-srl1 › interfaces  ·  source of truth …                 ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME       KIND  HLTH   SYNC   ALRT  ││overview  INTERFACES  config  timeline  logs  terminal  │
-│>  nobs-t-s…  —     ○ —    ○ —     ○ — ›││ NAME   INTENT  ADMIN  OPER  PEER       BGP             │
-│   nobs-t-s…  —     ○ —    ○ —     ○ — ›││>mgmt0  up      ○ —    ○ —   192.0.2.1  ○ —             │
+│   NAME        KIND HLTH   SYNC   ALRT  ││overview  INTERFACES  config  timeline  logs  terminal  │
+│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││  NAME               INTENT  ADMIN  OPER  PEER       BGP│
+│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││▌ mgmt0              up      ○ —    ○ —   192.0.2.1  ○ —│
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

@@ -3,10 +3,10 @@
 ╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
 │   SERVICE  STATE    ││overview  LOGS         loki  paused│
 │ ● grafana  running ›││level=info msg="line 25"           │
-│ ● promet…  running ›││level=info msg="line 26"           │
-│>● loki     running ›││level=info msg="line 27"           │
-│ ● alertm…  running ›││level=info msg="line 28"           │
-│ ● infrah…  running ›││level=info msg="line 29"           │
+│ ● prometh… running ›││level=info msg="line 26"           │
+│▌● loki     running ›││level=info msg="line 27"           │
+│ ● alertma… running ›││level=info msg="line 28"           │
+│ ● infrahub running ›││level=info msg="line 29"           │
 │ ● prefect  running ›││level=info msg="line 30"           │
 │ ● sonda    running ›││level=info msg="line 31"           │
 │                     ││level=info msg="line 32"           │

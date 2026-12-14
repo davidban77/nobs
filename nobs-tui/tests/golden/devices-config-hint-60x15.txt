@@ -2,7 +2,7 @@
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││overview  ifaces  CONFIG ›         │
-│>  nob… ○ —     ○ — ›││press g to get the running config  │
+│▌  nob… ○ —     ○ — ›││press g to get the running config  │
 │   nob… ○ —     ○ — ›││                                   │
 │                     ││                                   │
 │                     ││                                   │

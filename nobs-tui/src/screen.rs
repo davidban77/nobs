@@ -8,8 +8,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::symbols::line;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, BorderType, Cell, Clear, HighlightSpacing, Padding, Paragraph, Row, Table, TableState,
-    Wrap,
+    Block, BorderType, Cell, Clear, HighlightSpacing, Padding, Paragraph, Row, Scrollbar,
+    ScrollbarOrientation, ScrollbarState, Table, TableState, Wrap,
 };
 use ratatui::Frame;
 use tui_term::widget::{Cursor as TermCursor, PseudoTerminal};
@@ -463,14 +463,6 @@ fn right(frame: &mut Frame, area: Rect, line: Line<'_>, margin: u16) {
     frame.render_widget(Paragraph::new(line), Rect::new(x, area.y, width, 1));
 }
 
-fn marker(selected: bool) -> &'static str {
-    if selected {
-        ">"
-    } else {
-        " "
-    }
-}
-
 pub(crate) const OPENS_WIDTH: usize = 2;
 
 pub(crate) fn open_marks(
@@ -489,14 +481,6 @@ pub(crate) fn open_marks(
         if opens {
             frame.render_widget(Paragraph::new(mark.clone()), Rect::new(x, y, 1, 1));
         }
-    }
-}
-
-fn row_marker(model: &Model, selected: bool, target: &Target) -> &'static str {
-    if model.failed(target) {
-        "!"
-    } else {
-        marker(selected)
     }
 }
 
@@ -581,15 +565,177 @@ fn cut_whole(pieces: &[&str], gap: &str, width: usize, keep: Keep) -> String {
         .unwrap_or_else(|| "…".chars().take(width).collect())
 }
 
-fn highlighted(line: Line<'static>, width: u16, theme: Theme) -> Line<'static> {
-    row_style(line, width, theme.selected_row())
-}
-
 fn row_style(line: Line<'static>, width: u16, style: Style) -> Line<'static> {
     let padding = usize::from(width).saturating_sub(line.width());
     let mut spans = line.spans;
     spans.push(Span::raw(" ".repeat(padding)));
     Line::from(spans).style(style)
+}
+
+#[derive(Default)]
+pub(crate) struct Column {
+    pub(crate) title: String,
+    pub(crate) width: usize,
+    pub(crate) grow: bool,
+    pub(crate) right: bool,
+}
+
+pub(crate) fn column(title: impl Into<String>, width: usize) -> Column {
+    Column {
+        title: title.into(),
+        width,
+        ..Column::default()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TableRow {
+    pub(crate) cells: Vec<Line<'static>>,
+    pub(crate) style: Option<Style>,
+    pub(crate) failed: bool,
+    pub(crate) opens: bool,
+}
+
+pub(crate) fn table_row(cells: Vec<Line<'static>>) -> TableRow {
+    TableRow {
+        cells,
+        ..TableRow::default()
+    }
+}
+
+pub(crate) const GUTTER: usize = 2;
+
+pub(crate) fn table(
+    frame: &mut Frame,
+    area: Rect,
+    columns: &[Column],
+    rows: Vec<TableRow>,
+    at: usize,
+    selected: bool,
+    theme: Theme,
+) -> usize {
+    let headed = columns.iter().any(|column| !column.title.is_empty());
+    let body = if headed {
+        header_and_rows(area)[1]
+    } else {
+        area
+    };
+    let first = first_row(at, usize::from(body.height));
+    let fixed = |gap: usize| -> usize {
+        columns
+            .iter()
+            .filter(|column| !column.grow)
+            .map(|column| column.width + gap)
+            .sum()
+    };
+    let least = columns
+        .iter()
+        .filter(|column| column.grow)
+        .map(|column| column.width)
+        .sum::<usize>();
+    let opens = if rows.iter().any(|row| row.opens) {
+        OPENS_WIDTH
+    } else {
+        0
+    };
+    let roomy = fixed(2) + least + GUTTER + opens <= usize::from(area.width);
+    let gap = if roomy { 2 } else { 1 };
+    let free = usize::from(area.width).saturating_sub(gap + opens + fixed(gap));
+    let widths: Vec<usize> = columns
+        .iter()
+        .map(|column| if column.grow { free } else { column.width })
+        .collect();
+    let cell = |line: Line<'static>, column: &Column, width: usize| {
+        let line = if column.grow {
+            let parts = line
+                .spans
+                .into_iter()
+                .map(|span| (span.content.into_owned(), line.style.patch(span.style)))
+                .collect();
+            fitted(parts, width)
+        } else {
+            line
+        };
+        Cell::from(if column.right {
+            line.right_aligned()
+        } else {
+            line
+        })
+    };
+    let marks: Vec<(bool, bool)> = rows.iter().map(|row| (row.failed, row.opens)).collect();
+    let body_rows = rows.into_iter().enumerate().map(|(index, row)| {
+        let cells = row
+            .cells
+            .into_iter()
+            .zip(columns.iter().zip(&widths))
+            .map(|(line, (column, width))| cell(line, column, *width));
+        let style = row.style.unwrap_or_default();
+        Row::new(cells).style(if selected && index == at {
+            style.patch(theme.selected_row())
+        } else {
+            style
+        })
+    });
+    let constraints = widths
+        .iter()
+        .map(|width| Constraint::Length(u16::try_from(*width).unwrap_or(u16::MAX)));
+    let bar = Line::from(vec![
+        Span::styled(theme.glyph(Mark::Bar), theme.accent()),
+        Span::raw(" ".repeat(gap - 1)),
+    ]);
+    let mut widget = Table::new(body_rows, constraints)
+        .column_spacing(u16::try_from(gap).unwrap_or(1))
+        .highlight_spacing(HighlightSpacing::Always)
+        .highlight_symbol(bar);
+    if headed {
+        let titles = columns
+            .iter()
+            .zip(&widths)
+            .map(|(column, width)| cell(Line::from(column.title.clone()), column, *width));
+        widget = widget.header(Row::new(titles).style(theme.table_header()));
+    }
+    let mut state = TableState::default()
+        .with_selected(selected.then_some(at))
+        .with_offset(first);
+    frame.render_stateful_widget(widget, area, &mut state);
+    let buffer = frame.buffer_mut();
+    for (y, _) in (body.y..body.bottom())
+        .zip(marks.iter().skip(first))
+        .filter(|(_, (failed, _))| *failed)
+    {
+        buffer[(body.x, y)].set_symbol("!");
+    }
+    open_marks(
+        frame,
+        body,
+        first,
+        marks.iter().map(|(_, opens)| *opens),
+        theme,
+    );
+    scrollbar(frame, body, first, marks.len(), theme);
+    first
+}
+
+pub(crate) fn scrollbar(frame: &mut Frame, rows: Rect, first: usize, total: usize, theme: Theme) {
+    let room = usize::from(rows.height);
+    let edge = Rect {
+        x: rows.right(),
+        width: 1,
+        ..rows
+    };
+    if total <= room || edge.intersection(frame.area()) != edge {
+        return;
+    }
+    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(None)
+        .thumb_symbol(theme.glyph(Mark::Thumb))
+        .thumb_style(theme.accent());
+    let mut state = ScrollbarState::new(total - room + 1)
+        .position(first)
+        .viewport_content_length(room);
+    frame.render_stateful_widget(bar, edge, &mut state);
 }
 
 fn header(frame: &mut Frame, area: Rect, model: &Model) {
@@ -922,10 +1068,6 @@ fn marked_parts(theme: Theme, word: &str, text: String) -> Vec<(String, Style)> 
         .collect()
 }
 
-pub(crate) fn marked_cell(theme: Theme, word: &str) -> Cell<'static> {
-    Cell::from(Line::from(theme.marked(word, word)))
-}
-
 pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], column: usize) -> usize {
     rows.iter()
         .map(|row| row[column].as_ref().chars().count() + MARK_WIDTH)
@@ -949,7 +1091,7 @@ fn panes(area: Rect, left_width: u16) -> [Rect; 2] {
 
 fn service_panes(model: &Model, area: Rect) -> [Rect; 2] {
     let left_width = if area.width >= HALVES {
-        let row = 3 + OPENS_WIDTH + usize::from(BORDERS);
+        let row = GUTTER + MARK_WIDTH + OPENS_WIDTH + usize::from(BORDERS);
         let needed = service_widths(&service_cells(model))
             .iter()
             .fold(row, |sum, width| sum + width + 2)
@@ -988,9 +1130,7 @@ fn service_list(frame: &mut Frame, area: Rect, model: &Model) {
         }
         return;
     }
-    let first = service_rows(frame, inner, model);
-    let total = model.services().len();
-    rows_mark(frame, border_below(inner), first, table_room(inner), total);
+    service_rows(frame, inner, model);
 }
 
 fn stack_list(
@@ -1009,44 +1149,35 @@ fn stack_list(
         .map(|index| model.stacks()[*index].name.chars().count())
         .max()
         .unwrap_or(0);
-    let state_width = state_width(model, indices.iter().copied());
-    let name_width =
-        longest.min(usize::from(inner.width).saturating_sub(3 + state_width + OPENS_WIDTH));
-    let at = indices
+    let columns = [
+        Column {
+            grow: true,
+            ..column("", longest)
+        },
+        column("", state_width(model, indices.iter().copied())),
+    ];
+    let at = indices.iter().position(|index| Some(*index) == selected);
+    let rows = indices
         .iter()
-        .position(|index| Some(*index) == selected)
-        .unwrap_or(0);
-    let room = usize::from(inner.height);
-    let first = first_row(at, room);
-    let lines: Vec<Line> = indices
-        .iter()
-        .skip(first)
-        .map(|&index| {
-            let state = model.stack_state(index);
-            let selected = Some(index) == selected;
-            let mut spans = vec![Span::raw(format!(
-                "{}{}  ",
-                row_marker(model, selected, &target(index)),
-                fit(&model.stacks()[index].name, name_width)
-            ))];
-            spans.extend(stack_marked(state, model.theme()));
-            let line = Line::from(spans);
-            if selected {
-                highlighted(line, inner.width, model.theme())
-            } else {
-                line
-            }
+        .map(|&index| TableRow {
+            failed: model.failed(&target(index)),
+            opens: true,
+            ..table_row(vec![
+                Line::from(model.stacks()[index].name.clone()),
+                Line::from(stack_marked(model.stack_state(index), model.theme())),
+            ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
-    open_marks(
+    let theme = model.theme();
+    table(
         frame,
         inner,
-        first,
-        indices.iter().map(|_| true),
-        model.theme(),
+        &columns,
+        rows,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
     );
-    rows_mark(frame, border_below(inner), first, room, indices.len());
 }
 
 fn up_count(model: &Model) -> Option<String> {
@@ -1082,36 +1213,69 @@ fn service_cells(model: &Model) -> Vec<[String; 6]> {
 
 fn service_widths(cells: &[[String; 6]]) -> [usize; 6] {
     let mut widths = widest(SERVICE_TITLES, cells);
+    widths[1] = widths[1].max(
+        cells
+            .iter()
+            .map(|row| chip_width(&row[1]))
+            .max()
+            .unwrap_or(0),
+    );
     widths[2] = widths[2].max(marked_width(cells, 2));
     widths
 }
 
-fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
+fn chip(text: &str, style: Style) -> Span<'static> {
+    Span::styled(format!(" {text} "), style)
+}
+
+fn chip_width(text: &str) -> usize {
+    text.chars().count() + 2
+}
+
+fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
     let theme = model.theme();
     let services = model.services();
     let healths: Vec<(&str, &str)> = services.iter().map(service_health).collect();
     let cells = service_cells(model);
-    let widths = service_widths(&cells);
-    let room = usize::from(area.width).saturating_sub(3 + OPENS_WIDTH);
-    let fixed = |kept: usize| {
-        widths[1..=kept]
-            .iter()
-            .map(|width| width + 2)
-            .sum::<usize>()
+    let chipped = service_widths(&cells);
+    let mut plain = chipped;
+    plain[1] = widest(SERVICE_TITLES, &cells)[1];
+    let room = usize::from(area.width).saturating_sub(1 + MARK_WIDTH + OPENS_WIDTH);
+    let kept_of = |widths: [usize; 6]| {
+        let fixed = |kept: usize| {
+            widths[1..=kept]
+                .iter()
+                .map(|width| width + 1)
+                .sum::<usize>()
+        };
+        let least = SERVICE_TITLES[0].len();
+        (2..SERVICE_TITLES.len())
+            .rev()
+            .find(|kept| widths[0] + fixed(*kept) <= room)
+            .or_else(|| (0..=2).rev().find(|kept| least + fixed(*kept) <= room))
+            .unwrap_or(0)
     };
-    let least = SERVICE_TITLES[0].len();
-    let kept = (2..SERVICE_TITLES.len())
-        .rev()
-        .find(|kept| widths[0] + fixed(*kept) <= room)
-        .or_else(|| (0..=2).rev().find(|kept| least + fixed(*kept) <= room))
-        .unwrap_or(0);
-    let name_width = widths[0].min(room.saturating_sub(fixed(kept)));
-    let mut header = format!("   {}", fit(SERVICE_TITLES[0], name_width));
-    for (title, width) in SERVICE_TITLES.iter().zip(widths).take(kept + 1).skip(1) {
-        header.push_str(&format!("  {}", fit(title, width)));
-    }
+    let padded = kept_of(chipped) > 0 || kept_of(plain) == 0;
+    let widths = if padded { chipped } else { plain };
+    let kept = kept_of(widths);
+    let columns: Vec<Column> = SERVICE_TITLES
+        .iter()
+        .zip(widths)
+        .take(kept + 1)
+        .enumerate()
+        .map(|(index, (title, width))| match index {
+            0 => Column {
+                grow: true,
+                ..column(format!("  {title}"), width + MARK_WIDTH)
+            },
+            3 | 4 => Column {
+                right: true,
+                ..column(*title, width)
+            },
+            _ => column(*title, width),
+        })
+        .collect();
     let at = model.selected_service();
-    let selected = |index: usize| index == at && !model.title_row();
     let rows = services
         .iter()
         .zip(&cells)
@@ -1120,49 +1284,44 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) -> usize {
         .map(|(index, ((service, row), (health_word, _)))| {
             let shown = state(&service.state);
             let health = state(health_word);
-            let mut spans = vec![
-                Span::raw(marker(selected(index))),
+            let mut cells = vec![Line::from(vec![
                 Span::styled(theme.glyph(shown.mark), theme.role(shown.role)),
-                Span::raw(format!(" {}", fit(&row[0], name_width))),
-            ];
-            for column in 1..=kept {
-                spans.push(Span::raw("  "));
-                let text = fit(&row[column], widths[column]);
-                match column {
-                    1 => spans.push(Span::styled(text, theme.role(shown.role))),
-                    2 => {
-                        spans.extend(theme.marked(health_word, row[2].clone()));
-                        let pad = widths[2].saturating_sub(row[2].chars().count() + MARK_WIDTH);
-                        spans.push(Span::raw(" ".repeat(pad)));
-                    }
-                    3 => spans.push(Span::raw(text)),
-                    _ => spans.push(Span::styled(text, theme.dim())),
-                }
+                Span::raw(format!(" {}", row[0])),
+            ])];
+            for (column, text) in row.iter().cloned().enumerate().take(kept + 1).skip(1) {
+                cells.push(match column {
+                    1 if padded => Line::from(chip(&text, theme.chip(shown.role))),
+                    1 => Line::styled(text, theme.chip(shown.role)),
+                    2 => Line::from(theme.marked(health_word, text)),
+                    3 => Line::from(text),
+                    _ => Line::styled(text, theme.dim()),
+                });
             }
             let style = match attention([shown.role, health.role]) {
-                _ if selected(index) => Some(theme.selected_row()),
+                _ if index == at && !model.title_row() => None,
                 Some(role) => {
-                    spans = spans
+                    cells = cells
                         .into_iter()
-                        .map(|span| Span::raw(span.content))
+                        .map(|line| Line::from(line.to_string()))
                         .collect();
                     Some(theme.chip(role))
                 }
                 None => None,
             };
-            (Line::from(spans), style)
+            TableRow {
+                style,
+                opens: model.stack_drawn().is_some(),
+                ..table_row(cells)
+            }
         })
         .collect();
-    let opens = services.iter().map(|_| model.stack_drawn().is_some());
-    let title = model
-        .title_row()
-        .then(|| format!("{}{}", marker(true), &header[1..]));
-    let first = list_rows(frame, area, header, rows, at, opens, theme);
-    if let Some(title) = title {
-        let line = highlighted(Line::from(title), area.width, theme);
-        frame.render_widget(Paragraph::new(line), Rect { height: 1, ..area });
+    table(frame, area, &columns, rows, at, !model.title_row(), theme);
+    if model.title_row() {
+        let header = Rect { height: 1, ..area };
+        frame.buffer_mut().set_style(header, theme.selected_row());
+        let bar = Span::styled(theme.glyph(Mark::Bar), theme.accent());
+        frame.render_widget(Paragraph::new(bar), Rect { width: 1, ..header });
     }
-    first
 }
 
 fn role_word(name: &str) -> Option<&'static str> {
@@ -1187,31 +1346,6 @@ fn short_age(age: &str) -> String {
         unit.get(..1).unwrap_or_default()
     };
     format!("{count}{letter}")
-}
-
-fn list_rows(
-    frame: &mut Frame,
-    area: Rect,
-    header: String,
-    rows: Vec<(Line<'static>, Option<Style>)>,
-    at: usize,
-    opens: impl IntoIterator<Item = bool>,
-    theme: Theme,
-) -> usize {
-    let start = first_row(at, table_room(area));
-    let mut lines = vec![Line::styled(header, theme.table_header())];
-    lines.extend(
-        rows.into_iter()
-            .skip(start)
-            .map(|(line, style)| match style {
-                Some(style) => row_style(line, area.width, style),
-                None => line,
-            }),
-    );
-    frame.render_widget(Paragraph::new(lines), area);
-    let [_, body] = header_and_rows(area);
-    open_marks(frame, body, start, opens, theme);
-    start
 }
 
 fn detail_box(frame: &mut Frame, area: Rect, model: &Model, wide: bool, title: String) -> Rect {
@@ -1903,33 +2037,39 @@ fn device_rows(
         .max()
         .unwrap_or(0)
         .max(4);
-    let (name_gap, state_gap) = if wide { ("  ", " ") } else { (" ", " ") };
-    let fixed = if wide { 29 } else { 15 } - 4 + alert_width + OPENS_WIDTH;
     let name_width = rows
         .iter()
         .map(|row| row.name.chars().count())
         .max()
         .unwrap_or(0)
-        .max(4)
-        .min(usize::from(area.width).saturating_sub(fixed));
-    let mut header = format!("   {}", fit("NAME", name_width));
+        .max(4);
+    let health_width = rows
+        .iter()
+        .map(|row| cell(metrics, row.health.text()).chars().count())
+        .fold(4, usize::max)
+        + MARK_WIDTH;
+    let mut columns = vec![Column {
+        grow: true,
+        ..column("  NAME", name_width + MARK_WIDTH)
+    }];
     if wide {
-        header.push_str("  KIND");
+        columns.push(column("KIND", 4));
     }
-    header.push_str(&format!("{name_gap}HLTH  "));
+    columns.push(column("HLTH", health_width));
     if wide {
-        header.push_str(" SYNC  ");
+        columns.push(column("SYNC", 4 + MARK_WIDTH));
     }
-    header.push_str(&format!("{state_gap}{:>alert_width$}", "ALRT"));
+    columns.push(Column {
+        right: true,
+        ..column("ALRT", alert_width)
+    });
     let cursor = model.cursor();
     let at = visible
         .iter()
-        .position(|index| cursor == Cursor::Device(*index))
-        .unwrap_or(0);
+        .position(|index| cursor == Cursor::Device(*index));
     let theme = model.theme();
     let mut lines = Vec::new();
     for ((row, index), (alert_word, count)) in rows.iter().zip(visible).zip(&alert_cells) {
-        let selected = cursor == Cursor::Device(*index);
         let open = model
             .session_of(&row.name)
             .is_some_and(|session| session.state.marked());
@@ -1941,39 +2081,36 @@ fn device_rows(
         } else {
             Span::raw(" ")
         };
-        let target = Target::Device(row.name.clone());
-        let mut spans = vec![
-            Span::raw(row_marker(model, selected, &target)),
-            mark,
-            Span::raw(format!(" {}", fit(&row.name, name_width))),
-        ];
+        let mut cells = vec![Line::from(vec![mark, Span::raw(format!(" {}", row.name))])];
         if wide {
-            spans.push(Span::raw(format!("  {}", fit(&row.kind, 4))));
+            cells.push(Line::from(fit(&row.kind, 4)));
         }
         let health = cell(metrics, row.health.text());
-        spans.push(Span::raw(name_gap));
-        spans.extend(theme.marked(health, format!("{health:<4}")));
+        cells.push(Line::from(theme.marked(health, health)));
         if wide {
             let (word, text) = sync_cell(model.agreement(&row.name));
-            spans.push(Span::raw(state_gap));
-            spans.extend(theme.marked(word, format!("{text:<4}")));
+            cells.push(Line::from(theme.marked(word, text)));
         }
-        let pad = alert_width
-            - if count.is_empty() {
-                0
-            } else {
-                count.chars().count() + MARK_WIDTH
-            };
-        spans.push(Span::raw(format!("{state_gap}{}", " ".repeat(pad))));
-        if !count.is_empty() {
-            spans.extend(theme.marked(alert_word, count.clone()));
-        }
-        lines.push((Line::from(spans), selected.then(|| theme.selected_row())));
+        cells.push(if count.is_empty() {
+            Line::default()
+        } else {
+            Line::from(theme.marked(alert_word, count.clone()))
+        });
+        lines.push(TableRow {
+            failed: model.failed(&Target::Device(row.name.clone())),
+            opens: model.row_opens(Cursor::Device(*index)).is_some(),
+            ..table_row(cells)
+        });
     }
-    let opens = visible
-        .iter()
-        .map(|index| model.row_opens(Cursor::Device(*index)).is_some());
-    list_rows(frame, area, header, lines, at, opens, theme)
+    table(
+        frame,
+        area,
+        &columns,
+        lines,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    )
 }
 
 fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
@@ -1984,63 +2121,76 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         return;
     }
     let shown = model.shown_alerts();
-    let room = usize::from(area.height);
-    let cursor = model.cursor();
-    let start = match cursor {
-        Cursor::Alert(at) => first_row(at, room),
-        Cursor::Device(_) => 0,
-    };
     let wall = model.wall_seconds();
     let names = model.names();
-    let lines: Vec<Line> = shown
+    let cells: Vec<[String; 4]> = shown
         .iter()
-        .enumerate()
-        .skip(start)
-        .take(room)
-        .map(|(index, alert)| {
+        .map(|alert| {
             let (name, device) = (label(alert, "alertname"), label(alert, &names.device));
-            let base = alert_style(alert, theme);
-            let state = alert.state_word();
-            let mut marked = marked_parts(theme, &state, state.clone())
-                .into_iter()
-                .map(|(text, style)| (text, base.patch(style)));
-            let mut parts: Vec<(String, Style)> = marked.next().into_iter().collect();
+            let first = if wide {
+                name.to_string()
+            } else {
+                format!("{device}  {name}")
+            };
+            [
+                first,
+                device.to_string(),
+                alert.state_word(),
+                time::age(&alert.starts_at, wall),
+            ]
+        })
+        .collect();
+    let widths = widest(["", "", "", ""], &cells);
+    let mut columns = vec![Column {
+        grow: true,
+        ..column("", widths[0] + MARK_WIDTH)
+    }];
+    if wide {
+        columns.extend([column("", widths[1]), column("", widths[2])]);
+    }
+    let used = columns.iter().map(|column| column.width + 1).sum::<usize>() + widths[3];
+    let aged = wide && used <= usize::from(area.width).saturating_sub(GUTTER + OPENS_WIDTH);
+    if aged {
+        columns.push(Column {
+            right: true,
+            ..column("", widths[3])
+        });
+    }
+    let rows = shown
+        .iter()
+        .zip(cells)
+        .enumerate()
+        .map(|(index, (alert, [first, device, state, age]))| {
+            let mut marked = theme.marked(&state, state.clone());
+            let word = marked.split_off(1);
+            marked.push(Span::raw(first));
+            let mut cells = vec![Line::from(marked)];
             if wide {
-                let width = usize::from(area.width).saturating_sub(OPENS_WIDTH);
-                let after = format!("  {device}  ");
-                let state: Vec<(String, Style)> = marked.collect();
-                let age = format!("  {}", time::age(&alert.starts_at, wall));
-                let rest = parts
-                    .iter()
-                    .chain(&state)
-                    .map(|(text, _)| text.chars().count())
-                    .sum::<usize>()
-                    + after.chars().count()
-                    + age.chars().count();
-                let total = rest + name.chars().count();
-                let name = if total > width && total <= width + OPENS_WIDTH {
-                    cut_name(name, width.saturating_sub(rest))
-                } else {
-                    name.to_string()
-                };
-                parts.push((format!("{name}{after}"), base));
-                parts.extend(state);
-                parts.push((age, base));
-            } else {
-                parts.push((format!("{device}  {name}"), base));
+                cells.extend([Line::styled(device, theme.dim()), Line::from(word)]);
             }
-            let line = fitted(parts, usize::from(area.width).saturating_sub(OPENS_WIDTH));
-            if cursor == Cursor::Alert(index) {
-                highlighted(line, area.width, theme)
-            } else {
-                line
+            if aged {
+                cells.push(Line::styled(age, theme.dim()));
+            }
+            TableRow {
+                style: Some(alert_style(alert, theme)),
+                opens: model.row_opens(Cursor::Alert(index)).is_some(),
+                ..table_row(cells)
             }
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-    let opens = (0..shown.len()).map(|at| model.row_opens(Cursor::Alert(at)).is_some());
-    open_marks(frame, area, start, opens, theme);
-    rows_mark(frame, border_below(area), start, room, shown.len());
+    let at = match model.cursor() {
+        Cursor::Alert(at) => Some(at),
+        Cursor::Device(_) => None,
+    };
+    table(
+        frame,
+        area,
+        &columns,
+        rows,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    );
 }
 
 fn label<'a>(alert: &'a Alert, name: &str) -> &'a str {
@@ -2349,7 +2499,7 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         return;
     }
     let rows = model.metrics_rows();
-    let [table, graph] = metrics_parts(model, area);
+    let [table_area, graph] = metrics_parts(model, area);
     let window = model.window();
     let titles: Vec<String> = ["INTERFACES UP".to_string()]
         .into_iter()
@@ -2364,83 +2514,89 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         .iter()
         .map(|row| row.name.chars().count())
         .fold("DEVICE".len(), usize::max);
-    let mut header = format!("   {}", fit("DEVICE", name_width));
-    for title in &titles {
-        header.push_str(&format!("  {title}"));
-    }
-    let used = header.chars().count() + 2;
-    header.push_str(&format!(
-        "  TRAFFIC IN, LAST {}",
-        devices::window_text(window)
-    ));
-    let width = usize::from(area.width);
-    let spark_width = width
+    let traffic = format!("TRAFFIC IN, LAST {}", devices::window_text(window));
+    let used = GUTTER
+        + MARK_WIDTH
+        + name_width
+        + titles
+            .iter()
+            .map(|title| title.chars().count() + 2)
+            .sum::<usize>()
+        + 2;
+    let spark_width = usize::from(area.width)
         .saturating_sub(used + LAST_WIDTH + 1 + OPENS_WIDTH)
         .min(SPARK_WIDTH);
+    let mut columns = vec![column("  DEVICE", name_width + MARK_WIDTH)];
+    columns.extend(
+        titles
+            .iter()
+            .map(|title| column(title.clone(), title.chars().count())),
+    );
+    let traffic_width = traffic.chars().count().max(spark_width + 1 + LAST_WIDTH);
+    columns.push(Column {
+        grow: true,
+        ..column(traffic, traffic_width)
+    });
     let history = model.history();
     let now = model.wall_seconds();
     let at = model.marked_metrics_row();
-    let first = first_row(at.unwrap_or(0), table_room(table));
-    let mut lines = vec![Line::styled(
-        fit(&header, width.saturating_sub(OPENS_WIDTH)),
-        theme.table_header(),
-    )];
-    for (index, row) in rows.iter().enumerate().skip(first) {
-        let selected = at == Some(index);
-        let gutter = match (selected, theme.ascii()) {
-            (false, _) => Span::raw(" "),
-            (true, true) => Span::raw(marker(true)),
-            (true, false) => Span::styled("▌", theme.accent()),
-        };
-        let health = state(row.health.text());
-        let mut spans = vec![
-            gutter,
-            Span::styled(theme.glyph(health.mark), theme.role(health.role)),
-            Span::raw(format!(" {}", fit(&row.name, name_width))),
-        ];
-        if row.no_data {
-            spans.push(Span::raw("  no data"));
-        } else {
-            let counts = [row.interfaces]
-                .into_iter()
-                .chain(model.found().iter().map(|kind| match kind {
-                    names::Kind::Bgp => row.sessions,
-                }));
-            for (count, title) in counts.zip(&titles) {
-                let width = title.chars().count();
-                spans.push(Span::raw("  "));
-                match count {
-                    Some((up, of)) => spans.extend(bar(up, of, width, theme)),
-                    None => spans.push(Span::styled(fit("?", width), theme.dim())),
+    let lines = rows
+        .iter()
+        .map(|row| {
+            let health = state(row.health.text());
+            let mut cells = vec![Line::from(vec![
+                Span::styled(theme.glyph(health.mark), theme.role(health.role)),
+                Span::raw(format!(" {}", row.name)),
+            ])];
+            if row.no_data {
+                cells.push(Line::from("no data"));
+            } else {
+                let counts = [row.interfaces]
+                    .into_iter()
+                    .chain(model.found().iter().map(|kind| match kind {
+                        names::Kind::Bgp => row.sessions,
+                    }));
+                for (count, title) in counts.zip(&titles) {
+                    let width = title.chars().count();
+                    cells.push(match count {
+                        Some((up, of)) => Line::from(bar(up, of, width, theme)),
+                        None => Line::styled("?", theme.dim()),
+                    });
                 }
+                let key = Key::Device(row.name.clone(), Series::TrafficIn);
+                let values = history.buckets(&key, now, window, spark_width);
+                cells.push(
+                    match history
+                        .last(&key)
+                        .filter(|_| values.iter().any(Option::is_some))
+                    {
+                        Some(last) => {
+                            let spark_width = u16::try_from(spark_width).unwrap_or(u16::MAX);
+                            let mut spans =
+                                spark(&values, spark_width, theme.accent(), theme).spans;
+                            spans.push(Span::raw(format!(" {:>LAST_WIDTH$}", short(last))));
+                            Line::from(spans)
+                        }
+                        None => Line::styled(dash(theme), theme.dim()),
+                    },
+                );
             }
-            let key = Key::Device(row.name.clone(), Series::TrafficIn);
-            let values = history.buckets(&key, now, window, spark_width);
-            spans.push(Span::raw("  "));
-            match history
-                .last(&key)
-                .filter(|_| values.iter().any(Option::is_some))
-            {
-                Some(last) => {
-                    let spark_width = u16::try_from(spark_width).unwrap_or(u16::MAX);
-                    spans.extend(spark(&values, spark_width, theme.accent(), theme).spans);
-                    spans.push(Span::raw(format!(" {:>LAST_WIDTH$}", short(last))));
-                }
-                None => spans.push(Span::styled(dash(theme), theme.dim())),
+            TableRow {
+                style: row.no_data.then(|| theme.dim()),
+                opens: true,
+                ..table_row(cells)
             }
-        }
-        let line = Line::from(spans);
-        lines.push(if selected {
-            highlighted(line, area.width, theme)
-        } else if row.no_data {
-            line.style(theme.dim())
-        } else {
-            line
-        });
-    }
-    frame.render_widget(Paragraph::new(lines), table);
-    let opens = rows.iter().map(|_| true);
-    open_marks(frame, header_and_rows(table)[1], first, opens, theme);
+        })
+        .collect();
+    table(
+        frame,
+        table_area,
+        &columns,
+        lines,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    );
     if let Some(row) = at.filter(|_| graph.height > 0).map(|at| &rows[at]) {
         metrics_graph(frame, graph, model, &row.name);
     }
@@ -2635,56 +2791,52 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
         .collect();
     let titles = ["NAME", "DEVICE", "SEVERITY", "STATE", "SINCE"];
     let mut widths = widest(titles, &rows);
+    widths[2] = widths[2].max(
+        rows.iter()
+            .map(|row| chip_width(&row[2]))
+            .max()
+            .unwrap_or(0),
+    );
     widths[3] = widths[3].max(marked_width(&rows, 3)).max(STATE_WIDTH);
-    let fixed = 2 + widths[1..].iter().map(|width| width + 2).sum::<usize>();
-    widths[0] = widths[0].min(usize::from(area.width).saturating_sub(fixed + 1 + OPENS_WIDTH));
+    let columns: Vec<Column> = titles
+        .iter()
+        .zip(widths)
+        .enumerate()
+        .map(|(index, (title, width))| Column {
+            grow: index == 0,
+            right: index == 4,
+            ..column(*title, width)
+        })
+        .collect();
     let at = model.selected_alert_row();
     let theme = model.theme();
-    let body_rows = visible.iter().zip(&rows).map(|(&index, row)| {
-        Row::new([
-            Cell::from(fit(&row[0], widths[0])),
-            Cell::from(row[1].as_str()),
-            Cell::from(row[2].as_str()),
-            marked_cell(theme, &row[3]),
-            Cell::from(row[4].as_str()),
-        ])
-        .style(alert_style(&alerts[index], theme))
-    });
-    let first = marked_table(frame, area, &titles, &widths, body_rows, at, theme);
-    let opens = visible
+    let body_rows = visible
         .iter()
-        .map(|&index| model.alert_device(&alerts[index]).is_some());
-    let [_, body] = header_and_rows(area);
-    let before_space = Rect {
-        width: body.width.saturating_sub(1),
-        ..body
-    };
-    open_marks(frame, before_space, first, opens, theme);
-    first
-}
-
-fn marked_table<'a>(
-    frame: &mut Frame,
-    area: Rect,
-    titles: &[&'a str],
-    widths: &[usize],
-    body_rows: impl IntoIterator<Item = Row<'a>>,
-    at: Option<usize>,
-    theme: Theme,
-) -> usize {
-    let constraints = widths
-        .iter()
-        .map(|width| Constraint::Length(u16::try_from(*width).unwrap_or(u16::MAX)));
-    let table = Table::new(body_rows, constraints)
-        .header(Row::new(titles.iter().copied()).style(theme.table_header()))
-        .column_spacing(2)
-        .highlight_spacing(HighlightSpacing::Always)
-        .highlight_symbol("> ")
-        .row_highlight_style(theme.selected_row());
-    let first = first_row(at.unwrap_or(0), table_room(area));
-    let mut state = TableState::default().with_selected(at).with_offset(first);
-    frame.render_stateful_widget(table, area, &mut state);
-    first
+        .zip(rows)
+        .map(|(&index, [name, device, severity, state, since])| {
+            let role = crate::theme::state(&severity).role;
+            TableRow {
+                style: Some(alert_style(&alerts[index], theme)),
+                opens: model.alert_device(&alerts[index]).is_some(),
+                ..table_row(vec![
+                    Line::from(name),
+                    Line::from(device),
+                    Line::from(chip(&severity, theme.chip(role))),
+                    Line::from(theme.marked(&state, state.clone())),
+                    Line::from(since),
+                ])
+            }
+        })
+        .collect();
+    table(
+        frame,
+        area,
+        &columns,
+        body_rows,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    )
 }
 
 fn alert_box(frame: &mut Frame, area: Rect, alert: &Alert) {
@@ -2787,46 +2939,37 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     }
     let width = usize::from(area.width);
     let theme = model.theme();
-    let line = |mark: &str, row: &[&str; 6], yellow: bool, states: bool| {
-        let parts = std::iter::once((mark.to_string(), Style::new()))
-            .chain(columns.iter().flat_map(|&column| {
-                let marked = states && matches!(column, 2 | 3 | 5) && !row[column].is_empty();
-                let room = widths[column] - if marked { MARK_WIDTH } else { 0 };
-                let text = if column == 5 {
-                    row[column].to_string()
-                } else {
-                    format!("{:<1$}  ", row[column], room)
-                };
-                if marked {
-                    marked_parts(theme, row[column], text)
-                } else if yellow {
-                    vec![(text, theme.warning())]
-                } else {
-                    vec![(text, Style::new())]
-                }
-            }))
-            .collect();
-        fitted(parts, width)
-    };
-    let [table, footer] = table_and_footer(area);
-    let room = table_room(table);
+    let shown: Vec<Column> = columns
+        .iter()
+        .map(|&index| Column {
+            grow: index == 0,
+            ..column(titles[index], widths[index])
+        })
+        .collect();
+    let rows = cells
+        .iter()
+        .zip(&interfaces)
+        .map(|(row, source)| {
+            let cells = columns
+                .iter()
+                .map(|&column| {
+                    let text = row[column].to_string();
+                    if matches!(column, 2 | 3 | 5) && !text.is_empty() {
+                        Line::from(theme.marked(row[column], text))
+                    } else if source.differs {
+                        Line::styled(text, theme.warning())
+                    } else {
+                        Line::from(text)
+                    }
+                })
+                .collect();
+            table_row(cells)
+        })
+        .collect();
+    let [table_area, footer] = table_and_footer(area);
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = model.interface_row();
-    let first = first_row(selected, room);
-    let mut lines = vec![line(" ", &titles, false, false).style(theme.table_header())];
-    lines.extend(cells.iter().zip(&interfaces).enumerate().skip(first).map(
-        |(index, (row, source))| {
-            let here = on_tabs && index == selected;
-            let line = line(marker(here), row, source.differs, true);
-            if here {
-                highlighted(line, table.width, theme)
-            } else {
-                line
-            }
-        },
-    ));
-    frame.render_widget(Paragraph::new(lines), table);
-    rows_mark(frame, border_below(area), first, room, interfaces.len());
+    table(frame, table_area, &shown, rows, selected, on_tabs, theme);
     let differs = interfaces.iter().filter(|row| row.differs).count();
     let count = counted(interfaces.len(), "interface");
     let differs = format!("{differs} differs");
@@ -3257,44 +3400,38 @@ fn timeline(frame: &mut Frame, area: Rect, model: &Model) {
     frame.render_widget(Paragraph::new(summary), counts);
     let on_tabs = model.focus() == Focus::Tabs;
     let selected = model.timeline_row();
-    let start = first_row(selected, usize::from(rows.height));
-    let lines: Vec<Line> = entries
+    let clocks: Vec<String> = entries
         .iter()
-        .enumerate()
-        .skip(start)
-        .take(usize::from(rows.height))
-        .map(|(index, entry)| {
-            let here = on_tabs && index == selected;
-            let first = entry.text.lines().next().unwrap_or("");
-            let parts = vec![
-                (
-                    format!("{}{}  ", marker(here), devices::clock_of(entry.nanoseconds)),
-                    Style::new(),
-                ),
-                (
-                    format!("{:<5}", entry.kind.name()),
-                    kind_style(entry.kind, theme),
-                ),
-                (format!("  {first}"), Style::new()),
-            ];
-            let line = fitted(parts, usize::from(rows.width).saturating_sub(OPENS_WIDTH));
-            if here {
-                highlighted(line, rows.width, theme)
-            } else {
-                line
-            }
+        .map(|entry| devices::clock_of(entry.nanoseconds))
+        .collect();
+    let columns = [
+        column(
+            "",
+            clocks
+                .iter()
+                .map(|clock| clock.chars().count())
+                .max()
+                .unwrap_or(0),
+        ),
+        column("", 5),
+        Column {
+            grow: true,
+            ..column("", 0)
+        },
+    ];
+    let lines = entries
+        .iter()
+        .zip(clocks)
+        .map(|(entry, clock)| TableRow {
+            opens: model.timeline_opens(),
+            ..table_row(vec![
+                Line::from(clock),
+                Line::styled(entry.kind.name(), kind_style(entry.kind, theme)),
+                Line::from(entry.text.lines().next().unwrap_or("").to_string()),
+            ])
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), rows);
-    let opens = entries.iter().map(|_| model.timeline_opens());
-    open_marks(frame, rows, start, opens, theme);
-    rows_mark(
-        frame,
-        border_below(rows),
-        start,
-        usize::from(rows.height),
-        entries.len(),
-    );
+    table(frame, rows, &columns, lines, selected, on_tabs, theme);
     if let Some(entry) = model.popup_entry() {
         timeline_popup(frame, area, entry, model.popup_scroll(), model);
     }
@@ -3605,58 +3742,48 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         model,
         (0..stacks.len()).filter(|index| stacks[*index].kind != StackKind::Sonda),
     );
-    let path_room = usize::from(inner.width)
-        .saturating_sub(1 + name_width + 2 + kind_width + 2 + 2 + state_width + OPENS_WIDTH);
     let path_width = listed()
         .map(|stack| stack.path.display().to_string().chars().count())
         .max()
-        .unwrap_or(0)
-        .min(path_room);
-    let room = usize::from(inner.height);
-    let first = first_row(model.selected_stack(), room);
-    let lines: Vec<Line> = stacks
+        .unwrap_or(0);
+    let columns = [
+        column("", name_width),
+        column("", kind_width),
+        Column {
+            grow: true,
+            ..column("", path_width)
+        },
+        column("", state_width),
+    ];
+    let rows = stacks
         .iter()
-        .zip(&paths)
+        .zip(paths)
         .enumerate()
-        .skip(first)
         .map(|(index, (stack, path))| {
-            let selected = index == model.selected_stack();
-            let marker = row_marker(model, selected, &Target::Stack(index));
-            let spans = if stack.kind == StackKind::Sonda {
-                vec![Span::raw(format!(
-                    "{}{}  {}",
-                    marker,
-                    fit(&stack.name, name_width),
-                    model.sonda_address(index)
-                ))]
+            let name = Line::from(stack.name.clone());
+            let cells = if stack.kind == StackKind::Sonda {
+                vec![
+                    name,
+                    Line::default(),
+                    Line::from(model.sonda_address(index).to_string()),
+                ]
             } else {
-                let mut spans = vec![Span::raw(format!(
-                    "{}{}  {}  {}  ",
-                    marker,
-                    fit(&stack.name, name_width),
-                    fit(kind_text(stack.kind), kind_width),
-                    fit(path, path_width)
-                ))];
-                spans.extend(stack_marked(model.stack_state(index), model.theme()));
-                spans
+                vec![
+                    name,
+                    Line::from(kind_text(stack.kind)),
+                    Line::from(path),
+                    Line::from(stack_marked(model.stack_state(index), model.theme())),
+                ]
             };
-            let line = Line::from(spans);
-            if selected {
-                highlighted(line, inner.width, model.theme())
-            } else {
-                line
+            TableRow {
+                failed: model.failed(&Target::Stack(index)),
+                opens: true,
+                ..table_row(cells)
             }
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
-    open_marks(
-        frame,
-        inner,
-        first,
-        stacks.iter().map(|_| true),
-        model.theme(),
-    );
-    rows_mark(frame, border_below(inner), first, room, stacks.len());
+    let at = model.selected_stack();
+    table(frame, inner, &columns, rows, at, true, model.theme());
 }
 
 fn run_end(run: &Run, theme: Theme) -> (String, Style) {
@@ -3878,44 +4005,37 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         .max()
         .unwrap_or(0)
         .max("STATE".len());
-    let fixed = 3 + if wide { kind_width + 2 } else { 0 } + state_width;
-    let name_width = width(rows.iter().map(|row| row.name.as_str()).collect())
-        .min(usize::from(inner.width).saturating_sub(fixed));
-    let line = |mark: &str, name: &str, kind: &str, state: Vec<(String, Style)>| {
-        let mut parts = vec![(format!("{mark}{}  ", fit(name, name_width)), Style::new())];
-        if wide {
-            parts.push((format!("{}  ", fit(kind, kind_width)), Style::new()));
-        }
-        parts.extend(state);
-        fitted(parts, usize::from(inner.width))
-    };
-    let room = table_room(inner);
-    let on_tabs = model.focus() == Focus::Tabs;
-    let selected = model.node_row();
-    let first = first_row(selected, room);
-    let header = line(
-        " ",
-        "NAME",
-        "KIND",
-        vec![("STATE".to_string(), Style::new())],
-    );
-    let mut lines = vec![header.style(theme.table_header())];
-    for (index, (row, state)) in rows.iter().zip(states).enumerate().skip(first) {
-        let here = on_tabs && index == selected;
-        let line = line(
-            marker(here),
-            &row.name,
-            &row.kind,
-            marked_parts(theme, state, state.to_string()),
-        );
-        lines.push(if here {
-            highlighted(line, inner.width, theme)
-        } else {
-            line
-        });
+    let name_width = width(rows.iter().map(|row| row.name.as_str()).collect());
+    let mut columns = vec![Column {
+        grow: true,
+        ..column("NAME", name_width)
+    }];
+    if wide {
+        columns.push(column("KIND", kind_width));
     }
-    frame.render_widget(Paragraph::new(lines), inner);
-    rows_mark(frame, border_below(inner), first, room, rows.len());
+    columns.push(column("STATE", state_width));
+    let lines = rows
+        .iter()
+        .zip(states)
+        .map(|(row, state)| {
+            let mut cells = vec![Line::from(row.name.clone())];
+            if wide {
+                cells.push(Line::from(row.kind.clone()));
+            }
+            cells.push(Line::from(theme.marked(state, state.to_string())));
+            table_row(cells)
+        })
+        .collect();
+    let on_tabs = model.focus() == Focus::Tabs;
+    table(
+        frame,
+        inner,
+        &columns,
+        lines,
+        model.node_row(),
+        on_tabs,
+        theme,
+    );
 }
 
 fn lab_overview(frame: &mut Frame, area: Rect, model: &Model) {
@@ -5122,7 +5242,7 @@ pub(crate) mod tests {
         [
             Bench {
                 build: devices_bench,
-                selected: ">  srl1",
+                selected: "▌   srl1",
                 run: 'm',
                 question: 'm',
                 filter: Some("srl"),
@@ -5133,12 +5253,12 @@ pub(crate) mod tests {
                     (Tab::Timeline, "link flap"),
                     (Tab::Logs, "link flap"),
                 ],
-                other: Some((" devices ", "BgpSession", true)),
+                other: Some((" devices ", "BgpSessio", true)),
                 fill: |_| {},
             },
             Bench {
                 build: services_bench,
-                selected: ">● sonda",
+                selected: "▌ ● sonda",
                 run: 'u',
                 question: 'p',
                 filter: None,
@@ -5151,8 +5271,8 @@ pub(crate) mod tests {
                 other: None,
                 fill: services_logs,
             },
-            lab(|| lab_bench(2), ">ch2", " ch2 "),
-            lab(|| lab_bench(10), ">ch10", " ch10 "),
+            lab(|| lab_bench(2), "▌ ch2", " ch2 "),
+            lab(|| lab_bench(10), "▌ ch10", " ch10 "),
         ]
     }
 
@@ -5357,8 +5477,10 @@ pub(crate) mod tests {
                 given_way.push(label.clone());
                 continue;
             }
+            let narrow = selected.replacen("▌ ", "▌", 1);
             assert!(
-                rows.iter().any(|row| row.contains(selected)),
+                rows.iter()
+                    .any(|row| row.contains(selected) || row.contains(&narrow)),
                 "{label}\n{screen}"
             );
             for (title, row, focused) in shown {
@@ -5372,8 +5494,8 @@ pub(crate) mod tests {
         assert_eq!(
             given_way,
             [
-                ">● sonda Sonda 60x15 error true Question pane false",
-                ">● sonda Sonda 60x15 error true Question pane true",
+                "▌ ● sonda Sonda 60x15 error true Question pane false",
+                "▌ ● sonda Sonda 60x15 error true Question pane true",
             ]
         );
     }
@@ -5390,7 +5512,7 @@ pub(crate) mod tests {
             let screen = rows_of(&buffer).join("\n");
             let marked: Vec<String> = boxed(&buffer, list, true)
                 .into_iter()
-                .filter(|row| row.starts_with('>'))
+                .filter(|row| row.starts_with('▌'))
                 .collect();
             assert_eq!(marked.len(), 1, "{screen}");
             assert!(marked[0].contains(name), "{screen}");
@@ -5689,10 +5811,14 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, defined(&["sleeper"]), Ok(Vec::new())));
 
         for (width, height) in [(60, 15), (100, 30)] {
-            let screen = drawn(&mut model, width, height).join("\n");
+            let rows = drawn(&mut model, width, height);
+            let screen = rows.join("\n");
 
             assert!(screen.contains(" services  0 of 1 running"), "{screen}");
-            assert!(screen.contains(">ch1  ● down 0/1"), "{screen}");
+            assert!(
+                row_with(&rows, "▌ ch1 ").contains(" ● down 0/1"),
+                "{screen}"
+            );
         }
     }
 
@@ -5728,7 +5854,7 @@ pub(crate) mod tests {
         let mut model = opened("packt");
         model.apply(Update::Services(0, names(22), Ok(Vec::new())));
         press(&mut model, 'e');
-        assert!(row_with(&drawn(&mut model, 100, 30), "│>packt").contains("● down 0/22"));
+        assert!(row_with(&drawn(&mut model, 100, 30), "│▌ packt").contains("● down 0/22"));
 
         let three = vec![row("a", "running"), row("b", "running"), row("c", "exited")];
         model.apply(Update::Services(
@@ -5738,7 +5864,7 @@ pub(crate) mod tests {
         ));
         let screen = drawn(&mut model, 100, 30);
 
-        assert!(row_with(&screen, "│>packt").contains("○ ?"));
+        assert!(row_with(&screen, "│▌ packt").contains("○ ?"));
     }
 
     #[test]
@@ -5784,7 +5910,7 @@ pub(crate) mod tests {
         press(&mut model, 'e');
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>nobs").contains("  ● down 0/22 ›│"));
+        assert!(row_with(&screen, "│▌nobs").contains(" ● down 0/22 ›│"));
     }
 
     #[test]
@@ -5797,7 +5923,7 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(13), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│>packt").contains("…  ● down 0/13"));
+        assert!(row_with(&screen, "│▌packt").contains("… ● down 0/13"));
     }
 
     #[test]
@@ -7967,7 +8093,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_list_longer_than_its_pane_says_how_many_rows_are_above_and_below() {
+    fn a_list_longer_than_its_pane_draws_a_scrollbar_where_its_rows_are() {
         type Steps = &'static [(usize, &'static str, &'static str)];
         let cases: [(&str, Build, char, &str, Steps); 10] = [
             (
@@ -7976,9 +8102,9 @@ pub(crate) mod tests {
                 'j',
                 "╯",
                 &[
-                    (0, "↓12", ">○ s01"),
-                    (10, "↑3 ↓9", ">○ s11"),
-                    (19, "↑12", ">○ s20"),
+                    (0, "↓12", "▌ ○ s01"),
+                    (10, "↑3 ↓9", "▌ ○ s11"),
+                    (19, "↑12", "▌ ○ s20"),
                 ],
             ),
             (
@@ -7986,7 +8112,11 @@ pub(crate) mod tests {
                 || lab_bench(10),
                 'k',
                 "╯",
-                &[(0, "↑5", ">ch10"), (3, "↑2 ↓3", ">ch7"), (9, "↓5", ">ch1 ")],
+                &[
+                    (0, "↑5", "▌ ch10"),
+                    (3, "↑2 ↓3", "▌ ch7"),
+                    (9, "↓5", "▌ ch1 "),
+                ],
             ),
             (
                 "services",
@@ -8014,7 +8144,7 @@ pub(crate) mod tests {
                 || timeline_of(20),
                 'j',
                 "╯",
-                &[(0, "↓13", ">"), (10, "↑4 ↓9", ">"), (19, "↑13", ">")],
+                &[(0, "↓13", "▌"), (10, "↑4 ↓9", "▌"), (19, "↑13", "▌")],
             ),
             (
                 "sonda",
@@ -8028,7 +8158,11 @@ pub(crate) mod tests {
                 || nodes_of(10),
                 'j',
                 "╯",
-                &[(0, "↓5", ">n01"), (5, "↑1 ↓4", ">n06"), (9, "↑5", ">n10")],
+                &[
+                    (0, "↓5", "▌ n01"),
+                    (5, "↑1 ↓4", "▌ n06"),
+                    (9, "↑5", "▌ n10"),
+                ],
             ),
             (
                 "interfaces",
@@ -8036,9 +8170,9 @@ pub(crate) mod tests {
                 'j',
                 "╯",
                 &[
-                    (0, "↓14", ">e01"),
-                    (10, "↑5 ↓9", ">e11"),
-                    (19, "↑14", ">e20"),
+                    (0, "↓14", "▌ e01"),
+                    (10, "↑5 ↓9", "▌ e11"),
+                    (19, "↑14", "▌ e20"),
                 ],
             ),
             (
@@ -8047,24 +8181,41 @@ pub(crate) mod tests {
                 'j',
                 "╯",
                 &[
-                    (0, "↓10", ">s01"),
-                    (10, "↑1 ↓9", ">s11"),
-                    (19, "↑10", ">s20"),
+                    (0, "↓10", "▌ s01"),
+                    (10, "↑1 ↓9", "▌ s11"),
+                    (19, "↑10", "▌ s20"),
                 ],
             ),
         ];
         for (label, build, key, corner, steps) in cases {
+            let mut thumbs = Vec::new();
             for &(times, mark, shown) in steps {
                 let mut model = moved(build(), key, times);
-                let screen = drawn(&mut model, 60, 15).join("\n");
-                let edge = if corner == "┤" {
-                    format!(" {mark} ─┤")
-                } else {
-                    format!("─ {mark} ─╯")
-                };
+                let rows = drawn(&mut model, 60, 15);
+                let screen = rows.join("\n");
+                if corner == "┤" {
+                    let edge = format!(" {mark} ─┤");
+                    assert!(screen.contains(&edge), "{label} {times}: {edge}\n{screen}");
+                }
+                let thumb: Vec<usize> = (0..rows.len())
+                    .filter(|&y| rows[y].ends_with("█") || rows[y].contains("█│"))
+                    .collect();
 
-                assert!(screen.contains(&edge), "{label} {times}: {edge}\n{screen}");
+                assert!(!thumb.is_empty(), "{label} {times}: no scrollbar\n{screen}");
                 assert!(screen.contains(shown), "{label} {times}: {shown}\n{screen}");
+                thumbs.push((mark, thumb[0], thumb[thumb.len() - 1]));
+            }
+            let top = thumbs.iter().map(|thumb| thumb.1).min();
+            let end = thumbs.iter().map(|thumb| thumb.2).max();
+            let (before, after) = (thumbs[0], thumbs[thumbs.len() - 1]);
+            assert_ne!((before.1, before.2), (after.1, after.2), "{label}");
+            for (mark, first, last) in thumbs {
+                if !mark.contains('↑') {
+                    assert_eq!(Some(first), top, "{label} {mark}");
+                }
+                if !mark.contains('↓') {
+                    assert_eq!(Some(last), end, "{label} {mark}");
+                }
             }
         }
     }
@@ -8320,7 +8471,7 @@ pub(crate) mod tests {
     fn a_selected_row_the_open_tab_and_the_open_workbench_are_drawn_three_ways_in_every_depth() {
         for depth in DEPTHS {
             let buffer = drawn_buffer(&mut themed(depth), 100, 30);
-            let row = cell_style(&buffer, ">● sonda");
+            let row = cell_style(&buffer, "▌ ● sonda");
             let tab = cell_style(&buffer, "OVERVIEW");
             let bench = cell_style(&buffer, "2 services");
             let closed = cell_style(&buffer, "1 devices");
@@ -8351,6 +8502,74 @@ pub(crate) mod tests {
             && style.bg.is_none_or(|bg| cell.bg == Some(bg))
             && cell.add_modifier.contains(style.add_modifier)
             && !cell.add_modifier.intersects(style.sub_modifier)
+    }
+
+    fn spot(buffer: &Buffer, needle: &str) -> (u16, u16) {
+        let rows = rows_of(buffer);
+        let y = rows
+            .iter()
+            .position(|row| row.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} not in\n{}", rows.join("\n")));
+        let x = rows[y][..rows[y].find(needle).unwrap()].chars().count();
+        (u16::try_from(x).unwrap(), u16::try_from(y).unwrap())
+    }
+
+    #[test]
+    fn a_table_has_a_bold_dim_header_a_bar_across_the_selected_row_and_numbers_on_the_right() {
+        for depth in DEPTHS {
+            let theme = Theme::new(depth);
+            let mut model = devices_bench();
+            model.set_theme(theme);
+            let buffer = drawn_buffer(&mut model, 100, 30);
+            let screen = rows_of(&buffer).join("\n");
+            let (left, y) = spot(&buffer, "▌   srl1");
+            let (border, _) = spot(&buffer, "╮╭");
+
+            assert!(shows(cell_style(&buffer, "NAME"), theme.table_header()));
+            assert!(!screen.contains("│>"), "{screen}");
+            assert!(
+                shows(buffer[(left, y)].style(), theme.accent()),
+                "{depth:?}"
+            );
+            for x in left..border {
+                let cell = buffer[(x, y)].style();
+                assert!(shows(cell, theme.selected_row()), "{depth:?} {x}\n{screen}");
+            }
+            let (title, _) = spot(&buffer, "ALRT");
+            let (count, _) = spot(&buffer, "▲ 1 ›");
+            assert_eq!(count + 2, title + 3, "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_state_in_a_table_is_a_chip_and_a_cut_table_draws_a_scrollbar_on_its_edge() {
+        for depth in DEPTHS {
+            let theme = Theme::new(depth);
+            let buffer = drawn_buffer(&mut themed(depth), 100, 30);
+            assert!(shows(
+                cell_style(&buffer, " running "),
+                theme.chip(Role::Good)
+            ));
+
+            let mut model = devices_of(30);
+            model.set_theme(theme);
+            let buffer = drawn_buffer(&mut model, 60, 15);
+            let (border, _) = spot(&buffer, "╮╭");
+            let (_, top) = spot(&buffer, "▌");
+            let thumb = &buffer[(border, top)];
+            assert_eq!(thumb.symbol(), "█", "{}", rows_of(&buffer).join("\n"));
+            assert!(shows(thumb.style(), theme.accent()), "{depth:?}");
+        }
+    }
+
+    #[test]
+    fn without_unicode_the_selected_row_keeps_the_greater_than_mark() {
+        let mut model = devices_bench();
+        model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+        let screen = drawn(&mut model, 100, 30).join("\n");
+
+        assert!(screen.contains("│>   srl1"), "{screen}");
+        assert!(!screen.contains('▌'), "{screen}");
     }
 
     #[test]
@@ -8582,22 +8801,22 @@ pub(crate) mod tests {
     fn the_nodes_and_interfaces_mark_shows_only_with_the_focus_on_their_pane() {
         let mut model = lab_bench(1);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(!screen.contains(">nobs-t-s"), "{screen}");
-        assert!(screen.contains(">ch1"), "{screen}");
+        assert!(!screen.contains("▌nobs-t-"), "{screen}");
+        assert!(screen.contains("▌ ch1"), "{screen}");
 
         focus_tabs(&mut model);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(screen.contains(">nobs-t-s"), "{screen}");
-        assert!(screen.contains(">ch1"), "{screen}");
+        assert!(screen.contains("▌nobs-t-"), "{screen}");
+        assert!(screen.contains("▌ ch1"), "{screen}");
 
         let mut model = devices_model(environment_located("infrahub"));
         open_tab(&mut model, Tab::Interfaces);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(!screen.contains(">ethernet"), "{screen}");
+        assert!(!screen.contains("▌ ethernet"), "{screen}");
 
         focus_tabs(&mut model);
         let screen = drawn(&mut model, 60, 15).join("\n");
-        assert!(screen.contains(">ethernet-1/1 "), "{screen}");
+        assert!(screen.contains("▌ ethernet-1/1 "), "{screen}");
     }
 
     #[test]

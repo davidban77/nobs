@@ -2,14 +2,14 @@
  autocon5 › services › grafana  ·  services · compose · 7 of 7 up                    ? help  q quit
  ps packt: exit 1  12s ago
 ╭ services 7 of 7 up ────────────────────────────────╮╭ grafana ───────────────────────────────────╮
-│   SERVICE       STATE    HEALTH      PORT  AGE     ││OVERVIEW  logs                              │
-│>● grafana       running  ● ok        3000  41s    ›││image    —                                  │
-│ ● prometheus    running  ● ok        9090  41s    ›││role     grafana                            │
-│ ● loki          running  ● down      3001  40s    ›││state    ● running  since 41s               │
-│ ● alertmanager  running  ● ok        9093  40s    ›││version  —                                  │
-│ ● infrahub      running  ● http 503  8000  38s    ›││health   ● last result ok · /api/health     │
-│ ● prefect       running  ● ok        4200  37s    ›││                                            │
-│ ● sonda         running  ● ok        8085  36s    ›││Ports                                       │
+│    SERVICE       STATE      HEALTH      PORT  AGE  ││OVERVIEW  logs                              │
+│▌ ● grafana        running   ● ok        3000  41s ›││image    —                                  │
+│  ● prometheus     running   ● ok        9090  41s ›││role     grafana                            │
+│  ● loki           running   ● down      3001  40s ›││state    ● running  since 41s               │
+│  ● alertmanager   running   ● ok        9093  40s ›││version  —                                  │
+│  ● infrahub       running   ● http 503  8000  38s ›││health   ● last result ok · /api/health     │
+│  ● prefect        running   ● ok        4200  37s ›││                                            │
+│  ● sonda          running   ● ok        8085  36s ›││Ports                                       │
 │                                                    ││3000/tcp   http://localhost:3000            │
 │                                                    ││                                            │
 │                                                    ││Last lines                                  │

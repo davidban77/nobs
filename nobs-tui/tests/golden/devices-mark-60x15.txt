@@ -3,7 +3,7 @@
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
 │ t nob… ○ —     ○ — ›││kind         —    site  lab …      │
-│>  nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
+│▌  nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
 │                     ││                                   │
 │                     ││Graphs                     last 30m│
 │                     ││no metrics in this lab             │

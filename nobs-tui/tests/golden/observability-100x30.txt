@@ -5,9 +5,9 @@
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────────────────────────────────────────────╮
-│  NAME             DEVICE  SEVERITY  STATE       SINCE                                            │
-│> BgpSessionNotUp  srl1    warning   ▲ firing    21s                                            › │
-│  BgpSessionNotUp  srl1    warning   ▲ silenced  1m32s                                          › │
+│  NAME                                                      DEVICE  SEVERITY   STATE       SINCE  │
+│▌ BgpSessionNotUp                                           srl1     warning   ▲ firing      21s ›│
+│  BgpSessionNotUp                                           srl1     warning   ▲ silenced  1m32s ›│
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

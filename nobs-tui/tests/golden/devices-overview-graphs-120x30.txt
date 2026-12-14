@@ -1,9 +1,9 @@
  nobs   environment autocon5   1 devices   2 services   3 observability ▲1           metrics ● logs ● alerts ● 13:42:07
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                                    ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────────────────────────╮
-│   NAME  KIND  HLTH   SYNC   ALRT       ││OVERVIEW  interfaces 4  timeline 11  logs                                   │
-│>  srl1  —     ● warn ○ —     ▲ 1      ›││kind         —    site  lab        role  edge                               │
-│ ● srl2  —     ● ok   ○ —              ›││maintenance  no   sot   infrahub   seen  2s ago                             │
+│    NAME    KIND  HLTH    SYNC    ALRT  ││OVERVIEW  interfaces 4  timeline 11  logs                                   │
+│▌   srl1    —     ● warn  ○ —      ▲ 1 ›││kind         —    site  lab        role  edge                               │
+│  ● srl2    —     ● ok    ○ —          ›││maintenance  no   sot   infrahub   seen  2s ago                             │
 │                                        ││reach        ssh                                                            │
 │                                        ││                                                                            │
 │                                        ││Alerts                                                                      │
@@ -19,8 +19,8 @@
 │                                        ││traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█▃▄▅▆█▂▃▄▆▇█▃                         │
 │                                        ││traffic out       250k     ▃▄▄▅▇█▃▄▅▆▇█▄▄▅▆█▃▄▄▆▇█▄                         │
 ├ alerts 2 ──────────────────────────────┤│BGP sessions up   2 of 3   ████████████████▅▅▅▅▅▅▅▅                         │
-│▲ BgpSessionNotUp  srl1  firing  21s   ›││                                                                            │
-│▲ BgpSessionNo…  srl1  silenced  1m32s ›││                                                                            │
+│  ▲ BgpSessionNotUp     srl1  firing   ›││                                                                            │
+│  ▲ BgpSessionNotUp     srl1  silenced ›││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

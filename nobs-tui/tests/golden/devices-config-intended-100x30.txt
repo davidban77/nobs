@@ -1,9 +1,9 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
  book-lab › devices › nobs-t-srl1 › config  ·  source of truth …                     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME       KIND  HLTH   SYNC   ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
-│>  nobs-t-s…  —     ○ —    ○ —     ○ — ›││intended 13:42:07  6 lines                              │
-│   nobs-t-s…  —     ○ —    ○ —     ○ — ›││press g to compare with the device                      │
+│   NAME        KIND HLTH   SYNC   ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
+│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││intended 13:42:07  6 lines                              │
+│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││press g to compare with the device                      │
 │                                        ││ set / system name host-name nobs-t-srl1                │
 │                                        ││ set / interface ethernet-1/1 admin-state enable        │
 │                                        ││ set / interface ethernet-1/…erface 0 admin-state enable│

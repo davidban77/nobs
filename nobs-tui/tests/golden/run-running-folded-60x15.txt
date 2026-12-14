@@ -2,11 +2,11 @@
  autocon5 › services › grafana               ? help  q quit
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
 │   SERVICE  STATE    ││OVERVIEW  logs                     │
-│>● grafana  running ›││image    —                         │
-│ ● promet…  running ›││role     grafana                   │
+│▌● grafana  running ›││image    —                         │
+│ ● prometh… running ›││role     grafana                   │
 │ ● loki     running ›││state    ● running  since 41s      │
-│ ● alertm…  running ›││version  —                         │
-│ ● infrah…  running ›││health   ● last result ok · /api/h…│
+│ ● alertma… running ›││version  —                         │
+│ ● infrahub running ›││health   ● last result ok · /api/h…│
 │ ● prefect  running ›││                                   │
 │ ● sonda    running ›││Ports                              │
 │                     ││3000/tcp   http://localhost:3000   │

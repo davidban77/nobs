@@ -2,14 +2,14 @@
  autocon5 › devices › srl1 › logs            ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││overview  ifaces  timeline  LOGS   │
-│>  srl1 ● warn  ▲ 1 ›││13:41:17  chassis|1044|8|00012|Tem…│
+│▌  srl1 ● warn  ▲ 1 ›││13:41:17  chassis|1044|8|00012|Tem…│
 │ ● srl2 ● ok        ›││13:41:17  BGP neighbor 10.1.7.2: s…│
 │                     ││13:41:07  BGP neighbor 10.1.99.2: …│
 │                     ││13:40:57  BGP neighbor 10.1.7.2: s…│
 │                     ││13:40:27  BGP neighbor 10.1.99.2: …│
 ├ alerts 2 ───────────┤│13:40:26  log line 01              │
-│▲ srl1  BgpSession… ›││13:40:25  log line 02              │
-│▲ srl1  BgpSession… ›││13:40:24  log line 03              │
+│ ▲ srl1  BgpSessio… ›││13:40:25  log line 02              │
+│ ▲ srl1  BgpSessio… ›││13:40:24  log line 03              │
 ╰─────────────────────╯╰───────────────────────────── ↓32 ─╯
  run  none                                           o open
  [ ] tab  Esc back to list  f pause  a actions  ? help

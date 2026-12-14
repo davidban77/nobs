@@ -1,30 +1,30 @@
  nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
  autocon5 › services › grafana  ·  services · compose · 7 of 8 up                                        ? help  q quit
-╭ services 7 of 8 up ───────────────────────────────────────────────╮╭ grafana ────────────────────────────────────────╮
-│   SERVICE          STATE       HEALTH       PORT  AGE  ROLE       ││OVERVIEW  logs                                   │
-│>● grafana          running     ● ok         3000  41s  grafana   ›││image    —                                       │
-│ ● prometheus       running     ● ok         9090  41s  metrics   ›││role     grafana                                 │
-│ ● loki             running     ● down       3100  40s  logs      ›││state    ● running  since 41s                    │
-│ ● alertmanager     running     ● ok         9093  40s  alerts    ›││version  —                                       │
-│ ● infrahub-server  running     ● unhealthy  8000  1m   sot       ›││health   ● last result ok · /api/health          │
-│ ● prefect-server   running     ● healthy    4200  2m   flows     ›││                                                 │
-│ ● sonda-server     running     ● ok         8085  2h   simulator ›││Ports                                            │
-│ ● telegraf         exited (1)  ○ —          —     3d             ›││3000/tcp   http://localhost:3000                 │
-│                                                                   ││                                                 │
-│                                                                   ││Last lines                                       │
-│                                                                   ││no lines yet                                     │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
-╰───────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────╯
+╭ services 7 of 8 up ────────────────────────────────────────────────╮╭ grafana ───────────────────────────────────────╮
+│   SERVICE             STATE        HEALTH      PORT AGE ROLE       ││OVERVIEW  logs                                  │
+│▌● grafana              running     ● ok        3000 41s grafana   ›││image    —                                      │
+│ ● prometheus           running     ● ok        9090 41s metrics   ›││role     grafana                                │
+│ ● loki                 running     ● down      3100 40s logs      ›││state    ● running  since 41s                   │
+│ ● alertmanager         running     ● ok        9093 40s alerts    ›││version  —                                      │
+│ ● infrahub-server      running     ● unhealthy 8000  1m sot       ›││health   ● last result ok · /api/health         │
+│ ● prefect-server       running     ● healthy   4200  2m flows     ›││                                                │
+│ ● sonda-server         running     ● ok        8085  2h simulator ›││Ports                                           │
+│ ● telegraf             exited (1)  ○ —            —  3d           ›││3000/tcp   http://localhost:3000                │
+│                                                                    ││                                                │
+│                                                                    ││Last lines                                      │
+│                                                                    ││no lines yet                                    │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+│                                                                    ││                                                │
+╰────────────────────────────────────────────────────────────────────╯╰────────────────────────────────────────────────╯
  run  none                                                                                                       o open
  Tab next tab  Enter open  j/k move  e environments  a actions  ? help

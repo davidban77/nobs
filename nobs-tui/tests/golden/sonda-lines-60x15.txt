@@ -3,12 +3,12 @@
 ╭ services 7 of 7 up ─╮╭ sonda-server ─────────────────────╮
 │   SERVICE  STATE    ││overview  logs  SCENARIOS          │
 │ ● grafana  running ›││http://localhost:8085              │
-│ ● promet…  running ›││╭──────────────────╮╭─────────────╮│
-│ ● loki     running ›│││  NAME STATE      ││plays a      ││
-│ ● alertm…  running ›│││> cpu  ● running ›││scenario nobs││
-│ ● infrah…  running ›│││                  ││cannot read  ││
+│ ● prometh… running ›││╭──────────────────╮╭─────────────╮│
+│ ● loki     running ›│││ NAME  STATE      ││plays a      ││
+│ ● alertma… running ›│││▌cpu   ● running ›││scenario nobs││
+│ ● infrahub running ›│││                  ││cannot read  ││
 │ ● prefect  running ›│││                  ││state        ││
-│>● sonda-…  running ›││╰──────────────────╯╰──────── ↓5 ─╯│
+│▌● sonda-s… running ›││╰──────────────────╯╰──────── ↓5 ─╯│
 │                     ││q quit  r refresh  n load          │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

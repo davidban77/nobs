@@ -2,8 +2,8 @@
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││overview  IFACES  config ›         │
-│>  nob… ○ —     ○ — ›││ NAME          ADMIN  OPER  BGP    │
-│   nob… ○ —     ○ — ›││>ethernet-1/1  ○ —    ○ —   ○ —    │
+│▌  nob… ○ —     ○ — ›││  NAME             ADMIN  OPER  BGP│
+│   nob… ○ —     ○ — ›││▌ ethernet-1/1     ○ —    ○ —   ○ —│
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │

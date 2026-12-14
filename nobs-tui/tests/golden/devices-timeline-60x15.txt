@@ -2,14 +2,14 @@
  autocon5 › devices › srl1 › timeline        ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││overview  ifaces  TIMELINE  logs   │
-│>  srl1 ● warn  ▲ 1 ›││last 30m   alerts 2  flows 3 …     │
-│ ● srl2 ● ok        ›││>13:41:46  alert  BgpSessionNotU… ›│
-│                     ││ 13:41:17  log    chassis|1044|8… ›│
-│                     ││ 13:41:17  log    BGP neighbor 1… ›│
-│                     ││ 13:41:07  log    BGP neighbor 1… ›│
-├ alerts 2 ───────────┤│ 13:40:57  log    BGP neighbor 1… ›│
-│▲ srl1  BgpSession… ›││ 13:40:48  rca    AI RCA disable… ›│
-│▲ srl1  BgpSession… ›││ 13:40:48  flow   action | srl1:… ›│
-╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
+│▌  srl1 ● warn  ▲ 1 ›││last 30m   alerts 2  flows 3 …     │
+│ ● srl2 ● ok        ›││▌ 13:41:46  alert  BgpSessionNot… ›█
+│                     ││  13:41:17  log    chassis|1044|… ›█
+│                     ││  13:41:17  log    BGP neighbor … ›█
+│                     ││  13:41:07  log    BGP neighbor … ›█
+├ alerts 2 ───────────┤│  13:40:57  log    BGP neighbor … ›│
+│ ▲ srl1  BgpSessio… ›││  13:40:48  rca    AI RCA disabl… ›│
+│ ▲ srl1  BgpSessio… ›││  13:40:48  flow   action | srl1… ›│
+╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Enter full text  [ ] tab  Esc back  a actions  ? help

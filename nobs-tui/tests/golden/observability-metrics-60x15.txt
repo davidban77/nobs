@@ -2,11 +2,11 @@
  autocon5 › observability › metrics          ? help  q quit
  alerts 2 firing · silences 0 · metrics — · logs —
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
-│   DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, …  │
-│▌● srl1    █████████ 2/2  ███████████ 2/2  —             ›│
-│ ● srl2    ████░░░░░ 1/2  ███████░░░░ 2/3  —             ›│
-│ ○ srl3    █████████ 2/2  —                —             ›│
-│ ○ srl4    no data                                       ›│
+│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN, LAS…  │
+│▌● srl1   █████████ 2/2 ███████████ 2/2 —                ›│
+│ ● srl2   ████░░░░░ 1/2 ███████░░░░ 2/3 —                ›│
+│ ○ srl3   █████████ 2/2 —               —                ›│
+│ ○ srl4   no data                                        ›│
 │                                                          │
 │                                                          │
 │                                                          │

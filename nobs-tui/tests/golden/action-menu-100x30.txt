@@ -2,7 +2,7 @@
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
 │ ╭ actions ─────────────────────────────────────────────╮faces 4  timeline 11  logs               │
-│>│ m  maintenance           write · blocked             │   site  lab        role  edge           │
+│▌│ m  maintenance           write · blocked             │   site  lab        role  edge           │
 │ │    needs an environment with a nobs.toml             │   sot   infrahub   seen  2s ago         │
 │ │ t  type in the terminal  write · blocked             │h                                        │
 │ │    needs a lab with nodes that nobs reaches over SSH │                                         │
@@ -19,8 +19,8 @@
 │                                        ││BGP sessions up   2 of 3   no data yet                  │
 │                                        ││                                                        │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
-│▲ BgpSessionNotUp  srl1  firing  21s   ›││                                                        │
-│▲ BgpSessionNo…  srl1  silenced  1m32s ›││                                                        │
+│  ▲ BgpSessionNotUp     srl1  firing   ›││                                                        │
+│  ▲ BgpSessionNotUp     srl1  silenced ›││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

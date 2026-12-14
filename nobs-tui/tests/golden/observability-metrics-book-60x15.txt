@@ -2,10 +2,10 @@
  book-lab › observability › metrics          ? help  q quit
  alerts 2 firing · silences 0 · metrics — · logs —
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
-│   DEVICE       INTERFACES UP  BGP SESSIONS UP  TRAFFIC…  │
-│▌● nobs-t-srl1  █████████ 1/1  ███████████ 1/1  —        ›│
-│ ● nobs-t-srl2  ░░░░░░░░░ 0/1  ░░░░░░░░░░░ 0/1  —        ›│
-│ ● nobs-t-srl3  no data                                  ›│
+│   DEVICE      INTERFACES UP BGP SESSIONS UP TRAFFIC IN…  │
+│▌● nobs-t-srl1 █████████ 1/1 ███████████ 1/1 —           ›│
+│ ● nobs-t-srl2 ░░░░░░░░░ 0/1 ░░░░░░░░░░░ 0/1 —           ›│
+│ ● nobs-t-srl3 no data                                   ›│
 │                                                          │
 │                                                          │
 │                                                          │

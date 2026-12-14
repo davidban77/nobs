@@ -1144,6 +1144,7 @@ fn an_external_service_shows_external_and_the_probe_health_and_counts_as_up_when
     let words = |name: &str| {
         left(name)
             .split_whitespace()
+            .skip_while(|cell| *cell == "▌")
             .skip(2)
             .take(4)
             .collect::<Vec<_>>()
@@ -1287,12 +1288,12 @@ fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_n
         "{middle:?}"
     );
     assert!(
-        middle[1].contains("interface-fla…") && !middle[1].contains("running"),
+        middle[1].contains("interface-flap…") && !middle[1].contains("running"),
         "{middle:?}"
     );
 
     let long = sonda_table_at_60(&["a-scenario-name-longer-than-the-table"]);
-    assert_eq!(long[1].trim_end(), "> a-scenario-na… ›", "{long:?}");
+    assert_eq!(long[1].trim_end(), "▌a-scenario-nam… ›", "{long:?}");
 }
 
 #[test]
@@ -1345,7 +1346,7 @@ fn the_error_frame_is_pinned() {
     assert!(
         screen
             .iter()
-            .any(|line| line.contains(">● sonda") && line.contains("running")),
+            .any(|line| line.contains("▌● sonda") && line.contains("running")),
         "{}",
         screen.join("\n")
     );
@@ -2308,7 +2309,11 @@ fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
     screen
         .lines()
         .filter_map(|line| panes_of(line).get(pane).copied())
-        .map(|text| text.split_whitespace().collect::<Vec<_>>())
+        .map(|text| {
+            text.split_whitespace()
+                .filter(|cell| *cell != "▌")
+                .collect::<Vec<_>>()
+        })
         .find(|cells| {
             cells.iter().any(|cell| {
                 let cell = cell.trim_start_matches('>');
@@ -2366,7 +2371,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let list = &screens[0];
             match row.service {
                 status::Service::Metrics => {
-                    let health = cells_after(list, 1, "srl1").get(4).copied();
+                    let health = cells_after(list, 1, "srl1").get(3).copied();
                     assert_eq!(health, Some(value(reach, "warn")), "{label}");
                     let bgp = cells_after(list, 3, "10.1.2.2").get(3).copied();
                     let found = matches!(reach, Reach::Answers | Reach::NoAnswer);
@@ -2378,7 +2383,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 }
                 status::Service::Alerts => {
                     let cells = cells_after(list, 1, "srl1");
-                    assert_eq!(cells.get(8).copied(), Some(value(reach, "1")), "{label}");
+                    assert_eq!(cells.get(7).copied(), Some(value(reach, "1")), "{label}");
                     let title = format!(" alerts {} ", value(reach, "2"));
                     assert!(list.contains(&title), "{label}");
                     let rows: Vec<&str> = list
@@ -2390,7 +2395,12 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                         .position(|row| row.trim() == "Alerts")
                         .and_then(|at| rows[at + 1].split_whitespace().find(|cell| *cell != "▲"));
                     assert_eq!(shown, Some(value(reach, "BgpSessionNotUp")), "{label}");
-                    assert_eq!(list.contains("BgpSessionNotUp  srl1"), answered, "{label}");
+                    let alert_row = list.lines().any(|line| {
+                        panes_of(line).get(1).is_some_and(|pane| {
+                            pane.contains("BgpSessionNotUp ") && pane.contains(" srl1 ")
+                        })
+                    });
+                    assert_eq!(alert_row, answered, "{label}");
                     assert_eq!(all.contains("alert  BgpSessionNotUp"), answered, "{label}");
                 }
                 status::Service::Logs => {
@@ -2412,7 +2422,8 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 status::Service::Sonda => {
                     let sonda = &screens[screens.len() - 3..].join("\n");
                     let kept = matches!(reach, Reach::Answers | Reach::NoAnswer);
-                    assert_eq!(sonda.contains("> cpu"), kept, "{label}");
+                    let marked = sonda.contains("▌ cpu") || sonda.contains("▌cpu");
+                    assert_eq!(marked, kept, "{label}");
                     let refused = sonda.contains("connection refused");
                     assert_eq!(refused, reach == Reach::NoAnswer, "{label}");
                 }
@@ -2693,7 +2704,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-s…  ● running│"), "{screen}");
+    assert!(screen.contains("nobs-t-sr… ● running│"), "{screen}");
     assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
@@ -2788,7 +2799,7 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
     press(&mut chooser, KeyCode::Char('e'));
     let rows = lines(&render(chooser, 100, 30));
     assert!(
-        rows.iter().any(|line| line.contains("!autocon5")),
+        rows.iter().any(|line| line.contains("! autocon5")),
         "{}",
         rows.join("\n")
     );
@@ -2807,7 +2818,7 @@ fn a_failed_deploy_is_red_on_its_title_and_its_nobs_line_and_marks_its_chapter()
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: lab deploy: node containers", "nobs:");
     assert_eq!(buffer[(x, y)].fg, bad());
-    assert!(lines(&buffer).iter().any(|line| line.contains("!ch1")));
+    assert!(lines(&buffer).iter().any(|line| line.contains("! ch1")));
 }
 
 #[test]
@@ -2878,7 +2889,7 @@ fn a_failed_maintenance_marks_its_device_row() {
     let screen = lines(&render(model, 100, 30));
 
     assert!(
-        screen.iter().any(|line| line.starts_with("│!  srl1")),
+        screen.iter().any(|line| line.starts_with("│!   srl1")),
         "{}",
         screen.join("\n")
     );
@@ -2947,10 +2958,10 @@ fn a_long_node_name_never_cuts_the_state_title() {
             .position(|line| line.contains("╭ nodes"))
             .unwrap();
         let pane = |row: usize| screen[row].split("││").next().unwrap().to_string();
-        assert!(pane(top + 1).contains("  STATE"), "{}", screen.join("\n"));
+        assert!(pane(top + 1).contains(" STATE"), "{}", screen.join("\n"));
         let row = pane(top + 2);
         assert!(
-            row.contains("…  ") && row.contains("  ● running"),
+            row.contains("… ") && row.contains(" ● running"),
             "{}",
             screen.join("\n")
         );
@@ -3490,7 +3501,7 @@ fn the_alerts_table_keeps_one_space_before_the_border() {
             assert_eq!(rows.len(), 2, "{width}\n{}", screen.join("\n"));
             for row in rows {
                 let cells: Vec<char> = row.chars().collect();
-                assert_eq!(cells[cells.len() - 2], ' ', "{width}\n{row}");
+                assert_eq!(cells[cells.len() - 3], ' ', "{width}\n{row}");
             }
         }
     }
@@ -3795,7 +3806,7 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
         screen.join("\n")
     );
     assert!(
-        row("srl1").starts_with("│▌● srl1    █████████ 2/2"),
+        row("srl1").starts_with("│▌ ● srl1    █████████ 2/2"),
         "{}",
         row("srl1")
     );
@@ -3857,7 +3868,7 @@ fn without_colour_and_with_ascii_marks_the_panels_and_rows_still_read() {
         "2 firing",
         "41 series",
         "200 lines",
-        ">* srl1",
+        "> * srl1",
         "##### 2/2",
         "800k",
         "1.8M",
@@ -3922,7 +3933,7 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
-        .find(|line| line.starts_with("│▌● srl1 "))
+        .find(|line| line.starts_with("│▌ ● srl1 "))
         .unwrap();
     assert!(row.contains("░░░░ 2/3 "), "{row}");
 }
@@ -4179,7 +4190,7 @@ fn the_state_colours_are_fixed() {
     press(&mut chooser, KeyCode::Char('e'));
     let chooser = render(chooser, 100, 30);
 
-    assert_eq!(cell("grafana", "running").fg, good());
+    assert_eq!(cell("grafana", "running").bg, good());
     assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
     assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
 }
@@ -4196,8 +4207,8 @@ fn the_device_colours_are_fixed() {
     assert_eq!(cell("srl2", "ok").fg, good());
     assert_eq!(cell("● srl2", "●").fg, warning());
     assert!(cell("srl2", "○ —").modifier.contains(dim()));
-    assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, bad());
-    assert!(cell("BgpSessionNo…  srl1", "silenced")
+    assert_eq!(cell("BgpSessionNotUp     srl1", "firing").fg, bad());
+    assert!(cell("BgpSessionNotUp     srl1", "silenced")
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
@@ -4240,7 +4251,7 @@ fn a_state_is_a_coloured_mark_and_its_word() {
             assert!(cell.modifier.contains(dim()), "{anchor} {marked}");
         }
     }
-    assert_eq!(buffer_cell(&devices, "│ ● srl2", "●").fg, warning());
+    assert_eq!(buffer_cell(&devices, "│  ● srl2", "●").fg, warning());
 }
 
 #[test]
@@ -4303,10 +4314,10 @@ fn every_alert_row_starts_with_the_triangle_of_its_state() {
         (
             100,
             30,
-            "│▲ BgpSessionNotUp  srl1  firing  21s",
-            "│▲ BgpSessionNo…  srl1  silenced  1m32s",
+            "│  ▲ BgpSessionNotUp     srl1  firing",
+            "│  ▲ BgpSessionNotUp     srl1  silenced",
         ),
-        (60, 15, "│▲ srl1  BgpSession", "│▲ srl1  BgpSession"),
+        (60, 15, "│ ▲ srl1  BgpSessio", "│ ▲ srl1  BgpSessio"),
     ] {
         let screen = lines(&render(devices_model(), width, height));
         let alerts = screen

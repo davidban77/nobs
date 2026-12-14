@@ -3,11 +3,11 @@
  ps ch2: exit 1  2s ago
 ╭ nodes 2 ────────────╮╭ ch2 ──────────────────────────────╮
 │ NAME       STATE    ││OVERVIEW                           │
-│ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │
-╰──────────────── ↓1 ─╯│ project   netobs                  │
+│ nobs-t-sr… ● running█│ topology  containerlab/lab.yml    │
+╰─────────────────────╯│ project   netobs                  │
 ╭ chapters 2 ─────────╮│ nodes     1 of 2 running          │
-│!ch2  ○ ?           ›││ services  ?                       │
-╰──────────────── ↑1 ─╯╰────────────────────────────── ↓1 ─╯
+│! ch2      ○ ?      ›█│ services  ?                       │
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
 ╭ run  lab deploy --sudo-no-prompt …  exit 1  0s  Esc fold ╮
 │clab-nobs-t-book-nobs-t-srl9,                             │
 │clab-nobs-t-book-nobs-t-srl10); run nobs lab destroy first│

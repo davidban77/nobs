@@ -3,13 +3,13 @@ use std::time::Instant;
 use nobs_core::sonda::{plays, pretty};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
 use crate::screen::{
-    border_below, cut_words, first_row, fit, framed, header_and_rows, marked_cell, marked_width,
-    open_marks, rows_mark, table_room, whole_hints, widest, wrapped, Keep, OPENS_WIDTH,
+    border_below, column, cut_words, framed, marked_width, rows_mark, table, table_room, table_row,
+    whole_hints, widest, wrapped, Column, Keep, TableRow, GUTTER, OPENS_WIDTH,
 };
 use crate::theme::Theme;
 
@@ -37,20 +37,10 @@ pub fn draw_in(
         Paragraph::new(top_line(model, now, usize::from(top.width), theme)),
         top,
     );
-    let rows = Block::bordered().inner(left);
-    let room = table_room(rows);
-    let first = first_row(model.selected_index().unwrap_or(0), room);
-    let mut state = TableState::default()
-        .with_selected(model.selected_index())
-        .with_offset(first);
-    frame.render_stateful_widget(
-        table(model, left.width, focus == Some(Part::Scenarios), theme),
-        left,
-        &mut state,
-    );
-    let opens = model.rows().iter().map(|_| true);
-    open_marks(frame, header_and_rows(rows)[1], first, opens, theme);
-    rows_mark(frame, border_below(rows), first, room, model.rows().len());
+    let block = framed(theme, focus == Some(Part::Scenarios));
+    let rows = block.inner(left);
+    frame.render_widget(block, left);
+    scenarios(frame, rows, model, theme);
     let block = framed(theme, details_focused);
     let inner = block.inner(right);
     frame.render_widget(block, right);
@@ -152,7 +142,7 @@ fn seconds(now: Instant, at: Instant) -> u64 {
     now.saturating_duration_since(at).as_secs()
 }
 
-fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
+fn scenarios(frame: &mut Frame, area: Rect, model: &Model, theme: Theme) {
     const TITLES: [&str; 5] = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"];
     let cells: Vec<[String; 5]> = model
         .rows()
@@ -169,7 +159,7 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
         .collect();
     let mut widths = widest(TITLES, &cells);
     widths[2] = widths[2].max(marked_width(&cells, 2));
-    let room = usize::from(width).saturating_sub(2 + "> ".len());
+    let room = usize::from(area.width).saturating_sub(GUTTER);
     let longest_name = cells
         .iter()
         .map(|row| row[1].chars().count())
@@ -191,37 +181,40 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
         }
         kept[leaving] = false;
     }
-    let columns: Vec<usize> = (0..TITLES.len()).filter(|column| kept[*column]).collect();
-    let others: usize = columns
+    let shown: Vec<usize> = (0..TITLES.len()).filter(|column| kept[*column]).collect();
+    let columns: Vec<Column> = shown
         .iter()
-        .filter(|column| **column != 1)
-        .map(|column| widths[*column] + 1)
-        .sum();
-    widths[1] = widths[1].min(room.saturating_sub(others + OPENS_WIDTH));
-    let rows = cells.into_iter().map(|row| {
-        Row::new(columns.iter().map(|column| match column {
-            1 => Cell::from(fit(&row[1], widths[1])),
-            2 => marked_cell(theme, &row[2]),
-            _ => Cell::from(row[*column].clone()),
-        }))
-    });
-    let constraints = columns
-        .iter()
-        .map(|column| {
-            let least = u16::try_from(widths[*column]).unwrap_or(u16::MAX);
-            if *column == 1 {
-                Constraint::Min(least)
-            } else {
-                Constraint::Length(least)
-            }
+        .map(|&index| Column {
+            grow: index == 1,
+            right: index >= 3,
+            ..column(TITLES[index], widths[index])
         })
-        // An empty last column keeps the open mark's column free.
-        .chain([Constraint::Length(OPENS_WIDTH as u16 - 1)]);
-    Table::new(rows, constraints)
-        .header(Row::new(columns.iter().map(|column| TITLES[*column])).style(theme.table_header()))
-        .block(framed(theme, focused))
-        .highlight_symbol("> ")
-        .row_highlight_style(theme.selected_row())
+        .collect();
+    let rows = cells
+        .into_iter()
+        .map(|row| TableRow {
+            opens: true,
+            ..table_row(
+                shown
+                    .iter()
+                    .map(|&index| match index {
+                        2 => Line::from(theme.marked(&row[2], row[2].clone())),
+                        _ => Line::from(row[index].clone()),
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let at = model.selected_index();
+    table(
+        frame,
+        area,
+        &columns,
+        rows,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    );
 }
 
 fn details_lines(model: &Model, width: u16) -> Vec<Line<'static>> {
@@ -520,7 +513,7 @@ mod tests {
                     "false".to_string(),
                 ];
                 let row = table(&lines[top + 1 + index]);
-                let shown: Vec<&str> = row.trim_start_matches('>').split_whitespace().collect();
+                let shown: Vec<&str> = row.trim_start_matches('▌').split_whitespace().collect();
                 let mark = theme().glyph(crate::theme::state(state).mark);
                 let expected: Vec<&str> = kept
                     .iter()
@@ -544,8 +537,9 @@ mod tests {
 
         let lines = screen(&model(now), now, 100, 30);
 
-        assert!(lines[line_of(&lines, "name-0")].contains("> 0abcdefg"));
-        assert!(!lines[line_of(&lines, "name-1")].contains("> "));
+        assert!(lines[line_of(&lines, "name-0")].contains("│▌ 0abcdefg"));
+        assert!(!lines[line_of(&lines, "name-1")].contains('▌'));
+        assert!(!lines.iter().any(|line| line.contains("│>")));
     }
 
     #[test]
