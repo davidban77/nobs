@@ -48,7 +48,7 @@ Five words are used in this part:
 | Word | Meaning |
 |---|---|
 | workbench | one view of the screen for one kind of work: `1 devices`, `2 services`, in a lab with containerlab nodes `3 lab`, and last `observability`; the number in front of a name is its key, so observability is `3`, or `4` in a lab with containerlab nodes; the observability workbench has three views of its own, `alerts`, `logs` and `metrics` |
-| action | a nobs command that the screen runs for you when you press its key; an action that changes something asks `y/n` first (see [Actions](#actions)) |
+| action | a nobs command that the screen runs for you when you press its key; an action that can remove data, take services down or change a device asks `y/n` first, and under `write = "ask"` every action that changes something asks (see [Actions](#actions)) |
 | stack | one group of containers that Docker Compose starts together: an environment with a `nobs.toml`, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
 | focus | the part of the screen that gets your keys, the list on the left (the devices or the services) or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`), the action menu (`a`) and the box of a timeline entry while they are open; `→` and `Enter` move it into the selected thing, `←` and `Esc` move it back out (see [Moving around](#moving-around)); the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
 | chooser | the list of labs that plain `nobs` shows when it finds no lab |
@@ -68,7 +68,7 @@ The chooser is a list with one row per environment nobs can find, in the same pl
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
 
-`nobs tui` opens the same screen on the environment it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no environment, it does not open the chooser. It opens the services workbench with one stack, `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its state in the stack list is always `?` and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
+`nobs tui` opens the same screen on the environment it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no environment, it does not open the chooser. It opens the services workbench on `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its list of services is empty and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
 
 When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not an environment, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
 
@@ -146,7 +146,7 @@ One set of keys moves you on every workbench:
 
 A row that ends with `›` opens something when you go in on it. On a row without `›`, going in changes nothing. In the lab workbench, the chapter rows have `›` and the node rows do not.
 
-The key line shows at most six keys that work now. The keys that go in, go out and change the tab come first, then the keys of the place. The line ends with `a actions  ? help`. While the run pane has the focus, it ends with only `? help`, because `a` does nothing there. While you type in the terminal tab, neither is added, because those keys go to the device. When the line is too short, the keys of the place leave, one whole key at a time, starting from the last one, until the line fits; `a actions  ? help` stay. The devices workbench at 100 columns, then at 60 columns:
+The key line shows at most six keys that work now. The keys that go in, go out and change the tab come first, then the keys of the place. The line ends with `a actions  ? help`, also while the run pane has the focus. While you type in the terminal tab, neither is added, because those keys go to the device. When the line is too short, the keys of the place leave, one whole key at a time, starting from the last one, until the line fits; `a actions  ? help` stay. The devices workbench at 100 columns, then at 60 columns:
 
 ```
  Tab next tab  Enter open  j/k move  / filter  a actions  ? help
@@ -162,11 +162,11 @@ A key that nobs knows but that does nothing in this place says so on the key lin
 |---|---|
 | `nothing to open here` | you go in on a row that opens nothing |
 | `[ ] change the tab where there are tabs` | you press `[` or `]` where there are no tabs, for example in the lab workbench |
-| `/ filters the stacks, the devices, the alerts or a log` | you press `/` where there is no list to filter |
+| `/ filters the devices, the alerts or a log` | you press `/` where there is no list to filter |
 | `already at the end of this list or text` | you move past the first or the last row |
 | `already at the top` | you go out where there is nothing to go back to |
 | `no tabs here` | you press `Tab` where there are no tabs |
-| `u works on a stack` | you press the key of an action whose thing is in another place |
+| `u works on an environment` | you press the key of an action whose thing is in another place |
 | `needs a lab with nodes that nobs reaches over SSH` | the action's thing is here, but the lab does not have what the action needs |
 | `u up needs an environment with a nobs.toml` | the stack is not an environment |
 | `g fetch: Esc back to the list first` | you press an action key while the run pane has the focus |
@@ -354,7 +354,7 @@ These keys act on the selected service. They are also rows of the action menu (`
 
 For a chapter of a book lab, `b` and `t` run `nobs docker restart -s <chapter> <service>` and `nobs docker exec -s <chapter> <service> sh`. Opening a shell is a write action: when the environment's `nobs.toml` sets `write = "deny"` under `[actions]`, `t` shows `needs an environment that allows writes; its nobs.toml sets [actions] write = "deny"` and opens nothing. On `sonda only` and on an external host, `b` and `t` are not offered. In the terminal tab, `Ctrl-]` leaves the shell and keeps it open, `t` types in it again and `c` closes it.
 
-The environment actions `u`, `d`, `X`, `R`, `p` and `s` act on every service. They work from any service row, and from the title row of the list: press `k` on the first service to select the title row. Their menu rows and their `y/n` questions say so, for example `up: start every service of autocon5` and `run nobs --environment <folder> up? It acts on every service. y/n`. `b` works on a service row only.
+The environment actions `u`, `d`, `X`, `R`, `p` and `s` act on every service. They work from any service row, and from the title row of the list: press `k` on the first service to select the title row. Their menu rows and their `y/n` questions say so, for example `up: start every service of autocon5` and `run nobs --environment <folder> down --yes? It acts on every service. y/n`. `b` works on a service row only.
 
 The HTTP check is the probe of `nobs status`. It sends one HTTP GET request to each of the seven services that command asks (see [status](#status)), and it finds each address in the same way: the shell variable, then the `.env` file of the stack, then the default address. For Sonda, `--server` comes first, then the shell variable, then the `.env` file of the stack, then the default address. It checks a service only while the lab has it and its stack is up. The seven services have these names in the compose file: `grafana`, `prometheus`, `loki`, `alertmanager`, `infrahub-server`, `prefect-server` and `sonda-server`. Every other service shows `—` under `HEALTH`. `ok` means the service answered with a status code below 400, `http <code>` means 400 or more, and `down` means no answer.
 
@@ -624,11 +624,11 @@ An action is a nobs command that the screen runs for you. This table lists every
 
 | Key | Where it works | Command it runs | When you press the key |
 |---|---|---|---|
-| `u` | the services workbench, on the stack of an environment with a `nobs.toml`, with the focus on the services list or on the overview or logs tab | `nobs --environment <environment folder> up` | asks `y/n` |
-| `d` | the same as `u` | `nobs --environment <environment folder> down` | asks `y/n` |
-| `X` | the same as `u` | `nobs --environment <environment folder> destroy` | asks `y/n` and says `It removes the stack's volumes.` |
-| `R` | the same as `u` | `nobs --environment <environment folder> workshop reset` | asks `y/n` and says `It clears silences, maintenance and cascade scenarios.` |
-| `p` | the same as `u` | `nobs --environment <environment folder> workshop preflight` | asks `y/n` and says `It flaps srl1, leaves it in maintenance and can take 13 minutes.` |
+| `u` | the services workbench of an environment with a `nobs.toml`, with the focus on the services list or on the overview or logs tab | `nobs --environment <environment folder> up` | runs at once; asks `y/n` and says `It acts on every service.` only when the rule asks first |
+| `d` | the same as `u` | `nobs --environment <environment folder> down` | asks `y/n` and says `It acts on every service.` |
+| `X` | the same as `u` | `nobs --environment <environment folder> destroy` | asks `y/n` and says `Every service: it removes the environment's volumes.` |
+| `R` | the same as `u` | `nobs --environment <environment folder> workshop reset` | asks `y/n` and says `Every service: it clears silences, maintenance and flap scenarios.` |
+| `p` | the same as `u` | `nobs --environment <environment folder> workshop preflight` | asks `y/n` and says `Every service: it flaps srl1, leaves it in maintenance and can take 13 minutes.` |
 | `s` | the same as `u` | `nobs --environment <environment folder> status` | runs at once |
 | `b` | the services workbench, on a service row of an environment or a chapter | `nobs --environment <folder> restart <service>`; for a chapter, `nobs --environment <folder> docker restart -s <chapter> <service>` | asks `y/n` |
 | `t` | the services workbench, on a service of an environment or a chapter, when the environment allows writes | `nobs --environment <folder> exec <service> sh`; for a chapter, `nobs --environment <folder> docker exec -s <chapter> <service> sh` | opens the shell in the terminal tab at once |
@@ -648,7 +648,7 @@ An action is a nobs command that the screen runs for you. This table lists every
 | `D` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project deploy --sudo-no-prompt` | asks `y/n` and says `It writes the files under containerlab/ first.` |
 | `D` | the lab workbench of a lab with a topology file and no `nobs_project.yml` | `nobs --environment <lab folder> containerlab deploy --sudo-no-prompt` | asks `y/n` |
 | `X` | the lab workbench of a folder with `nobs_project.yml` or of a lab with a topology file | `nobs --environment <lab folder> containerlab destroy --sudo-no-prompt` | asks `y/n` and says `It removes every node of the lab.` |
-| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project render` | asks `y/n` when the rule asks first, as it does in a folder with no `[actions]` block |
+| `R` | the lab workbench of a folder with `nobs_project.yml` | `nobs --environment <lab folder> project render` | runs at once; asks `y/n` only when the rule asks first |
 | `S` | the same as this `X` | `nobs --environment <lab folder> containerlab inspect --sudo-no-prompt` | runs at once |
 
 In the questions of `P` and `R`, a scenario is a chapter of the book lab, not a Sonda scenario (see [The lab workbench](#the-lab-workbench)).
@@ -657,19 +657,19 @@ The screen runs the same nobs program you started, as a separate program, with t
 
 Every action of the screen passes the rule of `nobs.toml` (see [Actions and the rule](#actions-and-the-rule)), and so do the loads and deletes of the Sonda tab. After its name, each row of the action menu says what the rule does with it: `read`, `write`, `write · asks first`, `write · blocked` or `write · denied by nobs.toml` (and the same words after `read` for a read). The order is the order of `nobs action list`: a denied row says `denied by nobs.toml`, then a row that cannot run here says `blocked`, with the reason in a dim line below it, and only then a row says `asks first`. A denied row has the deny text in a dim line below it. Its key runs nothing and shows the deny text. When the rule asks first, the screen asks `y/n` before it runs the action, also for an action that runs at once in the table. The two shells of `t` open the terminal at once; in the terminal, nobs asks the question of the rule before the shell starts.
 
-An action that changes something runs only after you say yes. The key line first shows the whole command as a question, for example:
+An action that asks in the table runs only after you say yes. Under `write = "ask"`, every action that changes something asks. The key line first shows the whole command as a question, for example:
 
 ```
-run nobs --environment /home/me/ws/packt up? y/n
+run nobs --environment /home/me/ws/packt down --yes? It acts on every service. y/n
 ```
 
 When the action does more than its name says, the question adds one sentence about it, for example:
 
 ```
-run nobs --environment /home/me/ws/packt destroy? It removes the stack's volumes. y/n
+run nobs --environment /home/me/ws/packt destroy --yes? Every service: it removes the environment's volumes. y/n
 ```
 
-Only `y` runs it. Any other key runs nothing, and the line says `not run:` and the command without its `--environment` folder, for example `not run: up`.
+Only `y` runs it. Any other key runs nothing, and the line says `not run:` and the command without its `--environment` folder and without `--yes`, for example `not run: down`.
 
 `s` of the services workbench, `g` and `S` only read, so they ask no `y/n` question. `R` in a folder with `nobs_project.yml` only writes the files that `nobs project render` writes, and asks no question either. They start at once, and their output shows in the run pane. `g` and `G` first ask for a missing device login (see [Device](#device)). `s` of the devices workbench asks for a missing login and then for a command on the key line.
 
@@ -696,7 +696,8 @@ An action that worked, at 100 columns:
 
 ```
 ╭ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ╮
-│$ nobs --environment /home/me/ws/packt up                                                         │
+│$ nobs --environment /home/me/ws/packt up --yes                                                   │
+│grafana                http://localhost:3000                                                      │
 │metrics (Prometheus)   http://localhost:9090                                                      │
 │logs (Loki)            http://localhost:3001                                                      │
 │alerts (Alertmanager)  http://localhost:9093                                                      │
@@ -710,7 +711,7 @@ An action that failed:
 
 ```
 ╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  0s ─────────────────────────────────── Esc fold ╮
-│$ nobs --environment /home/me/book-lab lab deploy --sudo-no-prompt -s ch1                         │
+│$ nobs --environment /home/me/book-lab lab deploy --yes --sudo-no-prompt -s ch1                   │
 │nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1,                    │
 │clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -781,18 +782,18 @@ With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` 
 |---|---|
 | `1` `2` `3` `4` | open the workbench whose number stands in front of its name; `3` is observability, or the lab workbench in a lab with containerlab nodes, where observability is `4` |
 | `Tab` `Shift-Tab` | open the next or the previous tab of the right side: in the services workbench `overview`, `logs` and `sonda`, when the tab line shows; in the devices workbench the tabs of the device, also from the device list; in the observability workbench the views `alerts`, `logs` and `metrics`; in the lab workbench, which has no tabs, move the focus from the chapters to the nodes, then to the overview, then back to the chapters (`Shift-Tab` goes the other way), and in a lab without chapters between the nodes and the overview; where there are no tabs, the key line says `no tabs here` |
-| `j` `k` and the arrow keys | move the selection: the stack in the list, the service in the overview tab, the scenario in the sonda tab, the row in the chooser; in the devices workbench, the device in the list and then the alert in the alerts box, the row in the interfaces tab and the row in the timeline tab; in the lab workbench, the chapter or the node; in the observability workbench, the alert in the table, or the mark in the logs view; in the overview tab of a device, in the box of a timeline row, in the overview of the lab workbench and in the right panel of the sonda tab, move the text by one line; scroll a log and the Config tab; in a log that follows, the key that leaves the newest line pauses it first, and `f` follows again; a log with only one line keeps following; with the focus in the run pane, scroll it by one row |
+| `j` `k` and the arrow keys | move the selection: the service in the services list, the scenario in the sonda tab, the row in the chooser; in the devices workbench, the device in the list and then the alert in the alerts box, the row in the interfaces tab and the row in the timeline tab; in the lab workbench, the chapter or the node; in the observability workbench, the alert in the table, or the mark in the logs view; in the overview tab of a device, in the box of a timeline row, in the overview of the lab workbench and in the right panel of the sonda tab, move the text by one line; scroll a log and the Config tab; in a log that follows, the key that leaves the newest line pauses it first, and `f` follows again; a log with only one line keeps following; with the focus in the run pane, scroll it by one row |
 | `PgUp` `PgDn` | wherever `j` and `k` move, move one page: the rows the box shows, less one, so the last row you saw stays on the screen |
 | `[` `]` | open the previous or the next tab, like `Shift-Tab` and `Tab`, when the focus is on the tabs, or on the right panel of the sonda tab; the devices workbench has four tabs, six in a lab with containerlab nodes; in the observability workbench, open the previous or the next view |
 | `t` | in the devices workbench, in a lab with containerlab nodes: open the terminal tab of the selected device and type in it; on a closed session, connect again; in the services workbench, open a shell in the selected service |
 | `b` | in the services workbench, on a service row: ask to restart the service |
 | `→` `l` `Enter` | go in: in the list, move the focus to the tabs; in the overview tab, open the logs of the selected service; in the sonda tab, move the focus to the right panel; in the chooser, open the row; in the lab workbench, move the focus from the chapters to the nodes, and from the nodes nothing opens; in the devices workbench, on a device move the focus to the tabs, on an alert select its device and open the timeline tab, and in the timeline tab open the full text of the row; in the observability workbench, on an alert that names a device of the lab, open that device in the devices workbench, on its timeline tab; in the paused logs view, on a line of a device of the lab, open that device in the devices workbench, on its logs tab; where nothing opens, the key line says `nothing to open here`; a question or a filter you are typing keeps its own keys, and there `Enter` confirms it |
-| `/` | filter the stacks or the devices by name, the alerts by name, device, severity or state, or the lines of the log or of the Config tab; while you type, `Enter` keeps the filter and `Esc` clears it; when the filter hides the selected stack or device, the selection moves to the first row shown, and the right side follows; when the filter shows no row, the selection stays |
+| `/` | filter the devices by name, the alerts by name, device, severity or state, or the lines of the log or of the Config tab; while you type, `Enter` keeps the filter and `Esc` clears it; when the filter hides the selected device, the selection moves to the first row shown, and the right side follows; when the filter shows no row, the selection stays |
 | `r` | ask for new data now; in the sonda tab, ask the server for the list |
 | `n` | in the sonda tab, ask for the path of a scenario file |
 | `f` | pause the log, or follow it again; this works in the logs tab of the devices workbench and in the logs view of the observability workbench too; with the focus in the run pane, follow the newest line again |
 | `-` `+` | in the overview tab, in the timeline tab and in the observability workbench, halve or double the time window, between 1 minute and 24 hours; the logs tab, the logs view and the graphs use the same window |
-| `u` `d` `X` `R` `p` `s` | in the services workbench, on the selected stack of an environment with a `nobs.toml`: ask to run `nobs up`, `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
+| `u` `d` `X` `R` `p` `s` | in the services workbench of an environment with a `nobs.toml`: run `nobs up` at once, ask to run `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
 | `m` | ask to set or clear the maintenance flag of the selected device |
 | `g` `s` `G` `P` `F` | in the devices workbench, in a lab with containerlab nodes: `g`, `s` and `G` ask for a missing login first; then `g` runs `nobs device fetch` on the selected device and opens the Config tab, `s` asks for a command on the key line and runs `nobs device run` on it, and `G` runs `nobs device check` on every device and fills the `SYNC` column; `P` asks a yes, then a missing login, and runs `nobs device push` on the selected device; `F` on the Interfaces tab asks a yes, then a missing login, and runs `nobs device flap` on the selected interface (see [Actions](#actions)) |
 | `v` `n` `N` | in the Config tab, when the lab has a template for the device's kind: switch the view; move to the next or the previous difference |
@@ -918,7 +919,7 @@ How many colours the styled output uses follows `NO_COLOR`, `COLORTERM` and `TER
 | Command | Title of the box | Marked column | Closing line, when something is not good |
 |---|---|---|---|
 | `nobs setup`, `nobs preflight` | `this machine` | every check, before its name: `✓ ok` passed, `● warn` warning, `✗ fail` failed | `Fix <checks>, then run nobs setup again.` when a check fails; after `nobs preflight`, the line names `preflight` instead of `setup` |
-| `nobs status` | the name of the environment and the number of services, for example `packt · 3 services` | `State` | `<n> of <m> services are not up yet. Run nobs status again in a few seconds.`, with `is` when only one is not up; it takes the place of the plain line `Some services are not ready yet: …` |
+| `nobs status` | the name of the environment and the number of services, for example `packt · 3 services` | `STATE` | `<n> of <m> services are not up yet. Run nobs status again in a few seconds.`, with `is` when only one is not up; it takes the place of the plain line `Some services are not ready yet: …` |
 | `nobs devices` | `devices` | none | none |
 | `nobs alerts` | `alerts` | `State` | `<n> alerts firing. Run nobs to follow the alerts on the screen.` |
 | `nobs silences` | `silences` | `State` | none |
@@ -933,12 +934,12 @@ For example, `nobs status` on a terminal, with Loki not up yet. The colours are 
 
 ```
 $ nobs status
-╭─ packt · 3 services ────────────────────────────────────────────╮
-│ Service               URL                    State              │
-│ grafana               http://localhost:3000  ● ok               │
-│ logs (Loki)           http://localhost:3001  ● down (no answer) │
-│ metrics (Prometheus)  http://localhost:9090  ● ok               │
-╰─────────────────────────────────────────────────────────────────╯
+╭─ packt · 3 services ───────────────────────────────╮
+│ SERVICE  ADDRESS                STATE              │
+│ grafana  http://localhost:3000  ● ok               │
+│ logs     http://localhost:3001  ● down (no answer) │
+│ metrics  http://localhost:9090  ● ok               │
+╰────────────────────────────────────────────────────╯
 1 of 3 services is not up yet. Run nobs status again in a few seconds.
 ```
 
@@ -976,11 +977,11 @@ action ──► read or write? ──► the rule of the environment ──► 
                                                           └─► deny ──► nothing runs
 ```
 
-Without an `[actions]` block, the kind of environment sets the rule:
+Without an `[actions]` block, the kind of environment sets the rule. A block without a `write` key counts as no block for writes:
 
 | Environment | read | write |
 |---|---|---|
-| a `nobs.toml` with an `[actions]` block | as the block says | as the block says |
+| a `nobs.toml` with an `[actions]` block | as the block says, else allow | as the block says, else the default of the rows below |
 | a `nobs.toml` with `[services] host = "external"` and no `[actions]` block | allow | deny |
 | a `nobs.toml` with `[devices] reach = "ssh"` and no `[actions]` block | allow | deny |
 | an environment that runs on this machine (services by compose, devices simulated, or a local lab), a lab without a `nobs.toml`, or no environment | allow | allow |
@@ -990,6 +991,8 @@ Without an `[actions]` block, the kind of environment sets the rule:
 When the rule asks first and the input is a terminal, nobs prints the change as a question, for example `up every service in autocon5, with docker compose? y/n`. Only `y` is a yes. The global flag `--yes` answers yes for you. When the input is not a terminal and there is no `--yes`, nobs runs nothing and stops with the "needs a yes" line below.
 
 A confirm action is a write that can remove data, take services down or change a device. Under `allow`, a confirm action still asks first, unless you add `--yes`. The confirm actions are `destroy`, `reset`, `workshop-preflight`, `restart`, `maintenance`, `push`, `flap` over SSH, `lab-deploy`, `lab-destroy`, `lab-purge`, `lab-prepare`, `lab-update`, `lab-rebuild`, `project-deploy`, `containerlab-deploy` and `containerlab-destroy`. A flap in the simulator does not ask. Under `ask`, every write asks first. Under `deny`, nothing runs.
+
+When a `nobs.toml` exists but cannot be read, nobs refuses every write and prints the file's error, such as `nobs: <error in /home/me/autocon5/nobs.toml>`.
 
 ### Refusals
 
@@ -1009,7 +1012,7 @@ Each refusal goes to the standard error and ends nobs with 1. Nothing runs and n
 
 ## Where nobs runs from
 
-Most commands work on one lab, also called an environment. Its folder is called the lab folder here. You do not have to be inside the lab folder: nobs looks for it, starting from the folder you are in.
+Most commands work on one environment. Its folder is called the lab folder here. You do not have to be inside the lab folder: nobs looks for it, starting from the folder you are in.
 
 nobs knows five kinds of lab folder:
 
@@ -1086,7 +1089,7 @@ nobs-t-two  Environment two  /home/me/repo/labs/nobs-t-two
 
 This is the plain output. On a terminal, `nobs environment list` and `nobs environment show` print their lines in a box (see [Output on a terminal](#output-on-a-terminal)).
 
-`nobs environment show` prints the blocks of the environment of the current folder, one per line, and says what nobs does with each. It works in every lab folder, also with `--environment`. Some settings are only read and checked in this version: nobs shows them, and a later version uses them. In a folder without a `nobs.toml`, these settings are defaults, so nobs writes `default` instead of `read and checked`. A version, such as `infrahub 1.11`, is only shown. For example, in an environment with this `nobs.toml`:
+`nobs environment show` prints the blocks of the environment of the current folder, one per line, and says what nobs does with each. It works in every lab folder, also with `--environment`. After a setting it read from a `nobs.toml`, nobs writes `read and checked`. In a folder without a `nobs.toml`, these settings are defaults, so nobs writes `default` instead. A version, such as `infrahub 1.11`, is only shown. For example, in an environment with this `nobs.toml`:
 
 ```toml
 name  = "nobs-t-one"
@@ -1119,7 +1122,7 @@ devices        simulated (read and checked; shown only, it does not change how n
 observability  metrics prometheus, logs loki, alerts alertmanager (read and checked; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          interfaces, BGP sessions
 services       compose; file docker-compose.yml; project nobs-t-one
-actions        read allow, write ask (read and checked; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (read and checked; every action follows it)
 extras         [workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight
 ```
 
@@ -1136,7 +1139,7 @@ devices        ssh (default; shown only, it does not change how nobs reaches dev
 observability  metrics prometheus, logs loki, alerts alertmanager (default; addresses come from METRICS_URL, LOGS_URL and ALERTS_URL)
 found          metrics not reached
 services       compose; file docker-compose.yml
-actions        read allow, write ask (default; shown only, nobs does not ask or refuse because of it)
+actions        read allow, write allow (default; every action follows it)
 extras         none
 ```
 
@@ -1150,7 +1153,7 @@ extras         none
 | `observability` | the back-end of the metrics, the logs and the alerts |
 | `found` | the kinds of data the metrics have for the devices, for example `interfaces, BGP sessions`; `nothing yet` when the metrics have none; `metrics not reached` when the metrics service does not answer (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)) |
 | `services` | `compose` with its file and, when set, its project; or `external` |
-| `actions` | the `read` and `write` rules; `write` is `deny` by default when the services are `external` |
+| `actions` | the `read` and `write` rules (see [The rule](#the-rule)); without a `write` key, `write` is `deny` when the services are `external` or `nobs.toml` sets `reach = "ssh"`, else `allow` |
 | `extras` | `[workshop] block: ...` and the seven commands it allows, or `none` |
 
 In a book lab without a `nobs.toml`, for example, the rows `file` and `sot` are:
@@ -1216,7 +1219,7 @@ After `up`, and after a `restart` with no services, nobs prints the addresses of
 | flows (Prefect) | `http://localhost:4200` |
 | sonda | `http://localhost:8085` |
 
-Each line is the label of the service and then its address. The label is the kind first and the tool in brackets, or one word for `grafana` and `sonda`. The addresses start in one column, two spaces after the longest label. On a terminal, the lines stand in a box titled `addresses` (see [Output on a terminal](#output-on-a-terminal)). The plain output:
+Each line is the label of the service and then its address. The label is the kind first and the tool in brackets, or one word for `grafana` and `sonda`. The addresses start in one column, two spaces after the longest label. An address with a login in it, such as `http://me:secret@localhost:3000`, is printed without the login, here and in `nobs status`. On a terminal, the lines stand in a box titled `addresses` (see [Output on a terminal](#output-on-a-terminal)). The plain output:
 
 ```
 grafana                http://localhost:3000
@@ -1296,13 +1299,13 @@ A source of truth is the system that holds what the lab should look like: its de
 | `[services]` `file` | path | `docker-compose.yml` | the compose file; only for `"compose"` |
 | `[services]` `project` | text | none | the Docker Compose project name; only for `"compose"` |
 | `[actions]` `read` | `"allow"`, `"ask"` or `"deny"` | `"allow"` | whether nobs may run actions that only read |
-| `[actions]` `write` | `"allow"`, `"ask"` or `"deny"` | `"deny"` when `host` is `"external"`, else `"ask"` | whether nobs may run actions that change something |
+| `[actions]` `write` | `"allow"`, `"ask"` or `"deny"` | `"deny"` when `host` is `"external"` or `reach = "ssh"` is written, else `"allow"` | whether nobs may run actions that change something (see [The rule](#the-rule)) |
 | `[workshop]` `evidence_query` | text | required in the block | the Loki query of `nobs workshop evidence` |
 | `[workshop]` `silence_hints` | list of texts | required in the block | the words `nobs workshop reset` looks for in silences |
 | `[workshop]` `workflow_label` | text | `<name>_quarantine_bgp` | the `workflow` label of the automation in Loki |
 | `[workshop]` `cascade_prefix` | text | `<name>-cascade-` | the start of each cascade scenario name |
 
-Today, `backend = "infrahub"` needs the workshop's Infrahub schema, because nobs asks Infrahub for the kinds of that schema. nobs reads and checks `version`, `reach`, the back-ends of the `[observability]` block and the `[actions]` block, but does not use them yet. `kubernetes`, NetBox and Nautobot are not values yet.
+Today, `backend = "infrahub"` needs the workshop's Infrahub schema, because nobs asks Infrahub for the kinds of that schema. `kubernetes`, NetBox and Nautobot are not values yet.
 
 #### The map of names
 
@@ -1543,7 +1546,7 @@ Infrahub is the database where the environment keeps its devices, interfaces and
 | `sot load` | `--schema PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; without it, nobs prints `nobs: sot.schema: missing in nobs.toml` and exits with 1; with a backend that is not `"infrahub"`, it prints `nobs: sot load needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
 | `sot load` | `--lab-vars PATH` | gives the lab variables file; the default is the `load_from` key of the `[sot]` block of `nobs.toml`, else `lab_vars.yml` |
 | `sot load` | `--skip-schema` | does not apply the schema, and does not look for the schema file |
-| `sot load` | `--remote` | loads even when the address of the source of truth is not a local address |
+| `sot load`, `sot schema` | `--remote` | loads even when the address of the source of truth is not a local address |
 | `sot schema` | `PATH` | gives the schema file; the default is the `schema` key of the `[sot]` block of `nobs.toml`; with a backend that is not `"infrahub"`, nobs needs the path and, without it, prints `nobs: sot schema needs [sot] backend = "infrahub", or a schema file on the command line` and exits with 1 |
 | `maintenance` | `-d NAME`, `--device NAME` | gives the name of the device; this flag is required |
 | `maintenance` | `--state`, `--clear` | sets the device's `maintenance` flag to true or to false; the last one wins, and `--state` is the default |
@@ -1562,11 +1565,11 @@ nobs finds the address and the token in this order: the flag, then the variable,
 
 The old flags `--address` and `--infrahub-url` still work for the address. The full order of the places and the names of an address is in [status](#status). A variable can be set in the shell, in the `.env` file or in the `.setup.env` file of the environment, and nobs looks in that order. A flag or a variable that is empty or only spaces counts as not given. A token you give with `--token` is on the command line of nobs itself, and a list of processes shows it. So keep the token in the `.env` file.
 
-The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. With `--verbose`, it then prints the rewrite line before any other line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. Without `--verbose`, the rewrite line is not printed, and the examples below that show it were run with `--verbose`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
+The containers reach Infrahub by the name `infrahub-server`, and your machine cannot. When the address names `infrahub-server`, nobs uses `http://localhost:8000` instead. With `--verbose`, it then prints the rewrite line before any other line: `INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000`. Without `--verbose`, the rewrite line is not printed, and the examples below run without `--verbose`. The line says `INFRAHUB_ADDRESS` even when the address came from a flag. A trailing `/` is dropped without a message.
 
 `sot load` and `maintenance` check the token first; `maintenance` does not when the `backend` of `[sot]` is `"file"` (see [The commands of an environment](#the-commands-of-an-environment)). Then `sot load` finds the paths of its files and checks the address of the source of truth.
 
-`sot load` writes into the source of truth, so by default it loads only into a local address: one whose host is `localhost`, an address from `127.0.0.0` to `127.255.255.255`, or `::1` (written `[::1]` in an address). This guards against loading lab data into a shared system by mistake. nobs checks the address it would use, after the rewrite of `infrahub-server` to `localhost`. For any other address, nobs sends nothing, prints `nobs: refusing to load into <address>, which is not a local address; give --remote to load anyway` and exits with 1. Give `--remote` when you do mean to load into that address.
+`sot load` and `sot schema` write into the source of truth, so by default they load only into a local address: one whose host is `localhost`, an address from `127.0.0.0` to `127.255.255.255`, or `::1` (written `[::1]` in an address). This guards against loading lab data into a shared system by mistake. nobs checks the address it would use, after the rewrite of `infrahub-server` to `localhost`. For any other address, nobs sends nothing, prints `nobs: refusing to load into <address>, which is not a local address; give --remote to load anyway` and exits with 1. Give `--remote` when you do mean to load into that address.
 
 After the address check, `sot load` reads the schema file (unless you give `--skip-schema`) and the lab variables file. `sot schema` first checks that its schema file is there, then checks the token, then reads the file. `sot load` and `sot schema` send nothing to Infrahub before they have read their files. When a file is missing, nobs prints `nobs: schema file not found: <path>` or `nobs: lab_vars file not found: <path>`. When a file is there but is not valid YAML, or does not have the shape nobs expects, nobs prints `nobs: cannot read <path>: <reason>`.
 
@@ -1574,7 +1577,6 @@ After the address check, `sot load` reads the schema file (unless you give `--sk
 
 ```
 $ nobs sot load
-INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000
 Applying schema /home/me/repo/nobs-t-one/infrahub/schema.yml
 Schema applied
 Loading /home/me/repo/nobs-t-one/lab_vars.yml into Infrahub at http://localhost:8000
@@ -1610,7 +1612,6 @@ Last, nobs prints one of these lines:
 
 ```
 $ nobs maintenance -d srl1 --state
-INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000
 srl1.maintenance: false → true
 The next alert for this device will be SKIPPED by the policy.
 ```
@@ -1670,10 +1671,10 @@ The table has one header line and one line per device, with the columns lined up
 | `ROLE` | the role of the device, or `—` when the source does not hold one |
 | `MAINT` | `yes` when the maintenance flag of the device is set, else `no` |
 
-For example, with two devices, when the address names `infrahub-server`:
+For example, with two devices, when the address names `infrahub-server`, with `--verbose`:
 
 ```
-$ nobs devices
+$ nobs --verbose devices
 INFRAHUB_ADDRESS rewritten to host-reachable http://localhost:8000
 NAME  KIND  SITE  ROLE  MAINT
 srl1  —     lab   edge  no
@@ -3458,7 +3459,7 @@ On the screen, `g`, `s` and `P` on the devices workbench run `fetch`, `run` and 
 | `--count N` | the number of flaps; 1 to 10; default 1 |
 | `--yes` | flap without the question |
 
-Before nobs sends anything, it asks a question on the standard error, for example `flap ethernet-1/1 of srl1? It goes down for 5 seconds, 1 time; the device brings it back. y/n`. Only `y` is a yes.
+Before nobs sends anything, it asks a question on the standard error, for example `flap ethernet-1/1 on srl1 in book-lab, over SSH? It goes down for 5 seconds, 1 time; the device brings it back. y/n`. Only `y` is a yes.
 
 For each flap, nobs sends one commit with the device's own timer. The device takes the "down" back by itself when the timer ends, also when nobs stops or the session breaks. nobs never sends an "up" and saves nothing, so a flap leaves no line in the configuration.
 
