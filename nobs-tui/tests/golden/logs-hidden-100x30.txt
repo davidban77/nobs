@@ -1,14 +1,14 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  autocon5 › services › loki › logs  ·  services · compose · 7 of 7 up                ? help  q quit
 ╭ services 7 of 7 up ────────────────────────────────╮╭ loki ──────────────────────────────────────╮
-│    SERVICE         STATE    HEALTH      PORT  AGE  ││Overview   Logs                 loki  paused│
-│  ● grafana         running  ● ok        3000  41s ›││                                            │
-│  ● prometheus      running  ● ok        9090  41s ›││ 13:42:03  level=info msg="line 11"         │
-│▌ ● loki            running  ● down      3001  40s ›││ 13:42:03  level=info msg="line 12"         │
-│  ● alertmanager    running  ● ok        9093  40s ›││ 13:42:03  level=info msg="line 13"         │
-│  ● infrahub        running  ● http 503  8000  38s ›││ 13:42:03  level=info msg="line 14"         │
-│  ● prefect         running  ● ok        4200  37s ›││ 13:42:03  level=info msg="line 15"         │
-│  ● sonda           running  ● ok        8085  36s ›││ 13:42:03  level=info msg="line 16"         │
+│    SERVICE       STATE    HEALTH      PORT  AGE    ││Overview   Logs                 loki  paused│
+│  ● grafana       running  ● ok        3000  41s   ›││                                            │
+│  ● prometheus    running  ● ok        9090  41s   ›││ 13:42:03  level=info msg="line 11"         │
+│▌ ● loki          running  ● down      3001  40s   ›││ 13:42:03  level=info msg="line 12"         │
+│  ● alertmanager  running  ● ok        9093  40s   ›││ 13:42:03  level=info msg="line 13"         │
+│  ● infrahub      running  ● http 503  8000  38s   ›││ 13:42:03  level=info msg="line 14"         │
+│  ● prefect       running  ● ok        4200  37s   ›││ 13:42:03  level=info msg="line 15"         │
+│  ● sonda         running  ● ok        8085  36s   ›││ 13:42:03  level=info msg="line 16"         │
 │                                                    ││ 13:42:03  level=info msg="line 17"         │
 │                                                    ││ 13:42:03  level=info msg="line 18"         │
 │                                                    ││ 13:42:03  level=info msg="line 19"         │

@@ -3,11 +3,11 @@
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
 │   NAME HLTH   ALRT  ││Overview   Ifaces   Timeline  Logs │
 │▌  srl1 ● warn  ▲ 1 ›││                                   │
-│ ● srl2 ● ok        ›││  INTERFACE       ADMIN OPER   BGP │
-│                     ││ ▌ethernet-1/1    ● up  ● up   ● up│
-│                     ││  ethernet-1/10   ● up  ● up   ● up│
-│                     ││  ethernet-1/11   ● up  ● down     │
-├ alerts 2 ───────────┤│  lo0             ○ —   ○ —        │
+│ ● srl2 ● ok        ›││  INTERFACE     ADMIN OPER   BGP   │
+│                     ││ ▌ethernet-1/1  ● up  ● up   ● up  │
+│                     ││  ethernet-1/10 ● up  ● up   ● up  │
+│                     ││  ethernet-1/11 ● up  ● down       │
+├ alerts 2 ───────────┤│  lo0           ○ —   ○ —          │
 │ ▲ srl1  BgpSessio… ›││                                   │
 │ ▲ srl1  BgpSessio… ›││ 4 interfaces  1 differs           │
 ╰─────────────────────╯╰───────────────────────────────────╯

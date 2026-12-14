@@ -1,7 +1,7 @@
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  project-two-node › lab  ·  topology …       ? help  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
-│  NAME      STATE    ││ Overview                          │
+│  NAME  STATE        ││ Overview                          │
 │                     ││                                   │
 │                     ││ Lab                               │
 │                     ││ topology  containerlab/lab.clab.y…│

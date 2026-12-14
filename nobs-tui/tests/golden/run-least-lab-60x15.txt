@@ -6,7 +6,7 @@
 │ nobs-t-sr… ● running█│ Chapter                           │
 ╰─────────────────────╯│ topology  containerlab/lab.yml    │
 ╭ chapters 2 ─────────╮│ project   netobs                  │
-│! ch2      ○ ?      ›█│ Nodes   1 of 2 running            │
+│! ch2  ○ ?          ›█│ Nodes   1 of 2 running            │
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
 ╭ run  lab deploy --sudo-no-prompt …  exit 1  0s  Esc fold ╮
 │clab-nobs-t-book-nobs-t-srl9,                             │

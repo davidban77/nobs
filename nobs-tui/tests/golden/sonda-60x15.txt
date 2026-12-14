@@ -5,8 +5,8 @@
 │ ● grafana  running ›││                                   │
 │ ● prometh… running ›││ http://localhost:8085             │
 │ ● loki     running ›││ ╭──────────────────╮╭────────────╮│
-│ ● alertma… running ›││ │ NAME  STATE      ││plays a     ││
-│ ● infrahub running ›││ │▌cpu   ● running ›││scenario    ││
+│ ● alertma… running ›││ │ NAME STATE       ││plays a     ││
+│ ● infrahub running ›││ │▌cpu  ● running  ›││scenario    ││
 │ ● prefect  running ›││ │                  ││nobs cannot ││
 │▌● sonda-s… running ›││ ╰──────────────────╯╰─────── ↓7 ─╯│
 │                     ││ q quit  r refresh  n load         │

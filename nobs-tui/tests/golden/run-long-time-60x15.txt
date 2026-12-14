@@ -5,8 +5,8 @@
 │ nobs-t-sr… ● running█│ Chapter                           │
 ╰─────────────────────╯│ topology  containerlab/lab.yml    │
 ╭ chapters 2 ─────────╮│ project   netobs                  │
-│▌ ch1    ● up 1/1   ›││ Nodes   1 of 2 running            │
-│  ch2    ● down 0/1 ›││ ● nobs-t-srl1  nokia_srlinux  run…│
+│▌ ch1  ● up 1/1     ›││ Nodes   1 of 2 running            │
+│  ch2  ● down 0/1   ›││ ● nobs-t-srl1  nokia_srlinux  run…│
 ╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
 ╭ run  lab deploy …  exit 0  120s ─────────────── Esc fold ╮
 │$ nobs --environment /home/me/book-lab lab deploy --yes   │

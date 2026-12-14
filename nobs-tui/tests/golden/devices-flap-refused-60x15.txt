@@ -3,8 +3,8 @@
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
 │▌  nob… ○ —     ○ — ›││                                   │
-│   nob… ○ —     ○ — ›││   INTERFACE      ADMIN  OPER  BGP │
-│                     ││ ▌ mgmt0          ○ —    ○ —   ○ — │
+│   nob… ○ —     ○ — ›││   INTERFACE  ADMIN  OPER  BGP     │
+│                     ││ ▌ mgmt0      ○ —    ○ —   ○ —     │
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │

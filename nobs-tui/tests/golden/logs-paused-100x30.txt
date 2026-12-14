@@ -1,14 +1,14 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
  autocon5 › services › loki › logs  ·  services · compose · 7 of 7 up                ? help  q quit
 ╭ services 7 of 7 up ────────────────────────────────╮╭ loki ──────────────────────────────────────╮
-│    SERVICE         STATE    HEALTH      PORT  AGE  ││Overview   Logs                 loki  paused│
-│  ● grafana         running  ● ok        3000  41s ›││                                            │
-│  ● prometheus      running  ● ok        9090  41s ›││ 13:42:02  level=warn ts=13:41:58 msg="inge…│
-│▌ ● loki            running  ● down      3001  40s ›││ 13:42:02  level=info ts=13:41:59 msg="ring…│
-│  ● alertmanager    running  ● ok        9093  40s ›││ 13:42:02  level=info ts=13:42:01 msg="ring…│
-│  ● infrahub        running  ● http 503  8000  38s ›││ 13:42:02  level=info ts=13:42:01 msg="Loki…│
-│  ● prefect         running  ● ok        4200  37s ›││                                            │
-│  ● sonda           running  ● ok        8085  36s ›││                                            │
+│    SERVICE       STATE    HEALTH      PORT  AGE    ││Overview   Logs                 loki  paused│
+│  ● grafana       running  ● ok        3000  41s   ›││                                            │
+│  ● prometheus    running  ● ok        9090  41s   ›││ 13:42:02  level=warn ts=13:41:58 msg="inge…│
+│▌ ● loki          running  ● down      3001  40s   ›││ 13:42:02  level=info ts=13:41:59 msg="ring…│
+│  ● alertmanager  running  ● ok        9093  40s   ›││ 13:42:02  level=info ts=13:42:01 msg="ring…│
+│  ● infrahub      running  ● http 503  8000  38s   ›││ 13:42:02  level=info ts=13:42:01 msg="Loki…│
+│  ● prefect       running  ● ok        4200  37s   ›││                                            │
+│  ● sonda         running  ● ok        8085  36s   ›││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │

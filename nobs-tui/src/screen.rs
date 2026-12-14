@@ -668,26 +668,13 @@ pub(crate) fn table(
                 .chain([column.width, column.title.chars().count()])
                 .max()
                 .unwrap_or(0);
-            free.min(widest + GROW_SPARE)
+            free.min(widest)
         })
         .collect();
-    let spare = columns
-        .iter()
-        .zip(&grown)
-        .filter(|(column, _)| column.grow)
-        .map(|(_, width)| free - width)
-        .sum::<usize>();
-    let share = spare / columns.iter().filter(|column| !column.grow).count().max(1);
     let widths: Vec<usize> = columns
         .iter()
         .zip(&grown)
-        .map(|(column, width)| {
-            if column.grow {
-                *width
-            } else {
-                column.width + share
-            }
-        })
+        .map(|(column, width)| if column.grow { *width } else { column.width })
         .collect();
     let cell = |line: Line<'static>, column: &Column, width: usize| {
         let line = if column.grow {
@@ -1679,6 +1666,8 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
     let Some(service) = model.services().get(model.selected_service()) else {
         return (Vec::new(), Vec::new());
     };
+    let side = side_width(width);
+    let width = side.unwrap_or(width);
     let theme = model.theme();
     let heading = theme.heading();
     let known = SERVICES.iter().find(|row| row.compose == service.name);
@@ -1829,13 +1818,14 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             whole_parts(pieces, "   ", width)
         });
     }
+    let mut last = Vec::new();
     if let Some((_, log, _, _)) = model.logs().filter(|(name, ..)| *name == service.name) {
-        lines.extend([Line::raw(""), Line::styled("Last lines", heading)]);
+        last.extend([Line::raw(""), Line::styled("Last lines", heading)]);
         if log.is_empty() {
-            lines.push(Line::styled("no lines yet", theme.dim()));
+            last.push(Line::styled("no lines yet", theme.dim()));
         }
         let start = log.len().saturating_sub(LAST_LINES);
-        lines.extend(log[start..].iter().map(|line| {
+        last.extend(log[start..].iter().map(|line| {
             Line::from(
                 fit(crate::shell::stamped(line).1, width)
                     .trim_end()
@@ -1843,10 +1833,56 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             )
         }));
     }
-    (lines, links)
+    match side {
+        Some(side) => (side_by_side(lines, last, side), links),
+        None => {
+            lines.extend(last);
+            (lines, links)
+        }
+    }
 }
 
 const LAST_LINES: usize = 5;
+const SIDES_LEAST: usize = 100;
+const SIDES_GAP: usize = 4;
+
+fn side_width(width: usize) -> Option<usize> {
+    (width >= SIDES_LEAST).then(|| (width - SIDES_GAP) / 2)
+}
+
+fn side_by_side(
+    left: Vec<Line<'static>>,
+    right: Vec<Line<'static>>,
+    side: usize,
+) -> Vec<Line<'static>> {
+    let spans_of = |line: Line<'static>| {
+        let style = line.style;
+        line.spans
+            .into_iter()
+            .map(move |span| {
+                let patched = style.patch(span.style);
+                span.style(patched)
+            })
+            .collect::<Vec<_>>()
+    };
+    let right: Vec<Line<'static>> = right
+        .into_iter()
+        .skip_while(|line| line.width() == 0)
+        .collect();
+    let rows = left.len().max(right.len());
+    let mut left = left.into_iter();
+    let mut right = right.into_iter();
+    (0..rows)
+        .map(|_| {
+            let line = left.next().unwrap_or_default();
+            let used = line.width();
+            let mut spans = spans_of(line);
+            spans.push(Span::raw(" ".repeat(side.saturating_sub(used) + SIDES_GAP)));
+            spans.extend(right.next().map(spans_of).unwrap_or_default());
+            Line::from(spans)
+        })
+        .collect()
+}
 
 type Fact<'a> = (&'a str, Vec<(String, Style)>);
 
@@ -3161,6 +3197,8 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     let Some(device) = model.selected_device() else {
         return Vec::new();
     };
+    let side = side_width(width);
+    let width = side.unwrap_or(width);
     let plain = Style::new();
     let theme = model.theme();
     let heading = theme.heading();
@@ -3262,19 +3300,37 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         && states
             .iter()
             .any(|(_, state)| !matches!(state.as_str(), "up" | "?" | "—"));
-    if not_good || (latest.is_some() && alerts_answer(model)) {
-        lines.extend(alert_lines);
-        lines.extend(sessions);
-        lines.extend(graphs);
-    } else {
-        lines.extend(graphs);
-        lines.extend(sessions);
-        lines.extend(alert_lines);
+    let alerts_first = not_good || (latest.is_some() && alerts_answer(model));
+    let compact = |mut lines: Vec<Line<'static>>| {
+        if lines.len() > height {
+            lines.retain(|line| line.width() > 0);
+        }
+        lines
+    };
+    match side {
+        Some(side) => {
+            if alerts_first {
+                lines.extend(alert_lines);
+                lines.extend(sessions);
+            } else {
+                lines.extend(sessions);
+                lines.extend(alert_lines);
+            }
+            side_by_side(compact(lines), compact(graphs), side)
+        }
+        None => {
+            if alerts_first {
+                lines.extend(alert_lines);
+                lines.extend(sessions);
+                lines.extend(graphs);
+            } else {
+                lines.extend(graphs);
+                lines.extend(sessions);
+                lines.extend(alert_lines);
+            }
+            compact(lines)
+        }
     }
-    if lines.len() > height {
-        lines.retain(|line| line.width() > 0);
-    }
-    lines
 }
 
 const GRAPHS: &str = "Graphs";
@@ -6454,7 +6510,11 @@ pub(crate) mod tests {
         press(&mut model, 'e');
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│▌nobs").contains(" ● down 0/22 ›│"));
+        let row = row_with(&screen, "│▌nobs");
+        assert!(
+            row.contains(" ● down 0/22 ") && row.ends_with("›│"),
+            "{row}"
+        );
     }
 
     #[test]
@@ -9158,9 +9218,40 @@ pub(crate) mod tests {
                 assert!(shows(cell, theme.selected_row()), "{depth:?} {x}\n{screen}");
             }
             let (title, _) = spot(&buffer, "ALRT");
-            let (count, _) = spot(&buffer, "▲ 1 ›");
+            let (count, _) = spot(&buffer, "▲ 1 ");
             assert_eq!(count + 2, title + 3, "{screen}");
         }
+    }
+
+    #[test]
+    fn a_wide_table_is_as_wide_as_its_columns_with_two_cells_between_them() {
+        let columns = [
+            Column {
+                grow: true,
+                ..column("NAME", 4)
+            },
+            column("KIND", 7),
+            column("STATE", 5),
+        ];
+        let rows = vec![table_row(vec![
+            Line::from("srl1"),
+            Line::from("srlinux"),
+            Line::from("up"),
+        ])];
+        let screen = painted(120, 4, |frame| {
+            table(
+                frame,
+                frame.area(),
+                &columns,
+                rows,
+                0,
+                false,
+                Theme::new(Depth::Ansi16),
+            );
+        });
+
+        assert_eq!(screen[0], "  NAME  KIND     STATE", "{screen:?}");
+        assert_eq!(screen[1], "  srl1  srlinux  up", "{screen:?}");
     }
 
     #[test]

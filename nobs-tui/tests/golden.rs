@@ -983,6 +983,7 @@ fn services_overview() -> Shell {
 fn the_services_overview_frame_is_pinned() {
     pinned(services_overview(), "services-overview", 120, 30);
     pinned(services_overview(), "services-overview", 80, 24);
+    pinned(services_overview(), "services-overview", 150, 40);
 }
 
 #[test]
@@ -3932,7 +3933,7 @@ fn the_alerts_table_has_a_bold_dim_header_chips_and_a_full_width_selected_bar() 
     assert!(buffer[since].modifier.contains(dim()));
     let selected = theme().selected_row().bg.unwrap();
     let (_, y) = position(&buffer, "▌", "▌");
-    for x in [1, 40, 97] {
+    for x in [1, 60, 97] {
         assert_eq!(buffer[(x, y)].bg, selected, "{x}");
     }
 }
@@ -4272,14 +4273,13 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
     assert!(
         screen
             .iter()
-            .any(|line| line.contains(
-                "DEVICE              INTERFACES UP              BGP SESSIONS UP              TRAFFIC IN, LAST 30m"
-            )),
+            .any(|line| line
+                .contains("DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m")),
         "{}",
         screen.join("\n")
     );
     assert!(
-        row("srl1").starts_with("│▌ ● srl1                █████████ 2/2"),
+        row("srl1").starts_with("│▌ ● srl1    █████████ 2/2"),
         "{}",
         row("srl1")
     );
@@ -4287,15 +4287,11 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
         .trim_end_matches(['›', '│', ' '])
         .ends_with(" 800k"));
     assert!(
-        row("srl3").contains("2/2              —") && !row("srl3").contains("0/0"),
+        row("srl3").contains("2/2  —") && !row("srl3").contains("0/0"),
         "{}",
         row("srl3")
     );
-    assert!(
-        row("srl4").contains("srl4                no data"),
-        "{}",
-        row("srl4")
-    );
+    assert!(row("srl4").contains("srl4    no data"), "{}", row("srl4"));
 }
 
 #[test]
@@ -4456,6 +4452,36 @@ fn the_device_overview_with_graphs_frame_is_pinned() {
         120,
         30,
     );
+    pinned(
+        with_graphs(devices_model()),
+        "devices-overview-graphs",
+        150,
+        40,
+    );
+}
+
+#[test]
+fn a_wide_device_overview_draws_its_graphs_right_of_the_facts_on_the_same_rows() {
+    let buffer = render(with_graphs(devices_model()), 150, 40);
+
+    let kind = position(&buffer, "││ kind", "kind");
+    let role = position(&buffer, "││ kind", "role");
+    let graphs = position(&buffer, "││ kind", "Graphs");
+    let traffic = position(&buffer, "││ ", "traffic in ");
+    assert_eq!(graphs.1, kind.1);
+    assert!(graphs.0 > role.0 + 4, "{graphs:?} {role:?}");
+    assert_eq!(traffic.0, graphs.0);
+    assert!(traffic.1 < position(&buffer, "││ ", "BGP sessions  ").1);
+}
+
+#[test]
+fn a_device_overview_at_100_columns_stays_one_column() {
+    let buffer = render(with_graphs(devices_model()), 100, 30);
+
+    let kind = position(&buffer, "││ kind", "kind");
+    let graphs = position(&buffer, "││ Graphs", "Graphs");
+    assert_eq!(graphs.0, kind.0);
+    assert!(graphs.1 > kind.1);
 }
 
 #[test]
