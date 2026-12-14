@@ -1,16 +1,18 @@
 use std::io::{self, IsTerminal};
 
 use nobs_core::look::{
-    depth, glyph, role_sgr, sgr_or_faint, state, utf8, Depth, Mark, Role, State, BOLD, BORDER,
-    RESET,
+    depth, glyph, link, links_on, role_sgr, sgr_or_faint, state, utf8, Depth, Mark, Role, State,
+    BOLD, BORDER, RESET,
 };
 use nobs_core::preflight::{Check, Status};
+use nobs_tui::theme::{fitting, text_width};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Paint {
     pub depth: Depth,
     pub ascii: bool,
     pub width: usize,
+    pub links: bool,
 }
 
 pub fn paint(
@@ -39,10 +41,16 @@ pub fn paint(
             (width > 0).then_some(width)
         })
         .unwrap_or(80);
+    let links = links_on(
+        terminal,
+        variable("NO_COLOR").as_deref(),
+        variable("TERM").as_deref(),
+    );
     (depth != Depth::NoColor).then_some(Paint {
         depth,
         ascii,
         width,
+        links,
     })
 }
 
@@ -135,7 +143,7 @@ impl Cell {
     }
 
     fn width(&self) -> usize {
-        self.text.chars().count()
+        text_width(&self.text)
     }
 }
 
@@ -149,11 +157,10 @@ fn marked(paint: Paint, text: &str) -> Cell {
 }
 
 fn cut(text: &str, width: usize, ellipsis: &str) -> String {
-    if text.chars().count() <= width {
+    if text_width(text) <= width {
         return text.to_string();
     }
-    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
-    format!("{kept}{ellipsis}")
+    format!("{}{ellipsis}", fitting(text, width.saturating_sub(1)))
 }
 
 fn fold(text: &str, width: usize, ellipsis: &str) -> Vec<String> {
@@ -161,7 +168,7 @@ fn fold(text: &str, width: usize, ellipsis: &str) -> Vec<String> {
     for word in text.split(' ') {
         let word = cut(word, width, ellipsis);
         match lines.last_mut() {
-            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+            Some(line) if text_width(line) + 1 + text_width(&word) <= width => {
                 line.push(' ');
                 line.push_str(&word);
             }
@@ -177,11 +184,6 @@ fn painted(start: &str, text: &str) -> String {
     } else {
         format!("{start}{text}{RESET}")
     }
-}
-
-fn link(url: &str, text: &str) -> String {
-    let url: String = url.chars().filter(|c| !c.is_control()).collect();
-    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
 }
 
 fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
@@ -213,7 +215,7 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
         ellipsis,
     );
     let content = widths.iter().sum::<usize>() + gaps;
-    let inner = content.max(title.chars().count() + 2);
+    let inner = content.max(text_width(&title) + 2);
     let (corners, across, side) = match paint.ascii {
         false => (["╭", "╮", "╰", "╯"], "─", "│"),
         true => (["+", "+", "+", "+"], "-", "|"),
@@ -227,7 +229,7 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
         painted(BOLD, &title),
         edge(format!(
             " {}{}",
-            across.repeat(inner - title.chars().count() - 1),
+            across.repeat(inner - text_width(&title) - 1),
             corners[1]
         )),
     )];
@@ -252,15 +254,14 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
                     false => cell.start.as_str(),
                 };
                 let text = folded[column].get(part).map_or("", String::as_str);
-                let shown = match header {
-                    true => painted(start, &text.to_uppercase()),
-                    false => painted(start, text),
+                let linked = paint.links && !text.is_empty() && frame.links.contains(&column);
+                let shown = match (header, linked) {
+                    (true, _) => painted(start, &text.to_uppercase()),
+                    (false, true) => painted(start, &link(&cell.text, text)),
+                    (false, false) => painted(start, text),
                 };
-                match !header && !text.is_empty() && frame.links.contains(&column) {
-                    true => line.push_str(&link(&cell.text, &shown)),
-                    false => line.push_str(&shown),
-                }
-                line.push_str(&" ".repeat(widths[column] - text.chars().count()));
+                line.push_str(&shown);
+                line.push_str(&" ".repeat(widths[column] - text_width(text)));
                 used += widths[column];
             }
             line.push_str(&" ".repeat(inner - used));
@@ -302,6 +303,7 @@ mod tests {
             depth: Depth::Ansi16,
             ascii: false,
             width,
+            links: true,
         })
     }
 
@@ -310,7 +312,7 @@ mod tests {
         let wider: Vec<&str> = out
             .lines()
             .filter(|line| line.starts_with(['╭', '│', '╰', '+', '|']))
-            .filter(|line| line.chars().count() > width)
+            .filter(|line| text_width(line) > width)
             .collect();
         assert!(wider.is_empty(), "{out}");
         out
@@ -332,7 +334,7 @@ mod tests {
         let widths: Vec<usize> = out
             .lines()
             .filter(|line| line.starts_with(['╭', '│', '╰', '+', '|']))
-            .map(|line| line.chars().count())
+            .map(text_width)
             .collect();
         assert!(widths.windows(2).all(|pair| pair[0] == pair[1]), "{out}");
         out
@@ -357,7 +359,8 @@ mod tests {
             Some(Paint {
                 depth: Depth::TrueColor,
                 ascii: false,
-                width: 80
+                width: 80,
+                links: true
             })
         );
         assert_eq!(
@@ -365,7 +368,8 @@ mod tests {
             Some(Paint {
                 depth: Depth::Ansi256,
                 ascii: false,
-                width: 80
+                width: 80,
+                links: true
             })
         );
     }
@@ -401,7 +405,8 @@ mod tests {
             Some(Paint {
                 depth: Depth::Ansi16,
                 ascii: true,
-                width: 80
+                width: 80,
+                links: true
             })
         );
     }
@@ -441,6 +446,7 @@ mod tests {
             depth: Depth::Ansi16,
             ascii: true,
             width: 27,
+            links: true,
         });
         let out = fits(&table(ascii, frame(&["lab"], None), &lines()), 27);
         assert!(out.is_ascii(), "{out}");
@@ -496,6 +502,46 @@ mod tests {
     }
 
     #[test]
+    fn a_dumb_terminal_is_painted_without_links() {
+        let dumb = paint(true, None, variables(&[UTF8, ("TERM", "dumb")]));
+        assert_eq!(dumb.map(|paint| paint.links), Some(false));
+        let lines = [["NAME", "URL"], ["grafana", "http://localhost:3000"]]
+            .map(|row| row.map(String::from));
+        let linked = Frame {
+            links: &[1],
+            states: &[],
+            ..frame(&["t"], None)
+        };
+        assert!(!table(dumb, linked, &lines).contains("\x1b]8;;"));
+    }
+
+    #[test]
+    fn a_wide_character_keeps_the_box_border_in_place() {
+        let lines = [
+            ["NAME", "FOLDER"],
+            ["🔥 alert", "日本語のフォルダ名前"],
+            ["plain", "x"],
+        ]
+        .map(|row| row.map(String::from));
+        let unmarked = Frame {
+            states: &[],
+            ..frame(&["実験室"], None)
+        };
+        let out = fits(&table(at(30), unmarked, &lines), 30);
+        assert_eq!(
+            out,
+            [
+                "╭─ 実験室 ───────────────────╮",
+                "│ NAME      FOLDER           │",
+                "│ 🔥 alert  日本語のフォル…  │",
+                "│ plain     x                │",
+                "╰────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
     fn without_paint_the_table_is_the_plain_padded_lines_byte_for_byte() {
         assert_eq!(
             table(None, frame(&["t"], Some("closing")), &lines()),
@@ -540,6 +586,7 @@ mod tests {
             depth: Depth::Ansi16,
             ascii: true,
             width: 80,
+            links: true,
         });
         let out = plain(&table(ascii, frame(&["lab", "2"], None), &lines()));
         assert!(out.is_ascii(), "{out}");
@@ -609,6 +656,7 @@ mod tests {
             depth: Depth::TrueColor,
             ascii: false,
             width: 80,
+            links: true,
         });
         let out = table(full, frame(&["lab"], None), &lines());
         assert!(out.starts_with("\x1b[38;2;69;71;90m╭─ \x1b[0m"), "{out:?}");

@@ -216,9 +216,34 @@ fn named(named: Named) -> Color {
     }
 }
 
+pub fn text_width(text: &str) -> usize {
+    Span::raw(text).width()
+}
+
+pub fn fitting(text: &str, width: usize) -> &str {
+    let mut used = 0;
+    let end = text
+        .char_indices()
+        .find_map(|(at, letter)| {
+            used += text_width(letter.encode_utf8(&mut [0; 4]));
+            (used > width).then_some(at)
+        })
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_character_is_two_cells_and_is_never_split_by_fitting() {
+        assert_eq!(text_width("🔥 ab"), 5);
+        assert_eq!(text_width("日本"), 4);
+        assert_eq!(fitting("日本語", 5), "日本");
+        assert_eq!(fitting("日本語", 1), "");
+        assert_eq!(fitting("abc", 9), "abc");
+    }
 
     const DEPTHS: [Depth; 4] = [
         Depth::TrueColor,

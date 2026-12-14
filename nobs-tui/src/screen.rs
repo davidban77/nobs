@@ -36,7 +36,7 @@ use crate::shell::{
     OBSERVABILITY_TABS, RUNNING,
 };
 use crate::terminal::{When, SHELL};
-use crate::theme::{state, Emoji, Mark, Role, Theme};
+use crate::theme::{fitting, state, text_width, Emoji, Mark, Role, Theme};
 use crate::view;
 
 const WIDE: u16 = 100;
@@ -489,21 +489,23 @@ pub(crate) fn open_marks(
 }
 
 pub(crate) fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return format!("{text:<width$}");
+    let size = text_width(text);
+    if size <= width {
+        return format!("{text}{}", " ".repeat(width - size));
     }
-    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
-    format!("{kept}…")
+    let kept = fitting(text, width.saturating_sub(1));
+    let room = width.saturating_sub(text_width(kept) + 1);
+    format!("{kept}…{}", " ".repeat(room))
 }
 
 pub(crate) fn widest<const N: usize, S: AsRef<str>>(
     titles: [&str; N],
     rows: &[[S; N]],
 ) -> [usize; N] {
-    let mut widths = titles.map(|title| title.chars().count());
+    let mut widths = titles.map(text_width);
     for row in rows {
         for (width, cell) in widths.iter_mut().zip(row) {
-            *width = (*width).max(cell.as_ref().chars().count());
+            *width = (*width).max(text_width(cell.as_ref()));
         }
     }
     widths
@@ -514,27 +516,37 @@ pub(crate) fn wrapped(text: &str, width: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     let words = text.split(' ').flat_map(|piece| {
-        let whole = piece.chars().count() <= width;
+        let whole = text_width(piece) <= width;
         piece.split(move |letter| letter == NO_BREAK && !whole)
     });
     for (index, word) in words.enumerate() {
         let gap = if index == 0 { "" } else { " " };
-        let used = row.chars().count() + gap.len();
-        let length = word.chars().count();
+        let used = text_width(&row) + gap.len();
+        let length = text_width(word);
         if used + length <= width {
             row.push_str(gap);
             row.push_str(word);
             continue;
         }
-        let mut letters: Vec<char> = word.chars().collect();
+        let mut rest = word;
         if length > width && used < width {
             row.push_str(gap);
-            row.extend(letters.drain(..width - used));
+            let head = fitting(rest, width - used);
+            row.push_str(head);
+            rest = &rest[head.len()..];
         }
         if !row.is_empty() {
             rows.push(std::mem::take(&mut row));
         }
-        let mut pieces: Vec<String> = letters.chunks(width).map(String::from_iter).collect();
+        let mut pieces = Vec::new();
+        while let Some(first) = rest.chars().next() {
+            let head = match fitting(rest, width) {
+                "" => &rest[..first.len_utf8()],
+                head => head,
+            };
+            pieces.push(head.to_string());
+            rest = &rest[head.len()..];
+        }
         row = pieces.pop().unwrap_or_default();
         rows.extend(pieces);
     }
@@ -1617,14 +1629,13 @@ fn service_overview(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 pub(crate) fn link(buffer: &mut Buffer, x: u16, y: u16, text: &str, url: &str) {
-    let width = u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
+    let width = u16::try_from(text_width(text)).unwrap_or(u16::MAX);
     let Some(forced) = NonZeroU16::new(width) else {
         return;
     };
-    let url: String = url.chars().filter(|c| !c.is_control()).collect();
     let style = buffer[(x, y)].style();
     buffer[(x, y)]
-        .set_symbol(&format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"))
+        .set_symbol(&nobs_core::look::link(url, text))
         .set_style(style)
         .set_diff_option(CellDiffOption::ForcedWidth(forced));
     for covered in x + 1..x + width {
@@ -12038,6 +12049,30 @@ pub(crate) mod tests {
             buffer[(0, 0)].symbol(),
             "\x1b]8;;u]8;;v\x1b\\ab\x1b]8;;\x1b\\"
         );
+    }
+
+    #[test]
+    fn a_link_covers_the_cells_its_text_is_wide() {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 5, 1));
+        link(&mut buffer, 0, 0, "日本", "u");
+        assert_eq!(
+            buffer[(0, 0)].diff_option,
+            CellDiffOption::ForcedWidth(NonZeroU16::new(4).unwrap())
+        );
+        for covered in 1..4 {
+            assert_eq!(buffer[(covered, 0)].diff_option, CellDiffOption::Skip);
+        }
+        assert_ne!(buffer[(4, 0)].diff_option, CellDiffOption::Skip);
+    }
+
+    #[test]
+    fn fit_and_wrapped_measure_a_wide_character_as_two_cells() {
+        assert_eq!(fit("日本", 5), "日本 ");
+        assert_eq!(fit("日本語", 5), "日本…");
+        assert_eq!(fit("日本語", 4), "日… ");
+        assert_eq!(widest(["名前"], &[["a"]]), [4]);
+        assert_eq!(wrapped("日本語 ab", 4), ["日本", "語", "ab"]);
+        assert_eq!(wrapped("日本語 a", 4), ["日本", "語 a"]);
     }
 
     #[test]

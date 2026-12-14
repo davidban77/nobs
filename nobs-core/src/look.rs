@@ -29,6 +29,15 @@ pub fn utf8(lc_all: Option<&str>, lc_ctype: Option<&str>, lang: Option<&str>) ->
         })
 }
 
+pub fn links_on(terminal: bool, no_color: Option<&str>, term: Option<&str>) -> bool {
+    terminal && depth(no_color, None, term) != Depth::NoColor && term != Some("dumb")
+}
+
+pub fn link(url: &str, text: &str) -> String {
+    let clean = |text: &str| -> String { text.chars().filter(|c| !c.is_control()).collect() };
+    format!("\x1b]8;;{}\x1b\\{}\x1b]8;;\x1b\\", clean(url), clean(text))
+}
+
 pub fn emoji_on(nobs_emoji: Option<&str>) -> bool {
     nobs_emoji != Some("0")
 }
@@ -339,6 +348,23 @@ mod tests {
         assert!(utf8(Some(""), None, Some("de_DE.UTF-8")));
         assert!(!utf8(None, None, Some("POSIX")));
         assert!(!utf8(None, None, None));
+    }
+
+    #[test]
+    fn links_need_a_terminal_without_no_color_that_is_not_dumb() {
+        assert!(links_on(true, None, Some("xterm-256color")));
+        assert!(links_on(true, Some(""), None));
+        assert!(!links_on(false, None, Some("xterm")));
+        assert!(!links_on(true, Some("1"), Some("xterm")));
+        assert!(!links_on(true, None, Some("dumb")));
+    }
+
+    #[test]
+    fn a_link_drops_control_characters_from_its_address_and_its_text() {
+        assert_eq!(
+            link("u\x1b]8;;\x07\nv", "a\x1b]8;;x\x07b"),
+            "\x1b]8;;u]8;;v\x1b\\a]8;;xb\x1b]8;;\x1b\\"
+        );
     }
 
     #[test]

@@ -86,7 +86,11 @@ pub fn run(
         ))
         .with_emoji(theme::emoji_on(variable("NOBS_EMOJI").as_deref())),
     );
-    model.set_links(io::stdout().is_terminal() && variable("TERM").as_deref() != Some("dumb"));
+    model.set_links(nobs_core::look::links_on(
+        io::stdout().is_terminal(),
+        variable("NO_COLOR").as_deref(),
+        variable("TERM").as_deref(),
+    ));
     let mut actions = Actions::new(launcher, asker);
     let mut wires = Wires::new(terminals);
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))
