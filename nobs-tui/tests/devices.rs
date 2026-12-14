@@ -16,8 +16,7 @@ use nobs_core::sot::{Device, Fixed, SourceOfTruth};
 use nobs_core::status::{Service, Urls};
 use nobs_core::time;
 use nobs_tui::devices::{
-    alert_count, alert_device, counts, has_bgp_series, health, join, list_rows, merge, oper_states,
-    Health, Kind,
+    alert_count, alert_device, counts, health, join, list_rows, merge, oper_states, Health, Kind,
 };
 use nobs_tui::{Command, Pollers, SondaTarget, Tab, Update};
 
@@ -166,7 +165,7 @@ fn the_health_rule_gives_ok_warn_down_and_unknown_from_values() {
             &names(),
             &sessions,
             Some(&oper_states(&names(), "srl1", &sessions, samples)),
-            has_bgp_series(&names(), "srl1", samples),
+            names::found(&names(), samples, Some(&["srl1"])).contains(&names::Kind::Bgp),
         )
     };
     let other_family = sample(

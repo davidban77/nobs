@@ -12,4 +12,4 @@
 │                                                          │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  none                                           o open
- Tab next view  [ ] view  f follow  a actions  ? help
+ Tab next view  [ ] view  - + time window  a actions  ? help

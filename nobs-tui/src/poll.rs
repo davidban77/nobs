@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
 
 use nobs_core::alertmanager::Alertmanager;
 use nobs_core::compose::Compose;
@@ -25,7 +25,7 @@ use nobs_core::status::{self, Service, State, Urls, SERVICES};
 
 use crate::book;
 use crate::data;
-use crate::history::{Key, Points, Series};
+use crate::history::{since_1970, window_start, Key, Points, Series};
 use crate::shell::{
     env_value, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start, Tab,
     Update, DOCKER_LOGS, WINDOW_MINUTES,
@@ -649,9 +649,7 @@ fn history(
             next = None;
             continue;
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs() as i64);
+        let now = since_1970(SystemTime::now());
         let answers = ranges(
             metrics.then_some(prometheus),
             logs.then_some(loki),
@@ -674,7 +672,7 @@ fn ranges(
     now: i64,
 ) -> Result<Vec<(Key, Points)>, String> {
     let span = window.saturating_mul(60);
-    let start = now.saturating_sub(i64::try_from(span).unwrap_or(i64::MAX));
+    let start = window_start(now, window);
     let step = (span / 60).max(15);
     let rate = step.max(60);
     let device = &names.device;
@@ -735,15 +733,16 @@ fn ranges(
     }
     let mut keyed = Vec::new();
     let (mut answered, mut failed) = (false, None);
+    let steps: Vec<i64> = (start..=now).step_by(step as usize).collect();
     for (series, per_device, answer) in answers {
         answered |= answer.is_ok();
         match answer {
+            Ok(found) if !per_device => {
+                let points = found.into_iter().flat_map(|found| found.points).collect();
+                keyed.push((Key::Environment(series), zero_filled(points, &steps)));
+            }
             Ok(found) => keyed.extend(found.into_iter().filter_map(|found| {
-                let key = if per_device {
-                    Key::Device(found.labels.get(device)?.clone(), series)
-                } else {
-                    Key::Environment(series)
-                };
+                let key = Key::Device(found.labels.get(device)?.clone(), series);
                 Some((key, found.points))
             })),
             Err(error) => failed = failed.or(Some(error)),
@@ -753,6 +752,17 @@ fn ranges(
         Some(error) if !answered => Err(error),
         _ => Ok(keyed),
     }
+}
+
+fn zero_filled(mut points: Points, steps: &[i64]) -> Points {
+    let missing: Vec<(i64, f64)> = steps
+        .iter()
+        .filter(|at| !points.iter().any(|(held, _)| held == *at))
+        .map(|at| (*at, 0.0))
+        .collect();
+    points.extend(missing);
+    points.sort_by_key(|(at, _)| *at);
+    points
 }
 
 fn forward_sonda(

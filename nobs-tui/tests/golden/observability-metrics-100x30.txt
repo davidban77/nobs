@@ -8,7 +8,7 @@
 │   DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m                                   │
 │▌● srl1    █████████ 2/2  ███████████ 2/2  —                                                     ›│
 │ ● srl2    ████░░░░░ 1/2  ███████░░░░ 2/3  —                                                     ›│
-│ ○ srl3    █████████ 2/2  ░░░░░░░░░░░ 0/0  —                                                     ›│
+│ ○ srl3    █████████ 2/2  —                —                                                     ›│
 │ ○ srl4    no data                                                                               ›│
 │                                                                                                  │
 │ srl1 · interfaces up   last 30 minutes                                                           │
@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- Tab next view  [ ] view  Enter open the device  j/k move  a actions  ? help
+ Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help

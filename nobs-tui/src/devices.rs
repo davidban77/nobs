@@ -229,10 +229,6 @@ pub fn any_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
         .any(|sample| label(sample, &names.device) == Some(device))
 }
 
-pub fn has_bgp_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
-    names::found(names, samples, Some(&[device])).contains(&names::Kind::Bgp)
-}
-
 pub fn health(
     names: &Names,
     sessions: &[Session],
@@ -321,7 +317,9 @@ fn device_health(
             samples
                 .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
                 .as_ref(),
-            samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
+            samples.is_some_and(|samples| {
+                names::found(names, samples, Some(&[&device.name])).contains(&names::Kind::Bgp)
+            }),
         )
     } else {
         interface_health(names, device, samples)

@@ -3355,11 +3355,43 @@ fn graphs() -> Shell {
         (device("srl1"), wave(600_000.0, 200_000.0)),
         (device("srl2"), wave(300_000.0, 100_000.0)),
         (Key::Environment(Series::Firing), wave(0.0, 1.0)),
-        (Key::Environment(Series::Silences), wave(1.0, 0.0)),
         (Key::Environment(Series::TimeSeries), wave(40.0, 1.0)),
         (Key::Environment(Series::LogLines), wave(1.0, 2.0)),
     ])));
+    for seconds in [120, 60, 0] {
+        let at = clock() - Duration::from_secs(seconds);
+        model.tick(model.now(), at, (120, 30));
+        model.apply(Update::Silences(Ok(Vec::new())));
+    }
     model
+}
+
+#[test]
+fn the_time_window_hint_follows_the_view_hint_with_data() {
+    for (width, model) in [(120, graphs()), (120, observability()), (100, graphs())] {
+        let screen = lines(&render(model, width, 30));
+
+        let hints = screen.last().unwrap();
+        assert!(hints.contains("[ ] view  "), "{hints}");
+        assert!(hints.contains("- + time window"), "{hints}");
+    }
+}
+
+#[test]
+fn a_loki_answer_without_lines_in_the_window_says_zero_lines() {
+    let mut model = observability();
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    model.apply(Update::History(Ok(vec![(
+        Key::Environment(Series::LogLines),
+        (0..60)
+            .map(|step| (now - 30 * 60 + 30 * step, 0.0))
+            .collect(),
+    )])));
+
+    let (_, [first, second]) = panel_rows(model);
+
+    assert!(first.contains("│ 0 lines in 30m "), "{first}");
+    assert!(second.contains("▁▁▁▁"), "{second}");
 }
 
 fn panel_rows(model: Shell) -> (Buffer, [String; 2]) {
@@ -3447,7 +3479,11 @@ fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
     assert!(row("srl1")
         .trim_end_matches(['›', '│', ' '])
         .ends_with(" 800k"));
-    assert!(row("srl3").contains("0/0  —"), "{}", row("srl3"));
+    assert!(
+        row("srl3").contains("2/2  —") && !row("srl3").contains("0/0"),
+        "{}",
+        row("srl3")
+    );
     assert!(row("srl4").contains("srl4    no data"), "{}", row("srl4"));
 }
 

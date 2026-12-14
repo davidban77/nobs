@@ -142,18 +142,30 @@ pub fn chart(
     frame.render_widget(chart, area);
 }
 
+pub fn dash(theme: Theme) -> &'static str {
+    if theme.ascii() {
+        "-"
+    } else {
+        "—"
+    }
+}
+
 pub fn bar(up: usize, of: usize, width: usize, theme: Theme) -> Vec<Span<'static>> {
+    if of == 0 {
+        return vec![Span::styled(
+            format!("{:<width$}", dash(theme)),
+            theme.dim(),
+        )];
+    }
     let count = format!(" {up}/{of}");
     let cells = width.saturating_sub(count.chars().count());
-    let filled = (cells * up.min(of)).checked_div(of).unwrap_or(0);
+    let filled = cells * up.min(of) / of;
     let (full, empty) = if theme.ascii() {
         ("#", ".")
     } else {
         ("█", "░")
     };
-    let style = if of == 0 {
-        theme.dim()
-    } else if up >= of {
+    let style = if up >= of {
         theme.good()
     } else {
         theme.warning()
@@ -276,15 +288,32 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_is_good_when_full_warning_when_short_and_dim_with_nothing_wanted() {
+    fn a_bar_is_good_when_full_warning_when_short_and_a_dim_dash_with_nothing_wanted() {
         let full = bar(4, 4, 12, unicode());
         let short = bar(3, 4, 12, unicode());
-        let none = bar(0, 0, 12, ascii());
+        let none = bar(0, 0, 12, unicode());
+        let ascii_none = bar(0, 0, 12, ascii());
 
         assert_eq!(text(&Line::from(short.clone())), "██████░░ 3/4");
         assert_eq!(full[0].style, unicode().good());
         assert_eq!(short[0].style, unicode().warning());
-        assert_eq!(text(&Line::from(none.clone())), "........ 0/0");
-        assert_eq!(none[0].style, ascii().dim());
+        assert_eq!(
+            text(&Line::from(none.clone())),
+            format!("—{}", " ".repeat(11))
+        );
+        assert_eq!(none[0].style, unicode().dim());
+        assert_eq!(
+            text(&Line::from(ascii_none)),
+            format!("-{}", " ".repeat(11))
+        );
+    }
+
+    #[test]
+    fn a_steady_zero_draws_the_baseline_and_a_steady_count_a_full_bar() {
+        let zero = spark(&[Some(0.0); 3], 3, Style::new(), unicode());
+        let one = spark(&[Some(1.0); 3], 3, Style::new(), unicode());
+
+        assert_eq!(text(&zero), "▁▁▁");
+        assert_eq!(text(&one), "███");
     }
 }

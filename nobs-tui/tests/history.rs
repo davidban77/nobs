@@ -123,10 +123,14 @@ fn the_history_poller_asks_the_window_with_the_names_of_the_map_and_keys_each_de
         points(&device("srl2", Series::Good(Kind::Bgp))),
         Some(vec![(1793960400, 0.0)])
     );
-    assert_eq!(
-        points(&Key::Environment(Series::LogLines)),
-        Some(vec![(1793960400, 12.0)])
-    );
+    let seconds = |name: &str| number(&logs_first[0], name) / 1_000_000_000;
+    let mut filled: Vec<(i64, f64)> = (seconds("start")..=seconds("end"))
+        .step_by(30)
+        .map(|at| (at, 0.0))
+        .chain([(1793960400, 12.0)])
+        .collect();
+    filled.sort_by_key(|(at, _)| *at);
+    assert_eq!(points(&Key::Environment(Series::LogLines)), Some(filled));
 
     let queries: Vec<&str> = asked_first
         .iter()

@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::Instant;
 
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -23,8 +23,8 @@ use nobs_core::time;
 
 use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
 use crate::devices;
-use crate::graph::{bar, chart, short, spark, NO_DATA};
-use crate::history::{Key, Series};
+use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
+use crate::history::{window_start, Key, Series};
 use crate::run::End;
 use crate::shell::{
     absent, kind_text, Agreement, Cursor, Focus, IntendedView, LoginEntry, Model, Need, Reach, Run,
@@ -1359,15 +1359,6 @@ fn fitted(parts: Vec<(String, Style)>, width: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-fn wall_seconds(model: &Model) -> i64 {
-    model
-        .wall()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
-        })
-}
-
 fn device_panes(area: Rect) -> [Rect; 2] {
     let left_width = if area.width >= WIDE {
         LEFT_DEVICES
@@ -1621,7 +1612,7 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         Cursor::Alert(at) => first_row(at, room),
         Cursor::Device(_) => 0,
     };
-    let wall = wall_seconds(model);
+    let wall = model.wall_seconds();
     let names = model.names();
     let lines: Vec<Line> = shown
         .iter()
@@ -1745,11 +1736,7 @@ fn panels(model: &Model) -> [Panel; 4] {
         .count();
     let series = Key::Environment(Series::TimeSeries);
     let lines = Key::Environment(Series::LogLines);
-    let in_window = history
-        .buckets(&lines, wall_seconds(model), window, 1)
-        .into_iter()
-        .flatten()
-        .next();
+    let in_window = history.total(&lines, model.wall_seconds(), window);
     let window = devices::window_text(window);
     [
         Panel {
@@ -1823,14 +1810,6 @@ fn panels(model: &Model) -> [Panel; 4] {
     ]
 }
 
-fn dash(theme: Theme) -> &'static str {
-    if theme.ascii() {
-        "-"
-    } else {
-        "—"
-    }
-}
-
 fn bold(theme: Theme, bad: bool) -> Style {
     let style = if bad { theme.bad() } else { theme.title() };
     style.add_modifier(Modifier::BOLD)
@@ -1865,7 +1844,7 @@ fn panel_lines(model: &Model, shown: &Shown, width: u16) -> [Line<'static>; 2] {
             }
             let values = model.history().buckets(
                 key,
-                wall_seconds(model),
+                model.wall_seconds(),
                 model.window(),
                 usize::from(width),
             );
@@ -2012,7 +1991,7 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         .saturating_sub(used + LAST_WIDTH + 1 + OPENS_WIDTH)
         .min(SPARK_WIDTH);
     let history = model.history();
-    let now = wall_seconds(model);
+    let now = model.wall_seconds();
     let at = model.marked_metrics_row();
     let first = first_row(at.unwrap_or(0), table_room(table));
     let mut lines = vec![Line::styled(
@@ -2096,7 +2075,7 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
     ])
     .areas(area);
     let history = model.history();
-    let (now, window) = (wall_seconds(model), model.window());
+    let (now, window) = (model.wall_seconds(), model.window());
     let points = usize::from(plot.width);
     let traffic = Key::Device(name.to_string(), Series::TrafficIn);
     let values = history.buckets(&traffic, now, window, points);
@@ -2118,8 +2097,13 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
         let text = format!("max {}  now {}", short(max), short(last));
         right(frame, heading, Line::styled(text, theme.dim()), 1);
     }
-    let start = now.saturating_sub(i64::try_from(window * 60).unwrap_or(i64::MAX));
-    chart(frame, plot, &values, (start, now), theme);
+    chart(
+        frame,
+        plot,
+        &values,
+        (window_start(now, window), now),
+        theme,
+    );
 }
 
 fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
@@ -2247,7 +2231,7 @@ fn dim_lines(frame: &mut Frame, area: Rect, texts: Vec<String>, theme: Theme) {
 
 fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) -> usize {
     let alerts = model.shown_alerts();
-    let wall = wall_seconds(model);
+    let wall = model.wall_seconds();
     let names = model.names();
     let rows: Vec<[String; 5]> = visible
         .iter()
@@ -2576,7 +2560,7 @@ fn overview_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
                     .get("severity")
                     .map_or("—", String::as_str)
                     .to_string(),
-                time::age(&alert.starts_at, wall_seconds(model)),
+                time::age(&alert.starts_at, model.wall_seconds()),
             ],
             "  ",
         ),
@@ -3810,10 +3794,9 @@ fn observability_hints(model: &Model) -> Vec<(bool, &'static str)> {
             (true, "r refresh"),
         ]
     };
-    [(true, "Tab next view")]
+    [(true, "Tab next view"), (true, "- + time window")]
         .into_iter()
         .chain(offered)
-        .chain([(true, "- + time window")])
         .collect()
 }
 
@@ -4157,6 +4140,7 @@ fn help_column(entries: &[(String, &str)]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
+    use std::time::UNIX_EPOCH;
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use nobs_core::device::Syntax;
@@ -6043,11 +6027,11 @@ pub(crate) mod tests {
 
         assert_eq!(
             elsewhere,
-            [" Tab next view  [ ] view  j/k move  / filter  a actions  ? help"]
+            [" Tab next view  [ ] view  - + time window  j/k move  a actions  ? help"]
         );
         assert_eq!(
             in_the_lab,
-            [" Tab next view  [ ] view  Enter open the device  j/k move  a actions  ? help"]
+            [" Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help"]
         );
         assert_eq!(beside_the_run_pane, [" Esc fold  ? help"]);
     }
@@ -6079,15 +6063,15 @@ pub(crate) mod tests {
 
         assert_eq!(
             following,
-            [" Tab next view  [ ] view  f pause  j/k move  a actions  ? help"]
+            [" Tab next view  [ ] view  - + time window  f pause  a actions  ? help"]
         );
         assert_eq!(
             in_the_lab,
-            [" Tab next view  Enter open the device  [ ] view  f follow  a actions  ? help"]
+            [" Tab next view  Enter open the device  [ ] view  - + time window  a actions  ? help"]
         );
         assert_eq!(
             elsewhere,
-            [" Tab next view  [ ] view  f follow  j/k move  a actions  ? help"]
+            [" Tab next view  [ ] view  - + time window  f follow  a actions  ? help"]
         );
     }
 

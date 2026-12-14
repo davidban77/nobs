@@ -36,7 +36,7 @@ use crate::actions::{
 use crate::book;
 use crate::data::{self, Prompt};
 use crate::devices;
-use crate::history::{History, Key, Points, Series};
+use crate::history::{since_1970, History, Key, Points, Series};
 use crate::run::{self, End};
 use crate::terminal::{self, Closed, Sessions, SHELL};
 use crate::theme::{Depth, Theme};
@@ -2565,10 +2565,8 @@ impl Model {
         self.wall
     }
 
-    fn wall_seconds(&self) -> i64 {
-        self.wall
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs() as i64)
+    pub(crate) fn wall_seconds(&self) -> i64 {
+        since_1970(self.wall)
     }
 
     pub fn devices(&self) -> &[Device] {
@@ -4516,7 +4514,7 @@ impl Model {
             'f' => "f pauses or follows a log or the run pane",
             'n' | 'N' => "n N find differences in the Config tab; n loads in Sonda",
             'v' => "v switches the view of the Config tab",
-            '-' | '+' => "- + change the time window of the timeline tab",
+            '-' | '+' => "- + change the time window of the timeline and the graphs",
             'x' => "x closes the red error line when one shows",
             'c' => "c closes a terminal session in the terminal tab",
             'y' => "y answers a question",

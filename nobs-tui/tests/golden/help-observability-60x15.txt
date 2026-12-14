@@ -7,9 +7,9 @@
             │open                              │
             │  → l Enter open the device       │
             │act                               │
+            │  - + time window                 │
             │  / filter                        │
             │  r refresh                       │
-            │  - + time window                 │
             ╰──────────────────────────────────╯
 
  ? all keys  Esc close

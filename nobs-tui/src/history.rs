@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use nobs_core::names::Kind;
 
 pub type Points = Vec<(i64, f64)>;
@@ -41,7 +43,7 @@ impl History {
     }
 
     pub fn trim(&mut self, now: i64, window_minutes: u64) {
-        let start = now.saturating_sub(seconds(window_minutes));
+        let start = window_start(now, window_minutes);
         for (_, points) in &mut self.points {
             points.retain(|(at, _)| *at >= start);
         }
@@ -54,12 +56,15 @@ impl History {
             Key::Device(_, series) | Key::Environment(series) => *series,
         };
         let mut buckets = vec![None; n];
+        let mut counts = vec![0.0; n];
         for &(at, value) in self.points(key) {
             if n == 0 || at < start || at > now {
                 continue;
             }
-            let index = (i128::from(at - start) * n as i128 / i128::from(span)) as usize;
-            let bucket = &mut buckets[index.min(n - 1)];
+            let index =
+                ((i128::from(at - start) * n as i128 / i128::from(span)) as usize).min(n - 1);
+            counts[index] += 1.0;
+            let bucket = &mut buckets[index];
             *bucket = Some(match (series, *bucket) {
                 (_, None) => value,
                 (Series::LogLines, Some(held)) => held + value,
@@ -67,7 +72,21 @@ impl History {
                 _ => value,
             });
         }
+        if series == Series::LogLines {
+            for (bucket, count) in buckets.iter_mut().zip(counts) {
+                *bucket = bucket.map(|sum| sum / count);
+            }
+        }
         buckets
+    }
+
+    pub fn total(&self, key: &Key, now: i64, window_minutes: u64) -> Option<f64> {
+        let start = window_start(now, window_minutes);
+        self.points(key)
+            .iter()
+            .filter(|(at, _)| (start..=now).contains(at))
+            .map(|(_, value)| *value)
+            .reduce(|sum, value| sum + value)
     }
 
     pub fn last(&self, key: &Key) -> Option<f64> {
@@ -84,6 +103,16 @@ impl History {
 
 fn seconds(minutes: u64) -> i64 {
     i64::try_from(minutes.saturating_mul(60)).unwrap_or(i64::MAX)
+}
+
+pub fn window_start(now: i64, window_minutes: u64) -> i64 {
+    now.saturating_sub(seconds(window_minutes))
+}
+
+pub fn since_1970(at: SystemTime) -> i64 {
+    at.duration_since(UNIX_EPOCH).map_or(0, |elapsed| {
+        i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+    })
 }
 
 #[cfg(test)]
@@ -157,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn buckets_sum_the_log_lines_keep_the_least_of_up_and_good_and_the_last_of_the_rest() {
+    fn buckets_average_the_log_lines_keep_the_least_of_up_and_good_and_the_last_of_the_rest() {
         let mut history = History::default();
         let points = vec![
             (NOW - 50, 1.0),
@@ -184,13 +213,29 @@ mod tests {
         assert_eq!(
             drawn,
             [
-                vec![Some(4.0), Some(6.0)],
+                vec![Some(2.0), Some(3.0)],
                 vec![Some(1.0), Some(2.0)],
                 vec![Some(1.0), Some(2.0)],
                 vec![Some(3.0), Some(2.0)],
                 vec![Some(3.0), Some(2.0)],
             ]
         );
+    }
+
+    #[test]
+    fn equal_log_counts_give_equal_buckets_and_the_total_sums_every_point() {
+        let mut history = History::default();
+        let lines = Key::Environment(Series::LogLines);
+        history.fill(
+            lines.clone(),
+            (0..60).map(|at| (NOW - 30 * 60 + 30 * at, 5.0)).collect(),
+        );
+
+        let drawn = history.buckets(&lines, NOW, 30, 26);
+
+        assert!(drawn.iter().all(|bucket| *bucket == Some(5.0)), "{drawn:?}");
+        assert_eq!(history.total(&lines, NOW, 30), Some(300.0));
+        assert_eq!(history.total(&up("srl1"), NOW, 30), None);
     }
 
     #[test]

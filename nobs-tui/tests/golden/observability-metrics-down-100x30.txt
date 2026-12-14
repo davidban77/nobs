@@ -27,4 +27,4 @@
 │                                                                                                  │
 ╰ metrics ○ —  logs ○ —  alerts ○ — ───────────────────────────────────────────────────────────────╯
  run  none                                                                                   o open
- Tab next view  [ ] view  r refresh  - + time window  a actions  ? help
+ Tab next view  [ ] view  - + time window  r refresh  a actions  ? help

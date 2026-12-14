@@ -41,7 +41,7 @@ use nobs_core::runner::{Output, Runner};
 use nobs_core::sonda::{
     build_info, check_runnable, pretty, scenario_rows, Reply, ScenarioRow, Sonda,
 };
-use nobs_core::sot::{self, Device, Maintenance, Session, SourceOfTruth};
+use nobs_core::sot::{self, Device, FileSource, Maintenance, Session, SourceOfTruth};
 use nobs_core::stack::{bootstrap, foreign_containers, Bootstrap};
 use nobs_core::status::{self, probe_all, Probe, Service, State, Urls, SERVICES};
 use nobs_core::time;
@@ -1985,7 +1985,19 @@ fn list_environments(given: Option<&Path>) -> i32 {
 fn show_environment(located: &Located, here: &Path) -> i32 {
     let process = |name: &str| std::env::var(name).ok();
     let prometheus = Prometheus::new(status::address(Service::Metrics, &[], &[&process]));
-    let found = found_row(&prometheus, &located.environment().observability.names);
+    let environment = located.environment();
+    let devices = match &environment.sot.backend {
+        Backend::File { path } => FileSource::new(&located.dir.join(path)).devices().ok(),
+        _ => None,
+    };
+    let named: Option<Vec<&str>> = devices
+        .as_ref()
+        .map(|devices| devices.iter().map(|device| device.name.as_str()).collect());
+    let found = found_row(
+        &prometheus,
+        &environment.observability.names,
+        named.as_deref(),
+    );
     println!(
         "{}",
         environment_table(located, here, &found, styled::stdout_paint())
@@ -1993,7 +2005,7 @@ fn show_environment(located: &Located, here: &Path) -> i32 {
     0
 }
 
-fn found_row(prometheus: &Prometheus, names: &Names) -> String {
+fn found_row(prometheus: &Prometheus, names: &Names, devices: Option<&[&str]>) -> String {
     let Ok(samples) = prometheus.samples(&names.selector()) else {
         return "metrics not reached".to_string();
     };
@@ -2005,7 +2017,7 @@ fn found_row(prometheus: &Prometheus, names: &Names) -> String {
         .then_some("interfaces")
         .into_iter()
         .chain(
-            names::found(names, &samples, None)
+            names::found(names, &samples, devices)
                 .into_iter()
                 .map(names::Kind::title),
         )
