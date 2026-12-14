@@ -11,5 +11,5 @@
 │no alerts in this en…││ Alerts                            │
 │                     ││ —                                 │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  run on nobs-t-srl1: show version  Enter run  Esc cancel

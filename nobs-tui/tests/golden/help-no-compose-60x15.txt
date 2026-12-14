@@ -1,7 +1,6 @@
  nobs   nobs-t-project   1   2 services   3     m○— l○— a○—
  nobs-t-project › services  ·  services …    ? help  q quit
 
-
             ╭ keys  services workbench ────────╮
             │                                  │
             │open                              │
@@ -9,7 +8,8 @@
             │act                               │
             │  e environments                  │
             │  r refresh                       │
-            ╰──────────────────────────────────╯
+            │  a actions                       │
+            ╰───────────────── 1 2 3 workbench ╯
 
 
  ? all keys  Esc close

@@ -20,8 +20,8 @@
                                 │  B rebuild                       │
                                 │  S show                          │
                                 │  r refresh                       │
-                                │  o pane                          │
-                                ╰──────────────────────────────────╯
+                                │  a all actions                   │
+                                ╰─────────────── 1 2 3 4 workbench ╯
 
 
 

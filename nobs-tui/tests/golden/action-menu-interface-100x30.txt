@@ -12,19 +12,19 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-│                            ╭ actions ──────────────────────────────────────────────────────────╮ │
-│                            │                                                                   │ │
-│                            │ F  flap                             write · asks first            │ │
-│                            │    incident                         write · cannot run here       │ │
-│                            │    type nobs incident                                             │ │
-│                            │ m  maintenance: set on nobs-t-srl1  write · cannot run here       │ │
-├ alerts — ──────────────────│    needs an environment with a nobs.toml                          │ │
-│no alerts in this environmen│ g  fetch                            read · runs at once           │ │
-│                            │ s  run                              write · asks first            │ │
-│                            │ G  check all                        read · runs at once           │ │
-│                            │ P  push                             write · cannot run here       │ │
-│                            │    needs intended config for this device from the source of truth │ │
-│                            │ t  type in the terminal             write · runs at once          │ │
-╰────────────────────────────╰───────────────────────────────────────────────────────────────────╯─╯
- run  none                                                                                   o open
+│                             ╭ actions ──────────────────────────────────────────────────────────╮│
+│                             │                                                                   ││
+│                             │ F  flap                             write · asks first            ││
+│                             │    incident                         write · cannot run here       ││
+│                             │    type nobs incident                                             ││
+│                             │ m  maintenance: set on nobs-t-srl1  write · cannot run here       ││
+├ alerts — ───────────────────│    needs an environment with a nobs.toml                          ││
+│no alerts in this environment│ g  fetch                            read · runs at once           ││
+│                             │ s  run                              write · asks first            ││
+│                             │ G  check all                        read · runs at once           ││
+│                             │ P  push                             write · cannot run here       ││
+│                             │    needs intended config for this device from the source of truth ││
+│                             │ t  type in the terminal             write · runs at once          ││
+╰─────────────────────────────╰───────────────────────────────────────────────────────────────────╯╯
+ run  no action has run yet · a actions
  j/k select  Enter run  Esc close

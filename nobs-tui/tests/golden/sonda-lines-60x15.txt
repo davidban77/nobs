@@ -11,5 +11,5 @@
 │▌● sonda-s… running ›││ ╰──────────────────╯╰─────── ↓7 ─╯│
 │                     ││ q quit  r refresh  n load         │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  j/k move  n load  d delete  a actions  ? help

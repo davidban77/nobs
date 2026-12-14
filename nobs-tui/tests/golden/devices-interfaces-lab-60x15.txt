@@ -11,5 +11,5 @@
 │no alerts in this en…││                                   │
 │                     ││ 1 interface  0 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
- Tab next tab  [ ] tab  Esc back  g fetch  a actions  ? help
+ run  no action has run yet · a actions
+ Tab next tab  Esc back  F flap  g fetch  a actions  ? help

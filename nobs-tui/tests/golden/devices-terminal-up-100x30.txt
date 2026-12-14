@@ -26,5 +26,5 @@
 │ nobs-t-line 35                                                                                   │
 │ nobs-t-line 36                                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  [ ] tab  t type in the terminal  j/k scroll  c close session  a actions  ? help

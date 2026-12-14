@@ -24,7 +24,7 @@ use nobs_core::sot::Session;
 use nobs_core::status::{row, targets, without_login, Service, SERVICES};
 use nobs_core::time;
 
-use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
+use crate::actions::{self, arguments, Action, Target, ACTIONS, NODE_DEVICE};
 use crate::book::NodeRow;
 use crate::devices;
 use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
@@ -1077,6 +1077,13 @@ fn topology_text(model: &Model) -> String {
 
 fn workbench_keys(model: &Model) -> impl Iterator<Item = (usize, Workbench)> {
     (1..).zip(model.workbenches())
+}
+
+fn switch_keys(model: &Model) -> String {
+    workbench_keys(model)
+        .map(|(key, _)| key.to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
@@ -2245,9 +2252,9 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let cells: Vec<[String; 4]> = shown
         .iter()
         .map(|alert| {
-            let (name, device) = (label(alert, "alertname"), label(alert, &names.device));
+            let (name, device) = (alert_name(alert, &names), label(alert, &names.device));
             let first = if wide {
-                name.to_string()
+                name
             } else {
                 format!("{device}  {name}")
             };
@@ -2315,6 +2322,17 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
 
 fn label<'a>(alert: &'a Alert, name: &str) -> &'a str {
     alert.labels.get(name).map_or("—", String::as_str)
+}
+
+fn alert_name(alert: &Alert, names: &names::Names) -> String {
+    let name = label(alert, "alertname");
+    match [&names.interface, &names.bgp.peer]
+        .into_iter()
+        .find_map(|which| alert.labels.get(which))
+    {
+        Some(which) => format!("{name} {which}"),
+        None => name.to_string(),
+    }
 }
 
 fn alert_style(alert: &Alert, theme: Theme) -> Style {
@@ -2903,7 +2921,7 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
         .map(|&index| {
             let alert = &alerts[index];
             [
-                label(alert, "alertname").to_string(),
+                alert_name(alert, &names),
                 label(alert, &names.device).to_string(),
                 label(alert, "severity").to_string(),
                 alert.state_word(),
@@ -3223,14 +3241,14 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         Some(alert) => {
             let severity = alert.labels.get("severity");
             let role = state(severity.map_or("", String::as_str)).role;
-            let name = alert.labels.get("alertname").map_or("—", String::as_str);
+            let name = alert_name(alert, &names);
             let age = time::age(&alert.starts_at, model.wall_seconds());
             let mut pieces = vec![vec![
                 (
                     format!("{} ", theme.glyph(state("firing").mark)),
                     theme.role(role),
                 ),
-                (name.to_string(), plain),
+                (name, plain),
             ]];
             pieces
                 .extend(severity.map(|severity| vec![(format!(" {severity} "), theme.chip(role))]));
@@ -3598,6 +3616,15 @@ fn timeline_popup(
     rows_mark(frame, border_below(inner), first, room, total);
 }
 
+fn menu_area(area: Rect) -> Rect {
+    Rect::new(
+        area.x + 1,
+        area.y + 1,
+        area.width.saturating_sub(2),
+        area.height.saturating_sub(2),
+    )
+}
+
 fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
     let theme = model.theme();
     let rows = model.menu_rows();
@@ -3647,7 +3674,7 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .max()
         .unwrap_or(0)
         + 2;
-    let bounds = popup_area(area);
+    let bounds = menu_area(area);
     let width = u16::try_from(width).unwrap_or(u16::MAX).min(bounds.width);
     let height = u16::try_from(lines.len() + 3)
         .unwrap_or(u16::MAX)
@@ -4008,7 +4035,7 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
     let dim = model.theme().dim();
     let Some(run) = model.run() else {
         if model.untested().is_empty() {
-            return vec![Span::styled(" run  none", dim)];
+            return vec![Span::styled(NOTHING_RAN, dim)];
         }
         let room = before_hint.saturating_sub(" run  none  ".len());
         let untested = cut_words(&model.untested().join("; "), room, Keep::Start);
@@ -4035,11 +4062,15 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
     ]
 }
 
+const NOTHING_RAN: &str = " run  no action has run yet · a actions";
+
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = hints_line(
-        &[if model.run_pane() { FOLD } else { "o open" }],
-        model.theme(),
-    );
+    let opens = model.run().is_some() || !model.untested().is_empty();
+    let hint = match (model.run_pane(), opens) {
+        (true, _) => hints_line(&[FOLD], model.theme()),
+        (false, true) => hints_line(&["o open"], model.theme()),
+        (false, false) => Line::raw(""),
+    };
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 1);
     frame.render_widget(
         Paragraph::new(Line::from(run_title(model, before_hint))),
@@ -4417,7 +4448,7 @@ fn node_state<'a>(model: &Model, node: &'a NodeRow) -> &'a str {
     }
 }
 
-fn action_hints(model: &Model) -> Vec<String> {
+fn offered_actions(model: &Model) -> impl Iterator<Item = &'static Action> + '_ {
     ACTIONS
         .iter()
         .filter(|action| action.workbench == model.workbench())
@@ -4426,8 +4457,14 @@ fn action_hints(model: &Model) -> Vec<String> {
                 .action_target(action.row)
                 .is_some_and(|target| arguments(action, &target, model).is_some())
         })
-        .map(|action| format!("{} {}", action.key, action.hint))
-        .collect()
+}
+
+fn action_hint(action: &Action) -> String {
+    format!("{} {}", action.key, action.hint)
+}
+
+fn action_hints(model: &Model) -> Vec<String> {
+    offered_actions(model).map(action_hint).collect()
 }
 
 #[cfg(test)]
@@ -4575,7 +4612,7 @@ fn help_now(model: &Model, rows: usize) -> Vec<String> {
         .filter(|hint| !["j/k", "Tab", "[", "Esc", "Enter"].contains(&key(hint).as_str()))
         .cloned()
         .collect();
-    if acts.is_empty() && model.focus() != Focus::Run {
+    if model.focus() != Focus::Run {
         acts.push("a actions".to_string());
     }
     let mut lines = Vec::new();
@@ -4748,8 +4785,18 @@ fn place_hints(model: &Model, wide: bool) -> Vec<String> {
             }
         }
         (Workbench::Devices, _, Tab::Interfaces) => {
-            owned(tab_hints(model, model.interfaces_can_step()))
-                .chain(actions)
+            let mut offered: Vec<&Action> = offered_actions(model).collect();
+            offered.sort_by_key(|action| action.row != actions::Row::Interface);
+            let mut tabs = tab_hints(model, model.interfaces_can_step());
+            tabs[2].0 &= offered
+                .first()
+                .is_none_or(|action| action.row != actions::Row::Interface);
+            owned(tabs)
+                .chain(
+                    offered
+                        .into_iter()
+                        .map(|action| (true, action_hint(action))),
+                )
                 .chain([terminal_hint(model)])
                 .collect()
         }
@@ -5035,9 +5082,6 @@ pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
     }
     let workbench = model.workbench();
     let fixed = help_table(workbench);
-    let switch: Vec<String> = workbench_keys(model)
-        .map(|(key, _)| key.to_string())
-        .collect();
     let actions = ACTIONS
         .iter()
         .filter(|action| action.workbench == workbench && model.has(&action.row.needs()))
@@ -5062,7 +5106,7 @@ pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
             _ => (key.to_string(), meaning),
         });
     [
-        (switch.join(" "), "switch workbench"),
+        (switch_keys(model), "switch workbench"),
         ("e".to_string(), "environments"),
     ]
     .into_iter()
@@ -5164,9 +5208,14 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
             height,
         );
         clear(frame, area, model.theme());
-        let block = boxed(model, Holder::Keys)
+        let mut block = boxed(model, Holder::Keys)
             .title_top(format!(" keys  {name} workbench "))
             .padding(Padding::top(u16::from(padded)));
+        if !model.chooser() {
+            block = block.title_bottom(
+                Line::from(format!(" {} workbench ", switch_keys(model))).right_aligned(),
+            );
+        }
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
         let theme = model.theme();
@@ -6005,6 +6054,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn two_alerts_of_one_name_on_one_device_show_their_interface_or_peer() {
+        let labelled = |key: &str, value: &str| {
+            let mut alert = alert("srl1", "a00", "2026-11-09T13:59:00Z");
+            alert.labels.insert(key.to_string(), value.to_string());
+            alert
+        };
+        let names = names::Names::default();
+        let alerts = vec![
+            labelled(&names.interface, "ethernet-1/1"),
+            labelled(&names.bgp.peer, "10.1.7.2"),
+        ];
+        let mut model = devices_bench();
+        model.apply(Update::Alerts(Ok(alerts.clone())));
+        open_tab(&mut model, Tab::Overview);
+        let screen = drawn(&mut model, 100, 30).join("\n");
+        assert!(screen.contains("a00 ethernet-1/1"), "{screen}");
+
+        let mut model = moved(devices_model(environment_located("infrahub")), '3', 1);
+        model.apply(Update::Alerts(Ok(alerts)));
+        let screen = drawn(&mut model, 100, 30).join("\n");
+        assert!(screen.contains("a00 ethernet-1/1"), "{screen}");
+        assert!(screen.contains("a00 10.1.7.2"), "{screen}");
+    }
+
+    #[test]
     fn with_every_session_up_and_no_alert_the_graphs_come_first() {
         let mut model = devices_bench();
         open_tab(&mut model, Tab::Overview);
@@ -6432,6 +6506,61 @@ pub(crate) mod tests {
             "{}",
             rows.join("\n")
         );
+    }
+
+    #[test]
+    fn the_short_help_names_the_way_back_the_workbench_keys_and_the_actions_at_both_sizes() {
+        for (width, height) in [(60, 15), (100, 30)] {
+            let mut model = devices_bench();
+            press(&mut model, 'l');
+            press(&mut model, '?');
+            let rows = drawn(&mut model, width, height);
+            let screen = rows.join("\n");
+
+            assert!(screen.contains("Esc back"), "{screen}");
+            assert!(screen.contains("1 2 3 workbench"), "{screen}");
+            assert!(
+                screen.contains("a actions") || screen.contains("a all actions"),
+                "{screen}"
+            );
+            assert!(screen.contains("╰"), "{screen}");
+            assert_eq!(rows.len(), usize::from(height));
+        }
+    }
+
+    #[test]
+    fn an_open_menu_keeps_its_own_right_border_against_the_screen_border() {
+        for (width, height) in [(60, 15), (100, 30)] {
+            let mut model = devices_bench();
+            press(&mut model, 'a');
+
+            let rows = drawn(&mut model, width, height);
+
+            let screen = rows.join("\n");
+            let cells: Vec<Vec<char>> = rows.iter().map(|row| row.chars().collect()).collect();
+            let top = rows
+                .iter()
+                .position(|row| row.contains("╭ actions"))
+                .unwrap();
+            let bottom = (top..rows.len())
+                .find(|&at| cells[at][usize::from(width) - 2] == '╯')
+                .expect(&screen);
+            for row in &cells[top..=bottom] {
+                let [menu, outer] = [row[row.len() - 2], row[row.len() - 1]];
+                assert!("╮│╯".contains(menu), "{screen}");
+                assert!("╮│╯┤".contains(outer), "{screen}");
+            }
+        }
+    }
+
+    #[test]
+    fn before_any_action_the_run_line_says_so_in_plain_words_and_offers_no_open() {
+        let mut model = devices_bench();
+
+        let rows = drawn(&mut model, 100, 30);
+
+        let line = &rows[rows.len() - 2];
+        assert_eq!(line.trim_end(), NOTHING_RAN, "{}", rows.join("\n"));
     }
 
     #[test]
@@ -8528,7 +8657,7 @@ pub(crate) mod tests {
             (Tab::Overview, tab_line),
             (
                 Tab::Interfaces,
-                " Tab next tab  [ ] tab  Esc back  j/k move  ",
+                " Tab next tab  Esc back  j/k move  F flap  ",
             ),
             (
                 Tab::Timeline,

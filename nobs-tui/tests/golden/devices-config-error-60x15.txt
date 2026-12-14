@@ -11,5 +11,5 @@
 │no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  [ ] tab  Esc back to list  v running  a actions  ? help

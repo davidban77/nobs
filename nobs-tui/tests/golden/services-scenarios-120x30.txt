@@ -26,5 +26,5 @@
 │                                                              ││ ╰───────────────────────────╯╰──────────────────────╯│
 │                                                              ││ q quit  r refresh  n load  d delete                  │
 ╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────────────╯
- run  none                                                                                                       o open
+ run  no action has run yet · a actions
  Enter details  Tab next tab  n load  d delete  a actions  ? help

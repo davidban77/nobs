@@ -11,5 +11,5 @@
 │  13:41:45  srl1  system: ntp server 10.0.0.1 is reach…  ›│
 │                                                          │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next view  [ ] view  - + time window  a actions  ? help

@@ -11,5 +11,5 @@
 │the environment is d…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  / filter  r refresh  a actions  ? help

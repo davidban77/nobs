@@ -26,5 +26,5 @@
 │                                        ││                                                        │
 │                                        ││ 1 interface  0 differs                                 │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  nobs: flap nobs-t-srl1: mgmt0 is the management interface

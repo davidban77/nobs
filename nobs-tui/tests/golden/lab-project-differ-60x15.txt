@@ -11,5 +11,5 @@
 │                     ││ ○ nobs-t-srl2  nokia_srlinux  abs…│
 │                     ││ Last run   none                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab focus  j/k move  D deploy  X destroy  a actions  ? help

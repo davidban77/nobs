@@ -11,5 +11,5 @@
 │ ▲ srl1  BgpSessio… ›││   13:41:07   log     BGP neighb… ›│
 │ ▲ srl1  BgpSessio… ›││   13:40:57   log     BGP neighb… ›│
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Enter full text  [ ] tab  Esc back  a actions  ? help

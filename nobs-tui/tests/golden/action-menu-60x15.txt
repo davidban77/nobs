@@ -1,15 +1,15 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1                   ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│ ╭ actions ─────────────────────────────────────────────╮ │
-│▌│                                                      │ │
-│ │ m  maintenance: set on srl1  write · cannot run here │ │
-│ │    needs an environment with a nobs.toml             │…│
-│ │ g  fetch                     read · cannot run here  │ │
-│ │    needs a lab with nodes that nobs reaches over SSH │ │
-├ │ s  run                       write · cannot run here │ │
-│ │    needs a lab with nodes that nobs reaches over SSH │ │
-│ │ G  check all                 read · cannot run here  │…│
-╰─╰──────────────────────────────────────────────────────╯─╯
- run  none                                           o open
+│  ╭ actions ─────────────────────────────────────────────╮│
+│▌ │                                                      ││
+│ ●│ m  maintenance: set on srl1  write · cannot run here ││
+│  │    needs an environment with a nobs.toml             ││
+│  │ g  fetch                     read · cannot run here  ││
+│  │    needs a lab with nodes that nobs reaches over SSH ││
+├ a│ s  run                       write · cannot run here ││
+│ ▲│    needs a lab with nodes that nobs reaches over SSH ││
+│ ▲│ G  check all                 read · cannot run here  ││
+╰──╰──────────────────────────────────────────────────────╯╯
+ run  no action has run yet · a actions
  j/k select  Enter run  Esc close

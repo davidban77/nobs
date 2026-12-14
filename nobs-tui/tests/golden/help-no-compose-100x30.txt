@@ -16,8 +16,8 @@
                                 │act                               │
                                 │  e environments                  │
                                 │  r refresh                       │
-                                ╰──────────────────────────────────╯
-
+                                │  a actions                       │
+                                ╰───────────────── 1 2 3 workbench ╯
 
 
 

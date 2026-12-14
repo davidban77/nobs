@@ -26,5 +26,5 @@
 │    └─────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │13:12                                                     13:27                                                  13:42│
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────────────────────────╯
- run  none                                                                                                       o open
+ run  no action has run yet · a actions
  Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help

@@ -8,7 +8,7 @@
 │ ● alertma… running ›█│ version  —                        │
 │ ● infrahub running ›││ health   ● last result ok · /api/…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
-╭ run  none ───────────────────────────────────── Esc fold ╮
+╭ run  no action has run yet · a actions ──────── Esc fold ╮
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯

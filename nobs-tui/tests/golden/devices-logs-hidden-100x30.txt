@@ -26,5 +26,5 @@
 │                                        ││ 13:40:11  log line 16                                  │
 │                                        ││ 13:40:10  log line 17                                  │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────── ↓18 ─╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  [ ] tab  Esc back to list  f pause  / filter  a actions  ? help

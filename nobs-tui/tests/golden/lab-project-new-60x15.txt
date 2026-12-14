@@ -11,5 +11,5 @@
 │                     ││                                   │
 │                     ││ Last run   none                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab focus  D deploy  X destroy  R render  a actions  ? help

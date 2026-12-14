@@ -10,6 +10,6 @@
             │act                               │
             │  / filter                        │
             │  r refresh                       │
-            ╰──────────────────────────────────╯
-
+            │  a actions                       │
+            ╰───────────────── 1 2 3 workbench ╯
  ? all keys  Esc close

@@ -11,5 +11,5 @@
 │no alerts in this en…││  set / interface …min-state enable│
 │                     ││  set / interface …ess 192.0.2.0/31│
 ╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  [ ] tab  Esc back to list  v running  a actions  ? help

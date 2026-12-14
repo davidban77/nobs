@@ -59,7 +59,13 @@ pub fn spark(values: &[Option<f64>], width: u16, style: Style, theme: Theme) -> 
     }
     let area = Rect::new(0, 0, width, 1);
     let mut buffer = Buffer::empty(area);
-    sparkline(values, style, theme).render(area, &mut buffer);
+    let newest = values
+        .iter()
+        .rposition(Option::is_some)
+        .map_or(0, |at| at + 1);
+    let shown = &values[newest.saturating_sub(usize::from(width))..newest];
+    let used = u16::try_from(shown.len()).unwrap_or(width);
+    sparkline(shown, style, theme).render(Rect::new(width - used, 0, used, 1), &mut buffer);
     let text: String = (0..width).map(|x| buffer[(x, 0)].symbol()).collect();
     Line::styled(text, style)
 }
@@ -232,6 +238,20 @@ mod tests {
 
         assert_eq!(text(&line), "▁ ▄█");
         assert_eq!(line.style, unicode().accent());
+    }
+
+    #[test]
+    fn a_spark_with_few_samples_ends_its_newest_bar_at_the_right_edge() {
+        let three = [Some(2.0), Some(4.0), Some(8.0)];
+        let mut late = vec![None; 10];
+        late.extend(three);
+        late.extend([None; 11]);
+
+        for values in [three.to_vec(), late] {
+            let line = spark(&values, 24, unicode().accent(), unicode());
+
+            assert_eq!(text(&line), format!("{}▂▄█", " ".repeat(21)));
+        }
     }
 
     #[test]

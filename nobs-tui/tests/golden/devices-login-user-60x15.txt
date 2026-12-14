@@ -11,5 +11,5 @@
 │no alerts in this en…││ Alerts                            │
 │                     ││ —                                 │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  user for the devices: nobs-t-x  Enter next  Esc cancel

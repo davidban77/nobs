@@ -48,6 +48,7 @@ pub(crate) const LOG_LINES: usize = 2000;
 pub const WINDOW_MINUTES: u64 = 30;
 const WINDOW_MIN: u64 = 1;
 const WINDOW_MAX: u64 = 1440;
+const FOLD_AFTER: Duration = Duration::from_secs(5);
 const SIMULATOR_TABS: [Tab; 3] = [Tab::Overview, Tab::Logs, Tab::Sonda];
 const CONTAINER_TABS: [Tab; 2] = [Tab::Overview, Tab::Logs];
 const SIMULATOR_SHELL_TABS: [Tab; 4] = [Tab::Overview, Tab::Logs, Tab::Terminal, Tab::Sonda];
@@ -780,6 +781,37 @@ struct DeviceLine {
     shown: String,
 }
 
+fn plain(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(next) = chars.next() {
+        if next != '\x1b' {
+            kept.push(next);
+            continue;
+        }
+        match chars.peek() {
+            Some('[') => {
+                chars.next();
+                chars.find(|c| ('\x40'..='\x7e').contains(c));
+            }
+            Some(']') => {
+                chars.next();
+                while let Some(inside) = chars.next() {
+                    if inside == '\x07' {
+                        break;
+                    }
+                    if inside == '\x1b' {
+                        chars.next_if_eq(&'\\');
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    kept
+}
+
 struct LogStream {
     lines: Vec<DeviceLine>,
     following: bool,
@@ -804,7 +836,7 @@ impl LogStream {
                 .iter()
                 .any(|held| held.device == device && held.line == line)
             {
-                let shown = line.message().unwrap_or_else(|| line.text.clone());
+                let shown = plain(&line.message().unwrap_or_else(|| line.text.clone()));
                 self.lines.push(DeviceLine {
                     device,
                     line,
@@ -1130,6 +1162,15 @@ impl Model {
         self.clock = clock(wall);
         self.size = size;
         self.key_frame = None;
+        let done = self.run.as_ref().is_some_and(|run| {
+            run.state == RunState::Ended(End::Exited(0))
+                && run
+                    .ended
+                    .is_some_and(|ended| now.saturating_duration_since(ended) >= FOLD_AFTER)
+        });
+        if done && self.run_pane && self.focus != Focus::Run {
+            self.fold_pane();
+        }
     }
 
     pub(crate) fn set_shown(&mut self, rows: usize) {
@@ -1362,7 +1403,7 @@ impl Model {
                 let Some(logs) = self.logs.as_mut().filter(|logs| logs.service == service) else {
                     return Vec::new();
                 };
-                logs.lines.extend(lines.iter().cloned());
+                logs.lines.extend(lines.iter().map(|line| plain(line)));
                 keep_last(&mut logs.lines);
             }
             Update::Logs(_, service, Err(text)) => {
@@ -1509,6 +1550,7 @@ impl Model {
             }
             Update::FlowRuns(Err(text)) => self.fail(error_source(status::Service::Flows), text),
             Update::ActionLine(line) => {
+                let line = plain(&line);
                 if let Some(run) = self.run.as_mut() {
                     if let Some(output) = run.output.as_mut() {
                         output.push(line.clone());
@@ -1518,7 +1560,7 @@ impl Model {
             }
             Update::ActionError(line) => {
                 if let Some(run) = self.run.as_mut() {
-                    push_line(run, &mut self.run_view, line);
+                    push_line(run, &mut self.run_view, plain(&line));
                 }
             }
             Update::ActionEnded(end) => return self.action_ended(end),
@@ -3344,10 +3386,10 @@ impl Model {
                 .services
                 .get(self.service)
                 .is_some_and(|service| service.name == status::row(status::Service::Sonda).compose);
-        let shell = self
-            .services
-            .get(self.service)
-            .is_some_and(|service| self.session_of(&service_session(&service.name)).is_some());
+        let shell = self.services.get(self.service).is_some_and(|service| {
+            self.session_of(&service_session(&service.name))
+                .is_some_and(|session| session.state.marked())
+        });
         match (docker, simulator) {
             (true, true) if shell => &SIMULATOR_SHELL_TABS,
             (true, false) if shell => &CONTAINER_SHELL_TABS,
@@ -7303,6 +7345,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn colour_codes_leave_no_remains_and_a_line_that_lost_its_escape_stays_as_it_came() {
+        assert_eq!(plain("\x1b[32mINFO\x1b[0m: up"), "INFO: up");
+        assert_eq!(
+            plain("\x1b]8;;http://x\x1b\\link\x1b]8;;\x07 end"),
+            "link end"
+        );
+        assert_eq!(plain("a\x1bb"), "ab");
+        assert_eq!(plain("[32mINFO[0m: up"), "[32mINFO[0m: up");
+
+        let mut model = logs_open("grafana");
+        model.apply(Update::Logs(
+            0,
+            "grafana".to_string(),
+            Ok(timed(&["\x1b[32mINFO\x1b[0m: started"])),
+        ));
+        assert_eq!(shown(&model), ["INFO: started"]);
+    }
+
+    #[test]
     fn the_logs_keep_the_last_2000_lines() {
         let mut model = logs_open("grafana");
         let lines: Vec<String> = (0..2100)
@@ -10219,6 +10280,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_run_that_ended_well_folds_after_a_short_time_and_a_failed_run_stays_open() {
+        for (code, folds) in [(0, true), (1, false)] {
+            let mut model = opened(&["nobs-t-packt"]);
+            running(&mut model);
+            model.apply(Update::ActionEnded(End::Exited(code)));
+            let ended = model.now();
+            let size = (100, 30);
+
+            model.tick(ended + FOLD_AFTER / 2, UNIX_EPOCH, size);
+            assert!(model.run_pane());
+
+            model.tick(ended + FOLD_AFTER, UNIX_EPOCH, size);
+            assert_eq!(model.run_pane(), !folds, "exit {code}");
+        }
+    }
+
+    #[test]
     fn a_stopped_action_ends_stopped_and_keeps_the_mark_on_its_row() {
         let mut model = opened(&["nobs-t-packt"]);
         running(&mut model);
@@ -11392,6 +11470,9 @@ pub(crate) mod tests {
         assert_eq!((model.tab(), model.focus()), (Tab::Terminal, Focus::Tabs));
         assert!(model.service_tabs().contains(&Tab::Terminal));
         assert!(model.drawn_session().is_some());
+        let id = model.drawn_session().unwrap().id;
+        model.apply(Update::TermEnded(id, 0));
+        assert!(!model.service_tabs().contains(&Tab::Terminal));
 
         let mut model = on_services(chapter_stack());
         let (args, _) = shell_opened(&ch(&mut model, 't')).unwrap();

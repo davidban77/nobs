@@ -9,7 +9,7 @@
 │                     ││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Destroy every service of nobs-t-packt, which removes the
 environment's volumes? y/n
  nobs --environment packt destroy --yes

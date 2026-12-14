@@ -1810,6 +1810,14 @@ fn the_action_menu_leaves_the_rows_it_acts_on_shown_and_bars_its_chosen_row_acro
 }
 
 #[test]
+fn an_interface_row_names_its_flap_key_in_the_bottom_line() {
+    let frame = lines(&render(on_lab_interfaces(), 100, 30));
+
+    let bottom = frame.last().unwrap();
+    assert!(bottom.contains("F flap"), "{bottom}");
+}
+
+#[test]
 fn the_action_menu_of_an_interface_row_frame_is_pinned() {
     golden("action-menu-interface", || {
         let mut model = on_lab_interfaces();
@@ -4476,11 +4484,11 @@ fn without_colour_and_with_ascii_marks_the_device_overview_still_reads() {
         "interfaces up     2 of 2   #",
         "* 10.1.99.2",
         "active  expected established",
-        "^ BgpSessionNotUp    warning ",
+        "^ BgpSessionNotUp 10.1.99.2    warning ",
     ] {
         assert!(all.contains(shown), "{shown}\n{all}");
     }
-    let chip = position(&buffer, "BgpSessionNotUp   ", "warning");
+    let chip = position(&buffer, "BgpSessionNotUp 10.1.99.2   ", "warning");
     assert!(buffer[chip].modifier.contains(Modifier::REVERSED));
 }
 
@@ -4490,16 +4498,16 @@ fn the_unmet_session_row_has_the_bad_background_and_the_severity_is_a_chip() {
 
     let row = screen
         .lines()
-        .find(|line| line.contains("10.1.99.2"))
+        .find(|line| line.contains("10.1.99.2  ipv4"))
         .unwrap();
     assert!(row.contains("active  expected established"), "{row}");
     let bad = theme().attention(Role::Bad).bg;
-    let (x, y) = position(&buffer, "10.1.99.2", "10.1.99.2");
+    let (x, y) = position(&buffer, "10.1.99.2  ipv4", "10.1.99.2");
     assert_eq!(buffer[(x, y)].bg, bad.unwrap());
     assert_eq!(buffer[(x + 40, y)].bg, bad.unwrap());
     let (x, y) = position(&buffer, "10.1.2.2", "10.1.2.2");
     assert_ne!(Some(buffer[(x, y)].bg), bad);
-    let chip = position(&buffer, "BgpSessionNotUp   ", "warning");
+    let chip = position(&buffer, "BgpSessionNotUp 10.1.99.2   ", "warning");
     assert_eq!(Some(buffer[chip].bg), theme().chip(Role::Warning).bg);
 }
 

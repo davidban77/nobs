@@ -7,7 +7,6 @@
 
 
 
-
                                 ╭ keys  devices workbench ─────────╮
                                 │                                  │
                                 │move                              │
@@ -18,7 +17,8 @@
                                 │act                               │
                                 │  / filter                        │
                                 │  r refresh                       │
-                                ╰──────────────────────────────────╯
+                                │  a actions                       │
+                                ╰───────────────── 1 2 3 workbench ╯
 
 
 

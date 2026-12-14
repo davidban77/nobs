@@ -7,9 +7,9 @@
 │                     ││ maintenance  no   sot   infrahub …│
 │                     ││ reach        ssh                  │
 │                     ││ Alerts                            │
-├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp    warning …    │
+├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp 10.1.99.2 …     │
 │ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
 │ ▲ srl1  BgpSessio… ›││ ● 10.1.99.2  active  expected est…│
 ╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help

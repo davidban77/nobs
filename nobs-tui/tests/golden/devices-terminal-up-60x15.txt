@@ -11,5 +11,5 @@
 │ nobs-t-line 20                                           │
 │ nobs-t-line 21                                           │
 ╰──────────────────────────────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  [ ] tab  t type in the terminal  a actions  ? help

@@ -11,5 +11,5 @@
 │ ▲ srl1  BgpSessio… ›││   ╰─────────────────────── ↓2 ─╯  │
 │ ▲ srl1  BgpSessio… ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Esc close  j/k move  a actions  ? help

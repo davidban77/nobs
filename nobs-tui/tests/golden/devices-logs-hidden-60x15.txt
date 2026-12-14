@@ -11,5 +11,5 @@
 │ ▲ srl1  BgpSessio… ›││ 13:40:26  log line 01             │
 │ ▲ srl1  BgpSessio… ›││ 13:40:25  log line 02             │
 ╰─────────────────────╯╰───────────────────────────── ↓33 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  [ ] tab  Esc back to list  f pause  a actions  ? help

@@ -1,7 +1,6 @@
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  project-two-node › lab  ·  topology …       ? help  q quit
             ╭ keys  lab workbench ─────────────╮
-            │                                  │
             │move                              │
             │  Tab focus                       │
             │act                               │
@@ -11,5 +10,6 @@
             │  S show                          │
             │  r refresh                       │
             │  o pane                          │
-            ╰──────────────────────────────────╯
+            │  a actions                       │
+            ╰─────────────── 1 2 3 4 workbench ╯
  ? all keys  Esc close

@@ -5,7 +5,6 @@
 
 
 
-
                                 ╭ keys  devices workbench ─────────╮
                                 │                                  │
                                 │move                              │
@@ -20,7 +19,8 @@
                                 │  s run                           │
                                 │  G check all                     │
                                 │  t terminal                      │
-                                ╰──────────────────────────────────╯
+                                │  a actions                       │
+                                ╰─────────────── 1 2 3 4 workbench ╯
 
 
 

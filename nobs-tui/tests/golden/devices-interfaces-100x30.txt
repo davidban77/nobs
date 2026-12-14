@@ -26,5 +26,5 @@
 │                                        ││                                                        │
 │                                        ││ 4 interfaces  1 differs                                │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  Tab next tab  [ ] tab  Esc back  j/k move  a actions  ? help

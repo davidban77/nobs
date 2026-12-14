@@ -11,5 +11,5 @@
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  user for the devices:   Enter next  Esc cancel

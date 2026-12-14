@@ -11,5 +11,5 @@
 │ ▲ srl1  BgpSessio… ›││                                   │
 │ ▲ srl1  BgpSessio… ›││ 4 interfaces  1 differs           │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  [ ] tab  Esc back  a actions  ? help

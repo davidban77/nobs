@@ -11,5 +11,5 @@
 │                                                          │
 │                                                          │
 ╰ metrics ○ ?  logs ● ok  alerts ● ok ─────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next view  [ ] view  a actions  ? help

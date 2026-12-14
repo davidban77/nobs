@@ -11,5 +11,5 @@
             │  e environments                  │
             │  r refresh                       │
             │  a all actions                   │
-            ╰──────────────────────────────────╯
+            ╰───────────────── 1 2 3 workbench ╯
  ? all keys  Esc close

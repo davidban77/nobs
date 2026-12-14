@@ -81,7 +81,7 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 | header | the first line | the ` nobs ` mark; the environment block, which holds the kind word (`environment` for a folder with a `nobs.toml`, `book lab` or `lab`) and the name of the folder; the workbenches as tabs, each with its key: `1 devices`, `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, with the open workbench filled; on the observability tab, `▲` and the number of firing alerts, when at least one alert fires; at the right end, the three health marks and the clock, in UTC (world time, not your local time); in the chooser, `no lab here` and the clock; on the stack `sonda only`, `sonda only` and the server address |
 | dim line | the second line | in dim text, the trail, which says where you are, for example `autocon5 › devices › srl1`; then what is behind the open workbench (see below); `? help  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
-| run line | the line above the last | `run  none` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end; when the run pane is open, the pane takes the place of the run line, and `o` moves the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
+| run line | the line above the last | `run  no action has run yet · a actions` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end once there is something to open; when the run pane is open, the pane takes the place of the run line, and `o` moves the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); the chooser has no run line |
 | key line | the last line | at most six keys that work now, ending with `a actions  ? help` (see [Moving around](#moving-around)); for a moment after a key that does nothing here, a line that says why; while you type a filter, `filter: <text>  Enter keep  Esc clear`; the question or the note of an action |
 
 For example, the first two lines of the devices workbench at 100 columns:
@@ -183,7 +183,7 @@ A key that nobs knows but that does nothing in this place says so on the key lin
 │ ╰──────────────────────────────────────────────────────╯-unicast  ● up                           │
 ```
 
-The first `?` shows only the keys that work now, in three groups: `move` (the keys that move and go out), `open` (the key that goes in, and what it opens) and `act` (filters, refresh and actions). It has at most 15 lines, and fewer when the screen is too low for its box. When the actions do not fit, the last line is `a all actions`. The second `?` shows every key of the workbench, with notes. `?` or `Esc` closes it. The first `?` on the devices list of a book lab:
+The first `?` shows only the keys that work now, in three groups: `move` (the keys that move and go out), `open` (the key that goes in, and what it opens) and `act` (filters, refresh and actions). It has at most 15 lines, and fewer when the screen is too low for its box. The `act` group ends with `a actions`; when the actions do not fit, the last line is `a all actions`. The bottom border names the keys that change the workbench, for example `1 2 3 workbench`. The second `?` shows every key of the workbench, with notes. `?` or `Esc` closes it. The first `?` on the devices list of a book lab:
 
 ```
 ╭ keys  devices workbench ─────────╮
@@ -199,7 +199,8 @@ The first `?` shows only the keys that work now, in three groups: `move` (the ke
 │  s run                           │
 │  G check all                     │
 │  t terminal                      │
-╰──────────────────────────────────╯
+│  a actions                       │
+╰─────────────── 1 2 3 4 workbench ╯
 ```
 
 ### The devices workbench
@@ -236,7 +237,7 @@ At 60 by 15 the workbench looks like this:
 │▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
 │▲ srl1  BgpSession… ›││● 10.1.99.2  active  expected esta…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 
@@ -512,7 +513,7 @@ A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourse
 │                     ││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab focus  D deploy  X destroy  R render  a actions  ? help
 ```
 
@@ -571,7 +572,7 @@ At 60 by 15 it looks like this:
 │peer 10.1.99.2 is active, expected established            │
 │started 13:41:46   severity warning                       │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next view  [ ] view  a actions  ? help
 ```
 
@@ -690,7 +691,7 @@ When the action starts, the run pane opens by itself, without the focus; `o` mov
 | `stopped` | yellow | you stopped it with Ctrl-C |
 | `not stopped` | red | you stopped it, but a program it started still runs (see below) |
 
-The pane starts with the command line, `$ nobs --environment <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `o` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane an action key runs nothing, and the key line says why, for example `g fetch: Esc back to the list first`. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens the pane and gives it the focus, and a second `o` folds it. `Esc` folds it too and gives the focus back to the list. The pane never takes the focus by itself. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
+The pane starts with the command line, `$ nobs --environment <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. `o` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane an action key runs nothing, and the key line says why, for example `g fetch: Esc back to the list first`. The `y/n` question before an action that changes something shows the whole command. The pane holds only the lines of the last action. `o` opens the pane and gives it the focus, and a second `o` folds it. `Esc` folds it too and gives the focus back to the list. The pane never takes the focus by itself. When an action ends with `exit 0` and the pane does not have the focus, the pane folds by itself 5 seconds later; after any other end it stays open. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
 
 An action that worked, at 100 columns:
 
@@ -848,7 +849,7 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
 │ ● sonda    running ›││Ports                              │
 │                     ││3000/tcp   http://localhost:3000   │
 ╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 

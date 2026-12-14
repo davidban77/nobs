@@ -1,15 +1,15 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│ ╭ actions ─────────────────────────────────────────────╮ │
-│▌│                                                      │ │
-│ │ F  flap                             write · asks firs│P│
-│ │    incident                         write · cannot ru│—│
-│ │    type nobs incident                                │ │
-│ │ m  maintenance: set on nobs-t-srl1  write · cannot ru│ │
-├ │    needs an environment with a nobs.toml             │ │
-│n│ g  fetch                            read · runs at on│ │
-│ │ s  run                              write · asks firs│ │
-╰─╰──────────────────────────────────────────────────────╯─╯
- run  none                                           o open
+│╭ actions ───────────────────────────────────────────────╮│
+││                                                        ││
+││ F  flap                             write · asks first ││
+││    incident                         write · cannot run ││
+││    type nobs incident                                  ││
+││ m  maintenance: set on nobs-t-srl1  write · cannot run ││
+├│    needs an environment with a nobs.toml               ││
+││ g  fetch                            read · runs at once││
+││ s  run                              write · asks first ││
+╰╰────────────────────────────────────────────────────────╯╯
+ run  no action has run yet · a actions
  j/k select  Enter run  Esc close

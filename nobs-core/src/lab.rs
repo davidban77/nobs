@@ -301,8 +301,14 @@ pub fn services(ps_json: &str) -> Result<Vec<Service>, String> {
                     .find_map(|publisher| publisher.published_port.filter(|port| *port != 0))
                     .map(|port| port.to_string()),
                 age: row
-                    .running_for
-                    .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string()),
+                    .status
+                    .as_deref()
+                    .and_then(|status| status.strip_prefix("Up "))
+                    .map(|up| up.split(" (").next().unwrap_or(up).to_string())
+                    .or_else(|| {
+                        row.running_for
+                            .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string())
+                    }),
                 image: row.image,
                 exit_code: row.exit_code,
                 status: row.status,
@@ -856,6 +862,14 @@ mod tests {
         let found = services(text).unwrap();
         assert_eq!(found[0].port, Some("3000".to_string()));
         assert_eq!(found[0].age, Some("41 seconds".to_string()));
+    }
+
+    #[test]
+    fn the_age_of_a_restarted_service_counts_from_its_start_not_its_creation() {
+        let text = "{\"Service\":\"a\",\"State\":\"running\",\"Status\":\"Up 12 seconds (healthy)\",\"RunningFor\":\"2 hours ago\"}\n{\"Service\":\"b\",\"State\":\"running\",\"Status\":\"Up 3 minutes\",\"RunningFor\":\"2 hours ago\"}";
+        let found = services(text).unwrap();
+        assert_eq!(found[0].age, Some("12 seconds".to_string()));
+        assert_eq!(found[1].age, Some("3 minutes".to_string()));
     }
 
     #[test]

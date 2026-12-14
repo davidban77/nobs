@@ -11,5 +11,5 @@
 │ ● sonda    running ›││ 13:42:03  level=info msg="line 31"│
 │                     ││ 13:42:03  level=info msg="line 32"│
 ╰─────────────────────╯╰────────────────────────── ↑30 ↓3 ─╯
- run  none                                           o open
+ run  no action has run yet · a actions
  [ ] tab  Esc back to list  f follow  a actions  ? help

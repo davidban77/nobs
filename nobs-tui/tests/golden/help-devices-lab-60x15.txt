@@ -11,5 +11,5 @@
             │  r refresh                       │
             │  g fetch                         │
             │  a all actions                   │
-            ╰──────────────────────────────────╯
+            ╰─────────────── 1 2 3 4 workbench ╯
  ? all keys  Esc close

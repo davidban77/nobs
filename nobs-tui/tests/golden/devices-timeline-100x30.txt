@@ -26,5 +26,5 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  Enter full text  [ ] tab  Esc back  j/k move  a actions  ? help

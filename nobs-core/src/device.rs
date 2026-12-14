@@ -387,14 +387,6 @@ pub fn flap(
     flapper.flapped(yes, wait, told)
 }
 
-pub fn flap_question(name: &str, flap: &Flap) -> String {
-    format!(
-        "flap {} of {name}? {} y/n",
-        flap.interface,
-        flap_effect(flap)
-    )
-}
-
 pub fn flap_effect(flap: &Flap) -> String {
     format!(
         "It goes down for {}, {}; the device brings it back.",
@@ -1678,23 +1670,6 @@ mod tests {
                 Ok(Flapped::Unfit(Unfit::Name("nobs-t-if1".to_string()))),
                 vec![]
             )
-        );
-    }
-
-    #[test]
-    fn the_question_names_the_device_the_interface_the_delay_and_the_count() {
-        let flap = |interface, delay, count| Flap {
-            interface,
-            delay: Duration::from_secs(delay),
-            count,
-        };
-        assert_eq!(
-            flap_question("nobs-t-srl1", &flap("ethernet-1/1", 5, 1)),
-            "flap ethernet-1/1 of nobs-t-srl1? It goes down for 5 seconds, 1 time; the device brings it back. y/n"
-        );
-        assert_eq!(
-            flap_question("nobs-t-srl2", &flap("ethernet-1/2", 1, 2)),
-            "flap ethernet-1/2 of nobs-t-srl2? It goes down for 1 second, 2 times; the device brings it back. y/n"
         );
     }
 }

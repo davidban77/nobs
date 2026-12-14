@@ -26,5 +26,5 @@
 │                                                    ││                                            │
 │                                                    ││                                            │
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  Enter open  e environments  r refresh  a actions  ? help

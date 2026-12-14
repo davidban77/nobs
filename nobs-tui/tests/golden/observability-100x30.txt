@@ -5,9 +5,9 @@
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭  Alerts  2  Logs  Metrics ───────────────────────────────────────────────────────────────────────╮
-│  NAME                 DEVICE           SEVERITY            STATE                          SINCE  │
-│▌ BgpSessionNotUp      srl1              warning             firing                          21s ›│
-│  BgpSessionNotUp      srl1              warning             silenced                     1m 32s ›│
+│  NAME                           DEVICE        SEVERITY         STATE                    SINCE    │
+│▌ BgpSessionNotUp 10.1.99.2      srl1           warning          firing                    21s   ›│
+│  BgpSessionNotUp 10.1.2.2       srl1           warning          silenced               1m 32s   ›│
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -26,5 +26,5 @@
 │                                                                                                  │
 │                                                                                                  │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
+ run  no action has run yet · a actions
  Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help
