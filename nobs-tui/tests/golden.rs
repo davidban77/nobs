@@ -3564,6 +3564,89 @@ fn the_observability_frames_are_pinned() {
     );
 }
 
+#[test]
+fn the_alerts_table_has_a_bold_dim_header_chips_and_a_full_width_selected_bar() {
+    let buffer = render(observability(), 100, 30);
+
+    let header = position(&buffer, "│  NAME", "NAME");
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    assert!(buffer[header].modifier.contains(dim()));
+    for (anchor, word, role) in [
+        ("srl1", "warning", Role::Warning),
+        ("warning", "firing", Role::Bad),
+        ("warning", "silenced", Role::Dim),
+    ] {
+        let at = position(&buffer, anchor, word);
+        let chip = theme().chip(role);
+        for cell in [&buffer[at], &buffer[(at.0 - 1, at.1)]] {
+            match chip.bg {
+                Some(bg) => assert_eq!(cell.bg, bg, "{word}"),
+                None => assert!(cell.modifier.contains(Modifier::REVERSED), "{word}"),
+            }
+        }
+    }
+    let since = position(&buffer, "firing", "21s");
+    assert!(buffer[since].modifier.contains(dim()));
+    let selected = theme().selected_row().bg.unwrap();
+    let (_, y) = position(&buffer, "▌", "▌");
+    for x in [1, 40, 97] {
+        assert_eq!(buffer[(x, y)].bg, selected, "{x}");
+    }
+}
+
+#[test]
+fn the_selected_alert_detail_is_dim_labels_and_plain_values() {
+    let buffer = render(observability(), 100, 30);
+
+    for label in ["summary", "started", "severity"] {
+        let at = position(&buffer, &format!("│{label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+    }
+    let value = position(&buffer, "│summary", "peer");
+    assert!(!buffer[value].modifier.contains(dim()));
+    let started = position(&buffer, "│started", "13:41:46");
+    assert!(!buffer[started].modifier.contains(dim()));
+}
+
+#[test]
+fn every_panel_number_is_bold_and_its_words_dim() {
+    let (buffer, _) = panel_rows(graphs());
+
+    for (anchor, number, words) in [
+        ("│ 0 active", "0", "active"),
+        ("│ 41 series", "41", "series"),
+        ("│ 200 lines", "200", "lines"),
+    ] {
+        let at = position(&buffer, anchor, number);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{number}");
+        assert_ne!(buffer[at].fg, bad(), "{number}");
+        let at = position(&buffer, anchor, words);
+        assert!(buffer[at].modifier.contains(dim()), "{words}");
+        assert!(!buffer[at].modifier.contains(Modifier::BOLD), "{words}");
+    }
+}
+
+#[test]
+fn a_line_in_the_logs_view_has_a_dim_time_and_device_and_its_level_in_its_role() {
+    let mut held = lab_lines();
+    held.push((
+        labels(&[("device", "srl1")]),
+        loki_line(1, 0, "level=error msg=down"),
+    ));
+    let mut model = observability();
+    model.apply(Update::LabLogs(Ok(held)));
+    let buffer = render(after(model, &[KeyCode::Char(']')]), 100, 30);
+
+    let level = position(&buffer, "level=", "error");
+    assert_eq!(buffer[level].fg, bad());
+    let (_, y) = level;
+    for x in [3, 13] {
+        assert!(buffer[(x, y)].modifier.contains(dim()), "{x}");
+    }
+    let text = position(&buffer, "level=error", "msg");
+    assert!(!buffer[text].modifier.contains(dim()));
+}
+
 const ETHERNET: [&str; 2] = ["ethernet-1/1", "ethernet-1/2"];
 
 fn made_up(name: &str, interfaces: &[&str], peers: &[&str]) -> Device {
@@ -4329,7 +4412,6 @@ fn a_state_is_a_coloured_mark_and_its_word() {
     let mut chooser = model(false, false);
     press(&mut chooser, KeyCode::Char('e'));
     let chooser = render(chooser, 100, 30);
-    let observed = render(observability(), 100, 30);
 
     for (buffer, anchor, marked, colour) in [
         (&devices, "srl2", "● ok", good()),
@@ -4337,19 +4419,13 @@ fn a_state_is_a_coloured_mark_and_its_word() {
         (&devices, "srl1  ", "▲ 1", warning()),
         (&chooser, "demo", "● down 0/3", bad()),
         (&chooser, "autocon5", "● up 7/7", good()),
-        (&observed, "BgpSessionNotUp", "▲ firing", bad()),
     ] {
         for cell in mark_and_word(buffer, anchor, marked) {
             assert_eq!(cell.fg, colour, "{anchor} {marked}");
         }
     }
-    for (buffer, anchor, marked) in [
-        (&devices, "srl1", "○ —"),
-        (&observed, "BgpSessionNotUp", "▲ silenced"),
-    ] {
-        for cell in mark_and_word(buffer, anchor, marked) {
-            assert!(cell.modifier.contains(dim()), "{anchor} {marked}");
-        }
+    for cell in mark_and_word(&devices, "srl1", "○ —") {
+        assert!(cell.modifier.contains(dim()), "srl1 ○ —");
     }
     assert_eq!(buffer_cell(&devices, "│  ● srl2", "●").fg, warning());
 }
@@ -4459,9 +4535,10 @@ fn an_ascii_locale_draws_ascii_marks_and_no_unicode_mark() {
         assert!(!screen.contains(['●', '○', '▲']), "{screen}");
     }
     let all = screens.join("\n");
-    for mark in ["* ok", "o —", "^ firing", "* running"] {
+    for mark in ["* ok", "o —", "* running"] {
         assert!(all.contains(mark), "{mark}\n{all}");
     }
+    assert!(screens[2].contains(" firing "), "{}", screens[2]);
 }
 
 #[test]

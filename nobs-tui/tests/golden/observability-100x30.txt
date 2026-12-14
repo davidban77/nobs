@@ -6,8 +6,8 @@
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭  Alerts  2  Logs  Metrics ───────────────────────────────────────────────────────────────────────╮
 │  NAME                                                      DEVICE  SEVERITY   STATE       SINCE  │
-│▌ BgpSessionNotUp                                           srl1     warning   ▲ firing      21s ›│
-│  BgpSessionNotUp                                           srl1     warning   ▲ silenced  1m32s ›│
+│▌ BgpSessionNotUp                                           srl1     warning    firing       21s ›│
+│  BgpSessionNotUp                                           srl1     warning    silenced   1m32s ›│
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -20,9 +20,9 @@
 │                                                                                                  │
 │                                                                                                  │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────────────────────────────────────────────┤
-│peer 10.1.99.2 is active, expected established                                                    │
-│started 13:41:46   severity warning                                                               │
-│                                                                                                  │
+│summary   peer 10.1.99.2 is active, expected established                                          │
+│started   13:41:46                                                                                │
+│severity  warning                                                                                 │
 │                                                                                                  │
 │                                                                                                  │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────────────────────────╯

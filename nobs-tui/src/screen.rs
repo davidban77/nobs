@@ -1877,7 +1877,7 @@ fn logs(frame: &mut Frame, area: Rect, model: &Model) {
             let (stamp, text) = crate::shell::stamped(line);
             let time = stamp.split_once('T').map_or(stamp, |(_, time)| time);
             let clock = time.get(..8).unwrap_or(time);
-            log_line(clock, text, usize::from(area.width), model.theme())
+            log_line(clock, None, text, usize::from(area.width), model.theme())
         })
         .collect();
     frame.render_widget(Paragraph::new(shown), area);
@@ -2726,13 +2726,15 @@ fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
         .enumerate()
         .map(|(at, (nanoseconds, device, text))| {
             let gutter = if marked == Some(at) { "> " } else { "  " };
-            let text = log_row(
-                *nanoseconds,
+            let mut line = log_line(
+                &devices::clock_of(*nanoseconds),
                 Some((device, pad)),
                 text,
                 width.saturating_sub(3 + OPENS_WIDTH),
+                model.theme(),
             );
-            Line::from(format!("{gutter}{text}"))
+            line.spans.insert(0, Span::raw(gutter));
+            line
         });
     let start = first_row(marked.unwrap_or(0), usize::from(rows_area.height));
     pane_rows(frame, rows_area, rows, start, lines.len());
@@ -2787,7 +2789,7 @@ fn alerts_view(
         Some((first, room, visible.len())),
         border,
     );
-    alert_box(frame, lower, selected);
+    alert_box(frame, lower, selected, theme);
 }
 
 fn absent_lines(reach: Reach, sentence: String, service: Service) -> Vec<String> {
@@ -2835,13 +2837,15 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
         .collect();
     let titles = ["NAME", "DEVICE", "SEVERITY", "STATE", "SINCE"];
     let mut widths = widest(titles, &rows);
-    widths[2] = widths[2].max(
-        rows.iter()
-            .map(|row| chip_width(&row[2]))
-            .max()
-            .unwrap_or(0),
-    );
-    widths[3] = widths[3].max(marked_width(&rows, 3)).max(STATE_WIDTH);
+    for column in [2, 3] {
+        widths[column] = widths[column].max(
+            rows.iter()
+                .map(|row| chip_width(&row[column]))
+                .max()
+                .unwrap_or(0),
+        );
+    }
+    widths[3] = widths[3].max(STATE_WIDTH);
     let columns: Vec<Column> = titles
         .iter()
         .zip(widths)
@@ -2866,8 +2870,8 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
                     Line::from(name),
                     Line::from(device),
                     Line::from(chip(&severity, theme.chip(role))),
-                    Line::from(theme.marked(&state, state.clone())),
-                    Line::from(since),
+                    Line::from(chip(&state, theme.chip(crate::theme::state(&state).role))),
+                    Line::styled(since, theme.dim()),
                 ])
             }
         })
@@ -2883,22 +2887,30 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
     )
 }
 
-fn alert_box(frame: &mut Frame, area: Rect, alert: &Alert) {
+fn alert_box(frame: &mut Frame, area: Rect, alert: &Alert, theme: Theme) {
     let width = usize::from(area.width);
-    let text = alert
-        .annotations
-        .get("summary")
-        .or_else(|| alert.annotations.get("description"))
-        .cloned();
-    let started = format!(
-        "started {}   severity {}",
-        time::clock(&alert.starts_at),
-        label(alert, "severity")
-    );
-    let lines: Vec<Line> = text
+    let text = ["summary", "description"]
         .into_iter()
-        .chain([started])
-        .map(|line| fitted(vec![(line, Style::new())], width))
+        .find_map(|name| alert.annotations.get(name).map(|text| (name, text.clone())));
+    let pairs: Vec<(&str, String)> = text
+        .into_iter()
+        .chain([
+            ("started", time::clock(&alert.starts_at)),
+            ("severity", label(alert, "severity").to_string()),
+        ])
+        .collect();
+    let pad = pairs.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
+    let lines: Vec<Line> = pairs
+        .into_iter()
+        .map(|(name, value)| {
+            fitted(
+                vec![
+                    (format!("{name:<pad$}  "), theme.dim()),
+                    (value, Style::new()),
+                ],
+                width,
+            )
+        })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -3603,6 +3615,7 @@ fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
     let rows = lines.iter().map(|(nanoseconds, text)| {
         log_line(
             &devices::clock_of(*nanoseconds),
+            None,
             text,
             usize::from(area.width),
             model.theme(),
@@ -3611,8 +3624,15 @@ fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
     pane_rows(frame, area, rows, start, lines.len());
 }
 
-fn log_line(time: &str, text: &str, width: usize, theme: Theme) -> Line<'static> {
+fn log_line(
+    time: &str,
+    device: Option<(&str, usize)>,
+    text: &str,
+    width: usize,
+    theme: Theme,
+) -> Line<'static> {
     let mut parts = vec![(format!("{time}  "), theme.dim())];
+    parts.extend(device.map(|(name, pad)| (format!("{name:<pad$}  "), theme.dim())));
     match level(text) {
         Some((start, end, role)) => parts.extend([
             (text[..start].to_string(), Style::new()),
@@ -3646,16 +3666,6 @@ fn level(text: &str) -> Option<(usize, usize, Role)> {
         start += token.len() + 1;
     }
     None
-}
-
-fn log_row(nanoseconds: i64, device: Option<(&str, usize)>, text: &str, width: usize) -> String {
-    let device = device
-        .map(|(name, pad)| format!("{name:<pad$}  "))
-        .unwrap_or_default();
-    fit(
-        &format!("{}  {device}{text}", devices::clock_of(nanoseconds)),
-        width,
-    )
 }
 
 fn sync_cell(agreement: Agreement) -> (&'static str, String) {
@@ -5096,12 +5106,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_log_row_pads_the_device_name_between_the_time_and_the_text() {
-        let at = 49_323_000_000_000;
-        assert_eq!(
-            log_row(at, Some(("srl1", 6)), "up", 24),
-            "13:42:03  srl1    up    "
-        );
-        assert_eq!(log_row(at, None, "up", 12), "13:42:03  up");
+        let theme = Theme::new(Depth::Ansi16);
+        let line = super::log_line("13:42:03", Some(("srl1", 6)), "up", 24, theme);
+        assert_eq!(line.to_string(), "13:42:03  srl1    up");
+        assert_eq!(line.spans[1].style, theme.dim());
+        let line = super::log_line("13:42:03", None, "up", 12, theme);
+        assert_eq!(line.to_string(), "13:42:03  up");
     }
 
     #[test]
@@ -5123,7 +5133,7 @@ pub(crate) mod tests {
     #[test]
     fn a_log_line_is_a_dim_time_then_the_text_with_the_level_word_in_its_role() {
         let theme = Theme::new(Depth::Ansi16);
-        let line = super::log_line("13:42:03", "level=error msg=x", 80, theme);
+        let line = super::log_line("13:42:03", None, "level=error msg=x", 80, theme);
         let styled: Vec<(&str, Style)> = line
             .spans
             .iter()
@@ -5138,7 +5148,7 @@ pub(crate) mod tests {
                 (" msg=x", Style::new()),
             ]
         );
-        let plain = super::log_line("13:42:03", "no level", 80, theme);
+        let plain = super::log_line("13:42:03", None, "no level", 80, theme);
         assert_eq!(plain.spans[1].style, Style::new());
     }
 
