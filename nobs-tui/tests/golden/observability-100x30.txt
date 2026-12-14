@@ -4,7 +4,7 @@
 │ 2 firing  1 silenced  ││ 0 active              ││ no data yet           ││ no data yet           │
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
-╭ ALERTS 2  logs  metrics ─────────────────────────────────────────────────────────────────────────╮
+╭  Alerts  2  Logs  Metrics ───────────────────────────────────────────────────────────────────────╮
 │  NAME                                                      DEVICE  SEVERITY   STATE       SINCE  │
 │▌ BgpSessionNotUp                                           srl1     warning   ▲ firing      21s ›│
 │  BgpSessionNotUp                                           srl1     warning   ▲ silenced  1m32s ›│

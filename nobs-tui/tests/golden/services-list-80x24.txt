@@ -1,7 +1,7 @@
  nobs   environment autocon5   1 devices   2 services   3 obs        m○? l● a○?
  autocon5 › services › grafana  ·  services · compose …          ? help  q quit
 ╭ services 7 of 8 up ──────────────────────╮╭ grafana ─────────────────────────╮
-│   SERVICE      STATE        HEALTH       ││OVERVIEW  logs                    │
+│   SERVICE      STATE        HEALTH       ││ Overview   Logs                  │
 │▌● grafana       running     ● ok        ›││image    —                        │
 │ ● prometheus    running     ● ok        ›││role     grafana                  │
 │ ● loki          running     ● down      ›││state    ● running  since 41s     │

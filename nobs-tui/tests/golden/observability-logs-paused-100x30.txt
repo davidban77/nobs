@@ -4,7 +4,7 @@
 │ 2 firing  1 silenced  ││ 0 active              ││ no data yet           ││ no data yet           │
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
-╭ alerts 2  LOGS  metrics ─────────────────────────────────────────────────────────────────────────╮
+╭ Alerts 2   Logs   Metrics ───────────────────────────────────────────────────────────────────────╮
 │ all devices   6 lines                                                                     paused │
 │  13:42:05  srl2  interface ethernet-1/1: oper-state up                                          ›│
 │> 13:42:03  srl9  BGP neighbor 10.1.99.9: state active                                            │

@@ -1,7 +1,7 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  … services › sonda-server › scenarios       ? help  q quit
 ╭ services 7 of 7 up ─╮╭ sonda-server ─────────────────────╮
-│   SERVICE  STATE    ││overview  logs  SCENARIOS          │
+│   SERVICE  STATE    ││Overview  Logs   Scenarios         │
 │ ● grafana  running ›││http://localhost:8085              │
 │ ● prometh… running ›││╭──────────────────╮╭─────────────╮│
 │ ● loki     running ›│││ NAME  STATE      ││plays a      ││

@@ -2,7 +2,7 @@
  autocon5 › services › grafana               ? help  q quit
  ps packt: exit 1  12s ago
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
-│   SERVICE  STATE    ││OVERVIEW  logs                     │
+│   SERVICE  STATE    ││ Overview   Logs                   │
 │▌● grafana  running ›││image    —                         │
 │ ● prometh… running ›││role     grafana                   │
 │ ● loki     running ›││state    ● running  since 41s      │

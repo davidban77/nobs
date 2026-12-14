@@ -1,7 +1,7 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1            ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME HLTH   ALRT  ││OVERVIEW  ifaces  config ›         │
+│   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
 │▌  nob… ○ —     ○ — ›││kind         —    site  lab …      │
 │   nob… ○ —     ○ — ›││maintenance  no   sot   file …     │
 │                     ││                                   │

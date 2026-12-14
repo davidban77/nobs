@@ -786,7 +786,11 @@ fn header_spans(
     let firing = firing_count(model);
     for (key, workbench) in workbench_keys(model) {
         let open = workbench == model.workbench();
-        let style = if open { theme.filled() } else { theme.block() };
+        let style = if open {
+            theme.open_workbench()
+        } else {
+            theme.block()
+        };
         let title = if dropped >= 5 && !open {
             String::new()
         } else {
@@ -1471,23 +1475,49 @@ fn tab_line(
     theme: Theme,
     count: impl Fn(Tab) -> Option<usize>,
 ) -> Line<'static> {
-    let counted: Vec<String> = tabs
-        .iter()
-        .map(|tab| match count(*tab) {
-            Some(count) => format!("{} {count}", tab.title(wide)),
-            None => tab.title(wide).to_string(),
-        })
-        .collect();
-    let line_width = counted
-        .iter()
-        .map(|name| name.chars().count() + 2)
-        .sum::<usize>()
-        .saturating_sub(2);
-    let names: Vec<String> = if line_width <= width {
+    let (start, finish) = theme.open_tab_ends();
+    let words = |counted: bool| -> Vec<(String, String)> {
+        tabs.iter()
+            .map(|tab| {
+                let title = tab.title(wide);
+                let mut letters = title.chars();
+                let word = letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect())
+                    .unwrap_or_default();
+                let badge = count(*tab)
+                    .filter(|_| counted)
+                    .map_or(String::new(), |count| format!(" {count}"));
+                (word, badge)
+            })
+            .collect()
+    };
+    let shown = |words: &[(String, String)]| -> Vec<String> {
+        tabs.iter()
+            .zip(words)
+            .map(|(tab, (word, badge))| {
+                if *tab == open {
+                    format!("{start}{word}{badge}{finish}")
+                } else {
+                    format!("{word}{badge}")
+                }
+            })
+            .collect()
+    };
+    let line_width = |names: &[String]| {
+        names
+            .iter()
+            .map(|name| name.chars().count() + 2)
+            .sum::<usize>()
+            .saturating_sub(2)
+    };
+    let counted = words(true);
+    let words = if line_width(&shown(&counted)) <= width {
         counted
     } else {
-        tabs.iter().map(|tab| tab.title(wide).to_string()).collect()
+        words(false)
     };
+    let names = shown(&words);
     let titles: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = tabs.iter().position(|tab| *tab == open).unwrap_or(0);
     let (first, end) = tab_window(&titles, at, width);
@@ -1495,15 +1525,19 @@ fn tab_line(
     if first > 0 {
         spans.push(Span::raw("‹ "));
     }
-    for (index, (tab, name)) in tabs.iter().zip(&names).enumerate().take(end).skip(first) {
+    for (index, (tab, (word, badge))) in tabs.iter().zip(&words).enumerate().take(end).skip(first) {
         if index > first {
             spans.push(Span::raw("  "));
         }
-        spans.push(if *tab == open {
-            Span::styled(name.to_uppercase(), theme.open_tab())
+        if *tab == open {
+            let text = format!("{start}{word}{badge}{finish}");
+            spans.push(Span::styled(text, theme.open_tab()));
         } else {
-            Span::raw(name.clone())
-        });
+            spans.push(Span::styled(word.clone(), theme.dim()));
+            if !badge.is_empty() {
+                spans.push(Span::styled(badge.clone(), theme.count()));
+            }
+        }
     }
     if end < tabs.len() {
         spans.push(Span::raw(" ›"));
@@ -2453,7 +2487,7 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
     )
     .spans;
     let count = format!(" {}", alerts_cell(model, &visible.len().to_string()));
-    views.insert(1, Span::raw(count));
+    views.insert(1, Span::styled(count, model.theme().count()));
     let top: Vec<Span> = [Span::raw(" ")]
         .into_iter()
         .chain(views)
@@ -4047,7 +4081,14 @@ fn lab_overview(frame: &mut Frame, area: Rect, model: &Model) {
     frame.render_widget(block.title_top(format!(" {title} ")), area);
     let [tab_row, content] = tab_content(area);
     frame.render_widget(
-        Paragraph::new(Span::styled("OVERVIEW", model.theme().open_tab())),
+        Paragraph::new(tab_line(
+            &[Tab::Overview],
+            Tab::Overview,
+            true,
+            usize::from(tab_row.width),
+            model.theme(),
+            |_| None,
+        )),
         tab_row,
     );
     let lines = lab_lines(model, usize::from(content.width));
@@ -4952,16 +4993,39 @@ pub(crate) mod tests {
             |tab| (tab == Tab::Interfaces).then_some(8),
         );
 
-        assert_eq!(line.to_string(), "overview  INTERFACES 8  timeline");
+        assert_eq!(line.to_string(), "Overview   Interfaces 8   Timeline");
+        assert_eq!(line.spans[2].style, theme().open_tab());
+        assert_eq!(line.spans[0].style, theme().dim());
         let narrow = tab_line(
             &[Tab::Overview, Tab::Interfaces, Tab::Timeline],
             Tab::Interfaces,
             true,
-            31,
+            32,
             theme(),
             |tab| (tab == Tab::Interfaces).then_some(8),
         );
-        assert_eq!(narrow.to_string(), "overview  INTERFACES  timeline");
+        assert_eq!(narrow.to_string(), "Overview   Interfaces   Timeline");
+        let badged = tab_line(
+            &[Tab::Overview, Tab::Interfaces],
+            Tab::Overview,
+            true,
+            80,
+            theme(),
+            |tab| (tab == Tab::Interfaces).then_some(8),
+        );
+        assert_eq!(badged.spans[3], Span::styled(" 8", theme().count()));
+        let plain = tab_line(
+            &[Tab::Overview, Tab::Interfaces],
+            Tab::Overview,
+            true,
+            80,
+            theme().with_ascii(true),
+            |_| None,
+        );
+        assert_eq!(plain.to_string(), "[Overview]  Interfaces");
+        let bare = Theme::new(Depth::NoColor);
+        let plain = tab_line(&[Tab::Overview], Tab::Overview, true, 80, bare, |_| None);
+        assert_eq!(plain.to_string(), "[Overview]");
     }
 
     fn theme() -> Theme {
@@ -4994,12 +5058,12 @@ pub(crate) mod tests {
         assert_eq!(
             lab_lines,
             [
-                "OVERVIEW  ifaces  config ›",
-                "overview  IFACES  config ›",
-                "overview  ifaces  CONFIG ›",
-                "‹ ifaces  config  TIMELINE  logs ›",
-                "‹ ifaces  config  timeline  LOGS ›",
-                "‹ config  timeline  logs  TERMINAL",
+                " Overview   Ifaces  Config ›",
+                "Overview   Ifaces   Config ›",
+                "Overview  Ifaces   Config  ›",
+                "‹ Ifaces  Config   Timeline  ›",
+                "‹ Config  Timeline   Logs  ›",
+                "‹ Timeline  Logs   Terminal ",
             ]
         );
 
@@ -5010,10 +5074,10 @@ pub(crate) mod tests {
         assert_eq!(
             environment_lines,
             [
-                "OVERVIEW  ifaces  timeline  logs",
-                "overview  IFACES  timeline  logs",
-                "overview  ifaces  TIMELINE  logs",
-                "overview  ifaces  timeline  LOGS",
+                " Overview   Ifaces  Timeline  Logs",
+                "Overview   Ifaces   Timeline  Logs",
+                "Overview  Ifaces   Timeline   Logs",
+                "Overview  Ifaces  Timeline   Logs ",
             ]
         );
     }
@@ -6090,7 +6154,7 @@ pub(crate) mod tests {
             .map(|span| (span.content.to_string(), span.style))
             .collect();
 
-        assert!(spans.contains(&(" 1 devices".to_string(), theme.filled())));
+        assert!(spans.contains(&(" 1 devices".to_string(), theme.open_workbench())));
         assert!(spans.contains(&(" 2 services".to_string(), theme.block())));
         assert!(spans.contains(&(" 3 observability".to_string(), theme.block())));
         assert!(spans.contains(&(" ▲1".to_string(), theme.block().patch(theme.bad()))));
@@ -8472,7 +8536,7 @@ pub(crate) mod tests {
         for depth in DEPTHS {
             let buffer = drawn_buffer(&mut themed(depth), 100, 30);
             let row = cell_style(&buffer, "▌ ● sonda");
-            let tab = cell_style(&buffer, "OVERVIEW");
+            let tab = cell_style(&buffer, "Overview");
             let bench = cell_style(&buffer, "2 services");
             let closed = cell_style(&buffer, "1 devices");
 
@@ -8484,7 +8548,7 @@ pub(crate) mod tests {
             for (cell, style) in [
                 (row, theme.selected_row()),
                 (tab, theme.open_tab()),
-                (bench, theme.filled()),
+                (bench, theme.open_workbench()),
                 (closed, theme.block()),
                 (cell_style(&buffer, "SERVICE"), theme.table_header()),
                 (

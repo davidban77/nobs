@@ -1,7 +1,7 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › loki › logs           ? help  q quit
 ╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
-│   SERVICE  STATE    ││overview  LOGS      loki  following│
+│   SERVICE  STATE    ││Overview   Logs     loki  following│
 │ ● grafana  running ›││level=warn ts=13:41:58 msg="ingest…│
 │ ● prometh… running ›││level=info ts=13:41:59 msg="ring s…│
 │▌● loki     running ›││level=info ts=13:42:01 msg="ring s…│

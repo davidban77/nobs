@@ -4,7 +4,7 @@
 │ ○ no alerts in this … ││ ○ no alerts in this … ││ ○ no metrics in this… ││ ○ no logs in this lab │
 │                       ││                       ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
-╭ alerts —  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
+╭ Alerts —  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
 │no metrics in this lab                                                                            │
 │                                                                                                  │
 │to add them, write the address in the lab's .env:                                                 │

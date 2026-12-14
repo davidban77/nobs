@@ -1,7 +1,7 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
-│‹ ifaces  config  timeline  logs  TERMINAL  closed: by you│
+│‹ Config  Timeline  Logs   Terminal         closed: by you│
 │A:nobs-t-x@nobs-t-srl1# show version                      │
 │Hostname             : nobs-t-srl1                        │
 │Software Version     : v26.3.3                            │

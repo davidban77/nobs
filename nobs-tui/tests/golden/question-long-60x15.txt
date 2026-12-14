@@ -1,7 +1,7 @@
  nobs   nobs-t-packt   1   2 services   3       m○— l○— a○—
  nobs-t-packt › services  ·  services …      ? help  q quit
 ╭ services ───────────╮╭ services ─────────────────────────╮
-│                     ││OVERVIEW  logs                     │
+│                     ││ Overview   Logs                   │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

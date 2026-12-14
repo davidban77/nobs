@@ -1,7 +1,7 @@
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › metrics          ? help  q quit
  alerts 2 firing · silences 0 · metrics — · logs —
-╭ alerts 2  logs  METRICS ─────────────────────────────────╮
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────╮
 │   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN, LAS…  │
 │▌● srl1   █████████ 2/2 ███████████ 2/2 —                ›│
 │ ● srl2   ████░░░░░ 1/2 ███████░░░░ 2/3 —                ›│

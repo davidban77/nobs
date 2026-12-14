@@ -2,7 +2,7 @@
  book-lab › lab › ch1  ·  topology …         ? help  q quit
  ps ch2: exit 1  2s ago
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
-│ NAME       STATE    ││OVERVIEW                           │
+│ NAME       STATE    ││ Overview                          │
 │ nobs-t-sr… ● running█│ topology  containerlab/lab.yml    │
 ╰─────────────────────╯│ project   netobs                  │
 ╭ chapters 2 ─────────╮│ nodes     1 of 2 running          │

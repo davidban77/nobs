@@ -1,7 +1,7 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
  book-lab › devices › nobs-t-srl1 › terminal  ·  source of truth …                   ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────────────────────────────────────────────╮
-│overview  interfaces 1  config  timeline 0  logs  TERMINAL                          closed: by you│
+│Overview  Interfaces 1  Config  Timeline 0  Logs   Terminal                         closed: by you│
 │A:nobs-t-x@nobs-t-srl1# show version                                                              │
 │Hostname             : nobs-t-srl1                                                                │
 │Software Version     : v26.3.3                                                                    │

@@ -1,7 +1,7 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › devices › srl1 › logs  ·  source of truth · Infrahub · 2 devices         ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│    NAME    KIND  HLTH    SYNC    ALRT  ││overview  interfaces  timeline  LOGS     srl1  following│
+│    NAME    KIND  HLTH    SYNC    ALRT  ││Overview  Interfaces  Timeline   Logs    srl1  following│
 │▌   srl1    —     ● warn  ○ —      ▲ 1 ›││13:41:17  chassis|1044|8|00012|Temperature sensor cpu: …│
 │  ● srl2    —     ● ok    ○ —          ›││13:41:17  BGP neighbor 10.1.7.2: state changed to idle  │
 │                                        ││13:41:07  BGP neighbor 10.1.99.2: connection refused — …│

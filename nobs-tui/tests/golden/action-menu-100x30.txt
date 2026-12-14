@@ -1,7 +1,7 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│ ╭ actions ─────────────────────────────────────────────╮faces 4  timeline 11  logs               │
+│ ╭ actions ─────────────────────────────────────────────╮erfaces 4  Timeline 11  Logs             │
 │▌│ m  maintenance           write · blocked             │   site  lab        role  edge           │
 │ │    needs an environment with a nobs.toml             │   sot   infrahub   seen  2s ago         │
 │ │ t  type in the terminal  write · blocked             │h                                        │

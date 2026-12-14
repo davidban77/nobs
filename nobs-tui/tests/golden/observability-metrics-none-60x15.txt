@@ -1,7 +1,7 @@
  nobs   nobs-t-project   1   2   3 obs          m○— l○— a○—
  nobs-t-project › observability › metrics    ? help  q quit
  alerts — · silences — · metrics — · logs —
-╭ alerts —  logs  METRICS ─────────────────────────────────╮
+╭ Alerts —  Logs   Metrics  ───────────────────────────────╮
 │no metrics in this lab                                    │
 │                                                          │
 │to add them, write the address in the lab's .env:         │

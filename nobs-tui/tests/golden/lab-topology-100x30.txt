@@ -1,7 +1,7 @@
  nobs   lab hand-written   1 devices   2 services   3 lab   4 obs              m○— l○— a○— 13:42:07
  hand-written › lab › nobs-t-srl1  ·  topology · containerlab/lab.clab.yml           ? help  q quit
 ╭ nodes 2 ───────────────────────────────╮╭ hand-written ──────────────────────────────────────────╮
-│  NAME          KIND           STATE    ││OVERVIEW                                                │
+│  NAME          KIND           STATE    ││ Overview                                               │
 │▌ nobs-t-srl1   nokia_srlinux  ● running││ topology  containerlab/lab.clab.yml                    │
 │  nobs-t-srl2   nokia_srlinux  ● running││ nodes     2 of 2 running                               │
 │                                        ││ last      containerlab deploy --sudo-no-prompt  exit 0 │

@@ -1,7 +1,7 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1 › timeline        ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME HLTH   ALRT  ││overview  ifaces  TIMELINE  logs   │
+│   NAME HLTH   ALRT  ││Overview  Ifaces   Timeline   Logs │
 │▌  srl1 ● warn  ▲ 1 ›││last 30m   alerts 2  flows 3 …     │
 │ ● srl2 ● ok        ›││▌ 13:41:46  alert  BgpSessionNot… ›█
 │                     ││  13:41:17  log    chassis|1044|… ›█

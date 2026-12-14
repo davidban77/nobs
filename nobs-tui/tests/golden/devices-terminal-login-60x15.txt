@@ -1,7 +1,7 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
-│overview  ifaces 1  config  timeline 0  logs  TERMINAL    │
+│Overview  Ifaces 1  Config  Timeline 0  Logs   Terminal   │
 │press t to open a shell on nobs-t-srl1                    │
 │                                                          │
 │                                                          │

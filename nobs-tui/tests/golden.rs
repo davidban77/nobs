@@ -1305,7 +1305,7 @@ fn the_sonda_key_line_shows_only_with_the_focus_on_the_tabs() {
     let on_list = lines(&render(off_the_tabs, 100, 30)).join("\n");
 
     assert!(on_tabs.contains("q quit  r refresh"), "{on_tabs}");
-    assert!(on_list.contains("SCENARIOS"), "{on_list}");
+    assert!(on_list.contains("Logs   Scenarios "), "{on_list}");
     assert!(!on_list.contains("q quit  r refresh"), "{on_list}");
 }
 
@@ -2159,7 +2159,7 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
 
     let shown = focused.join("\n");
     assert!(shown.contains("no services in this lab"), "{shown}");
-    assert!(!shown.contains("OVERVIEW"), "{shown}");
+    assert!(!shown.contains(" Overview "), "{shown}");
     assert!(!shown.contains("[ ] tab"), "{shown}");
     let above = |screen: &[String]| screen[..screen.len() - 1].to_vec();
     assert_eq!(
@@ -2357,7 +2357,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             assert_eq!(red_line, failed, "{label}");
             let services = screens[screens.len() - 3..]
                 .iter()
-                .find(|screen| screen.contains(" SERVICE ") || screen.contains("OVERVIEW  logs"))
+                .find(|screen| screen.contains(" SERVICE ") || screen.contains(" Overview   Logs"))
                 .map_or("", String::as_str);
             assert_eq!(services.is_empty(), reach == Reach::NotInLab, "{label}");
             let checked = match reach {
@@ -4127,7 +4127,7 @@ fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        assert_eq!(border('╭'), "╭ ALERTS ?");
+        assert_eq!(border('╭'), "╭ Alerts ?");
         let bottom = screen.iter().find(|line| line.starts_with('╰')).unwrap();
         assert!(
             bottom.starts_with(&format!("╰ metrics {metrics}  logs ● ok  alerts ○ ? ─")),
@@ -4193,6 +4193,17 @@ fn the_state_colours_are_fixed() {
     assert_eq!(cell("grafana", "running").bg, good());
     assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
     assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
+}
+
+#[test]
+fn the_bar_takes_only_the_gutter_and_the_row_keeps_its_own_mark() {
+    let before = lines(&render(devices_model(), 100, 30)).join("\n");
+    let mut moved = devices_model();
+    press(&mut moved, KeyCode::Char('j'));
+    let after = lines(&render(moved, 100, 30)).join("\n");
+
+    assert!(before.contains("│  ● srl2 "), "{before}");
+    assert!(after.contains("│▌ ● srl2 "), "{after}");
 }
 
 #[test]
@@ -4368,7 +4379,7 @@ fn an_ascii_locale_draws_ascii_marks_and_no_unicode_mark() {
 fn the_tabs_of_a_device_carry_their_counts() {
     let screen = lines(&render(on_tab(1), 100, 30)).join("\n");
 
-    assert!(screen.contains("INTERFACES 4  timeline "), "{screen}");
+    assert!(screen.contains(" Interfaces 4   Timeline "), "{screen}");
 }
 
 #[test]

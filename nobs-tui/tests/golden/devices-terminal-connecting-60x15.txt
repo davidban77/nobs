@@ -1,7 +1,7 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
-│‹ ifaces  config  timeline  logs  TERMINAL     connecting…│
+│‹ Ifaces  Config  Timeline  Logs   Terminal    connecting…│
 │                                                          │
 │                                                          │
 │                                                          │

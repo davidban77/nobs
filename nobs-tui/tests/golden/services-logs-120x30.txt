@@ -1,7 +1,7 @@
  nobs   environment autocon5   1 devices   2 services   3 observability          metrics ○ ? logs ● alerts ○ ? 13:42:07
  autocon5 › services › prometheus  ·  services · compose · 7 of 8 up                                     ? help  q quit
 ╭ services 7 of 8 up ────────────────────────────────────────────────╮╭ prometheus ────────────────────────────────────╮
-│   SERVICE             STATE        HEALTH      PORT AGE ROLE       ││overview  LOGS             prometheus  following│
+│   SERVICE             STATE        HEALTH      PORT AGE ROLE       ││Overview   Logs            prometheus  following│
 │ ● grafana              running     ● ok        3000 41s grafana   ›││level=info ts=13:41:57 msg="Starting Prometheus…│
 │▌● prometheus           running     ● ok        9090 41s metrics   ›││level=info ts=13:41:59 msg="TSDB started"       │
 │ ● loki                 running     ● down      3100 40s logs      ›││level=info ts=13:42:00 msg="Server is ready to …│

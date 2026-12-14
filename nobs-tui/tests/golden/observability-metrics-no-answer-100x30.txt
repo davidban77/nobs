@@ -5,7 +5,7 @@
 │ 2 firing  1 silenced  ││ 0 active              ││ ○ no answer           ││ no data yet           │
 │ no data yet           ││ no data yet           ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
-╭ alerts 2  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
 │    DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m                                  │
 │▌ ○ srl1    ?              ?                —                                                    ›│
 │  ○ srl2    ?              ?                —                                                    ›│

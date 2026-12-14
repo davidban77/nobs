@@ -117,7 +117,8 @@ impl Theme {
     }
 
     pub fn open_workbench(self) -> Style {
-        self.accent().add_modifier(Modifier::BOLD)
+        self.accent()
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
     }
 
     pub fn filled(self) -> Style {
@@ -140,7 +141,19 @@ impl Theme {
     }
 
     pub fn open_tab(self) -> Style {
-        self.open_workbench().add_modifier(Modifier::UNDERLINED)
+        self.filled()
+    }
+
+    pub fn open_tab_ends(self) -> (&'static str, &'static str) {
+        if self.ascii || self.depth == Depth::NoColor {
+            ("[", "]")
+        } else {
+            (" ", " ")
+        }
+    }
+
+    pub fn count(self) -> Style {
+        self.accent()
     }
 
     pub fn focused_border(self) -> Style {
@@ -272,11 +285,11 @@ mod tests {
             assert_eq!(theme.focused_border(), focused);
             assert_eq!(theme.focused_title(), focused);
             assert_eq!(theme.title(), theme.text().remove_modifier(Modifier::DIM));
-            assert_eq!(theme.open_workbench(), theme.accent().add_modifier(bold));
             assert_eq!(
-                theme.open_tab(),
+                theme.open_workbench(),
                 theme.accent().add_modifier(bold | Modifier::UNDERLINED)
             );
+            assert_eq!(theme.open_tab(), theme.filled());
             assert_eq!(theme.table_header(), theme.dim().add_modifier(bold));
             assert_eq!(theme.key(), theme.accent().add_modifier(bold));
             assert_eq!(theme.key_label(), theme.dim());
@@ -301,7 +314,7 @@ mod tests {
             assert_ne!(row, tab, "{depth:?}");
             assert_ne!(row, bench, "{depth:?}");
             assert_ne!(tab, bench, "{depth:?}");
-            for other in [row, tab, bench, theme.block()] {
+            for other in [row, bench, theme.block()] {
                 assert_ne!(theme.filled(), other, "{depth:?}");
             }
         }

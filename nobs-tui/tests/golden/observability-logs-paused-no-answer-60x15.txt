@@ -2,7 +2,7 @@
  autocon5 › observability › logs             ? help  q quit
  logs: refused  2s ago
  alerts 2 firing · silences 0 · metrics — · logs ?
-╭ alerts 2  LOGS  metrics ─────────────────────────────────╮
+╭ Alerts 2   Logs   Metrics ───────────────────────────────╮
 │                                                          │
 │                                                          │
 │                                                          │
