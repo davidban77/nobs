@@ -334,8 +334,8 @@ pub(crate) enum Need {
 
 pub(crate) fn absent(reach: Reach, word: &str) -> Option<String> {
     match reach {
-        Reach::NotInLab => Some(format!("no {word} in this lab")),
-        Reach::StackDown => Some("the stack is down".to_string()),
+        Reach::NotInLab => Some(format!("no {word} in this environment")),
+        Reach::StackDown => Some("the environment is down".to_string()),
         Reach::Unknown | Reach::Answers | Reach::NoAnswer => None,
     }
 }
@@ -4823,7 +4823,7 @@ impl Model {
 
 fn works_on(action: &Action) -> String {
     let thing = match action.row {
-        Row::Stack => "a stack",
+        Row::Stack => "an environment",
         Row::Service => "a service row",
         Row::Device | Row::Node => "a device",
         Row::Interface => "an interface",
@@ -9563,10 +9563,10 @@ pub(crate) mod tests {
     }
 
     const CLAUSES: [(&[&str], &str); 11] = [
-        (&["destroy"], "removes the stack's volumes"),
+        (&["destroy"], "removes the environment's volumes"),
         (
             &["workshop", "reset"],
-            "clears silences, maintenance and cascade scenarios",
+            "clears silences, maintenance and flap scenarios",
         ),
         (
             &["workshop", "preflight"],
@@ -11431,7 +11431,7 @@ pub(crate) mod tests {
         let cases = [
             ('g', "g fetch: Esc back to the list first"),
             ('m', crate::actions::ENVIRONMENT),
-            ('u', "u works on a stack"),
+            ('u', "u works on an environment"),
         ];
         for (pressed, notice) in cases {
             let mut model = lab_devices_model();
@@ -11530,7 +11530,11 @@ pub(crate) mod tests {
             (&mut nodes, KeyCode::Enter, "nothing to open here"),
             (&mut top, KeyCode::Esc, "already at the top"),
             (&mut tabless, KeyCode::Tab, "no tabs here"),
-            (&mut elsewhere, KeyCode::Char('u'), "u works on a stack"),
+            (
+                &mut elsewhere,
+                KeyCode::Char('u'),
+                "u works on an environment",
+            ),
             (&mut unmet, KeyCode::Char('g'), crate::actions::LAB_NODES),
         ];
         for (model, pressed, notice) in cases {
@@ -11607,7 +11611,7 @@ pub(crate) mod tests {
     const FAILED_GETS: [&str; 3] = [
         "nobs: ssh srl1: authentication failed",
         "nobs: ssh ceos1: no driver for the kind ceos yet",
-        "nobs: ssh srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+        "nobs: ssh srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
     ];
     const FIRST_FETCH: &str = "13:40:51";
 

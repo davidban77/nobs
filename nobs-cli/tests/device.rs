@@ -151,7 +151,7 @@ fn a_missing_or_blank_credential_exits_1_naming_both_variables_and_the_places() 
         for args in both("nobs-t-srl1") {
             assert_fails_with(
                 &nobs(&lab, &in_dir(&lab, &args), user, password),
-                "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             );
         }
     }

@@ -871,8 +871,8 @@ fn the_chooser_is_a_centered_box_with_bold_names_dim_kinds_marked_states_and_dim
     assert!(!buffer[kind].modifier.contains(Modifier::BOLD));
     let up = position(&buffer, "autocon5", "●");
     assert_eq!(buffer[up].fg, good());
-    let left = position(&buffer, "", "╭ labs found");
-    let right = position(&buffer, "labs found", "╮");
+    let left = position(&buffer, "", "╭ environments found");
+    let right = position(&buffer, "environments found", "╮");
     assert_eq!(left.0, 99 - right.0);
     assert!(left.0 > 0);
     let keys = position(&buffer, "╰", "Enter open");
@@ -2270,7 +2270,7 @@ fn a_lab_without_a_compose_file_says_it_has_no_services_and_shows_no_ps_red_line
     assert!(
         screen
             .iter()
-            .any(|line| line.contains("no services in this lab")),
+            .any(|line| line.contains("no services in this environment")),
         "{}",
         screen.join("\n")
     );
@@ -2299,7 +2299,7 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
     let back = after(&[KeyCode::Enter, KeyCode::Char('[')]);
 
     let shown = focused.join("\n");
-    assert!(shown.contains("no services in this lab"), "{shown}");
+    assert!(shown.contains("no services in this environment"), "{shown}");
     assert!(!shown.contains(" Overview "), "{shown}");
     assert!(!shown.contains("[ ] tab"), "{shown}");
     let above = |screen: &[String]| screen[..screen.len() - 1].to_vec();
@@ -2482,14 +2482,14 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let screens = places(row, reach);
             let all = screens.join("\n");
             let label = format!("{} {reach:?}\n{all}", row.word);
-            let no_word = format!("no {} in this lab", row.word);
+            let no_word = format!("no {} in this environment", row.word);
             match reach {
                 Reach::NotInLab if row.service == status::Service::Sonda => {}
                 Reach::NotInLab => assert!(all.contains(&no_word), "{label}"),
-                Reach::StackDown => assert!(all.contains("the stack is down"), "{label}"),
+                Reach::StackDown => assert!(all.contains("the environment is down"), "{label}"),
                 Reach::Unknown | Reach::Answers | Reach::NoAnswer => {
                     assert!(!all.contains(&no_word), "{label}");
-                    assert!(!all.contains("the stack is down"), "{label}");
+                    assert!(!all.contains("the environment is down"), "{label}");
                 }
             }
             let red = format!(" {}: ", row.word);
@@ -2818,7 +2818,7 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
         services[1].starts_with(" hand-written › services › overview  ·  services · "),
         "{shown}"
     );
-    assert!(shown.contains("no services in this lab"), "{shown}");
+    assert!(shown.contains("no services in this environment"), "{shown}");
     let shown = devices.join("\n");
     assert!(
         devices[0].contains("   1 devices   2 services   3 lab   4 obs "),
@@ -4063,7 +4063,11 @@ fn a_panel_of_a_back_end_not_reached_says_its_state_and_draws_no_graph() {
     let (_, [down, empty]) = panel_rows(observability_down());
     let (_, [refused, _]) = panel_rows(observability_no_answer());
 
-    assert_eq!(down.matches("│ ○ the stack is down ").count(), 4, "{down}");
+    assert_eq!(
+        down.matches("│ ○ the environment is down ").count(),
+        4,
+        "{down}"
+    );
     assert!(
         empty.chars().all(|cell| cell == '│' || cell == ' '),
         "{empty}"
@@ -4832,7 +4836,11 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
     use Corner::{At, Title};
     use KeyCode::{Char, Enter, Esc, Tab};
     let states: [State; 34] = [
-        ("chooser", || model(true, false), Title(" labs found ")),
+        (
+            "chooser",
+            || model(true, false),
+            Title(" environments found "),
+        ),
         (
             "services overview list",
             || model(false, false),

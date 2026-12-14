@@ -643,7 +643,7 @@ fn environment_show_in_a_compose_lab_without_a_data_file_says_how_to_add_one() {
     let folder = std::fs::canonicalize(fixture_path("one-service")).unwrap();
     let shown = environment_show_in(&folder);
     assert!(
-        shown.contains("\nfile           none; found as a compose lab\n"),
+        shown.contains("\nfile           none; found as a compose environment\n"),
         "{shown}"
     );
     assert!(
@@ -836,7 +836,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert_eq!(
         stderr_of(&output),
         format!(
-            "nobs: containers of the Environment two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            "nobs: containers of the Environment two environment are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
             std::fs::canonicalize(&two).unwrap().display()
         )
     );
@@ -856,7 +856,7 @@ fn a_foreign_stack_stops_up_with_a_message_naming_it_and_its_containers() {
     assert_eq!(
         stderr_of(&output),
         format!(
-            "nobs: containers of the Environment two stack are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
+            "nobs: containers of the Environment two environment are present and share names and ports with this one: sonda-server; run nobs -e {} down first\n",
             std::fs::canonicalize(&two).unwrap().display()
         )
     );

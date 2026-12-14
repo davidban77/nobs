@@ -2,7 +2,7 @@
  autocon5 › observability › metrics          ? help  q quit
  alerts — · silences — · metrics — · logs —
 ╭ Alerts —  Logs   Metrics  ───────────────────────────────╮
-│the stack is down                                         │
+│the environment is down                                   │
 │                                                          │
 │                                                          │
 │                                                          │

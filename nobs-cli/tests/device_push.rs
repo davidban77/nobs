@@ -132,7 +132,7 @@ fn with_no_login_set_nothing_is_sent_and_the_line_names_both_variables() {
     let lab = Lab::with("no-login", "srl", TEMPLATE);
     assert_fails_with(
         &push(&lab.0, &["nobs-t-srl1", "--yes"], None),
-        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
     );
 }
 

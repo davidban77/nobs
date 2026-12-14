@@ -8,7 +8,7 @@
 │                     ││ nobs_t_missing (in srl.j2:7)      │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

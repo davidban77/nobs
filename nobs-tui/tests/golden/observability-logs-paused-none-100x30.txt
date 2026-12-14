@@ -1,13 +1,13 @@
  nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  nobs-t-project › observability › logs  ·  metrics Prometheus · logs Loki …          ? help  q quit
 ╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
-│ ○ no alerts in this … ││ ○ no alerts in this … ││ ○ no metrics in this… ││ ○ no logs in this lab │
+│ ○ no alerts in this … ││ ○ no alerts in this … ││ ○ no metrics in this… ││ ○ no logs in this en… │
 │                       ││                       ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ Alerts —   Logs   Metrics ───────────────────────────────────────────────────────────────────────╮
-│no logs in this lab                                                                               │
+│no logs in this environment                                                                       │
 │                                                                                                  │
-│to add them, write the address in the lab's .env:                                                 │
+│to add them, write the address in the environment's .env:                                         │
 │  LOGS_URL=http://localhost:3001                                                                  │
 │                                                                                                  │
 │                                                                                                  │

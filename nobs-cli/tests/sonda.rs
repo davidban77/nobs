@@ -49,8 +49,8 @@ fn list_prints_a_header_and_one_line_per_scenario() {
     assert_eq!(
         stdout(&output),
         "ID    NAME    STATE     ELAPSED  DEGRADED\n\
-         a1    cpu     running   12.5     false\n\
-         bb22  memory  finished  3        true\n"
+         a1    cpu     running   12s      false\n\
+         bb22  memory  finished  3s       true\n"
     );
 }
 

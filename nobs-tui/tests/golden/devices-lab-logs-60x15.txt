@@ -3,12 +3,12 @@
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││‹ Config  Timeline   Logs  ›       │
 │▌  nob… ○ —     ○ — ›││                                   │
-│   nob… ○ —     ○ — ›││ no logs in this lab               │
+│   nob… ○ —     ○ — ›││ no logs in this environment       │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

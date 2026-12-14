@@ -29,15 +29,15 @@ const REWRITTEN: &str = "INFRAHUB_ADDRESS rewritten to host-reachable http://loc
 const TOKEN_REQUIRED: &str =
     "nobs: INFRAHUB_API_TOKEN is required (set it in .env or pass --token).\n";
 
-const FIRST: &str = "Resetting lab to known-good state.";
-const LAST: &str = "lab reset complete — both broken peers should be firing within ~60s";
+const FIRST: &str = "Resetting the environment to its known-good state.";
+const LAST: &str = "environment reset complete — both broken peers should be firing within ~60s";
 const LOADED: &str = "  sot (Infrahub) already loaded (2 devices)";
 const CLEARED: &str = "  cleared maintenance on: srl1, srl2";
 const REAPPLIED: &str = "  re-applied sonda-server baseline scenarios (idempotent)";
 const DETECTED: &str =
-    "detected 1 wedged baseline(s) after cascade delete; restarting sonda-server";
+    "detected 1 stuck baseline scenario(s) after deleting the flap scenarios; restarting sonda-server";
 const LOGS_WEDGED: &str =
-    "sonda-logs srl1 streams look wedged (no logs (Loki) activity in last 60s); restarting";
+    "sonda-logs srl1 streams look stuck (no logs (Loki) activity in last 60s); restarting";
 
 const TWO_DEVICES: &str = r#"{"data":{"WorkshopDevice":{"edges":[{"node":{"name":{"value":"srl1"}}},{"node":{"name":{"value":"srl2"}}}]}}}"#;
 const NO_KIND: &str = r#"{"data":null,"errors":[{"message":"Cannot query field WorkshopDevice"}]}"#;
@@ -333,8 +333,8 @@ fn a_dirty_lab_is_loaded_cleared_expired_deleted_and_restarted_in_order() {
             "  re-loaded Infrahub schema + data (2 device(s) seeded)",
             CLEARED,
             REAPPLIED,
-            "  expired 1 workshop-related Alertmanager silence(s)",
-            "  deleted 4 lingering cascade scenario(s)",
+            "  expired 1 workshop silence(s)",
+            "  deleted 4 leftover flap scenario(s)",
             DETECTED,
             "  restarted sonda-server and re-applied baselines",
             LOGS_WEDGED,
@@ -434,8 +434,8 @@ fn only_the_silences_and_scenarios_that_were_really_removed_are_counted() {
             LOADED,
             CLEARED,
             REAPPLIED,
-            "  expired 2 workshop-related Alertmanager silence(s)",
-            "  deleted 2 lingering cascade scenario(s)",
+            "  expired 2 workshop silence(s)",
+            "  deleted 2 leftover flap scenario(s)",
             LAST,
         ])
     );
@@ -525,7 +525,7 @@ fn the_rewrite_line_follows_the_first_line_and_comes_before_the_token_check() {
         .replace(&format!("INFRAHUB_API_TOKEN={TOKEN}\n"), "");
     let copy = Copy::new("rewrite", &without_token);
 
-    let output = run(&copy, &[], &[]);
+    let output = run(&copy, &["--verbose"], &[]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), lines(&[FIRST, REWRITTEN]));
@@ -839,7 +839,7 @@ fn a_scenario_list_nobs_cannot_read_warns_for_both_fetches_and_deletes_nothing()
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "nobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping cascade cleanup\nnobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping wedge check\n"
+        "nobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping the cleanup of the flap scenarios\nnobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping the check for stuck baseline scenarios\n"
     );
     assert_eq!(stdout(&output), lines(&[FIRST, LOADED, CLEARED, REAPPLIED]));
     assert_eq!(

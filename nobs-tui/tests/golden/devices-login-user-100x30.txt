@@ -8,7 +8,7 @@
 │                                        ││ reach        ssh                                       │
 │                                        ││                                                        │
 │                                        ││ Graphs                                         last 30m│
-│                                        ││ no metrics in this lab                                 │
+│                                        ││ no metrics in this environment                         │
 │                                        ││                                                        │
 │                                        ││ Alerts                                                 │
 │                                        ││ —                                                      │
@@ -19,7 +19,7 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
-│no alerts in this lab                   ││                                                        │
+│no alerts in this environment           ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

@@ -834,8 +834,8 @@ mod tests {
             [
                 "╭─ scenarios ────────────────────────────────╮",
                 "│ ID  NAME      STATE      ELAPSED  DEGRADED │",
-                "│ a1  bgp-flap  ● running  12       no       │",
-                "│ b2  bgp-flap  ○ stopped  12       no       │",
+                "│ a1  bgp-flap  ● running  12s      no       │",
+                "│ b2  bgp-flap  ○ stopped  12s      no       │",
                 "╰────────────────────────────────────────────╯",
             ]
             .join("\n")

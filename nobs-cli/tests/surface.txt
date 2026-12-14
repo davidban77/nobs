@@ -1,138 +1,142 @@
 nobs
 nobs --environment -e
 nobs --yes
+nobs --verbose
+nobs --no-verbose
 nobs --help -h
 nobs --version -V
 nobs docker
 nobs docker --environment -e
 nobs docker --yes
+nobs docker --verbose
+nobs docker --no-verbose
 nobs docker --help -h
 nobs docker build
 nobs docker build --compose -c
 nobs docker build --scenario -s
 nobs docker build --profile -p
-nobs docker build --verbose
-nobs docker build --no-verbose
 nobs docker build <services>
 nobs docker build --environment -e
 nobs docker build --yes
+nobs docker build --verbose
+nobs docker build --no-verbose
 nobs docker build --help -h
 nobs docker pull
 nobs docker pull --compose -c
 nobs docker pull --scenario -s
 nobs docker pull --profile -p
-nobs docker pull --verbose
-nobs docker pull --no-verbose
 nobs docker pull <services>
 nobs docker pull --environment -e
 nobs docker pull --yes
+nobs docker pull --verbose
+nobs docker pull --no-verbose
 nobs docker pull --help -h
 nobs docker exec
 nobs docker exec --compose -c
 nobs docker exec --scenario -s
 nobs docker exec --profile -p
-nobs docker exec --verbose
-nobs docker exec --no-verbose
 nobs docker exec <service>
 nobs docker exec <command>
 nobs docker exec --environment -e
 nobs docker exec --yes
+nobs docker exec --verbose
+nobs docker exec --no-verbose
 nobs docker exec --help -h
 nobs docker debug
 nobs docker debug --compose -c
 nobs docker debug --scenario -s
 nobs docker debug --profile -p
-nobs docker debug --verbose
-nobs docker debug --no-verbose
 nobs docker debug <services>
 nobs docker debug --environment -e
 nobs docker debug --yes
+nobs docker debug --verbose
+nobs docker debug --no-verbose
 nobs docker debug --help -h
 nobs docker start
 nobs docker start --compose -c
 nobs docker start --scenario -s
 nobs docker start --profile -p
-nobs docker start --verbose
-nobs docker start --no-verbose
 nobs docker start <services>
 nobs docker start --environment -e
 nobs docker start --yes
+nobs docker start --verbose
+nobs docker start --no-verbose
 nobs docker start --help -h
 nobs docker stop
 nobs docker stop --compose -c
 nobs docker stop --scenario -s
 nobs docker stop --profile -p
-nobs docker stop --verbose
-nobs docker stop --no-verbose
 nobs docker stop <services>
 nobs docker stop --environment -e
 nobs docker stop --yes
+nobs docker stop --verbose
+nobs docker stop --no-verbose
 nobs docker stop --help -h
 nobs docker restart
 nobs docker restart --compose -c
 nobs docker restart --scenario -s
 nobs docker restart --profile -p
-nobs docker restart --verbose
-nobs docker restart --no-verbose
 nobs docker restart <services>
 nobs docker restart --environment -e
 nobs docker restart --yes
+nobs docker restart --verbose
+nobs docker restart --no-verbose
 nobs docker restart --help -h
 nobs docker logs
 nobs docker logs --compose -c
 nobs docker logs --scenario -s
 nobs docker logs --profile -p
-nobs docker logs --verbose
-nobs docker logs --no-verbose
 nobs docker logs --follow -f
 nobs docker logs --tail -t
 nobs docker logs <services>
 nobs docker logs --environment -e
 nobs docker logs --yes
+nobs docker logs --verbose
+nobs docker logs --no-verbose
 nobs docker logs --help -h
 nobs docker ps
 nobs docker ps --compose -c
 nobs docker ps --scenario -s
 nobs docker ps --profile -p
-nobs docker ps --verbose
-nobs docker ps --no-verbose
 nobs docker ps <services>
 nobs docker ps --environment -e
 nobs docker ps --yes
+nobs docker ps --verbose
+nobs docker ps --no-verbose
 nobs docker ps --help -h
 nobs docker destroy
 nobs docker destroy --compose -c
 nobs docker destroy --scenario -s
 nobs docker destroy --profile -p
-nobs docker destroy --verbose
-nobs docker destroy --no-verbose
 nobs docker destroy --volumes
 nobs docker destroy <services>
 nobs docker destroy --environment -e
 nobs docker destroy --yes
+nobs docker destroy --verbose
+nobs docker destroy --no-verbose
 nobs docker destroy --help -h
 nobs docker rm
 nobs docker rm --compose -c
 nobs docker rm --scenario -s
 nobs docker rm --profile -p
-nobs docker rm --verbose
-nobs docker rm --no-verbose
 nobs docker rm --volumes
 nobs docker rm --force
 nobs docker rm <services>
 nobs docker rm --environment -e
 nobs docker rm --yes
+nobs docker rm --verbose
+nobs docker rm --no-verbose
 nobs docker rm --help -h
 nobs docker update
 nobs docker update --compose -c
 nobs docker update --scenario -s
 nobs docker update --profile -p
-nobs docker update --verbose
-nobs docker update --no-verbose
 nobs docker update --volumes
 nobs docker update <services>
 nobs docker update --environment -e
 nobs docker update --yes
+nobs docker update --verbose
+nobs docker update --no-verbose
 nobs docker update --help -h
 nobs docker network
 nobs docker network <action>
@@ -148,6 +152,8 @@ nobs docker network --driver
 nobs docker network --subnet
 nobs docker network --environment -e
 nobs docker network --yes
+nobs docker network --verbose
+nobs docker network --no-verbose
 nobs docker network --help -h
 nobs docker help
 nobs docker help build
@@ -167,6 +173,8 @@ nobs docker help help
 nobs containerlab
 nobs containerlab --environment -e
 nobs containerlab --yes
+nobs containerlab --verbose
+nobs containerlab --no-verbose
 nobs containerlab --help -h
 nobs containerlab deploy
 nobs containerlab deploy <topology>
@@ -175,6 +183,8 @@ nobs containerlab deploy --no-sudo
 nobs containerlab deploy --sudo-no-prompt
 nobs containerlab deploy --environment -e
 nobs containerlab deploy --yes
+nobs containerlab deploy --verbose
+nobs containerlab deploy --no-verbose
 nobs containerlab deploy --help -h
 nobs containerlab destroy
 nobs containerlab destroy <topology>
@@ -183,6 +193,8 @@ nobs containerlab destroy --no-sudo
 nobs containerlab destroy --sudo-no-prompt
 nobs containerlab destroy --environment -e
 nobs containerlab destroy --yes
+nobs containerlab destroy --verbose
+nobs containerlab destroy --no-verbose
 nobs containerlab destroy --help -h
 nobs containerlab inspect
 nobs containerlab inspect <topology>
@@ -191,6 +203,8 @@ nobs containerlab inspect --no-sudo
 nobs containerlab inspect --sudo-no-prompt
 nobs containerlab inspect --environment -e
 nobs containerlab inspect --yes
+nobs containerlab inspect --verbose
+nobs containerlab inspect --no-verbose
 nobs containerlab inspect --help -h
 nobs containerlab help
 nobs containerlab help deploy
@@ -200,6 +214,8 @@ nobs containerlab help help
 nobs lab
 nobs lab --environment -e
 nobs lab --yes
+nobs lab --verbose
+nobs lab --no-verbose
 nobs lab --help -h
 nobs lab deploy
 nobs lab deploy --scenario -s
@@ -212,6 +228,8 @@ nobs lab deploy --subnet
 nobs lab deploy --wait
 nobs lab deploy --environment -e
 nobs lab deploy --yes
+nobs lab deploy --verbose
+nobs lab deploy --no-verbose
 nobs lab deploy --help -h
 nobs lab destroy
 nobs lab destroy --scenario -s
@@ -221,6 +239,8 @@ nobs lab destroy --no-sudo
 nobs lab destroy --sudo-no-prompt
 nobs lab destroy --environment -e
 nobs lab destroy --yes
+nobs lab destroy --verbose
+nobs lab destroy --no-verbose
 nobs lab destroy --help -h
 nobs lab purge
 nobs lab purge --topology
@@ -229,6 +249,8 @@ nobs lab purge --no-sudo
 nobs lab purge --sudo-no-prompt
 nobs lab purge --environment -e
 nobs lab purge --yes
+nobs lab purge --verbose
+nobs lab purge --no-verbose
 nobs lab purge --help -h
 nobs lab show
 nobs lab show --scenario -s
@@ -238,6 +260,8 @@ nobs lab show --no-sudo
 nobs lab show --sudo-no-prompt
 nobs lab show --environment -e
 nobs lab show --yes
+nobs lab show --verbose
+nobs lab show --no-verbose
 nobs lab show --help -h
 nobs lab prepare
 nobs lab prepare --scenario -s
@@ -250,6 +274,8 @@ nobs lab prepare --subnet
 nobs lab prepare --wait
 nobs lab prepare --environment -e
 nobs lab prepare --yes
+nobs lab prepare --verbose
+nobs lab prepare --no-verbose
 nobs lab prepare --help -h
 nobs lab update
 nobs lab update <services>
@@ -257,6 +283,8 @@ nobs lab update --scenario -s
 nobs lab update --wait
 nobs lab update --environment -e
 nobs lab update --yes
+nobs lab update --verbose
+nobs lab update --no-verbose
 nobs lab update --help -h
 nobs lab rebuild
 nobs lab rebuild <services>
@@ -264,6 +292,8 @@ nobs lab rebuild --scenario -s
 nobs lab rebuild --wait
 nobs lab rebuild --environment -e
 nobs lab rebuild --yes
+nobs lab rebuild --verbose
+nobs lab rebuild --no-verbose
 nobs lab rebuild --help -h
 nobs lab help
 nobs lab help deploy
@@ -277,6 +307,8 @@ nobs lab help help
 nobs utils
 nobs utils --environment -e
 nobs utils --yes
+nobs utils --verbose
+nobs utils --no-verbose
 nobs utils --help -h
 nobs utils load-nautobot
 nobs utils load-nautobot --nautobot-url
@@ -285,12 +317,16 @@ nobs utils load-nautobot --topology
 nobs utils load-nautobot --extra-topology-vars
 nobs utils load-nautobot --environment -e
 nobs utils load-nautobot --yes
+nobs utils load-nautobot --verbose
+nobs utils load-nautobot --no-verbose
 nobs utils load-nautobot --help -h
 nobs utils delete-nautobot
 nobs utils delete-nautobot --nautobot-url
 nobs utils delete-nautobot --nautobot-token
 nobs utils delete-nautobot --environment -e
 nobs utils delete-nautobot --yes
+nobs utils delete-nautobot --verbose
+nobs utils delete-nautobot --no-verbose
 nobs utils delete-nautobot --help -h
 nobs utils help
 nobs utils help load-nautobot
@@ -302,16 +338,22 @@ nobs project --sudo
 nobs project --no-sudo
 nobs project --environment -e
 nobs project --yes
+nobs project --verbose
+nobs project --no-verbose
 nobs project --help -h
 nobs project render
 nobs project render --check
 nobs project render --environment -e
 nobs project render --yes
+nobs project render --verbose
+nobs project render --no-verbose
 nobs project render --help -h
 nobs project deploy
 nobs project deploy --sudo-no-prompt
 nobs project deploy --environment -e
 nobs project deploy --yes
+nobs project deploy --verbose
+nobs project deploy --no-verbose
 nobs project deploy --help -h
 nobs project help
 nobs project help render
@@ -320,38 +362,52 @@ nobs project help help
 nobs device
 nobs device --environment -e
 nobs device --yes
+nobs device --verbose
+nobs device --no-verbose
 nobs device --help -h
 nobs device fetch
 nobs device fetch <name>
 nobs device fetch --environment -e
 nobs device fetch --yes
+nobs device fetch --verbose
+nobs device fetch --no-verbose
 nobs device fetch --help -h
 nobs device run
 nobs device run <name>
 nobs device run <command>
 nobs device run --environment -e
 nobs device run --yes
+nobs device run --verbose
+nobs device run --no-verbose
 nobs device run --help -h
 nobs device shell
 nobs device shell <name>
 nobs device shell --environment -e
 nobs device shell --yes
+nobs device shell --verbose
+nobs device shell --no-verbose
 nobs device shell --help -h
 nobs device render
 nobs device render <name>
 nobs device render --environment -e
 nobs device render --yes
+nobs device render --verbose
+nobs device render --no-verbose
 nobs device render --help -h
 nobs device push
 nobs device push <name>
 nobs device push --save
 nobs device push --environment -e
 nobs device push --yes
+nobs device push --verbose
+nobs device push --no-verbose
 nobs device push --help -h
 nobs device check
 nobs device check --save
 nobs device check --environment -e
 nobs device check --yes
+nobs device check --verbose
+nobs device check --no-verbose
 nobs device check --help -h
 nobs device flap
 nobs device flap <name>
@@ -360,6 +416,8 @@ nobs device flap --delay
 nobs device flap --count
 nobs device flap --environment -e
 nobs device flap --yes
+nobs device flap --verbose
+nobs device flap --no-verbose
 nobs device flap --help -h
 nobs device help
 nobs device help fetch
@@ -375,24 +433,32 @@ nobs sonda --server
 nobs sonda --api-key
 nobs sonda --environment -e
 nobs sonda --yes
+nobs sonda --verbose
+nobs sonda --no-verbose
 nobs sonda --help -h
 nobs sonda health
 nobs sonda health --server
 nobs sonda health --api-key
 nobs sonda health --environment -e
 nobs sonda health --yes
+nobs sonda health --verbose
+nobs sonda health --no-verbose
 nobs sonda health --help -h
 nobs sonda ready
 nobs sonda ready --server
 nobs sonda ready --api-key
 nobs sonda ready --environment -e
 nobs sonda ready --yes
+nobs sonda ready --verbose
+nobs sonda ready --no-verbose
 nobs sonda ready --help -h
 nobs sonda list
 nobs sonda list --server
 nobs sonda list --api-key
 nobs sonda list --environment -e
 nobs sonda list --yes
+nobs sonda list --verbose
+nobs sonda list --no-verbose
 nobs sonda list --help -h
 nobs sonda show
 nobs sonda show <id>
@@ -400,6 +466,8 @@ nobs sonda show --server
 nobs sonda show --api-key
 nobs sonda show --environment -e
 nobs sonda show --yes
+nobs sonda show --verbose
+nobs sonda show --no-verbose
 nobs sonda show --help -h
 nobs sonda stats
 nobs sonda stats <id>
@@ -407,6 +475,8 @@ nobs sonda stats --server
 nobs sonda stats --api-key
 nobs sonda stats --environment -e
 nobs sonda stats --yes
+nobs sonda stats --verbose
+nobs sonda stats --no-verbose
 nobs sonda stats --help -h
 nobs sonda delete
 nobs sonda delete <id>
@@ -414,6 +484,8 @@ nobs sonda delete --server
 nobs sonda delete --api-key
 nobs sonda delete --environment -e
 nobs sonda delete --yes
+nobs sonda delete --verbose
+nobs sonda delete --no-verbose
 nobs sonda delete --help -h
 nobs sonda load
 nobs sonda load <file>
@@ -421,6 +493,8 @@ nobs sonda load --server
 nobs sonda load --api-key
 nobs sonda load --environment -e
 nobs sonda load --yes
+nobs sonda load --verbose
+nobs sonda load --no-verbose
 nobs sonda load --help -h
 nobs sonda event
 nobs sonda event <file>
@@ -428,18 +502,24 @@ nobs sonda event --server
 nobs sonda event --api-key
 nobs sonda event --environment -e
 nobs sonda event --yes
+nobs sonda event --verbose
+nobs sonda event --no-verbose
 nobs sonda event --help -h
 nobs sonda metrics
 nobs sonda metrics --server
 nobs sonda metrics --api-key
 nobs sonda metrics --environment -e
 nobs sonda metrics --yes
+nobs sonda metrics --verbose
+nobs sonda metrics --no-verbose
 nobs sonda metrics --help -h
 nobs sonda version
 nobs sonda version --server
 nobs sonda version --api-key
 nobs sonda version --environment -e
 nobs sonda version --yes
+nobs sonda version --verbose
+nobs sonda version --no-verbose
 nobs sonda version --help -h
 nobs sonda help
 nobs sonda help health
@@ -458,6 +538,8 @@ nobs tui --server
 nobs tui --api-key
 nobs tui --environment -e
 nobs tui --yes
+nobs tui --verbose
+nobs tui --no-verbose
 nobs tui --help -h
 nobs up
 nobs up --build
@@ -465,24 +547,34 @@ nobs up --no-build
 nobs up <services>
 nobs up --environment -e
 nobs up --yes
+nobs up --verbose
+nobs up --no-verbose
 nobs up --help -h
 nobs down
 nobs down --environment -e
 nobs down --yes
+nobs down --verbose
+nobs down --no-verbose
 nobs down --help -h
 nobs destroy
 nobs destroy --environment -e
 nobs destroy --yes
+nobs destroy --verbose
+nobs destroy --no-verbose
 nobs destroy --help -h
 nobs restart
 nobs restart <services>
 nobs restart --environment -e
 nobs restart --yes
+nobs restart --verbose
+nobs restart --no-verbose
 nobs restart --help -h
 nobs ps
 nobs ps <services>
 nobs ps --environment -e
 nobs ps --yes
+nobs ps --verbose
+nobs ps --no-verbose
 nobs ps --help -h
 nobs logs
 nobs logs <service>
@@ -491,17 +583,23 @@ nobs logs --follow -f
 nobs logs --no-follow
 nobs logs --environment -e
 nobs logs --yes
+nobs logs --verbose
+nobs logs --no-verbose
 nobs logs --help -h
 nobs exec
 nobs exec <service>
 nobs exec <command>
 nobs exec --environment -e
 nobs exec --yes
+nobs exec --verbose
+nobs exec --no-verbose
 nobs exec --help -h
 nobs build
 nobs build <services>
 nobs build --environment -e
 nobs build --yes
+nobs build --verbose
+nobs build --no-verbose
 nobs build --help -h
 nobs status
 nobs status --metrics-url
@@ -520,6 +618,8 @@ nobs status --prefect-url hidden
 nobs status --sonda-url
 nobs status --environment -e
 nobs status --yes
+nobs status --verbose
+nobs status --no-verbose
 nobs status --help -h
 nobs alerts
 nobs alerts --alerts-url
@@ -532,6 +632,8 @@ nobs alerts --inhibited
 nobs alerts --no-inhibited
 nobs alerts --environment -e
 nobs alerts --yes
+nobs alerts --verbose
+nobs alerts --no-verbose
 nobs alerts --help -h
 nobs silences
 nobs silences --alerts-url
@@ -540,6 +642,8 @@ nobs silences --alertmanager-url hidden
 nobs silences --show-expired
 nobs silences --environment -e
 nobs silences --yes
+nobs silences --verbose
+nobs silences --no-verbose
 nobs silences --help -h
 nobs devices
 nobs devices --sot-url
@@ -548,6 +652,8 @@ nobs devices --address hidden
 nobs devices --token
 nobs devices --environment -e
 nobs devices --yes
+nobs devices --verbose
+nobs devices --no-verbose
 nobs devices --help -h
 nobs maintenance
 nobs maintenance --device -d
@@ -560,6 +666,8 @@ nobs maintenance --address hidden
 nobs maintenance --token
 nobs maintenance --environment -e
 nobs maintenance --yes
+nobs maintenance --verbose
+nobs maintenance --no-verbose
 nobs maintenance --help -h
 nobs flap-interface
 nobs flap-interface --device -d
@@ -575,6 +683,8 @@ nobs flap-interface --sonda-api-key
 nobs flap-interface --follow
 nobs flap-interface --environment -e
 nobs flap-interface --yes
+nobs flap-interface --verbose
+nobs flap-interface --no-verbose
 nobs flap-interface --help -h
 nobs incident
 nobs incident --device -d
@@ -588,15 +698,21 @@ nobs incident --sonda-api-key
 nobs incident --follow
 nobs incident --environment -e
 nobs incident --yes
+nobs incident --verbose
+nobs incident --no-verbose
 nobs incident --help -h
 nobs scenarios
 nobs scenarios --sonda-url
 nobs scenarios --environment -e
 nobs scenarios --yes
+nobs scenarios --verbose
+nobs scenarios --no-verbose
 nobs scenarios --help -h
 nobs sot
 nobs sot --environment -e
 nobs sot --yes
+nobs sot --verbose
+nobs sot --no-verbose
 nobs sot --help -h
 nobs sot load
 nobs sot load --schema
@@ -609,6 +725,8 @@ nobs sot load --address hidden
 nobs sot load --token
 nobs sot load --environment -e
 nobs sot load --yes
+nobs sot load --verbose
+nobs sot load --no-verbose
 nobs sot load --help -h
 nobs sot schema
 nobs sot schema <path>
@@ -618,6 +736,8 @@ nobs sot schema --address hidden
 nobs sot schema --token
 nobs sot schema --environment -e
 nobs sot schema --yes
+nobs sot schema --verbose
+nobs sot schema --no-verbose
 nobs sot schema --help -h
 nobs sot help
 nobs sot help load
@@ -626,6 +746,8 @@ nobs sot help help
 nobs workshop
 nobs workshop --environment -e
 nobs workshop --yes
+nobs workshop --verbose
+nobs workshop --no-verbose
 nobs workshop --help -h
 nobs workshop rca
 nobs workshop rca <device>
@@ -636,6 +758,8 @@ nobs workshop rca --logs-url
 nobs workshop rca --loki-url hidden
 nobs workshop rca --environment -e
 nobs workshop rca --yes
+nobs workshop rca --verbose
+nobs workshop rca --no-verbose
 nobs workshop rca --help -h
 nobs workshop evidence
 nobs workshop evidence <device>
@@ -654,6 +778,8 @@ nobs workshop evidence --address hidden
 nobs workshop evidence --token
 nobs workshop evidence --environment -e
 nobs workshop evidence --yes
+nobs workshop evidence --verbose
+nobs workshop evidence --no-verbose
 nobs workshop evidence --help -h
 nobs workshop cycle
 nobs workshop cycle <device>
@@ -673,6 +799,8 @@ nobs workshop cycle --prefect-url hidden
 nobs workshop cycle --webhook-url
 nobs workshop cycle --environment -e
 nobs workshop cycle --yes
+nobs workshop cycle --verbose
+nobs workshop cycle --no-verbose
 nobs workshop cycle --help -h
 nobs workshop page
 nobs workshop page --alert -a
@@ -684,6 +812,8 @@ nobs workshop page --am-url hidden
 nobs workshop page --alertmanager-url hidden
 nobs workshop page --environment -e
 nobs workshop page --yes
+nobs workshop page --verbose
+nobs workshop page --no-verbose
 nobs workshop page --help -h
 nobs workshop try-it
 nobs workshop try-it --auto
@@ -702,6 +832,8 @@ nobs workshop try-it --webhook-url
 nobs workshop try-it --token
 nobs workshop try-it --environment -e
 nobs workshop try-it --yes
+nobs workshop try-it --verbose
+nobs workshop try-it --no-verbose
 nobs workshop try-it --help -h
 nobs workshop reset
 nobs workshop reset --alerts-url
@@ -718,6 +850,8 @@ nobs workshop reset --token
 nobs workshop reset --remote
 nobs workshop reset --environment -e
 nobs workshop reset --yes
+nobs workshop reset --verbose
+nobs workshop reset --no-verbose
 nobs workshop reset --help -h
 nobs workshop preflight
 nobs workshop preflight --skip-c
@@ -734,6 +868,8 @@ nobs workshop preflight --address hidden
 nobs workshop preflight --token
 nobs workshop preflight --environment -e
 nobs workshop preflight --yes
+nobs workshop preflight --verbose
+nobs workshop preflight --no-verbose
 nobs workshop preflight --help -h
 nobs workshop help
 nobs workshop help rca
@@ -747,14 +883,20 @@ nobs workshop help help
 nobs environment
 nobs environment --environment -e
 nobs environment --yes
+nobs environment --verbose
+nobs environment --no-verbose
 nobs environment --help -h
 nobs environment list
 nobs environment list --environment -e
 nobs environment list --yes
+nobs environment list --verbose
+nobs environment list --no-verbose
 nobs environment list --help -h
 nobs environment show
 nobs environment show --environment -e
 nobs environment show --yes
+nobs environment show --verbose
+nobs environment show --no-verbose
 nobs environment show --help -h
 nobs environment help
 nobs environment help list
@@ -763,24 +905,34 @@ nobs environment help help
 nobs setup
 nobs setup --environment -e
 nobs setup --yes
+nobs setup --verbose
+nobs setup --no-verbose
 nobs setup --help -h
 nobs preflight
 nobs preflight --environment -e
 nobs preflight --yes
+nobs preflight --verbose
+nobs preflight --no-verbose
 nobs preflight --help -h
 nobs action
 nobs action --environment -e
 nobs action --yes
+nobs action --verbose
+nobs action --no-verbose
 nobs action --help -h
 nobs action list
 nobs action list --environment -e
 nobs action list --yes
+nobs action list --verbose
+nobs action list --no-verbose
 nobs action list --help -h
 nobs action run
 nobs action run <name>
 nobs action run <rest>
 nobs action run --environment -e
 nobs action run --yes
+nobs action run --verbose
+nobs action run --no-verbose
 nobs action run --help -h
 nobs action help
 nobs action help list

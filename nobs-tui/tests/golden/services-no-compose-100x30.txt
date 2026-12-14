@@ -1,7 +1,7 @@
  nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  nobs-t-project › services  ·  services · compose                                    ? help  q quit
 ╭ services ──────────────────────────────────────────╮╭ services ──────────────────────────────────╮
-│no services in this lab                             ││                                            │
+│no services in this environment                     ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │

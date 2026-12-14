@@ -4,12 +4,10 @@ mod product_code;
 use nobs_core::status::SERVICES;
 use product_code::product_code;
 
-const REAL_THINGS: [&str; 9] = [
+const REAL_THINGS: [&str; 7] = [
     "into Infrahub at",
     "Open Infrahub at",
     "Open Grafana → Explore → Loki and run:",
-    "Alertmanager's repeat_interval",
-    "workshop-related Alertmanager silence(s)",
     "in Alertmanager at",
     "Loki match count=",
     "no Loki match after",

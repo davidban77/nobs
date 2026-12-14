@@ -8,7 +8,7 @@
 │                     ││ set / acl acl-filter cpm type ipv…│
 │                     ││ set / acl acl-filter cpm type ipv…│
 ├ alerts — ───────────┤│ set / acl acl-filter cpm type ipv…│
-│no alerts in this lab││ set / acl acl-filter cpm type ipv…│
+│no alerts in this en…││ set / acl acl-filter cpm type ipv…│
 │                     ││ set / acl acl-filter cpm type ipv…│
 ╰─────────────────────╯╰───────────────────────────── ↓35 ─╯
  run  device fetch nobs-t-srl1  exit 0  0s           o open

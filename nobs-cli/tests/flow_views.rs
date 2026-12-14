@@ -64,6 +64,8 @@ Options:
       --minutes <N>         How far back to look. [default: 60]
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
       --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
+      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --no-verbose          Print as usual; this is the default
   -h, --help                Print help
 ";
 const EVIDENCE_HELP: &str = "Print the source-of-truth gate, BGP metrics snapshot, recent log lines, and a policy hint for one device and peer
@@ -80,7 +82,9 @@ Options:
       --instance <NAME>     Name of the network instance of the BGP session [default: default]
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
       --log-minutes <N>     How many minutes back to look for log lines [default: 10]
+      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
       --log-limit <N>       How many log lines to show at most [default: 20]
+      --no-verbose          Print as usual; this is the default
       --metrics-url <URL>   Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
       --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
       --sot-url <URL>       Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
@@ -101,7 +105,9 @@ Options:
       --status <STATUS>     Alert status to post with --trigger: 'firing' (default) or 'resolved'. [possible values: firing, resolved]
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
       --minutes <N>         Lookback window for recent panels. [default: 30]
+      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
       --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
+      --no-verbose          Print as usual; this is the default
       --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
       --flows-url <URL>     Address of the flows service; nobs looks at --flows-url, then PREFECT_API_URL, then http://localhost:4200 (old name, still works: --prefect-url)
       --webhook-url <URL>   Address of the webhook; nobs looks at --webhook-url, then WEBHOOK_URL, then http://localhost:9997/v1/api/webhook
@@ -117,6 +123,8 @@ Options:
   -d, --device <DEVICE>     Filter to alerts on this device.
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
   -p, --peer <PEER>         Filter to alerts on this peer_address.
+      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --no-verbose          Print as usual; this is the default
       --now <HH:MM>         Override the wall-clock printed in the page (HH:MM). Default: the current time in UTC.
       --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
   -h, --help                Print help
@@ -131,6 +139,8 @@ Options:
       --timeout <SECONDS>   How many seconds to wait for the Loki match of each path [default: 60]
       --yes                 Run a write without asking, when nobs.toml lets it run after a yes
       --metrics-url <URL>   Address of the metrics service; nobs looks at --metrics-url, then METRICS_URL, then http://localhost:9090 (old names, still work: --prom-url, PROMETHEUS_URL)
+      --verbose             Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose
+      --no-verbose          Print as usual; this is the default
       --logs-url <URL>      Address of the logs service; nobs looks at --logs-url, then LOGS_URL, then http://localhost:3001 (old names, still work: --loki-url, LOKI_URL)
       --alerts-url <URL>    Address of the alerts service; nobs looks at --alerts-url, then ALERTS_URL, then http://localhost:9093 (old names, still work: --am-url, --alertmanager-url, ALERTMANAGER_URL)
       --sot-url <URL>       Address of the source of truth; nobs looks at --sot-url, then INFRAHUB_ADDRESS, then http://localhost:8000 (old names, still work: --infrahub-url, --address)
@@ -710,7 +720,7 @@ fn evidence_prints_the_rewrite_line_first_and_then_asks_for_the_token() {
     );
     let copy = Copy::new("evidence-rewrite", &env);
 
-    let output = run(&copy, &["evidence", "srl1", "10.1.99.2"]);
+    let output = run(&copy, &["--verbose", "evidence", "srl1", "10.1.99.2"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), REWRITTEN);
@@ -912,7 +922,7 @@ const QUARANTINE: &str = "quarantine_bgp | srl1:10.1.99.2";
 const FLOW_RUNS_HEADER: &str = "Started   State      Flow";
 const HINT: [&str; 3] = [
     "",
-    "  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):",
+    "  To drive a fresh cycle (without waiting for the repeat interval of the alerts):",
     "    nobs workshop cycle srl1 10.1.99.2 --trigger",
 ];
 const POSTED: &str = "posted firing payload for srl1 → 10.1.99.2; waiting for new flow run …";
@@ -1878,7 +1888,7 @@ const HEALTHY_PEER_ROUTE: &str = "/loki/api/v1/query_range?query=%7Bsource%3D%22
 const PREFLIGHT: [&str; 7] = [
     "",
     "Pre-flight",
-    "Checking the stack is reachable...",
+    "Checking the environment is reachable...",
     "metrics (Prometheus) reachable",
     "logs (Loki) reachable",
     "alerts (Alertmanager) reachable",
@@ -2138,7 +2148,7 @@ fn try_it_names_the_service_that_is_not_reachable_and_sends_nothing() {
     assert_eq!(
         stderr(&output),
         format!(
-            "nobs: alerts (Alertmanager) NOT reachable at {closed}/-/ready - bring the stack up first (nobs up)\n"
+            "nobs: alerts (Alertmanager) NOT reachable at {closed}/-/ready - bring the environment up first (nobs up)\n"
         )
     );
     assert_eq!(stdout(&output), format!("{}\n", PREFLIGHT[..5].join("\n")));
@@ -2304,7 +2314,7 @@ fn try_it_asks_infrahub_on_health_when_the_healthcheck_fails_and_names_it_when_b
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "nobs: sot (Infrahub) NOT reachable - bring the stack up first (nobs up)\n"
+        "nobs: sot (Infrahub) NOT reachable - bring the environment up first (nobs up)\n"
     );
     assert_eq!(stdout(&output), format!("{}\n", PREFLIGHT[..6].join("\n")));
 }

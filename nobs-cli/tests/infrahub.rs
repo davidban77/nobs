@@ -830,7 +830,7 @@ fn an_address_that_names_the_container_is_rewritten_to_localhost_and_the_line_co
     ];
 
     for (args, error) in commands {
-        let output = nobs(&copy, args);
+        let output = nobs(&copy, &[&["--verbose"], args].concat());
 
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert_eq!(stdout(&output), REWRITTEN, "{args:?}");
@@ -854,12 +854,33 @@ fn the_rewrite_line_comes_before_the_token_and_file_checks_of_all_three_commands
     ];
 
     for (args, error) in commands {
-        let output = nobs(&copy, args);
+        let output = nobs(&copy, &[&["--verbose"], args].concat());
 
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert_eq!(stdout(&output), REWRITTEN, "{args:?}");
         assert_eq!(stderr(&output), error, "{args:?}");
     }
+}
+
+#[test]
+fn the_rewrite_line_is_printed_only_with_verbose() {
+    let copy = Copy::new("rewrite-verbose", "http://infrahub-server:8000");
+    copy.write_env("INFRAHUB_ADDRESS=http://infrahub-server:8000\n");
+
+    for verbose in [&[][..], &["--no-verbose"], &["--verbose", "--no-verbose"]] {
+        let output = nobs(&copy, &[verbose, &["sot", "load"]].concat());
+
+        assert_eq!(output.status.code(), Some(1), "{verbose:?}");
+        assert_eq!(stdout(&output), "", "{verbose:?}");
+        assert_eq!(stderr(&output), TOKEN_REQUIRED, "{verbose:?}");
+    }
+    for verbose in [&["--verbose"][..], &["--no-verbose", "--verbose"]] {
+        let output = nobs(&copy, &[verbose, &["sot", "load"]].concat());
+
+        assert_eq!(stdout(&output), REWRITTEN, "{verbose:?}");
+    }
+    let output = nobs(&copy, &["sot", "load", "--verbose"]);
+    assert_eq!(stdout(&output), REWRITTEN);
 }
 
 #[test]

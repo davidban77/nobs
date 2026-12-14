@@ -155,7 +155,7 @@ fn the_device_check_help_gives_its_about_and_the_save_flag_words() {
 fn the_docker_and_up_help_pages_show_the_negated_flags() {
     let ps = help(&["docker", "ps"]);
     assert!(
-        ps.contains("--no-verbose          Let Docker Compose print as usual; this is the default"),
+        ps.contains("--no-verbose          Print as usual; this is the default"),
         "{ps}"
     );
 

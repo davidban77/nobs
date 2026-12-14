@@ -8,7 +8,7 @@
 │                     ││  set / system nam…name nobs-t-srl1│
 │                     ││  set / interface …min-state enable│
 ├ alerts — ───────────┤│  set / interface …min-state enable│
-│no alerts in this lab││  set / interface …min-state enable│
+│no alerts in this en…││  set / interface …min-state enable│
 │                     ││  set / interface …ess 192.0.2.0/31│
 ╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  none                                           o open

@@ -2,9 +2,9 @@
  nobs-t-project › observability › alerts     ? help  q quit
  alerts — · silences — · metrics — · logs —
 ╭  Alerts  —  Logs  Metrics ───────────────────────────────╮
-│no alerts in this lab                                     │
+│no alerts in this environment                             │
 │                                                          │
-│to add them, write the address in the lab's .env:         │
+│to add them, write the address in the environment's .env: │
 │  ALERTS_URL=http://localhost:9093                        │
 │                                                          │
 │                                                          │

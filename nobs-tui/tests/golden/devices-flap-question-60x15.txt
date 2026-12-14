@@ -7,7 +7,7 @@
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││ 1 interface  0 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

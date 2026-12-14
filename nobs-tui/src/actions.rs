@@ -123,7 +123,7 @@ pub const ACTIONS: [Action; 26] = [
         name: "destroy",
         flags: &[],
         hint: "destroy",
-        ask: Ask::Saying("removes the stack's volumes"),
+        ask: Ask::Saying("removes the environment's volumes"),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
@@ -135,7 +135,7 @@ pub const ACTIONS: [Action; 26] = [
         name: "reset",
         flags: &[],
         hint: "reset",
-        ask: Ask::Saying("clears silences, maintenance and cascade scenarios"),
+        ask: Ask::Saying("clears silences, maintenance and flap scenarios"),
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
@@ -414,7 +414,7 @@ pub(crate) const LAB_NODES: &str = "needs a lab with nodes that nobs reaches ove
 pub(crate) const INTENDED: &str = "needs intended config for this device from the source of truth";
 pub(crate) const DRIVER: &str = "needs a device of a kind nobs has a driver for";
 pub(crate) const CHAPTER: &str = "needs a chapter of a book lab";
-pub(crate) const LAB_FOLDER: &str = "needs a lab folder that nobs found";
+pub(crate) const LAB_FOLDER: &str = "needs an environment folder that nobs found";
 pub(crate) const SCENARIO: &str = "needs a scenario selected in the list";
 
 pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model) -> &'static str {

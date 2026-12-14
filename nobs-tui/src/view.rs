@@ -161,7 +161,7 @@ fn scenarios(frame: &mut Frame, area: Rect, model: &Model, theme: Theme) {
                 row.id.chars().take(8).collect::<String>(),
                 row.name.clone(),
                 row.state.clone(),
-                row.elapsed_secs.clone(),
+                nobs_core::time::elapsed(&row.elapsed_secs),
                 row.degraded.clone(),
             ]
         })
@@ -518,7 +518,7 @@ mod tests {
                     format!("{index}abcdefg"),
                     format!("name-{index}"),
                     (*state).to_string(),
-                    index.to_string(),
+                    format!("{index}s"),
                     "false".to_string(),
                 ];
                 let row = table(&lines[top + 1 + index]);

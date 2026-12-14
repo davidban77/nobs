@@ -8,7 +8,7 @@
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open

@@ -141,7 +141,7 @@ fn with_no_login_a_node_with_no_driver_and_a_fit_flap_keep_their_lines() {
     }
     assert_fails_with(
         &flap_with_no_login(&lab, &["nobs-t-srl1", "ethernet-1/1", "--yes"]),
-        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
     );
 }
 

@@ -1,11 +1,11 @@
  nobs   environment autocon5   1 devices   2 services   3 obs                  m○— l○— a○— 13:42:07
  autocon5 › observability › metrics  ·  metrics Prometheus · logs Loki …             ? help  q quit
 ╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
-│ ○ the stack is down   ││ ○ the stack is down   ││ ○ the stack is down   ││ ○ the stack is down   │
+│ ○ the environment is… ││ ○ the environment is… ││ ○ the environment is… ││ ○ the environment is… │
 │                       ││                       ││                       ││                       │
 ╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ Alerts —  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
-│the stack is down                                                                                 │
+│the environment is down                                                                           │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

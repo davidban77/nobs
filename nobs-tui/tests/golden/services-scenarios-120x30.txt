@@ -6,7 +6,7 @@
 │  ● prometheus     running  ● ok        9090  41s  metrics   ›││ http://localhost:8085  refreshed 2s ago              │
 │  ● loki           running  ● down      3001  40s  logs      ›││ ╭───────────────────────────╮╭──────────────────────╮│
 │  ● alertmanager   running  ● ok        9093  40s  alerts    ›││ │ NAME   STATE     ELAPSED  ││plays a scenario nobs ││
-│  ● infrahub       running  ● http 503  8000  38s            ›││ │▌cpu    ● running      12 ›││cannot read           ││
+│  ● infrahub       running  ● http 503  8000  38s            ›││ │▌cpu    ● running     12s ›││cannot read           ││
 │  ● prefect        running  ● ok        4200  37s            ›││ │                           ││state  "running"      ││
 │▌ ● sonda-server   running  ○ —         8085  36s  simulator ›││ │                           ││{                     ││
 │                                                              ││ │                           ││  "name": "cpu"       ││

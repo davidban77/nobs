@@ -6,7 +6,7 @@
 │▌  nob… ○ —     ○ — ›││ maintenance  no   sot   file …    │
 │                     ││                                   │
 ├ alerts — ───────────┤│ Graphs                    last 30m│
-│no alerts in this lab││ no metrics in this lab            │
+│no alerts in this en…││ no metrics in this environment    │
 │                     ││                                   │
 ╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
  run  none                                           o open

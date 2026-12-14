@@ -27,4 +27,4 @@
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  none                                                                                   o open
  run nobs --environment /Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt
-destroy --yes? Every service: it removes the stack's volumes. y/n
+destroy --yes? Every service: it removes the environment's volumes. y/n

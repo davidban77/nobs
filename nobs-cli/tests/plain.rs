@@ -2,6 +2,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -130,4 +131,53 @@ fn every_plain_command_runs_the_same_code_from_here_and_with_environment() {
         assert_eq!(stdout(&elsewhere), stdout(&here), "{command:?} -e");
         assert_eq!(stderr(&elsewhere), stderr(&here), "{command:?} -e");
     }
+}
+
+fn fake_docker(copy: &Copy, build_exit: i32) {
+    let script = copy.0.join("bin").join("docker");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in *\" build \"*) echo 'step one'; echo 'step two'; echo 'step three' >&2; exit {build_exit} ;; esac\nexit 0\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_build_log_is_folded_to_a_count_unless_verbose() {
+    let copy = Copy::new("build-fold");
+    fake_docker(&copy, 0);
+
+    for command in [&["build"][..], &["docker", "build"]] {
+        let folded = nobs(&copy, &copy.dir(), command);
+        assert_eq!(folded.status.code(), Some(0), "{}", stderr(&folded));
+        assert_eq!(
+            stdout(&folded),
+            "building the images; nobs --verbose shows the build log\nbuild done; 3 lines of build log folded\n",
+            "{command:?}"
+        );
+        assert!(!stderr(&folded).contains("step three"), "{command:?}");
+
+        let shown = nobs(&copy, &copy.dir(), &[&["--verbose"], command].concat());
+        assert_eq!(shown.status.code(), Some(0), "{}", stderr(&shown));
+        assert_eq!(stdout(&shown), "step one\nstep two\n", "{command:?}");
+        assert_eq!(stderr(&shown), "step three\n", "{command:?}");
+    }
+}
+
+#[test]
+fn a_failed_build_shows_its_whole_log_without_verbose() {
+    let copy = Copy::new("build-fail");
+    fake_docker(&copy, 4);
+
+    let output = nobs(&copy, &copy.dir(), &["build"]);
+
+    assert_eq!(output.status.code(), Some(4));
+    assert_eq!(
+        stdout(&output),
+        "building the images; nobs --verbose shows the build log\nstep one\nstep two\n"
+    );
+    assert_eq!(stderr(&output), "step three\n");
 }

@@ -65,7 +65,7 @@ impl fmt::Display for Error {
             Error::NotANode(topology) => write!(f, "not a node of {}", topology.display()),
             Error::NoDriver(kind) => write!(f, "no driver for the kind {kind} yet"),
             Error::MissingCredentials => f.write_str(
-                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             ),
             Error::Unreachable { host, reason } => write!(f, "cannot reach {host}: {reason}"),
             Error::NoAnswer => write!(f, "no answer in {} seconds", ANSWER_LIMIT.as_secs()),
@@ -668,7 +668,7 @@ mod tests {
             ),
             (
                 Error::MissingCredentials,
-                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             ),
             (
                 Error::Unreachable {

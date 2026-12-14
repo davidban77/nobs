@@ -142,14 +142,14 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
         stdout(&output),
         format!(
             "flap ran in the simulator: srl1 ethernet-1/1\n\
-             Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
-             CASCADE       SCENARIO_NAME                              ENTRIES\n\
+             Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
+             FLAP          SCENARIO_NAME                              ENTRIES\n\
              interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  a1b2c3d4\n\
              bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       e5f6a7b8\n\
-             registered 2 scenario(s) across 2 cascade body(s); duration 4m\n\
-             \x20 Baselines auto-resume when cascade reaches `finished` (~4m).\n\
-             \x20 Inspect:  curl {url}/scenarios\n\
-             \x20 Stop early: curl -X DELETE {url}/scenarios/<id>\n"
+             registered 2 scenario(s) in 2 flap(s); duration 4m\n\
+             \x20 The baseline scenarios run again when the flap ends (~4m).\n\
+             \x20 See them:   nobs sonda list\n\
+             \x20 Stop early: nobs sonda delete <id>\n"
         )
     );
     assert_eq!(stderr(&output), "");
@@ -276,7 +276,7 @@ fn no_cascade_posts_only_the_interface_body_and_does_not_read_lab_vars() {
     assert!(text.contains("(peers: no-cascade, duration 4m,"), "{text}");
     assert!(text.contains("  a1b2c3d4, e5f6a7b8\n"), "{text}");
     assert!(
-        text.contains("registered 2 scenario(s) across 1 cascade body(s); duration 4m\n"),
+        text.contains("registered 2 scenario(s) in 1 flap(s); duration 4m\n"),
         "{text}"
     );
     assert_eq!(stderr(&output), "");
@@ -414,7 +414,7 @@ fn follow_polls_after_a_sleep_until_every_scenario_is_done_and_does_not_print_th
     let text = stdout(&output);
     assert!(
         text.ends_with(
-            "  a1b2c3d4 state=stopped\n  e5f6a7b8 state=finished\nall cascade scenarios finished or stopped; baselines back to running\n"
+            "  a1b2c3d4 state=stopped\n  e5f6a7b8 state=finished\nall flap scenarios finished or stopped; the baseline scenarios run again\n"
         ),
         "{text}"
     );
@@ -455,7 +455,7 @@ fn a_failed_poll_is_a_warning_and_a_reply_without_a_state_is_unknown_and_the_wai
     let text = stdout(&output);
     assert!(
         text.ends_with(
-            "  e5f6a7b8 state=unknown\n  a1b2c3d4 state=finished\n  e5f6a7b8 state=finished\nall cascade scenarios finished or stopped; baselines back to running\n"
+            "  e5f6a7b8 state=unknown\n  a1b2c3d4 state=finished\n  e5f6a7b8 state=finished\nall flap scenarios finished or stopped; the baseline scenarios run again\n"
         ),
         "{text}"
     );
@@ -474,12 +474,12 @@ fn incident_posts_the_link_failover_body_and_says_what_it_did() {
     assert_eq!(
         stdout(&output),
         format!(
-            "Posting link-failover cascade for srl1 (ethernet-1/10 → ethernet-1/1, duration 3m) to {url}/scenarios\n\
+            "Posting the link-failover scenarios for srl1 (ethernet-1/10 → ethernet-1/1, duration 3m) to {url}/scenarios\n\
              ID             NAME                         STATE\n\
              c0ffee00-0001  incident-link-failover-srl1  running\n\
              registered 1 scenario(s): c0ffee00-0001\n\
-             \x20 Inspect:  curl {url}/scenarios\n\
-             \x20 Stop:     curl -X DELETE {url}/scenarios/<id>\n"
+             \x20 See them:  nobs sonda list\n\
+             \x20 Stop:      nobs sonda delete <id>\n"
         )
     );
     assert_eq!(stderr(&output), "  warning: sink is slow\n");
@@ -617,8 +617,8 @@ fn scenarios_prints_the_table_of_the_list_command() {
     assert_eq!(
         stdout(&output),
         "ID    NAME    STATE     ELAPSED  DEGRADED\n\
-         a1    cpu     running   12.5     false\n\
-         bb22  memory  finished  3        true\n"
+         a1    cpu     running   12s      false\n\
+         bb22  memory  finished  3s       true\n"
     );
 }
 

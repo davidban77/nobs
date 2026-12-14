@@ -559,7 +559,7 @@ pub fn missing(environment: Option<&Environment>, action: &Action) -> Option<&'s
             Need::Topology => "needs a topology",
             Need::Simulator => "needs a simulator",
             Need::SourceOfTruth => "needs a source of truth that can write",
-            Need::Compose => "needs a compose stack",
+            Need::Compose => "needs an environment with a Docker Compose file",
         })
 }
 
@@ -735,8 +735,16 @@ mod tests {
             ),
             (Some(&ssh), "fetch", None),
             (Some(&ssh), "incident", Some("needs a simulator")),
-            (Some(&ssh), "up", Some("needs a compose stack")),
-            (None, "up", Some("needs a compose stack")),
+            (
+                Some(&ssh),
+                "up",
+                Some("needs an environment with a Docker Compose file"),
+            ),
+            (
+                None,
+                "up",
+                Some("needs an environment with a Docker Compose file"),
+            ),
             (None, "status", None),
         ];
         for (environment, name, text) in cases {

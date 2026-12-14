@@ -8,7 +8,7 @@
 │                     ││ +set / interface …ess 192.0.2.0/31│
 │                     ││ -set / interface …ess 192.0.2.9/31│
 ├ alerts — ───────────┤│ +set / network-in…e ethernet-1/1.0│
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰────────────────────────────── ↑4 ─╯
  run  device check  exit 1  0s                       o open

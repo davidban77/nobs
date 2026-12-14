@@ -898,7 +898,7 @@ const TRAIL_GAP: &str = "  ·  ";
 
 fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
     if model.chooser() {
-        frame.render_widget(Paragraph::new(" choose a lab, or q to quit"), area);
+        frame.render_widget(Paragraph::new(" choose an environment, or q to quit"), area);
         return;
     }
     let keys = hints_line(&KEYS_HINT, model.theme());
@@ -1160,7 +1160,7 @@ fn service_list(frame: &mut Frame, area: Rect, model: &Model) {
     frame.render_widget(block, area);
     if model.services().is_empty() {
         if !model.tab_line_shown() {
-            let sentence = "no services in this lab".to_string();
+            let sentence = "no services in this environment".to_string();
             dim_line(frame, inner, sentence, model.theme());
         }
         return;
@@ -2852,7 +2852,7 @@ fn absent_lines(reach: Reach, sentence: String, service: Service) -> Vec<String>
     if reach == Reach::NotInLab {
         lines.extend([
             String::new(),
-            "to add them, write the address in the lab's .env:".to_string(),
+            "to add them, write the address in the environment's .env:".to_string(),
             format!(
                 "  {}={}",
                 service.setting.unwrap_or_default(),
@@ -3894,7 +3894,7 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
     let theme = model.theme();
     let (popup, columns, rows) = chooser_layout(model, area);
     let block = boxed(model, Holder::Chooser)
-        .title_top(" labs found ")
+        .title_top(" environments found ")
         .title_bottom(Line::styled(
             " Enter open  j/k select  q quit ",
             theme.dim(),
@@ -6690,7 +6690,10 @@ pub(crate) mod tests {
     fn the_chooser_has_no_trail() {
         let mut model = chooser_of_three();
         assert!(trail(&model).is_empty());
-        assert_eq!(drawn(&mut model, 100, 30)[1], " choose a lab, or q to quit");
+        assert_eq!(
+            drawn(&mut model, 100, 30)[1],
+            " choose an environment, or q to quit"
+        );
     }
 
     #[test]
@@ -9139,7 +9142,7 @@ pub(crate) mod tests {
 
             assert_eq!(
                 doubles(&buffer),
-                ["labs found"],
+                ["environments found"],
                 "{}",
                 rows_of(&buffer).join("\n")
             );

@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
@@ -133,9 +134,25 @@ pub struct Cli {
         help = "Run a write without asking, when nobs.toml lets it run after a yes"
     )]
     pub yes: bool,
+    #[arg(
+        long,
+        global = true,
+        overrides_with = "no_verbose",
+        help = "Print more: the settings nobs changed, the whole build log, and the detail of Docker Compose"
+    )]
+    pub verbose: bool,
+    #[arg(
+        long,
+        global = true,
+        overrides_with = "verbose",
+        help = "Print as usual; this is the default"
+    )]
+    pub no_verbose: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
+
+static VERBOSE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -1558,18 +1575,6 @@ pub struct ComposeFlags {
         help = "Compose profile to enable; repeat the flag for several"
     )]
     profile: Vec<String>,
-    #[arg(
-        long,
-        overrides_with = "no_verbose",
-        help = "Make Docker Compose print more"
-    )]
-    verbose: bool,
-    #[arg(
-        long,
-        overrides_with = "verbose",
-        help = "Let Docker Compose print as usual; this is the default"
-    )]
-    no_verbose: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1698,6 +1703,7 @@ pub enum DockerCommand {
 }
 
 pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
+    VERBOSE.store(cli.verbose, Ordering::Relaxed);
     if matches!(
         cli.command,
         None | Some(Command::Sonda { .. } | Command::Tui { .. })
@@ -2550,7 +2556,7 @@ fn found_as(located: &Located) -> &'static str {
     match located.kind {
         Kind::BookLab(_) => "a book lab",
         _ if located.nodes() == Some(Nodes::Project) => "a project",
-        _ if located.compose(None).is_file() => "a compose lab",
+        _ if located.compose(None).is_file() => "a compose environment",
         _ => "a topology",
     }
 }
@@ -2772,7 +2778,7 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
             Ok(mut names) => {
                 names.sort();
                 eprintln!(
-                    "nobs: containers of the {title} stack are present and share names and ports with this one: {}; run nobs -e {} down first",
+                    "nobs: containers of the {title} environment are present and share names and ports with this one: {}; run nobs -e {} down first",
                     names.join(", "),
                     dir.display()
                 );
@@ -3044,11 +3050,10 @@ fn compose_in(located: &Located, scenario: Option<&str>) -> Compose {
 
 impl ComposeFlags {
     fn options(&self, compose: Compose) -> Compose {
-        self.profile
-            .iter()
-            .fold(compose.verbose(self.verbose), |compose, profile| {
-                compose.with_profile(profile)
-            })
+        self.profile.iter().fold(
+            compose.verbose(VERBOSE.load(Ordering::Relaxed)),
+            |compose, profile| compose.with_profile(profile),
+        )
     }
 }
 
@@ -3079,12 +3084,37 @@ fn run_compose_file(
         return 1;
     }
     for args in lists(&compose) {
-        let code = run_docker(runner, &args);
+        let code = if !VERBOSE.load(Ordering::Relaxed) && args.starts_with(&compose.build_args(&[]))
+        {
+            run_docker_folded(runner, &args)
+        } else {
+            run_docker(runner, &args)
+        };
         if code != 0 {
             return code;
         }
     }
     0
+}
+
+fn run_docker_folded(runner: &dyn Runner, args: &[OsString]) -> i32 {
+    println!("building the images; nobs --verbose shows the build log");
+    match runner.run_captured(Compose::PROGRAM, args) {
+        Ok(output) if output.code == 0 => {
+            let lines = output.stdout.lines().count() + output.stderr.lines().count();
+            println!("build done; {lines} lines of build log folded");
+            0
+        }
+        Ok(output) => {
+            print!("{}", output.stdout);
+            eprint!("{}", output.stderr);
+            output.code
+        }
+        Err(error) => {
+            eprintln!("nobs: cannot run {}: {error}", Compose::PROGRAM);
+            1
+        }
+    }
 }
 
 fn run_containerlab_command(
@@ -4766,7 +4796,7 @@ fn run_silences(flags: SilencesFlags) -> i32 {
 }
 
 fn print_line(line: Option<String>) {
-    if let Some(line) = line {
+    if let Some(line) = line.filter(|_| VERBOSE.load(Ordering::Relaxed)) {
         println!("{line}");
     }
 }
@@ -5657,7 +5687,7 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     );
     if !trigger {
         println!(
-            "\n  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):\n    nobs workshop cycle {device} {peer} --trigger"
+            "\n  To drive a fresh cycle (without waiting for the repeat interval of the alerts):\n    nobs workshop cycle {device} {peer} --trigger"
         );
     }
     0
@@ -5755,7 +5785,7 @@ fn pause(auto: bool) -> bool {
 }
 
 fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str) -> bool {
-    print_panel("Pre-flight", "Checking the stack is reachable...");
+    print_panel("Pre-flight", "Checking the environment is reachable...");
     for (service, base) in [
         (Service::Metrics, prometheus),
         (Service::Logs, loki),
@@ -5771,7 +5801,7 @@ fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str)
         });
         if !ready {
             eprintln!(
-                "nobs: {} NOT reachable at {url} - bring the stack up first (nobs up)",
+                "nobs: {} NOT reachable at {url} - bring the environment up first (nobs up)",
                 row.label()
             );
             return false;
@@ -5786,7 +5816,7 @@ fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str)
     if healthy {
         println!("{sot} reachable");
     } else {
-        eprintln!("nobs: {sot} NOT reachable - bring the stack up first (nobs up)");
+        eprintln!("nobs: {sot} NOT reachable - bring the environment up first (nobs up)");
     }
     healthy
 }
@@ -6002,9 +6032,9 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     let url = sonda.url();
     println!("flap ran in the simulator: {device} {interface}");
     println!(
-        "Posting inversion cascade for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
+        "Posting the flap scenarios for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
     );
-    let mut lines = vec![["CASCADE", "SCENARIO_NAME", "ENTRIES"].map(String::from)];
+    let mut lines = vec![["FLAP", "SCENARIO_NAME", "ENTRIES"].map(String::from)];
     let mut ids = Vec::new();
     let mut total = 0;
     for (kind, name, body) in &posts {
@@ -6047,16 +6077,16 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     println!("{}", pad_lines(&lines));
     if follow {
         follow_scenarios(&sonda, &ids, &["finished", "stopped"]);
-        println!("all cascade scenarios finished or stopped; baselines back to running");
+        println!("all flap scenarios finished or stopped; the baseline scenarios run again");
         return 0;
     }
     println!(
-        "registered {total} scenario(s) across {} cascade body(s); duration {duration}",
+        "registered {total} scenario(s) in {} flap(s); duration {duration}",
         posts.len()
     );
-    println!("  Baselines auto-resume when cascade reaches `finished` (~{duration}).");
-    println!("  Inspect:  curl {url}/scenarios");
-    println!("  Stop early: curl -X DELETE {url}/scenarios/<id>");
+    println!("  The baseline scenarios run again when the flap ends (~{duration}).");
+    println!("  See them:   nobs sonda list");
+    println!("  Stop early: nobs sonda delete <id>");
     0
 }
 
@@ -6088,7 +6118,7 @@ fn run_incident(flags: IncidentFlags) -> i32 {
     });
     let url = sonda.url();
     println!(
-        "Posting {} cascade for {} ({} → {}, duration {duration}) to {url}/scenarios",
+        "Posting the {} scenarios for {} ({} → {}, duration {duration}) to {url}/scenarios",
         flags.kind, flags.device, flags.primary_interface, flags.backup_interface
     );
     let answer = match reply_body(sonda.post_scenario(body.to_string().as_bytes())) {
@@ -6134,8 +6164,8 @@ fn run_incident(flags: IncidentFlags) -> i32 {
         return 0;
     }
     println!("registered {count} scenario(s): {}", ids.join(", "));
-    println!("  Inspect:  curl {url}/scenarios");
-    println!("  Stop:     curl -X DELETE {url}/scenarios/<id>");
+    println!("  See them:  nobs sonda list");
+    println!("  Stop:      nobs sonda delete <id>");
     0
 }
 
@@ -6169,7 +6199,7 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
     let alertmanager = Alertmanager::new(flags.alerts.address(&[&lookup]));
     let loki = Loki::new(flags.logs.address(&[&lookup]));
     let sonda = cascade_client(flags.sonda_url, None, lookup);
-    println!("Resetting lab to known-good state.");
+    println!("Resetting the environment to its known-good state.");
     let Some(infrahub) = connected(flags.sot.given().as_deref(), flags.token.as_deref()) else {
         return 1;
     };
@@ -6203,7 +6233,7 @@ fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn
     if warnings.0 > 0 {
         return 1;
     }
-    println!("lab reset complete — both broken peers should be firing within ~60s");
+    println!("environment reset complete — both broken peers should be firing within ~60s");
     0
 }
 
@@ -6458,7 +6488,7 @@ fn expire_workshop_silences(
         .filter(|id| alertmanager.delete_silence(id).is_ok())
         .count();
     if expired > 0 {
-        println!("  expired {expired} workshop-related Alertmanager silence(s)");
+        println!("  expired {expired} workshop silence(s)");
     }
 }
 
@@ -6474,7 +6504,7 @@ fn delete_cascade_scenarios(sonda: &Sonda, warnings: &mut Warnings) {
         Ok(rows) => rows,
         Err(error) => {
             warnings.add(format!(
-                "Sonda /scenarios fetch failed: {error} — skipping cascade cleanup"
+                "Sonda /scenarios fetch failed: {error} — skipping the cleanup of the flap scenarios"
             ));
             return;
         }
@@ -6484,7 +6514,7 @@ fn delete_cascade_scenarios(sonda: &Sonda, warnings: &mut Warnings) {
         .filter(|id| sonda.delete(id).is_ok_and(|reply| reply.status == 200))
         .count();
     if deleted > 0 {
-        println!("  deleted {deleted} lingering cascade scenario(s)");
+        println!("  deleted {deleted} leftover flap scenario(s)");
     }
 }
 
@@ -6499,7 +6529,7 @@ fn restart_sonda_server_if_wedged(
         Ok(rows) => rows,
         Err(error) => {
             warnings.add(format!(
-                "Sonda /scenarios fetch failed: {error} — skipping wedge check"
+                "Sonda /scenarios fetch failed: {error} — skipping the check for stuck baseline scenarios"
             ));
             return;
         }
@@ -6515,7 +6545,7 @@ fn restart_sonda_server_if_wedged(
     if wedged == 0 {
         return;
     }
-    println!("detected {wedged} wedged baseline(s) after cascade delete; restarting sonda-server");
+    println!("detected {wedged} stuck baseline scenario(s) after deleting the flap scenarios; restarting sonda-server");
     if let Err(error) = restart_service(compose, runner, "sonda-server") {
         warnings.add(error);
         return;
@@ -6544,7 +6574,7 @@ fn restart_sonda_logs_if_wedged(
             return;
         }
     }
-    println!("sonda-logs srl1 streams look wedged (no {logs} activity in last 60s); restarting");
+    println!("sonda-logs srl1 streams look stuck (no {logs} activity in last 60s); restarting");
     match restart_service(compose, runner, "sonda-logs") {
         Ok(()) => println!("  restarted sonda-logs (loki sink reset)"),
         Err(error) => warnings.add(error),
@@ -6831,7 +6861,7 @@ fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
             row.id.clone(),
             row.name.clone(),
             row.state.clone(),
-            row.elapsed_secs.clone(),
+            time::elapsed(&row.elapsed_secs),
             row.degraded.clone(),
         ]
     }));
@@ -7506,10 +7536,11 @@ mod tests {
         for (flags, expected) in pair_cases("verbose") {
             let mut line = vec!["nobs".to_string(), "docker".into(), "build".into()];
             line.extend(flags);
-            let verbose = match Cli::try_parse_from(&line).unwrap().command {
+            let cli = Cli::try_parse_from(&line).unwrap();
+            let verbose = match cli.command {
                 Some(Command::Docker {
-                    command: DockerCommand::Build { flags, .. },
-                }) => flags.verbose,
+                    command: DockerCommand::Build { .. },
+                }) => cli.verbose,
                 other => panic!("{other:?}"),
             };
 

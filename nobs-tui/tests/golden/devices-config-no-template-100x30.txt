@@ -19,7 +19,7 @@
 │                                        ││ set / acl acl-filter cpm type ipv4 entry 110 match ipv…│
 │                                        ││ set / acl acl-filter cpm type ipv4 entry 120 match ipv…│
 ├ alerts — ──────────────────────────────┤│ set / acl acl-filter cpm type ipv4 entry 130 match ipv…│
-│no alerts in this lab                   ││ set / acl acl-filter cpm type ipv4 entry 140 match ipv…│
+│no alerts in this environment           ││ set / acl acl-filter cpm type ipv4 entry 140 match ipv…│
 │                                        ││ set / acl acl-filter cpm type ipv4 entry 150 match ipv…│
 │                                        ││ set / acl acl-filter cpm type ipv4 entry 160 match ipv…│
 │                                        ││ set / acl acl-filter cpm type ipv4 entry 170 match ipv…│

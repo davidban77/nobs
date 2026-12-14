@@ -64,6 +64,20 @@ pub fn age(start: &str, now: i64) -> String {
     }
 }
 
+pub fn elapsed(seconds: &str) -> String {
+    let Ok(seconds) = seconds.parse::<f64>() else {
+        return seconds.to_string();
+    };
+    let seconds = seconds as i64;
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    }
+}
+
 pub fn age_rough(start: &str, now: i64) -> String {
     let Some(start) = parse_rfc3339(start) else {
         return "unknown".to_string();
@@ -155,6 +169,14 @@ mod tests {
     fn parse_rfc3339_reads_z_a_fraction_and_a_zero_offset_to_the_same_seconds() {
         assert_eq!(parse_rfc3339("2026-11-06T10:15:30.123Z"), Some(NOW));
         assert_eq!(parse_rfc3339("2026-11-06T10:15:30+00:00"), Some(NOW));
+    }
+
+    #[test]
+    fn elapsed_reads_as_a_person_says_it() {
+        assert_eq!(elapsed("12.5"), "12s");
+        assert_eq!(elapsed("97"), "1m 37s");
+        assert_eq!(elapsed("3725"), "1h 2m");
+        assert_eq!(elapsed("-"), "-");
     }
 
     #[test]
