@@ -2623,7 +2623,7 @@ impl Model {
                 self.menu = None;
                 match rows.get(row) {
                     Some((action, None)) => {
-                        let area = ratatui::layout::Rect::new(0, 0, MIN_SIZE.0, MIN_SIZE.1);
+                        let area = ratatui::layout::Rect::new(0, 0, self.size.0, self.size.1);
                         let before = self.drawn_now(area);
                         let commands =
                             self.workbench_key(KeyEvent::from(KeyCode::Char(action.key)));
@@ -3907,7 +3907,8 @@ impl Model {
             KeyCode::Char('?') => self.open_help(),
             KeyCode::Char('e') => self.open_chooser(),
             KeyCode::Char('x') => self.dismiss_error(),
-            KeyCode::Char('a' | ' ') if self.focus != Focus::Run => self.menu = Some(0),
+            KeyCode::Char('a') => self.menu = Some(0),
+            KeyCode::Char(' ') if self.focus != Focus::Run => self.menu = Some(0),
             KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
             KeyCode::Char('o') => {
                 self.run_pane = true;
@@ -14379,6 +14380,26 @@ pub(crate) mod tests {
             ch(&mut model, 'o');
             assert_eq!(model.focus(), Focus::Run, "{workbench:?}");
         }
+    }
+
+    #[test]
+    fn in_the_run_pane_a_opens_the_action_menu_and_the_bottom_line_ends_with_a_actions() {
+        let mut model = opened(&["a"]);
+        ch(&mut model, 'o');
+        model.set_run_view(measured(0, 0));
+        assert_eq!(model.focus(), Focus::Run);
+
+        let line = crate::screen::key_line(&model, 100).join("");
+        assert!(line.trim_end().ends_with("a actions  ? help"), "{line}");
+        let rows = frame_at(&model, 100, 30);
+        assert!(
+            rows.iter().any(|row| row.contains("a actions  ? help")),
+            "{}",
+            rows.join("\n")
+        );
+
+        ch(&mut model, 'a');
+        assert_eq!(model.menu(), Some(0));
     }
 
     #[test]

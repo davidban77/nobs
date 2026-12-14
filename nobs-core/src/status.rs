@@ -151,6 +151,17 @@ pub fn address(service: Service, flags: &[Option<&str>], places: &[Place<'_>]) -
     given(service, flags, places).unwrap_or_else(|| row(service).default.to_string())
 }
 
+pub fn without_login(address: &str) -> String {
+    let start = address.find("://").map_or(0, |at| at + 3);
+    let end = address[start..]
+        .find(['/', '?', '#'])
+        .map_or(address.len(), |at| start + at);
+    match address[start..end].rfind('@') {
+        Some(at) => format!("{}{}", &address[..start], &address[start + at + 1..]),
+        None => address.to_string(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Urls {
     pub grafana: String,
@@ -515,6 +526,27 @@ mod tests {
                 format!("{}{}", found.base, found.path),
                 "http://prefect.test:4200/api/health"
             );
+        }
+    }
+
+    #[test]
+    fn an_address_is_shown_without_its_login() {
+        let cases = [
+            (
+                "http://nobs-t-x:nobs-t-not-a-secret@nobs-t-host:3000/path?q=a@b",
+                "http://nobs-t-host:3000/path?q=a@b",
+            ),
+            ("https://nobs-t-x@nobs-t-host", "https://nobs-t-host"),
+            (
+                "nobs-t-x:nobs-t-not-a-secret@nobs-t-host:9090",
+                "nobs-t-host:9090",
+            ),
+            ("http://localhost:9090", "http://localhost:9090"),
+            ("http://nobs-t-host/a@b", "http://nobs-t-host/a@b"),
+        ];
+        for (given, shown) in cases {
+            assert_eq!(without_login(given), shown, "{given}");
+            assert!(!without_login(given).contains("nobs-t-not-a-secret"));
         }
     }
 

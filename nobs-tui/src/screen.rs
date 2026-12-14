@@ -20,8 +20,8 @@ use nobs_core::environment::{Backend, Host};
 use nobs_core::locate::{Located, Nodes};
 use nobs_core::names;
 use nobs_core::project::Rendered;
-use nobs_core::sot::{Device, Session};
-use nobs_core::status::{row, targets, Service, SERVICES};
+use nobs_core::sot::Session;
+use nobs_core::status::{row, targets, without_login, Service, SERVICES};
 use nobs_core::time;
 
 use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
@@ -1719,7 +1719,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         ],
         vec![("health", health_parts)],
     ];
-    let mut lines = grid_lines(&grid, width, theme);
+    let mut lines = grid_lines(&grid, width, theme, true);
     if let Some(role) = attention([state(&service.state).role, state(health_word).role]) {
         let wrapped = lines.len() > grid.len();
         let rows = [1, 2].map(|row| {
@@ -1748,7 +1748,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
                 .into_iter()
                 .find(|target| target.service == row.service)
         })
-        .map(|target| target.base);
+        .map(|target| without_login(&target.base));
     let mut ports: Vec<(String, Option<String>)> = Vec::new();
     for publisher in &service.publishers {
         let Some(published) = publisher.published_port.filter(|port| *port > 0) else {
@@ -1840,7 +1840,7 @@ const LAST_LINES: usize = 5;
 
 type Fact<'a> = (&'a str, Vec<(String, Style)>);
 
-fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme) -> Vec<Line<'static>> {
+fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme, fold: bool) -> Vec<Line<'static>> {
     let size = |parts: &[(String, Style)]| -> usize {
         parts.iter().map(|(text, _)| text.chars().count()).sum()
     };
@@ -1858,18 +1858,25 @@ fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme) -> Vec<Line<'stati
             .max()
             .unwrap_or(0)
     };
+    let followed = |column: usize| {
+        grid.iter()
+            .filter(|row| column + 1 < row.len())
+            .map(|row| size(&row[column].1))
+            .max()
+            .unwrap_or(0)
+    };
     let columns = grid.iter().map(Vec::len).max().unwrap_or(0);
     let needed = (0..columns)
         .map(|column| label(column) + 2 + value(column))
         .sum::<usize>()
         + 3 * columns.saturating_sub(1);
-    if needed > width && columns > 1 {
+    if fold && needed > width && columns > 1 {
         let single: Vec<Vec<Fact>> = grid
             .iter()
             .flatten()
             .map(|cell| vec![cell.clone()])
             .collect();
-        return grid_lines(&single, width, theme);
+        return grid_lines(&single, width, theme, fold);
     }
     grid.iter()
         .map(|row| {
@@ -1884,7 +1891,7 @@ fn grid_lines(grid: &[Vec<Fact>], width: usize, theme: Theme) -> Vec<Line<'stati
                         vec![(format!("{name:<named$}{}", " ".repeat(gap)), theme.dim())];
                     parts.extend(shown.iter().cloned());
                     if column + 1 < row.len() {
-                        let room = (named + 2 + value(column)).saturating_sub(size(&parts));
+                        let room = (named + 2 + followed(column)).saturating_sub(size(&parts));
                         parts.push((" ".repeat(room), Style::new()));
                     }
                     parts
@@ -3136,7 +3143,38 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     let plain = Style::new();
     let theme = model.theme();
     let heading = theme.heading();
-    let mut lines = fact_lines(model, device, width);
+    let seen = model.devices_at().map_or("—".to_string(), |at| {
+        format!("{}s ago", seconds(model, at))
+    });
+    let maintenance = if device.maintenance {
+        marked_parts(theme, "maintenance", "maintenance".to_string())
+    } else {
+        vec![("no".to_string(), plain)]
+    };
+    let fact = |text: String| vec![(text, plain)];
+    let mut grid = vec![
+        vec![
+            (
+                "kind",
+                fact(devices::kind_short(device.kind.as_deref()).to_string()),
+            ),
+            ("site", fact(device.site.clone().unwrap_or("—".to_string()))),
+            ("role", fact(device.role.clone().unwrap_or("—".to_string()))),
+        ],
+        vec![
+            ("maintenance", maintenance),
+            ("sot", fact(model.sot())),
+            ("seen", fact(seen)),
+        ],
+    ];
+    if let Some(environment) = model.environment() {
+        let reach = match environment.devices.reach {
+            nobs_core::environment::Reach::Simulated => "simulated",
+            nobs_core::environment::Reach::Ssh => "ssh",
+        };
+        grid.push(vec![("reach", fact(reach.to_string()))]);
+    }
+    let mut lines = grid_lines(&grid, width, theme, false);
     let metrics = model.reach(Service::Metrics);
     let window = model.window();
     let last = format!("last {}", devices::window_text(window));
@@ -3219,76 +3257,6 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
 }
 
 const GRAPHS: &str = "Graphs";
-
-fn fact_lines(model: &Model, device: &Device, width: usize) -> Vec<Line<'static>> {
-    let theme = model.theme();
-    let seen = model.devices_at().map_or("—".to_string(), |at| {
-        format!("{}s ago", seconds(model, at))
-    });
-    let mut grid = vec![
-        vec![
-            (
-                "kind",
-                devices::kind_short(device.kind.as_deref()).to_string(),
-            ),
-            ("site", device.site.clone().unwrap_or("—".to_string())),
-            ("role", device.role.clone().unwrap_or("—".to_string())),
-        ],
-        vec![
-            ("maintenance", "no".to_string()),
-            ("sot", model.sot()),
-            ("seen", seen),
-        ],
-    ];
-    if let Some(environment) = model.environment() {
-        let reach = match environment.devices.reach {
-            nobs_core::environment::Reach::Simulated => "simulated",
-            nobs_core::environment::Reach::Ssh => "ssh",
-        };
-        grid.push(vec![("reach", reach.to_string())]);
-    }
-    let widest = |column: usize, part: fn(&(&str, String)) -> usize| {
-        grid.iter()
-            .filter_map(|row| row.get(column))
-            .map(part)
-            .max()
-            .unwrap_or(0)
-    };
-    let padded = |column: usize| {
-        grid.iter()
-            .filter(|row| column + 1 < row.len())
-            .map(|row| row[column].1.chars().count())
-            .max()
-            .unwrap_or(0)
-    };
-    grid.iter()
-        .enumerate()
-        .map(|(at, row)| {
-            let cells = row
-                .iter()
-                .enumerate()
-                .map(|(column, (name, value))| {
-                    let label = widest(column, |(name, _)| name.len());
-                    let size = label + 2 + padded(column);
-                    let mut parts = if at == 1 && column == 0 && device.maintenance {
-                        marked_parts(theme, "maintenance", "maintenance".to_string())
-                    } else {
-                        vec![
-                            (format!("{name:<label$}  "), theme.dim()),
-                            (value.clone(), Style::new()),
-                        ]
-                    };
-                    let used: usize = parts.iter().map(|(text, _)| text.chars().count()).sum();
-                    if column + 1 < row.len() {
-                        parts.push((" ".repeat(size.saturating_sub(used)), Style::new()));
-                    }
-                    parts
-                })
-                .collect();
-            whole_parts(cells, "   ", width)
-        })
-        .collect()
-}
 
 fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
     let theme = model.theme();
@@ -4541,10 +4509,10 @@ fn key_hints(model: &Model, wide: bool) -> Vec<String> {
             !matches!(hint.split(' ').next(), Some("Tab" | "[" | "Enter" | "Esc"))
         });
     }
-    let ending: &[&str] = match (model.in_session(), model.focus()) {
-        (true, _) => &[],
-        (false, Focus::Run) => &["? help"],
-        _ => &["a actions", "? help"],
+    let ending: &[&str] = if model.in_session() {
+        &[]
+    } else {
+        &["a actions", "? help"]
     };
     hints.truncate(BOTTOM_HINTS - ending.len());
     hints.extend(ending.iter().map(|hint| hint.to_string()));
@@ -7267,7 +7235,7 @@ pub(crate) mod tests {
             in_the_lab,
             [" Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help"]
         );
-        assert_eq!(beside_the_run_pane, [" Esc fold  ? help"]);
+        assert_eq!(beside_the_run_pane, [" Esc fold  a actions  ? help"]);
     }
 
     #[test]
@@ -9743,15 +9711,15 @@ pub(crate) mod tests {
 
     #[test]
     fn with_the_focus_in_the_run_pane_the_key_line_holds_its_keys_and_f_only_while_moved_up() {
-        let at_end = " j/k scroll  Esc fold  ? help";
-        let moved_up = " j/k scroll  f follow  Esc fold  ? help";
+        let at_end = " j/k scroll  Esc fold  a actions  ? help";
+        let moved_up = " j/k scroll  f follow  Esc fold  a actions  ? help";
         for bench in benches() {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
                 let fits = if model.workbench() == Workbench::Lab {
-                    " Tab focus  Esc fold  ? help"
+                    " Tab focus  Esc fold  a actions  ? help"
                 } else {
-                    " Esc fold  ? help"
+                    " Esc fold  a actions  ? help"
                 };
                 focus_run(&mut model, width, height);
                 let rows = settled(&mut model, width, height);

@@ -1206,6 +1206,30 @@ fn every_services_row_shows_its_full_name_and_its_role_word_at_120_columns() {
 }
 
 #[test]
+fn the_service_overview_shows_an_address_without_its_login() {
+    let mut model = Shell::new(Start {
+        urls: Urls {
+            grafana: "http://nobs-t-x:nobs-t-not-a-secret@nobs-t-host:3000".to_string(),
+            set: vec![status::Service::Grafana],
+            ..Urls::defaults()
+        },
+        ..begin(None, vec![stack("autocon5", &[])], Workbench::Services)
+    });
+    press(&mut model, KeyCode::Enter);
+    let listed = r#"{"Service":"grafana","State":"external"}"#;
+    model.apply(listing(0, services(listed).unwrap()));
+
+    let screen = lines(&render(model, 120, 30)).join("\n");
+
+    assert!(
+        screen.contains("address   http://nobs-t-host:3000"),
+        "{screen}"
+    );
+    assert!(!screen.contains("nobs-t-not-a-secret"), "{screen}");
+    assert!(!screen.contains("nobs-t-x"), "{screen}");
+}
+
+#[test]
 fn an_external_service_shows_external_and_the_probe_health_and_counts_as_up_when_it_answers() {
     let mut model = model(false, false);
     let listed = [

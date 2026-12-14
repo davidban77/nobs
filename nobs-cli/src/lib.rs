@@ -2857,7 +2857,12 @@ fn addresses_table(paint: Option<Paint>, place: Place<'_>) -> String {
     styled::table(
         paint,
         frame,
-        &SERVICES.map(|row| [row.label(), status::address(row.service, &[], &[place])]),
+        &SERVICES.map(|row| {
+            [
+                row.label(),
+                status::without_login(&status::address(row.service, &[], &[place])),
+            ]
+        }),
     )
 }
 
@@ -3937,10 +3942,13 @@ fn nautobot_client(
         return Err(1);
     };
     if url.starts_with("https://") {
-        eprintln!("nobs: utils {name}: {url}: this build of nobs has no TLS; use an http:// URL");
+        eprintln!(
+            "nobs: utils {name}: {}: this build of nobs has no TLS; use an http:// URL",
+            status::without_login(&url)
+        );
         return Err(1);
     }
-    let shown = url.trim_end_matches('/').to_string();
+    let shown = status::without_login(url.trim_end_matches('/'));
     Ok((Nautobot::new(&url, &token), shown))
 }
 
@@ -4837,7 +4845,10 @@ fn run_silences(flags: SilencesFlags) -> i32 {
         } else {
             "active or pending"
         };
-        println!("No silences {states} in Alertmanager at {}.", client.url());
+        println!(
+            "No silences {states} in Alertmanager at {}.",
+            status::without_login(client.url())
+        );
     } else {
         println!(
             "{}",
@@ -5219,7 +5230,7 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
             };
             eprintln!(
                 "nobs: Failed to query the logs service at {}: {reason}",
-                client.url()
+                status::without_login(client.url())
             );
             return 1;
         }
@@ -5861,8 +5872,9 @@ fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str)
         });
         if !ready {
             eprintln!(
-                "nobs: {} NOT reachable at {url} - bring the environment up first (nobs up)",
-                row.label()
+                "nobs: {} NOT reachable at {} - bring the environment up first (nobs up)",
+                row.label(),
+                status::without_login(&url)
             );
             return false;
         }
@@ -6089,7 +6101,7 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
             .join(", ")
     };
     let sonda = cascade_client(sonda_url, sonda_api_key, |name| std::env::var(name).ok());
-    let url = sonda.url();
+    let url = status::without_login(sonda.url());
     println!("flap ran in the simulator: {device} {interface}");
     println!(
         "Posting the flap scenarios for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
@@ -6176,7 +6188,7 @@ fn run_incident(flags: IncidentFlags) -> i32 {
     let sonda = cascade_client(flags.sonda_url, flags.sonda_api_key, |name| {
         std::env::var(name).ok()
     });
-    let url = sonda.url();
+    let url = status::without_login(sonda.url());
     println!(
         "Posting the {} scenarios for {} ({} → {}, duration {duration}) to {url}/scenarios",
         flags.kind, flags.device, flags.primary_interface, flags.backup_interface
@@ -6954,7 +6966,7 @@ fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
                 Some(_) => row.word.to_string(),
                 None => row.label(),
             },
-            probe.target.base.clone(),
+            status::without_login(&probe.target.base),
             match (&probe.state, paint) {
                 (State::Down(reason), Some(_)) => format!("down ({})", plain_reason(reason)),
                 (state, _) => state_text(state),

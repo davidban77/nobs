@@ -687,6 +687,23 @@ mod tests {
     }
 
     #[test]
+    fn status_and_addresses_print_an_address_without_its_login() {
+        let login = "http://nobs-t-x:nobs-t-not-a-secret@nobs-t-host:3000";
+        let probes = [probe(Service::Grafana, login, Probed::Ok)];
+        let place = |_: &str| Some(login.to_string());
+        for paint in [None, COLOUR] {
+            for out in [
+                crate::status_table(&probes, "packt", paint),
+                crate::addresses_table(paint, &place),
+            ] {
+                assert!(out.contains("http://nobs-t-host:3000"), "{out}");
+                assert!(!out.contains("nobs-t-x"), "{out}");
+                assert!(!out.contains("nobs-t-not-a-secret"), "{out}");
+            }
+        }
+    }
+
+    #[test]
     fn status_with_a_service_down_is_a_box_named_after_the_environment_with_a_closing_line() {
         let out = crate::status_table(&probes(), "packt", COLOUR);
         assert_eq!(

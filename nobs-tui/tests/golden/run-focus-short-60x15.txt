@@ -12,4 +12,4 @@
 │$ nobs --environment /home/me/ws/autocon5 up --yes        │
 │ Step 01  done                                            │
 ╰──────────────────────────────────────────────────────────╯
- Esc fold  ? help
+ Esc fold  a actions  ? help

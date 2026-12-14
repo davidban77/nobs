@@ -12,4 +12,4 @@
 │ Step 11  done                                            │
 │ Step 12  done                                            │
 ╰───────────────────────────────────────────────────── ↑5 ─╯
- j/k scroll  Esc fold  ? help
+ j/k scroll  Esc fold  a actions  ? help
