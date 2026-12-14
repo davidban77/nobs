@@ -2088,6 +2088,7 @@ fn environment_table(located: &Located, here: &Path, found: &str, paint: Option<
         title: &["environment", &environment.name],
         header: false,
         states: &[],
+        links: &[],
         closing: None,
     };
     styled::table(paint, frame, &rows)
@@ -2276,6 +2277,7 @@ fn environments_box(paint: Paint, found: &[(String, String, PathBuf)]) -> String
         title: &["environments"],
         header: true,
         states: &[],
+        links: &[],
         closing: None,
     };
     styled::table(Some(paint), frame, &lines)
@@ -2334,20 +2336,22 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
 }
 
 fn print_urls() {
-    println!("{}", addresses_table(styled::stdout_paint()));
+    let process = |name: &str| std::env::var(name).ok();
+    println!("{}", addresses_table(styled::stdout_paint(), &process));
 }
 
-fn addresses_table(paint: Option<Paint>) -> String {
+fn addresses_table(paint: Option<Paint>, place: Place<'_>) -> String {
     let frame = Frame {
         title: &["addresses"],
         header: false,
         states: &[],
+        links: &[1],
         closing: None,
     };
     styled::table(
         paint,
         frame,
-        &SERVICES.map(|row| [row.label(), row.default.to_string()]),
+        &SERVICES.map(|row| [row.label(), status::address(row.service, &[], &[place])]),
     )
 }
 
@@ -4629,6 +4633,7 @@ fn devices_table(devices: &[Device], paint: Option<Paint>) -> String {
         title: &["devices"],
         header: true,
         states: &[],
+        links: &[],
         closing: None,
     };
     styled::table(paint, frame, &lines)
@@ -6392,6 +6397,7 @@ fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
         title: &["scenarios"],
         header: true,
         states: &[2],
+        links: &[],
         closing: None,
     };
     styled::table(paint, frame, &lines)
@@ -6419,6 +6425,7 @@ fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
         title: &[name, &services],
         header: true,
         states: &[2],
+        links: &[1],
         closing: (not_up > 0).then(|| {
             format!(
                 "{not_up} of {services} {} not up yet. Run nobs status again in a few seconds.",
@@ -6441,6 +6448,7 @@ fn alerts_table(alerts: &[Alert], names: &Names, now: i64, paint: Option<Paint>)
         title: &["alerts"],
         header: true,
         states: &[3],
+        links: &[],
         closing: (firing > 0).then(|| {
             format!(
                 "{} firing. Run nobs to follow the alerts on the screen.",
@@ -6493,6 +6501,7 @@ fn silences_table(silences: &[Silence], now: i64, paint: Option<Paint>) -> Strin
         title: &["silences"],
         header: true,
         states: &[1],
+        links: &[],
         closing: None,
     };
     styled::table(paint, frame, &lines)

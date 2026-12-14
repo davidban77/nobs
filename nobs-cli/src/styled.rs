@@ -59,6 +59,7 @@ pub struct Frame<'a> {
     pub title: &'a [&'a str],
     pub header: bool,
     pub states: &'a [usize],
+    pub links: &'a [usize],
     pub closing: Option<String>,
 }
 
@@ -114,6 +115,7 @@ pub fn checks(
         title,
         header: false,
         states: &[0],
+        links: &[],
         closing,
     };
     boxed(paint, &frame, rows)
@@ -175,6 +177,10 @@ fn painted(start: &str, text: &str) -> String {
     } else {
         format!("{start}{text}{RESET}")
     }
+}
+
+fn link(url: &str, text: &str) -> String {
+    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
 }
 
 fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
@@ -239,12 +245,17 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
                     line.push_str("  ");
                     used += 2;
                 }
-                let start = match frame.header && index == 0 {
+                let header = frame.header && index == 0;
+                let start = match header {
                     true => header_start.as_str(),
                     false => cell.start.as_str(),
                 };
                 let text = folded[column].get(part).map_or("", String::as_str);
-                line.push_str(&painted(start, text));
+                let shown = painted(start, text);
+                match !header && !text.is_empty() && frame.links.contains(&column) {
+                    true => line.push_str(&link(&cell.text, &shown)),
+                    false => line.push_str(&shown),
+                }
                 line.push_str(&" ".repeat(widths[column] - text.chars().count()));
                 used += widths[column];
             }
@@ -305,7 +316,10 @@ mod tests {
         let mut out = String::new();
         let mut chars = styled.chars();
         while let Some(char) = chars.next() {
-            if char == '\x1b' {
+            if char == '\x1b' && chars.clone().next() == Some(']') {
+                chars.by_ref().find(|char| *char == '\x1b');
+                chars.next();
+            } else if char == '\x1b' {
                 chars.by_ref().find(|char| *char == 'm');
             } else {
                 out.push(char);
@@ -447,8 +461,36 @@ mod tests {
             title,
             header: true,
             states: &[1],
+            links: &[],
             closing: closing.map(String::from),
         }
+    }
+
+    #[test]
+    fn a_linked_column_wraps_each_address_in_a_link_and_keeps_the_columns_aligned() {
+        let lines = [
+            ["NAME", "URL"],
+            ["grafana", "http://localhost:3000"],
+            ["loki", "http://l:3100"],
+        ]
+        .map(|row| row.map(String::from));
+        let linked = Frame {
+            links: &[1],
+            states: &[],
+            ..frame(&["t"], None)
+        };
+        let text = table(COLOUR, linked, &lines);
+
+        assert!(
+            text.contains("\x1b]8;;http://localhost:3000\x1b\\http://localhost:3000\x1b]8;;\x1b\\")
+        );
+        assert!(!text.contains("\x1b]8;;URL"));
+        assert!(plain(&text).contains("│ loki     http://l:3100         │"));
+        let unlinked = Frame {
+            links: &[1],
+            ..frame(&["t"], None)
+        };
+        assert_eq!(table(None, unlinked, &lines), crate::pad_lines(&lines));
     }
 
     #[test]
@@ -661,8 +703,12 @@ mod tests {
         let plain_table = crate::status_table(&probes(), "packt", None);
         assert!(plain_table.starts_with("Service "), "{plain_table}");
         assert!(!plain_table.contains('│'), "{plain_table}");
+        assert!(!plain_table.contains('\x1b'), "{plain_table}");
         let up = [probe(Service::Grafana, "http://localhost:3000", Probed::Ok)];
-        let out = plain(&crate::status_table(&up, "packt", COLOUR));
+        let styled = crate::status_table(&up, "packt", COLOUR);
+        assert!(styled
+            .contains("\x1b]8;;http://localhost:3000\x1b\\http://localhost:3000\x1b]8;;\x1b\\"));
+        let out = plain(&styled);
         assert!(out.ends_with('╯'), "{out}");
     }
 
@@ -826,7 +872,7 @@ mod tests {
 
     #[test]
     fn the_addresses_are_a_box_without_a_header() {
-        let out = plain(&crate::addresses_table(COLOUR));
+        let out = plain(&crate::addresses_table(COLOUR, &|_| None));
         assert_eq!(
             out,
             [
@@ -842,6 +888,23 @@ mod tests {
             ]
             .join("\n")
         );
+    }
+
+    #[test]
+    fn the_addresses_after_up_are_the_resolved_ones_and_linked_only_when_styled() {
+        let given = |name: &str| (name == "METRICS_URL").then(|| "http://m:9".to_string());
+        let defaults =
+            nobs_core::status::SERVICES.map(|row| [row.label(), row.default.to_string()]);
+        assert_eq!(
+            crate::addresses_table(None, &|_| None),
+            crate::pad_lines(&defaults)
+        );
+        let out = crate::addresses_table(None, &given);
+        assert!(out.contains("metrics (Prometheus)   http://m:9"), "{out}");
+        assert!(!out.contains('\x1b'));
+        let styled = crate::addresses_table(COLOUR, &given);
+        assert!(styled.contains("\x1b]8;;http://m:9\x1b\\http://m:9\x1b]8;;\x1b\\"));
+        assert!(plain(&styled).contains("│ metrics (Prometheus)   http://m:9            │"));
     }
 
     #[test]
