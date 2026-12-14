@@ -22,6 +22,10 @@ impl Theme {
         Theme { ascii, ..self }
     }
 
+    pub fn ascii(self) -> bool {
+        self.ascii
+    }
+
     pub fn glyph(self, mark: Mark) -> &'static str {
         look::glyph(mark, self.ascii)
     }

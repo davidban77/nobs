@@ -1,18 +1,18 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › observability › metrics  ·  metrics Prometheus · logs Loki …             ? help  q quit
+╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
+│ 1 firing  1 silenced  ││ 0 active              ││ no data yet           ││ no data yet           │
+│ no data yet           ││ no data yet           ││                       ││                       │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ alerts 2  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
-│  DEVICE  INTERFACES   BGP SESSIONS                                                               │
-│> srl1    2 of 2 up    2 of 2 up                                                                 ›│
-│  srl2    1 of 2 up    2 of 3 up                                                                 ›│
-│  srl3    2 of 2 up    —                                                                         ›│
-│  srl4    no data                                                                                ›│
+│   DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m                                   │
+│▌● srl1    █████████ 2/2  ███████████ 2/2  —                                                     ›│
+│ ● srl2    ████░░░░░ 1/2  ███████░░░░ 2/3  —                                                     ›│
+│ ○ srl3    █████████ 2/2  ░░░░░░░░░░░ 0/0  —                                                     ›│
+│ ○ srl4    no data                                                                               ›│
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
+│ srl1 · interfaces up   last 30 minutes                                                           │
+│no data yet                                                                                       │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

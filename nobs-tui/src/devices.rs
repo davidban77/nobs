@@ -62,9 +62,9 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MetricsRow {
     pub name: String,
-    pub interfaces: String,
-    pub sessions: String,
-    pub short: bool,
+    pub health: Health,
+    pub interfaces: Option<(usize, usize)>,
+    pub sessions: Option<(usize, usize)>,
     pub no_data: bool,
 }
 
@@ -174,21 +174,22 @@ pub fn metrics_row(
     found: &[names::Kind],
 ) -> MetricsRow {
     let name = device.name.clone();
+    let health = device_health(names, device, samples, found);
     let Some(samples) = samples else {
         return MetricsRow {
             name,
-            interfaces: UNKNOWN.to_string(),
-            sessions: UNKNOWN.to_string(),
-            short: false,
+            health,
+            interfaces: None,
+            sessions: None,
             no_data: false,
         };
     };
     if !any_series(names, &device.name, samples) {
         return MetricsRow {
             name,
-            interfaces: "no data".to_string(),
-            sessions: String::new(),
-            short: false,
+            health,
+            interfaces: None,
+            sessions: None,
             no_data: true,
         };
     }
@@ -206,9 +207,9 @@ pub fn metrics_row(
     };
     MetricsRow {
         name,
-        interfaces: count_text(interfaces),
-        sessions: count_text(sessions),
-        short: interfaces.0 < interfaces.1 || sessions.0 < sessions.1,
+        health,
+        interfaces: Some(interfaces),
+        sessions: Some(sessions),
         no_data: false,
     }
 }
@@ -222,18 +223,10 @@ fn interfaces_up(rows: &[Row]) -> (usize, usize) {
     (up, wanted.len())
 }
 
-fn any_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
+pub fn any_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
     samples
         .iter()
         .any(|sample| label(sample, &names.device) == Some(device))
-}
-
-fn count_text((up, wanted): (usize, usize)) -> String {
-    if wanted == 0 {
-        DASH.to_string()
-    } else {
-        format!("{up} of {wanted} up")
-    }
 }
 
 pub fn has_bgp_series(names: &Names, device: &str, samples: &[Sample]) -> bool {
@@ -308,22 +301,31 @@ pub fn list_rows(
         .map(|device| ListRow {
             name: device.name.clone(),
             kind: kind_short(device.kind.as_deref()),
-            health: if found.contains(&names::Kind::Bgp) {
-                health(
-                    names,
-                    &device.sessions,
-                    samples
-                        .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
-                        .as_ref(),
-                    samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
-                )
-            } else {
-                interface_health(names, device, samples)
-            },
+            health: device_health(names, device, samples, found),
             alerts: alerts.map(|alerts| alert_count(names, alerts, &device.name)),
             maintenance: device.maintenance,
         })
         .collect()
+}
+
+fn device_health(
+    names: &Names,
+    device: &Device,
+    samples: Option<&[Sample]>,
+    found: &[names::Kind],
+) -> Health {
+    if found.contains(&names::Kind::Bgp) {
+        health(
+            names,
+            &device.sessions,
+            samples
+                .map(|samples| oper_states(names, &device.name, &device.sessions, samples))
+                .as_ref(),
+            samples.is_some_and(|samples| has_bgp_series(names, &device.name, samples)),
+        )
+    } else {
+        interface_health(names, device, samples)
+    }
 }
 
 pub fn alert_device<'a>(names: &Names, alert: &'a Alert) -> Option<&'a str> {
@@ -608,8 +610,7 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 1.0)],
         );
 
-        assert_eq!(row.interfaces, "1 of 1 up");
-        assert!(!row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((1, 1)));
     }
 
     #[test]
@@ -619,8 +620,7 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 2.0)],
         );
 
-        assert_eq!(row.interfaces, "0 of 1 up");
-        assert!(row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((0, 1)));
     }
 
     #[test]
@@ -633,8 +633,7 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 1.0)],
         );
 
-        assert_eq!(row.interfaces, "1 of 1 up");
-        assert!(!row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((1, 1)));
     }
 
     #[test]
@@ -644,8 +643,7 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 2.0)],
         );
 
-        assert_eq!(row.interfaces, "—");
-        assert!(!row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((0, 0)));
     }
 
     #[test]
@@ -655,15 +653,14 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 2.0)],
         );
 
-        assert_eq!(row.interfaces, "—");
-        assert!(!row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((0, 0)));
     }
 
     #[test]
     fn a_device_without_interfaces_shows_a_dash() {
         let row = row_of(Vec::new(), &[peer("10.1.2.2", 1.0)]);
 
-        assert_eq!(row.interfaces, "—");
+        assert_eq!(row.interfaces, Some((0, 0)));
         assert!(!row.no_data, "{row:?}");
     }
 
@@ -674,8 +671,7 @@ mod tests {
             &[oper(DEVICE, "ethernet-1/1", 7.0)],
         );
 
-        assert_eq!(row.interfaces, "0 of 1 up");
-        assert!(row.short, "{row:?}");
+        assert_eq!(row.interfaces, Some((0, 1)));
     }
 
     #[test]
@@ -688,7 +684,7 @@ mod tests {
             &[peer("10.1.2.2", 1.0)],
         );
 
-        assert_eq!(row.interfaces, "—");
+        assert_eq!(row.interfaces, Some((0, 0)));
         assert!(!row.no_data, "{row:?}");
     }
 
@@ -734,10 +730,8 @@ mod tests {
         );
         let without_bgp = metrics_row(&Names::default(), &device, Some(&samples), &[]);
 
-        assert_eq!(row.sessions, "1 of 3 up");
-        assert!(row.short, "{row:?}");
-        assert_eq!(without_bgp.sessions, "—");
-        assert!(!without_bgp.short, "{without_bgp:?}");
+        assert_eq!(row.sessions, Some((1, 3)));
+        assert_eq!(without_bgp.sessions, Some((0, 0)));
     }
 
     #[test]
@@ -747,10 +741,8 @@ mod tests {
             &[oper("nobs-t-srl2", "ethernet-1/1", 1.0)],
         );
 
-        assert_eq!(row.interfaces, "no data");
-        assert_eq!(row.sessions, "");
+        assert_eq!((row.interfaces, row.sessions), (None, None));
         assert!(row.no_data, "{row:?}");
-        assert!(!row.short, "{row:?}");
     }
 
     #[test]
@@ -765,8 +757,8 @@ mod tests {
             &[names::Kind::Bgp],
         );
 
-        assert_eq!((row.interfaces.as_str(), row.sessions.as_str()), ("?", "?"));
-        assert!(!row.no_data && !row.short, "{row:?}");
+        assert_eq!((row.interfaces, row.sessions), (None, None));
+        assert!(!row.no_data, "{row:?}");
     }
 
     #[test]
@@ -820,7 +812,7 @@ mod tests {
         )[0]
         .health;
 
-        assert_eq!(renamed.interfaces, "1 of 1 up");
+        assert_eq!(renamed.interfaces, Some((1, 1)));
         assert!(!renamed.no_data, "{renamed:?}");
         assert_eq!(health, Health::Ok);
         assert!(workshop.no_data, "{workshop:?}");

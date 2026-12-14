@@ -1,5 +1,9 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › observability › alerts  ·  metrics Prometheus · logs Loki …              ? help  q quit
+╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
+│ 1 firing  1 silenced  ││ 0 active              ││ no data yet           ││ no data yet           │
+│ no data yet           ││ no data yet           ││                       ││                       │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────────────────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE                                            │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s                                            › │
@@ -15,13 +19,9 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────────────────────────────────────────────┤
 │peer 10.1.99.2 is active, expected established                                                    │
 │started 13:41:46   severity warning                                                               │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

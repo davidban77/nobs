@@ -1,13 +1,13 @@
  nobs   autocon5   1   2   3 obs ▲1               m○? l● a●
  autocon5 › observability › metrics          ? help  q quit
  metrics: refused  2s ago
+ alerts 1 firing · silences 0 · metrics ? · logs —
 ╭ alerts 2  logs  METRICS ─────────────────────────────────╮
-│  DEVICE  INTERFACES   BGP SESSIONS                       │
-│> srl1    ?            ?                                 ›│
-│  srl2    ?            ?                                 ›│
-│  srl3    ?            ?                                 ›│
-│  srl4    ?            ?                                 ›│
-│                                                          │
+│   DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, …  │
+│▌○ srl1    ?              ?                —             ›│
+│ ○ srl2    ?              ?                —             ›│
+│ ○ srl3    ?              ?                —             ›│
+│ ○ srl4    ?              ?                —             ›│
 │                                                          │
 │                                                          │
 ╰ metrics ○ ?  logs ● ok  alerts ● ok ─────────────────────╯

@@ -2713,6 +2713,16 @@ impl Model {
             .collect()
     }
 
+    pub(crate) fn reporting(&self) -> usize {
+        let names = self.names();
+        self.metrics.as_deref().map_or(0, |samples| {
+            self.devices
+                .iter()
+                .filter(|device| devices::any_series(&names, &device.name, samples))
+                .count()
+        })
+    }
+
     pub(crate) fn metrics_listed(&self) -> bool {
         !self.devices.is_empty()
             && !matches!(

@@ -1,12 +1,12 @@
  nobs   autocon5   1   2   3 obs                m○— l○— a○—
  autocon5 › observability › metrics          ? help  q quit
+ alerts — · silences — · metrics — · logs —
 ╭ alerts —  logs  METRICS ─────────────────────────────────╮
-│  DEVICE  INTERFACES   BGP SESSIONS                       │
-│> srl1    —            —                                 ›│
-│  srl2    —            —                                 ›│
-│  srl3    —            —                                 ›│
-│  srl4    —            —                                 ›│
-│                                                          │
+│   DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, …  │
+│▌○ srl1    ?              ?                —             ›│
+│ ○ srl2    ?              ?                —             ›│
+│ ○ srl3    ?              ?                —             ›│
+│ ○ srl4    ?              ?                —             ›│
 │                                                          │
 │                                                          │
 │                                                          │

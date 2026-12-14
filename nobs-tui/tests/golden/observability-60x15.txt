@@ -1,10 +1,10 @@
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › alerts           ? help  q quit
+ alerts 1 firing · silences 0 · metrics — · logs —
 ╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
 │  NAME             DEVICE  SEVERITY  STATE       SINCE    │
 │> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
 │  BgpSessionNotUp  srl1    warning   ▲ silenced  1m32s  › │
-│                                                          │
 │                                                          │
 │                                                          │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────┤

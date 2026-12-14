@@ -1,8 +1,8 @@
  nobs   autocon5   1   2   3 obs                m○— l○— a○—
  autocon5 › observability › logs             ? help  q quit
+ alerts — · silences — · metrics — · logs —
 ╭ alerts —  LOGS  metrics ─────────────────────────────────╮
 │the stack is down                                         │
-│                                                          │
 │                                                          │
 │                                                          │
 │                                                          │

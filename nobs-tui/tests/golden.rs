@@ -21,6 +21,7 @@ use nobs_core::sot::{Device, Fixed, Interface, Session, SourceOfTruth};
 use nobs_core::status::{self, Urls};
 use nobs_tui::actions::{Action, Ask, Row, ACTIONS};
 use nobs_tui::book::NodeRow;
+use nobs_tui::history::{Key, Series};
 use nobs_tui::shell::{stacks, Health, Reach};
 use nobs_tui::theme::{Depth, Theme};
 use nobs_tui::{
@@ -3087,14 +3088,14 @@ fn the_newest_line_is_at_the_top_with_its_device_in_front() {
     let screen = logs_screen(oldest_first);
 
     assert!(
-        screen[4].starts_with("│  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
+        screen[8].starts_with("│  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
         "{}",
-        screen[4]
+        screen[8]
     );
     assert!(
-        screen[9].starts_with("│  13:41:45  srl1  system: ntp server"),
+        screen[13].starts_with("│  13:41:45  srl1  system: ntp server"),
         "{}",
-        screen[9]
+        screen[13]
     );
 }
 
@@ -3107,7 +3108,7 @@ fn logs_header(filter: Option<&str>) -> String {
         }
         press(&mut model, KeyCode::Enter);
     }
-    lines(&render(model, 100, 30))[3].clone()
+    lines(&render(model, 100, 30))[7].clone()
 }
 
 #[test]
@@ -3340,6 +3341,186 @@ fn the_metrics_view_draws_the_bgp_column_only_when_the_metrics_have_bgp() {
     );
 }
 
+fn wave(base: f64, swing: f64) -> Vec<(i64, f64)> {
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    (0..30)
+        .map(|minute| (now - 60 * (29 - minute), base + swing * (minute % 7) as f64))
+        .collect()
+}
+
+fn graphs() -> Shell {
+    let mut model = observability_metrics();
+    let device = |name: &str| Key::Device(name.to_string(), Series::TrafficIn);
+    model.apply(Update::History(Ok(vec![
+        (device("srl1"), wave(600_000.0, 200_000.0)),
+        (device("srl2"), wave(300_000.0, 100_000.0)),
+        (Key::Environment(Series::Firing), wave(0.0, 1.0)),
+        (Key::Environment(Series::Silences), wave(1.0, 0.0)),
+        (Key::Environment(Series::TimeSeries), wave(40.0, 1.0)),
+        (Key::Environment(Series::LogLines), wave(1.0, 2.0)),
+    ])));
+    model
+}
+
+fn panel_rows(model: Shell) -> (Buffer, [String; 2]) {
+    let buffer = render(model, 120, 30);
+    let screen = lines(&buffer);
+    let top = screen
+        .iter()
+        .position(|line| line.starts_with("╭ alerts "))
+        .unwrap();
+    let rows = [screen[top + 1].clone(), screen[top + 2].clone()];
+    (buffer, rows)
+}
+
+#[test]
+fn the_metrics_view_with_graphs_frames_are_pinned() {
+    pinned(graphs(), "observability-metrics-graphs", 120, 30);
+    pinned(graphs(), "observability-metrics-graphs", 80, 24);
+}
+
+#[test]
+fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
+    let (buffer, [first, second]) = panel_rows(graphs());
+
+    for shown in [
+        "│ 1 firing  1 silenced ",
+        "│ 0 active ",
+        "│ 41 series  3 of 4 devices ",
+        "│ 200 lines in 30m ",
+    ] {
+        assert!(first.contains(shown), "{shown}\n{first}");
+    }
+    assert!(!second.contains("no data yet"), "{second}");
+    assert!(second.contains('▁') && second.contains('█'), "{second}");
+    let at = position(&buffer, "1 firing", "1");
+    assert_eq!(buffer[at].fg, bad());
+    assert!(buffer[at].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_panel_without_data_says_so_in_words() {
+    let (_, [first, second]) = panel_rows(observability());
+
+    assert!(first.contains("│ 1 firing "), "{first}");
+    assert_eq!(first.matches("│ no data yet ").count(), 2, "{first}");
+    assert_eq!(second.matches("│ no data yet ").count(), 2, "{second}");
+}
+
+#[test]
+fn a_panel_of_a_back_end_not_reached_says_its_state_and_draws_no_graph() {
+    let (_, [down, empty]) = panel_rows(observability_down());
+    let (_, [refused, _]) = panel_rows(observability_no_answer());
+
+    assert_eq!(down.matches("│ ○ the stack is down ").count(), 4, "{down}");
+    assert!(
+        empty.chars().all(|cell| cell == '│' || cell == ' '),
+        "{empty}"
+    );
+    assert_eq!(refused.matches("│ ○ no answer ").count(), 2, "{refused}");
+}
+
+#[test]
+fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
+    let screen = lines(&render(graphs(), 120, 30));
+    let row = |name: &str| {
+        screen
+            .iter()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .unwrap()
+            .clone()
+    };
+
+    assert!(
+        screen
+            .iter()
+            .any(|line| line
+                .contains("DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m")),
+        "{}",
+        screen.join("\n")
+    );
+    assert!(
+        row("srl1").starts_with("│▌● srl1    █████████ 2/2"),
+        "{}",
+        row("srl1")
+    );
+    assert!(row("srl1")
+        .trim_end_matches(['›', '│', ' '])
+        .ends_with(" 800k"));
+    assert!(row("srl3").contains("0/0  —"), "{}", row("srl3"));
+    assert!(row("srl4").contains("srl4    no data"), "{}", row("srl4"));
+}
+
+#[test]
+fn the_selected_device_has_a_chart_of_its_traffic_drawn_in_braille() {
+    let screen = lines(&render(graphs(), 120, 30));
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s   last 30 minutes"))
+        .unwrap();
+
+    assert!(
+        screen[heading].contains("max 1.8M  now 800k"),
+        "{}",
+        screen[heading]
+    );
+    let braille = screen[heading + 1..]
+        .iter()
+        .flat_map(|line| line.chars())
+        .filter(|cell| ('\u{2801}'..='\u{28ff}').contains(cell))
+        .count();
+    assert!(braille > 10, "{}", screen.join("\n"));
+}
+
+#[test]
+fn without_colour_and_with_ascii_marks_the_panels_and_rows_still_read() {
+    let mut model = graphs();
+    model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+    let screen = lines(&render(model, 120, 30));
+    let bottom = screen
+        .iter()
+        .rposition(|line| line.starts_with('╰'))
+        .unwrap();
+    let drawn: Vec<String> = screen[2..=bottom]
+        .iter()
+        .map(|line| {
+            line.chars()
+                .filter(|cell| !('\u{2500}'..='\u{257f}').contains(cell))
+                .collect()
+        })
+        .collect();
+
+    for line in &drawn {
+        assert!(line.is_ascii(), "{line}");
+    }
+    let all = drawn.join("\n");
+    for shown in [
+        "1 firing",
+        "41 series",
+        "200 lines",
+        ">* srl1",
+        "##### 2/2",
+        "800k",
+        "1.8M",
+    ] {
+        assert!(all.contains(shown), "{shown}\n{all}");
+    }
+}
+
+#[test]
+fn a_narrow_screen_folds_the_panels_into_one_line_with_bold_numbers() {
+    let buffer = render(graphs(), 60, 15);
+    let screen = lines(&buffer);
+
+    assert_eq!(
+        screen[2],
+        " alerts 1 firing · silences 0 · 41 series · logs 200 in 30m"
+    );
+    let at = position(&buffer, "logs", "200");
+    assert!(buffer[at].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(1, 2)].modifier.contains(Modifier::BOLD));
+}
+
 #[test]
 fn the_overview_draws_the_bgp_sessions_only_when_found_and_in_the_source_of_truth() {
     let overview = |sessions: bool, samples: Vec<Sample>| {
@@ -3381,9 +3562,9 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
-        .find(|line| line.starts_with("│> srl1 "))
+        .find(|line| line.starts_with("│▌● srl1 "))
         .unwrap();
-    assert!(row.contains("  2 of 3 up "), "{row}");
+    assert!(row.contains("░░░░ 2/3 "), "{row}");
 }
 
 #[test]
@@ -3391,10 +3572,9 @@ fn a_short_row_is_yellow_and_a_full_row_is_not() {
     let buffer = render(observability_metrics(), 100, 30);
 
     for (device, yellow) in [("srl1", false), ("srl2", true), ("srl3", false)] {
-        for needle in [device, "of"] {
-            let at = position(&buffer, device, needle);
-            assert_eq!(buffer[at].fg == warning(), yellow, "{device} {needle}");
-        }
+        let at = position(&buffer, device, "█");
+        assert_eq!(buffer[at].fg == warning(), yellow, "{device}");
+        assert_eq!(buffer[at].fg == good(), !yellow, "{device}");
     }
 }
 

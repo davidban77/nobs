@@ -2,11 +2,12 @@ use std::rc::Rc;
 use std::time::{Instant, UNIX_EPOCH};
 
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::symbols::line;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, BorderType, Cell, Clear, HighlightSpacing, Paragraph, Row, Table, TableState, Wrap,
+    Block, BorderType, Cell, Clear, HighlightSpacing, Padding, Paragraph, Row, Table, TableState,
+    Wrap,
 };
 use ratatui::Frame;
 use tui_term::widget::{Cursor as TermCursor, PseudoTerminal};
@@ -22,6 +23,8 @@ use nobs_core::time;
 
 use crate::actions::{arguments, Target, ACTIONS, NODE_DEVICE};
 use crate::devices;
+use crate::graph::{bar, chart, short, spark, NO_DATA};
+use crate::history::{Key, Series};
 use crate::run::End;
 use crate::shell::{
     absent, kind_text, Agreement, Cursor, Focus, IntendedView, LoginEntry, Model, Need, Reach, Run,
@@ -140,7 +143,6 @@ const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
 const KEYS_HINT: [&str; 2] = ["? help", "q quit"];
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
-const COUNT_WIDTH: usize = 11;
 const HELP_MORE: &str = "j/k more";
 const HELP_CHOOSER: [(&str, &str); 4] = [
     ("j/k", "select a row"),
@@ -154,6 +156,12 @@ const TERMINAL_LEAST: u16 = 2;
 const NODES_LEAST: u16 = 4;
 const ALERTS_LEAST: u16 = 2;
 const BORDERS: u16 = 2;
+const PANELS_WIDE: u16 = 80;
+const PANELS_TALL: u16 = 24;
+const PANEL_HEIGHT: u16 = 4;
+const GRAPH_LEAST: u16 = 7;
+const LAST_WIDTH: usize = 6;
+const SPARK_WIDTH: usize = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Holder {
@@ -404,10 +412,10 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
         Holder::Sonda(part) => view::shown_rows(service_content(body), part),
         Holder::Run => inside(bottom),
         Holder::Alerts => {
-            let inner = Block::bordered().inner(body);
+            let inner = Block::bordered().inner(observability_parts(area, body)[1]);
             match model.tab() {
                 Tab::Logs => usize::from(header_and_rows(inner)[1].height),
-                Tab::Metrics => table_room(inner),
+                Tab::Metrics => table_room(metrics_parts(model, inner)[0]),
                 _ if model.selected_alert().is_some() => table_room(list_and_box(inner)[0]),
                 _ => table_room(inner),
             }
@@ -417,7 +425,8 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
 
 fn workbench_least(model: &Model) -> u16 {
     let list = match model.workbench() {
-        Workbench::Devices | Workbench::Observability => BORDERS + 3 + ALERTS_LEAST,
+        Workbench::Devices => BORDERS + 3 + ALERTS_LEAST,
+        Workbench::Observability => 1 + BORDERS + 3 + ALERTS_LEAST,
         Workbench::Services => BORDERS + 1,
         Workbench::Lab => NODES_LEAST + BORDERS + 1,
     };
@@ -1677,7 +1686,245 @@ fn alert_style(alert: &Alert, theme: Theme) -> Style {
     }
 }
 
+fn observability_parts(full: Rect, body: Rect) -> [Rect; 2] {
+    let top = if full.width >= PANELS_WIDE && full.height >= PANELS_TALL {
+        PANEL_HEIGHT
+    } else {
+        1
+    };
+    Layout::vertical([Constraint::Length(top), Constraint::Min(0)]).areas(body)
+}
+
+enum Shown {
+    Absent(String, String),
+    NoData,
+    Count {
+        number: f64,
+        bad: bool,
+        unit: String,
+        extra: Option<String>,
+        fold: (&'static str, String),
+        key: Key,
+    },
+}
+
+struct Panel {
+    title: &'static str,
+    shown: Shown,
+}
+
+fn reach_text(reach: Reach, service: Service) -> String {
+    absent(reach, row(service).word).unwrap_or_else(|| match reach {
+        Reach::Unknown => "no answer yet".to_string(),
+        _ => "no answer".to_string(),
+    })
+}
+
+fn panels(model: &Model) -> [Panel; 4] {
+    let alerts = model.reach(Service::Alerts);
+    let alerts_word = answer_cell(alerts, model.alerts_ok(), "");
+    let metrics = model.reach(Service::Metrics);
+    let metrics_word = answer_cell(metrics, model.metrics_ok(), "");
+    let logs = model.reach(Service::Logs);
+    let logs_word = cell(logs, "").to_string();
+    let history = model.history();
+    let window = model.window();
+    let shown = |word: &str, service: Service, reach: Reach, count: Option<Shown>| {
+        if !word.is_empty() {
+            Shown::Absent(word.to_string(), reach_text(reach, service))
+        } else {
+            count.unwrap_or(Shown::NoData)
+        }
+    };
+    let firing = Key::Environment(Series::Firing);
+    let silenced = model.alerts().iter().filter(|alert| alert.silenced).count();
+    let active = model
+        .silences()
+        .iter()
+        .filter(|silence| silence.state == "active")
+        .count();
+    let series = Key::Environment(Series::TimeSeries);
+    let lines = Key::Environment(Series::LogLines);
+    let in_window = history
+        .buckets(&lines, wall_seconds(model), window, 1)
+        .into_iter()
+        .flatten()
+        .next();
+    let window = devices::window_text(window);
+    [
+        Panel {
+            title: "alerts",
+            shown: shown(
+                &alerts_word,
+                Service::Alerts,
+                alerts,
+                Some(Shown::Count {
+                    number: firing_count(model) as f64,
+                    bad: firing_count(model) > 0,
+                    unit: "firing".to_string(),
+                    extra: Some(format!("{silenced} silenced")),
+                    fold: ("alerts ", " firing".to_string()),
+                    key: firing,
+                }),
+            ),
+        },
+        Panel {
+            title: "silences",
+            shown: shown(
+                &alerts_word,
+                Service::Alerts,
+                alerts,
+                Some(Shown::Count {
+                    number: active as f64,
+                    bad: false,
+                    unit: "active".to_string(),
+                    extra: None,
+                    fold: ("silences ", String::new()),
+                    key: Key::Environment(Series::Silences),
+                }),
+            ),
+        },
+        Panel {
+            title: "metrics",
+            shown: shown(
+                &metrics_word,
+                Service::Metrics,
+                metrics,
+                history.last(&series).map(|number| Shown::Count {
+                    number,
+                    bad: false,
+                    unit: "series".to_string(),
+                    extra: Some(format!(
+                        "{} of {} devices",
+                        model.reporting(),
+                        model.devices().len()
+                    )),
+                    fold: ("", " series".to_string()),
+                    key: series.clone(),
+                }),
+            ),
+        },
+        Panel {
+            title: "logs",
+            shown: shown(
+                &logs_word,
+                Service::Logs,
+                logs,
+                in_window.map(|number| Shown::Count {
+                    number,
+                    bad: false,
+                    unit: format!("lines in {window}"),
+                    extra: None,
+                    fold: ("logs ", format!(" in {window}")),
+                    key: lines.clone(),
+                }),
+            ),
+        },
+    ]
+}
+
+fn dash(theme: Theme) -> &'static str {
+    if theme.ascii() {
+        "-"
+    } else {
+        "—"
+    }
+}
+
+fn bold(theme: Theme, bad: bool) -> Style {
+    let style = if bad { theme.bad() } else { theme.title() };
+    style.add_modifier(Modifier::BOLD)
+}
+
+fn panel_lines(model: &Model, shown: &Shown, width: u16) -> [Line<'static>; 2] {
+    let theme = model.theme();
+    match shown {
+        Shown::Absent(word, text) => [
+            fitted(marked_parts(theme, word, text.clone()), usize::from(width)),
+            Line::raw(""),
+        ],
+        Shown::NoData => [Line::styled(NO_DATA, theme.dim()), Line::raw("")],
+        Shown::Count {
+            number,
+            bad,
+            unit,
+            extra,
+            key,
+            ..
+        } => {
+            let number = format!("{number:.0}");
+            let mut spans = vec![
+                Span::styled(number.clone(), bold(theme, *bad)),
+                Span::styled(format!(" {unit}"), theme.dim()),
+            ];
+            let used = number.chars().count() + 1 + unit.chars().count();
+            if let Some(extra) = extra.as_ref().map(|extra| format!("  {extra}")) {
+                if used + extra.chars().count() <= usize::from(width) {
+                    spans.push(Span::styled(extra, theme.dim()));
+                }
+            }
+            let values = model.history().buckets(
+                key,
+                wall_seconds(model),
+                model.window(),
+                usize::from(width),
+            );
+            let style = if *bad {
+                theme.warning()
+            } else {
+                theme.accent()
+            };
+            [Line::from(spans), spark(&values, width, style, theme)]
+        }
+    }
+}
+
+fn observability_panels(frame: &mut Frame, area: Rect, model: &Model) {
+    let theme = model.theme();
+    let panels = panels(model);
+    if area.height < PANEL_HEIGHT {
+        let gap = if theme.ascii() { " | " } else { " · " };
+        let mut spans = Vec::new();
+        for (index, panel) in panels.iter().enumerate() {
+            spans.push(Span::styled(
+                if index == 0 { " " } else { gap },
+                theme.dim(),
+            ));
+            match &panel.shown {
+                Shown::Count {
+                    number, bad, fold, ..
+                } => spans.extend([
+                    Span::styled(fold.0, theme.dim()),
+                    Span::styled(format!("{number:.0}"), bold(theme, *bad)),
+                    Span::styled(fold.1.clone(), theme.dim()),
+                ]),
+                Shown::Absent(word, _) => {
+                    spans.push(Span::styled(format!("{} {word}", panel.title), theme.dim()))
+                }
+                Shown::NoData => spans.push(Span::styled(
+                    format!("{} {}", panel.title, dash(theme)),
+                    theme.dim(),
+                )),
+            }
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
+    let boxes = Layout::horizontal([Constraint::Ratio(1, 4); 4]).split(area);
+    for (panel, area) in panels.iter().zip(boxes.iter()) {
+        let block = framed(theme, false)
+            .title_top(Line::from(format!(" {} ", panel.title)))
+            .padding(Padding::horizontal(1));
+        let inner = block.inner(*area);
+        frame.render_widget(block, *area);
+        let lines = panel_lines(model, &panel.shown, inner.width);
+        frame.render_widget(Paragraph::new(lines.to_vec()), inner);
+    }
+}
+
 fn observability(frame: &mut Frame, area: Rect, model: &Model) {
+    let [top, area] = observability_parts(frame.area(), area);
+    observability_panels(frame, top, model);
     let visible = model.visible_alerts();
     let focused = holder(model) == Holder::Alerts;
     let mut views = tab_line(
@@ -1736,51 +1983,143 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         return;
     }
     let rows = model.metrics_rows();
-    let cells: Vec<Vec<&str>> = rows
+    let [table, graph] = metrics_parts(model, area);
+    let window = model.window();
+    let titles: Vec<String> = ["INTERFACES UP".to_string()]
+        .into_iter()
+        .chain(
+            model
+                .found()
+                .iter()
+                .map(|kind| format!("{} UP", kind.title().to_uppercase())),
+        )
+        .collect();
+    let name_width = rows
         .iter()
-        .map(|row| {
-            [row.name.as_str(), cell(reach, &row.interfaces)]
+        .map(|row| row.name.chars().count())
+        .fold("DEVICE".len(), usize::max);
+    let mut header = format!("   {}", fit("DEVICE", name_width));
+    for title in &titles {
+        header.push_str(&format!("  {title}"));
+    }
+    let used = header.chars().count() + 2;
+    header.push_str(&format!(
+        "  TRAFFIC IN, LAST {}",
+        devices::window_text(window)
+    ));
+    let width = usize::from(area.width);
+    let spark_width = width
+        .saturating_sub(used + LAST_WIDTH + 1 + OPENS_WIDTH)
+        .min(SPARK_WIDTH);
+    let history = model.history();
+    let now = wall_seconds(model);
+    let at = model.marked_metrics_row();
+    let first = first_row(at.unwrap_or(0), table_room(table));
+    let mut lines = vec![Line::styled(
+        fit(&header, width.saturating_sub(OPENS_WIDTH)),
+        theme.table_header(),
+    )];
+    for (index, row) in rows.iter().enumerate().skip(first) {
+        let selected = at == Some(index);
+        let gutter = match (selected, theme.ascii()) {
+            (false, _) => Span::raw(" "),
+            (true, true) => Span::raw(marker(true)),
+            (true, false) => Span::styled("▌", theme.accent()),
+        };
+        let health = state(row.health.text());
+        let mut spans = vec![
+            gutter,
+            Span::styled(theme.glyph(health.mark), theme.role(health.role)),
+            Span::raw(format!(" {}", fit(&row.name, name_width))),
+        ];
+        if row.no_data {
+            spans.push(Span::raw("  no data"));
+        } else {
+            let counts = [row.interfaces]
                 .into_iter()
                 .chain(model.found().iter().map(|kind| match kind {
-                    names::Kind::Bgp => cell(reach, &row.sessions),
-                }))
-                .collect()
-        })
-        .collect();
-    let kinds: Vec<String> = model
-        .found()
-        .iter()
-        .map(|kind| kind.title().to_uppercase())
-        .collect();
-    let titles: Vec<&str> = ["DEVICE", "INTERFACES"]
-        .into_iter()
-        .chain(kinds.iter().map(String::as_str))
-        .collect();
-    let mut widths: Vec<usize> = titles
-        .iter()
-        .enumerate()
-        .map(|(index, title)| {
-            cells
-                .iter()
-                .map(|row| row[index].chars().count())
-                .fold(title.chars().count(), usize::max)
-        })
-        .collect();
-    widths[1] = widths[1].max(COUNT_WIDTH);
-    let body_rows = rows.iter().zip(&cells).map(|(row, cells)| {
-        let style = if row.no_data {
-            theme.dim()
-        } else if row.short {
-            theme.warning()
+                    names::Kind::Bgp => row.sessions,
+                }));
+            for (count, title) in counts.zip(&titles) {
+                let width = title.chars().count();
+                spans.push(Span::raw("  "));
+                match count {
+                    Some((up, of)) => spans.extend(bar(up, of, width, theme)),
+                    None => spans.push(Span::styled(fit("?", width), theme.dim())),
+                }
+            }
+            let key = Key::Device(row.name.clone(), Series::TrafficIn);
+            let values = history.buckets(&key, now, window, spark_width);
+            spans.push(Span::raw("  "));
+            match history
+                .last(&key)
+                .filter(|_| values.iter().any(Option::is_some))
+            {
+                Some(last) => {
+                    let spark_width = u16::try_from(spark_width).unwrap_or(u16::MAX);
+                    spans.extend(spark(&values, spark_width, theme.accent(), theme).spans);
+                    spans.push(Span::raw(format!(" {:>LAST_WIDTH$}", short(last))));
+                }
+                None => spans.push(Span::styled(dash(theme), theme.dim())),
+            }
+        }
+        let line = Line::from(spans);
+        lines.push(if selected {
+            highlighted(line, area.width, theme)
+        } else if row.no_data {
+            line.style(theme.dim())
         } else {
-            Style::new()
-        };
-        Row::new(cells.clone()).style(style)
-    });
-    let at = model.marked_metrics_row();
-    let first = marked_table(frame, area, &titles, &widths, body_rows, at, theme);
+            line
+        });
+    }
+    frame.render_widget(Paragraph::new(lines), table);
     let opens = rows.iter().map(|_| true);
-    open_marks(frame, header_and_rows(area)[1], first, opens, theme);
+    open_marks(frame, header_and_rows(table)[1], first, opens, theme);
+    if let Some(row) = at.filter(|_| graph.height > 0).map(|at| &rows[at]) {
+        metrics_graph(frame, graph, model, &row.name);
+    }
+}
+
+fn metrics_parts(model: &Model, inner: Rect) -> [Rect; 2] {
+    let rows = u16::try_from(model.visible_metric_devices().len() + 1).unwrap_or(u16::MAX);
+    let graph = inner.height.saturating_sub(rows);
+    let graph = if graph < GRAPH_LEAST { 0 } else { graph };
+    Layout::vertical([Constraint::Min(0), Constraint::Length(graph)]).areas(inner)
+}
+
+fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
+    let theme = model.theme();
+    let [_, heading, plot] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    let history = model.history();
+    let (now, window) = (wall_seconds(model), model.window());
+    let points = usize::from(plot.width);
+    let traffic = Key::Device(name.to_string(), Series::TrafficIn);
+    let values = history.buckets(&traffic, now, window, points);
+    let (key, what, values) = if values.iter().any(Option::is_some) {
+        (traffic, "traffic in, bit/s", values)
+    } else {
+        let up = Key::Device(name.to_string(), Series::InterfacesUp);
+        let values = history.buckets(&up, now, window, points);
+        (up, "interfaces up", values)
+    };
+    let gap = if theme.ascii() { "-" } else { "·" };
+    let title = Line::from(vec![
+        Span::styled(format!(" {name} {gap} {what}"), bold(theme, false)),
+        Span::styled(format!("   last {window} minutes"), theme.dim()),
+    ]);
+    frame.render_widget(Paragraph::new(title), heading);
+    let max = values.iter().flatten().copied().reduce(f64::max);
+    if let (Some(max), Some(last)) = (max, history.last(&key)) {
+        let text = format!("max {}  now {}", short(max), short(last));
+        right(frame, heading, Line::styled(text, theme.dim()), 1);
+    }
+    let start = now.saturating_sub(i64::try_from(window * 60).unwrap_or(i64::MAX));
+    chart(frame, plot, &values, (start, now), theme);
 }
 
 fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
@@ -6247,23 +6586,23 @@ pub(crate) mod tests {
                 "alerts view",
                 Holder::Alerts,
                 || on_view(Tab::Alerts),
-                5,
-                16,
+                4,
+                13,
             ),
             (
                 "alerts view with a selected alert",
                 Holder::Alerts,
                 || moved(alerts_of(20), '3', 1),
-                5,
-                16,
+                4,
+                13,
             ),
-            ("logs view", Holder::Alerts, || on_view(Tab::Logs), 8, 23),
+            ("logs view", Holder::Alerts, || on_view(Tab::Logs), 7, 19),
             (
                 "metrics view",
                 Holder::Alerts,
                 || on_view(Tab::Metrics),
-                8,
-                23,
+                7,
+                2,
             ),
         ];
         for (label, box_holder, build, small, large) in boxes {
