@@ -136,7 +136,7 @@ fn with_no_login_a_node_with_no_driver_and_a_fit_flap_keep_their_lines() {
     for interface in ["ethernet-1/1 x", "mgmt0", "ethernet-1/1"] {
         assert_fails_with(
             &flap_with_no_login(&lab, &["nobs-t-ceos1", interface, "--yes"]),
-            "nobs: ssh nobs-t-ceos1: no driver for the kind ceos yet",
+            "nobs: flap cannot run over SSH on nobs-t-ceos1 (no driver for the kind ceos yet); it can run: simulated",
         );
     }
     assert_fails_with(
@@ -160,9 +160,41 @@ fn a_name_the_topology_does_not_hold_names_the_topology_file() {
     assert_fails_with(
         &flap(&lab, &["nobs-t-x", "ethernet-1/1", "--yes"]),
         &format!(
-            "nobs: flap nobs-t-x: not a node of {}",
+            "nobs: flap cannot run over SSH on nobs-t-x (not a node of {}); it can run: simulated",
             lab.0.join("containerlab/lab.clab.yml").display()
         ),
+    );
+}
+
+#[test]
+fn in_an_ssh_environment_action_run_flap_and_device_flap_reach_the_same_way() {
+    let lab = Lab::srl("action-run-ssh");
+    lab.write(
+        "nobs.toml",
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.clab.yml\"\n[devices]\nreach = \"ssh\"\n[actions]\nwrite = \"allow\"\n",
+    );
+    let line = format!(
+        "nobs: flap cannot run over SSH on nobs-t-x (not a node of {}); it can run: simulated",
+        lab.0.join("containerlab/lab.clab.yml").display()
+    );
+    for args in [
+        &["device", "flap", "nobs-t-x", "ethernet-1/1"][..],
+        &["action", "run", "flap", "nobs-t-x", "ethernet-1/1"],
+    ] {
+        assert_fails_with(&nobs(&lab.0, args), &line);
+    }
+}
+
+#[test]
+fn an_environment_with_no_topology_names_the_way_that_can_run() {
+    let lab = Lab::new("no-topology");
+    lab.write(
+        "nobs.toml",
+        "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+    );
+    assert_fails_with(
+        &flap(&lab, &["nobs-t-srl1", "ethernet-1/1", "--yes"]),
+        "nobs: flap cannot run over SSH on nobs-t-srl1 (no topology); it can run: simulated",
     );
 }
 

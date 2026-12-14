@@ -141,7 +141,8 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
     assert_eq!(
         stdout(&output),
         format!(
-            "Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
+            "flap ran in the simulator: srl1 ethernet-1/1\n\
+             Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
              CASCADE       SCENARIO_NAME                              ENTRIES\n\
              interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  a1b2c3d4\n\
              bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       e5f6a7b8\n\
@@ -152,6 +153,35 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
         )
     );
     assert_eq!(stderr(&output), "");
+}
+
+#[test]
+fn action_run_flap_in_a_simulated_environment_posts_what_flap_interface_posts() {
+    let stub = cascade_stub();
+    let copy = copy_for("action-run-flap", &stub);
+
+    let output = run(&copy, &["action", "run", "flap", "srl1", "ethernet-1/1"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        posted(&stub),
+        [interface_body("ethernet-1/1", LOKI), bgp_body()]
+    );
+    assert_eq!(
+        stdout(&output).lines().next(),
+        Some("flap ran in the simulator: srl1 ethernet-1/1")
+    );
+}
+
+#[test]
+fn action_run_incident_posts_what_incident_posts() {
+    let stub = Stub::start(&[("POST", "/scenarios", 201, INCIDENT_ANSWER)]);
+    let copy = copy_for("action-run-incident", &stub);
+
+    let output = run(&copy, &["action", "run", "incident"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(posted(&stub), [incident_body("3m", PROMETHEUS)]);
 }
 
 fn drop_workshop_block(copy: &Copy) {

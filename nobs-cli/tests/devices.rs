@@ -217,13 +217,18 @@ fn evidence_under_a_file_source_reads_the_file_and_asks_infrahub_nothing() {
 fn maintenance_under_a_file_source_is_refused_exits_1_and_posts_nothing_to_sonda() {
     let lab = FileSource::new("file-maintenance");
 
-    let output = lab.run(&["maintenance", "-d", "srl1"]);
+    for args in [
+        &["maintenance", "-d", "srl1"][..],
+        &["action", "run", "maintenance", "-d", "srl1"],
+    ] {
+        let output = lab.run(args);
 
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), format!("nobs: {FILE_MAINTENANCE}\n"));
-    assert_eq!(lab.infrahub.requests().len(), 0);
-    assert_eq!(lab.sonda.requests().len(), 0);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stdout(&output), "");
+        assert_eq!(stderr(&output), format!("nobs: {FILE_MAINTENANCE}\n"));
+        assert_eq!(lab.infrahub.requests().len(), 0);
+        assert_eq!(lab.sonda.requests().len(), 0);
+    }
 }
 
 struct Folder(PathBuf);

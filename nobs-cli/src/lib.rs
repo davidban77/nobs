@@ -2150,11 +2150,19 @@ fn run_action(
     if yes {
         words.push(OsString::from("--yes"));
     }
-    words.extend(
-        action_words(action.commands[0], rest)
-            .into_iter()
-            .map(OsString::from),
-    );
+    let (path, rest) = match (name, rest) {
+        ("flap", [device, interface, options @ ..]) => {
+            let reach = found_environment(given).map(|environment| environment.devices.reach);
+            let (path, mut words): (&[&str], Vec<&str>) = match reach {
+                Some(Reach::Ssh) => (&["device", "flap"], vec![device, interface]),
+                _ => (&["flap-interface"], vec!["-d", device, "-i", interface]),
+            };
+            words.extend(options.iter().map(String::as_str));
+            (path, words.into_iter().map(str::to_string).collect())
+        }
+        _ => (action.commands[0], rest.to_vec()),
+    };
+    words.extend(action_words(path, &rest).into_iter().map(OsString::from));
     match Cli::try_parse_from(words) {
         Ok(cli) => run(cli, runner),
         Err(error) => error.exit(),
@@ -2904,7 +2912,9 @@ fn run_plain_command(
         PlainCommand::Silences { flags } => run_silences(flags),
         PlainCommand::Devices { flags } => run_devices(flags, located),
         PlainCommand::Maintenance { flags } => run_maintenance(flags, located),
-        PlainCommand::FlapInterface { flags } => run_flap_interface(flags, located),
+        PlainCommand::FlapInterface { flags } => {
+            flap_by(located, &flags.device.clone(), FlapBy::Simulator(flags))
+        }
         PlainCommand::Incident { flags } => run_incident(flags),
         PlainCommand::Scenarios { flags } => run_scenarios(flags),
     }
@@ -3172,6 +3182,20 @@ fn run_device(
     terminal: impl FnOnce() -> Option<Box<dyn Terminal>>,
 ) -> i32 {
     in_lab(given, |located| {
+        if let DeviceCommand::Flap {
+            name,
+            interface,
+            delay,
+            count,
+        } = &command
+        {
+            let flap = Flap {
+                interface,
+                delay: Duration::from_secs(*delay),
+                count: *count,
+            };
+            return flap_by(located, name, FlapBy::Ssh(&flap, transport));
+        }
         let (topology, nodes) = match device_nodes(located) {
             Ok(found) => found,
             Err(code) => return code,
@@ -3214,34 +3238,7 @@ fn run_device(
                     &mut io::stderr(),
                 );
             }
-            DeviceCommand::Flap {
-                name,
-                interface,
-                delay,
-                count,
-            } => {
-                let node = match topology_node(name, &topology, &nodes) {
-                    Ok(node) => node,
-                    Err(error) => {
-                        device_says(&mut io::stderr(), FLAP, name, error);
-                        return 1;
-                    }
-                };
-                let flap = Flap {
-                    interface,
-                    delay: Duration::from_secs(*delay),
-                    count: *count,
-                };
-                return flap_device(
-                    node,
-                    transport,
-                    &flap,
-                    &mut |_| Some(true),
-                    &mut std::thread::sleep,
-                    &mut io::stdout(),
-                    &mut io::stderr(),
-                );
-            }
+            DeviceCommand::Flap { .. } => unreachable!("flap returns before the topology is read"),
             DeviceCommand::Check { save } => {
                 return check_devices(
                     &nodes,
@@ -3410,6 +3407,47 @@ fn device_says(err: &mut impl Write, verb: &str, name: &str, words: impl std::fm
 
 const NEEDS_A_YES: &str = "needs a yes; run it in a terminal, or add --yes";
 
+enum FlapBy<'a> {
+    Simulator(FlapInterfaceFlags),
+    Ssh(&'a Flap<'a>, &'a dyn Transport),
+}
+
+fn flap_by(located: &Located, device: &str, by: FlapBy) -> i32 {
+    match by {
+        FlapBy::Simulator(flags) => run_flap_interface(flags, located),
+        FlapBy::Ssh(flap, transport) => match ssh_node(located, device) {
+            Ok(node) => flap_device(
+                &node,
+                transport,
+                flap,
+                &mut |_| Some(true),
+                &mut std::thread::sleep,
+                &mut io::stdout(),
+                &mut io::stderr(),
+            ),
+            Err(why) => {
+                eprintln!(
+                    "nobs: flap cannot run over SSH on {device} ({why}); it can run: simulated"
+                );
+                1
+            }
+        },
+    }
+}
+
+fn ssh_node(located: &Located, device: &str) -> Result<TopologyNode, String> {
+    let topology = located.topology();
+    let no_nodes = matches!(located.kind, Kind::Environment(_)) && located.nodes().is_none();
+    let text = match fs::read_to_string(&topology) {
+        Ok(text) if !no_nodes => text,
+        _ => return Err("no topology".to_string()),
+    };
+    let nodes = lab::topology_nodes(&text)?;
+    let node = topology_node(device, &topology, &nodes).map_err(|error| error.to_string())?;
+    device::driver(&node.kind).map_err(|error| error.to_string())?;
+    Ok(node.clone())
+}
+
 fn flap_device(
     node: &TopologyNode,
     transport: &dyn Transport,
@@ -3423,6 +3461,7 @@ fn flap_device(
     let interface = flap.interface;
     let seconds = counted(flap.delay.as_secs(), "second");
     let mut answer = None;
+    let mut ran = false;
     let flapped = device::flap(
         node,
         transport,
@@ -3433,6 +3472,10 @@ fn flap_device(
         },
         wait,
         &mut |_, turn| {
+            if !ran {
+                ran = true;
+                let _ = writeln!(out, "flap ran over SSH on {name}: {interface}");
+            }
             let _ = match turn {
                 Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
                 Turn::Back => writeln!(out, "{name}  {interface} back"),
@@ -5941,6 +5984,7 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
     };
     let sonda = cascade_client(sonda_url, sonda_api_key, |name| std::env::var(name).ok());
     let url = sonda.url();
+    println!("flap ran in the simulator: {device} {interface}");
     println!(
         "Posting inversion cascade for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
     );
@@ -10011,6 +10055,8 @@ mod tests {
         ])
     }
 
+    const SRL1_RAN: &str = "flap ran over SSH on nobs-t-srl1: ethernet-1/1\n";
+
     const SRL1_FLAP_QUESTION: &str = "flap ethernet-1/1 of nobs-t-srl1? It goes down for 20 seconds, 3 times; the device brings it back. y/n";
 
     #[test]
@@ -10031,8 +10077,9 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 20 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
-                .repeat(3)
+            SRL1_RAN.to_string()
+                + &"nobs-t-srl1  ethernet-1/1 down for 20 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
+                    .repeat(3)
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);
@@ -10054,7 +10101,7 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n"
+            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n")
         );
         assert_eq!(
             flapped.asked[0].0,
@@ -10079,7 +10126,7 @@ mod tests {
             flapped.waits,
             [(
                 20,
-                "nobs-t-srl1  ethernet-1/1 down for 20 seconds\n".to_string()
+                format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 20 seconds\n")
             )]
         );
     }
@@ -10299,7 +10346,7 @@ mod tests {
 
             assert_eq!(
                 flapped.out,
-                "nobs-t-srl1  ethernet-1/1 down for 5 seconds\n"
+                format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n")
             );
             assert_eq!(flapped.err, err);
             assert_eq!(flapped.code, 4);
@@ -10323,7 +10370,7 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 5 seconds\n"
+            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n")
         );
         assert_eq!(
             flapped.err,
@@ -10352,7 +10399,7 @@ mod tests {
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
+            format!("{SRL1_RAN}nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n")
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);
