@@ -44,6 +44,7 @@ impl Row {
 pub enum Ask {
     No,
     Yes,
+    Always,
     Saying(&'static str),
     Text,
     Push,
@@ -111,7 +112,7 @@ pub const ACTIONS: [Action; 26] = [
         name: "down",
         flags: &[],
         hint: "down",
-        ask: Ask::Yes,
+        ask: Ask::Always,
         sudo: false,
         hands_back: HandsBack::Nothing,
         login: false,
@@ -582,6 +583,22 @@ pub(crate) fn verdict(action: &Action, model: &Model) -> Verdict {
         _ => model.environment(),
     };
     table::rule(environment, action.entry())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Allowed(());
+
+pub(crate) fn allowed(action: &Action, model: &Model) -> Result<Allowed, String> {
+    match verdict(action, model) {
+        Verdict::Deny(text) => Err(text),
+        Verdict::Run | Verdict::Ask => Ok(Allowed(())),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn granted() -> Allowed {
+    use crate::shell::tests::{stack, start};
+    allowed(&ACTIONS[0], &Model::new(start(vec![stack("a", &[])]))).unwrap()
 }
 
 pub(crate) fn kind_words(action: &Action, blocked: bool, model: &Model) -> String {

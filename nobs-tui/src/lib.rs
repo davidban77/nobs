@@ -400,6 +400,7 @@ fn send(commands: Vec<Command>, actions: &mut Actions, wires: &mut Wires, poller
                 program,
                 args,
                 login,
+                ..
             } => actions.start(Invocation {
                 program,
                 args,
@@ -414,6 +415,7 @@ fn send(commands: Vec<Command>, actions: &mut Actions, wires: &mut Wires, poller
                 dir,
                 size,
                 login,
+                ..
             } => wires.open(
                 *id,
                 Invocation {

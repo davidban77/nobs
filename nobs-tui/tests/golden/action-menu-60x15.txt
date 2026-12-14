@@ -8,8 +8,8 @@
 │ │ t  type in the terminal  write · blocked             │ │
 │ │    needs a lab with nodes that nobs reaches over SSH │ │
 ├ ╰──────────────────────────────────────────────────────╯ │
+│ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
 │ ▲ srl1  BgpSessio… ›││ ● 10.1.99.2  active  expected est…│
-│ ▲ srl1  BgpSessio… ›││ ● 10.1.2.2   up                   │
-╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
+╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
  run  none                                           o open
  j/k select  Enter run  Esc close

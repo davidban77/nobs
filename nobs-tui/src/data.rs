@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use nobs_core::sonda::{check_runnable, scenario_rows, Reply, ScenarioRow, Sonda};
 
+use crate::actions::Allowed;
+
 const NOTE_TIME: Duration = Duration::from_secs(3);
 
 pub struct Model {
@@ -22,6 +24,8 @@ pub struct Model {
     note: Option<Note>,
     quit: bool,
     asks_before_load: bool,
+    load_allowed: Option<Allowed>,
+    delete_allowed: Option<Allowed>,
 }
 
 #[derive(Debug)]
@@ -36,8 +40,8 @@ pub struct Update {
 pub enum Command {
     Refresh,
     Select(String),
-    Load(String),
-    Delete(String),
+    Load(String, Allowed),
+    Delete(String, Allowed),
     Pause,
     Stop,
 }
@@ -77,6 +81,8 @@ impl Model {
             note: None,
             quit: false,
             asks_before_load: false,
+            load_allowed: None,
+            delete_allowed: None,
         }
     }
 
@@ -123,7 +129,7 @@ impl Model {
         match std::mem::replace(&mut self.prompt, Prompt::None) {
             Prompt::Path(mut path) => match key.code {
                 KeyCode::Enter if self.asks_before_load => self.prompt = Prompt::Load(path),
-                KeyCode::Enter => return vec![Command::Load(path)],
+                KeyCode::Enter => return self.load(path),
                 KeyCode::Esc => {}
                 KeyCode::Backspace => {
                     path.pop();
@@ -137,12 +143,16 @@ impl Model {
             },
             Prompt::Load(path) => {
                 if key.code == KeyCode::Char('y') {
-                    return vec![Command::Load(path)];
+                    return self.load(path);
                 }
             }
             Prompt::Delete(id) => {
                 if key.code == KeyCode::Char('y') {
-                    return vec![Command::Delete(id)];
+                    return self
+                        .delete_allowed
+                        .map(|allowed| Command::Delete(id, allowed))
+                        .into_iter()
+                        .collect();
                 }
             }
             Prompt::None => match key.code {
@@ -200,6 +210,18 @@ impl Model {
 
     pub fn ask_before_load(&mut self, asks: bool) {
         self.asks_before_load = asks;
+    }
+
+    pub fn allow(&mut self, load: Option<Allowed>, delete: Option<Allowed>) {
+        self.load_allowed = load;
+        self.delete_allowed = delete;
+    }
+
+    fn load(&self, path: String) -> Vec<Command> {
+        self.load_allowed
+            .map(|allowed| Command::Load(path, allowed))
+            .into_iter()
+            .collect()
     }
 
     pub fn status(&self, now: Instant) -> Option<&str> {
@@ -325,8 +347,8 @@ fn poll(
             match receive(inbox, next) {
                 Ok(Command::Pause) => next = None,
                 Ok(Command::Select(id)) => selected = Some(id),
-                Ok(Command::Load(path)) => send_note(notes, load(sonda, &path)),
-                Ok(Command::Delete(id)) => send_note(notes, note_text(sonda.delete(&id))),
+                Ok(Command::Load(path, _)) => send_note(notes, load(sonda, &path)),
+                Ok(Command::Delete(id, _)) => send_note(notes, note_text(sonda.delete(&id))),
                 Ok(Command::Refresh) | Err(RecvTimeoutError::Timeout) => break,
                 Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -392,6 +414,7 @@ mod tests {
 
     use super::stub::Stub;
     use super::*;
+    use crate::actions::granted;
 
     const PERIOD: Duration = Duration::from_millis(300);
     const WAIT: Duration = Duration::from_secs(5);
@@ -576,10 +599,11 @@ mod tests {
         }
         model.handle(key(KeyCode::Backspace));
         assert_eq!(model.prompt(), &Prompt::Path("q.yaml".to_string()));
+        model.allow(Some(granted()), None);
 
         let commands = model.handle(key(KeyCode::Enter));
 
-        assert_eq!(commands, [Command::Load("q.yaml".to_string())]);
+        assert_eq!(commands, [Command::Load("q.yaml".to_string(), granted())]);
         assert_eq!(model.prompt(), &Prompt::None);
         assert!(!model.quit());
     }
@@ -602,10 +626,11 @@ mod tests {
         model.handle(key(KeyCode::Char('j')));
         model.handle(key(KeyCode::Char('d')));
         assert_eq!(model.prompt(), &Prompt::Delete("b2".to_string()));
+        model.allow(None, Some(granted()));
 
         let commands = model.handle(key(KeyCode::Char('y')));
 
-        assert_eq!(commands, [Command::Delete("b2".to_string())]);
+        assert_eq!(commands, [Command::Delete("b2".to_string(), granted())]);
         assert_eq!(model.prompt(), &Prompt::None);
     }
 
@@ -700,7 +725,7 @@ mod tests {
         let file = fixture("hello.yaml");
         let (poller, _updates, notes) = Poller::start(Sonda::new(stub.url()), PERIOD);
 
-        poller.send(Command::Load(file.clone()));
+        poller.send(Command::Load(file.clone(), granted()));
         let note = notes.recv_timeout(WAIT).unwrap();
         poller.stop();
 
@@ -723,7 +748,7 @@ mod tests {
         let file = fixture("pack.yaml");
         let (poller, _updates, notes) = Poller::start(Sonda::new(stub.url()), PERIOD);
 
-        poller.send(Command::Load(file.clone()));
+        poller.send(Command::Load(file.clone(), granted()));
         let note = notes.recv_timeout(WAIT).unwrap();
         poller.stop();
 
@@ -745,7 +770,7 @@ mod tests {
         ]);
         let (poller, _updates, notes) = Poller::start(Sonda::new(stub.url()), PERIOD);
 
-        poller.send(Command::Delete("a1".to_string()));
+        poller.send(Command::Delete("a1".to_string(), granted()));
         let note = notes.recv_timeout(WAIT).unwrap();
         poller.stop();
 

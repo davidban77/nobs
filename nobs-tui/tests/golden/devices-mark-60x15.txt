@@ -5,11 +5,11 @@
 │ t nob… ○ —     ○ — ›││                                   │
 │▌  nob… ○ —     ○ — ›││ kind         —    site  lab …     │
 │                     ││ maintenance  no   sot   file …    │
+│                     ││ reach        ssh                  │
 │                     ││ Graphs                    last 30m│
-│                     ││ no metrics in this environment    │
-├ alerts — ───────────┤│ Alerts                            │
-│no alerts in this en…││ —                                 │
-│                     ││                                   │
+├ alerts — ───────────┤│ no metrics in this environment    │
+│no alerts in this en…││ Alerts                            │
+│                     ││ —                                 │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  none                                           o open
  Tab next tab  Enter open  j/k move  a actions  ? help

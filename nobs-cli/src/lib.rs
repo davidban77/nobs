@@ -1790,7 +1790,26 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                     .map_or_else(|| target.clone(), |lines| format!("{lines} {target}")),
                 _ => target.clone(),
             };
-            format!("{name} {target} in {place}, {way}")
+            let asked = format!("{name} {target} in {place}, {way}");
+            match &command {
+                Command::Device {
+                    command:
+                        DeviceCommand::Flap {
+                            interface,
+                            delay,
+                            count,
+                            ..
+                        },
+                } => {
+                    let flap = Flap {
+                        interface,
+                        delay: Duration::from_secs(*delay),
+                        count: *count,
+                    };
+                    format!("{asked}? {}", device::flap_effect(&flap))
+                }
+                _ => asked,
+            }
         };
         if let Err(text) = permit(
             environment.as_ref(),
@@ -2170,7 +2189,8 @@ fn answered_on_terminal(change: &str) -> Option<bool> {
         eprintln!("{change}");
         return None;
     }
-    eprint!("{change}? y/n ");
+    let mark = if change.ends_with('.') { "" } else { "?" };
+    eprint!("{change}{mark} y/n ");
     let mut answer = String::new();
     let _ = io::stdin().read_line(&mut answer);
     Some(says_yes(&answer))

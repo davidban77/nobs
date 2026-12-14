@@ -33,8 +33,8 @@ use nobs_core::time;
 use nobs_core::actions::Verdict;
 
 use crate::actions::{
-    fits, flat, need_text, pieces, verdict, Action, Ask, HandsBack, Row, Target, ACTIONS, EXEC,
-    SAVE, SCENARIO, YES,
+    allowed, fits, flat, need_text, pieces, verdict, Action, Allowed, Ask, HandsBack, Row, Target,
+    ACTIONS, EXEC, SAVE, SCENARIO, YES,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -417,6 +417,7 @@ pub enum Command {
         program: PathBuf,
         args: Vec<OsString>,
         login: Login,
+        allowed: Allowed,
     },
     Stop,
     Ask(status::Service, bool),
@@ -427,6 +428,7 @@ pub enum Command {
         dir: PathBuf,
         size: (u16, u16),
         login: Login,
+        allowed: Allowed,
     },
     TermWrite {
         id: u64,
@@ -541,6 +543,7 @@ pub enum Question {
         text: String,
         login: Option<Login>,
         hands_back: HandsBack,
+        allowed: Allowed,
     },
     Quit {
         sessions: Vec<String>,
@@ -669,16 +672,16 @@ enum Step {
 #[derive(Clone, Copy)]
 enum Then {
     Act(&'static Action),
-    Terminal,
-    Run(HandsBack),
+    Terminal(Allowed),
+    Run(HandsBack, Allowed),
 }
 
 impl Then {
     fn login(self) -> bool {
         match self {
             Then::Act(action) => action.login && matches!(action.ask, Ask::No | Ask::Text),
-            Then::Terminal => SHELL.login,
-            Then::Run(_) => true,
+            Then::Terminal(_) => SHELL.login,
+            Then::Run(..) => true,
         }
     }
 }
@@ -1593,16 +1596,18 @@ impl Model {
             return Vec::new();
         };
         let command = action.words().join(" ");
-        let line = match answer {
-            Ok(true) => {
-                let commands = self.start_run(args, target, action.hands_back, Login::default());
+        let line = match (answer, allowed(action, self)) {
+            (Ok(true), Ok(allowed)) => {
+                let commands =
+                    self.start_run(allowed, args, target, action.hands_back, Login::default());
                 if let Some(run) = self.run.as_mut() {
                     run.asked = true;
                 }
                 return commands;
             }
-            Ok(false) => format!("nobs: {command}: sudo got no password; nothing ran"),
-            Err(error) => format!("nobs: {command}: cannot run sudo: {error}; nothing ran"),
+            (Ok(true), Err(text)) => format!("nobs: {text}; nothing ran"),
+            (Ok(false), _) => format!("nobs: {command}: sudo got no password; nothing ran"),
+            (Err(error), _) => format!("nobs: {command}: cannot run sudo: {error}; nothing ran"),
         };
         if let Some(run) = self.run.as_mut() {
             run.state = RunState::NotRun;
@@ -1691,15 +1696,17 @@ impl Model {
                 target,
                 login: Some(login),
                 hands_back,
+                allowed,
                 ..
-            } if yes => self.login_then(Then::Run(hands_back), args, target, login),
+            } if yes => self.login_then(Then::Run(hands_back, allowed), args, target, login),
             Question::Pending {
                 args,
                 target,
                 login: None,
                 hands_back,
+                allowed,
                 ..
-            } if yes => self.start_run(args, target, hands_back, Login::default()),
+            } if yes => self.start_run(allowed, args, target, hands_back, Login::default()),
             Question::Pending { args, .. } => {
                 self.notice = Some(format!("not run: {}", words(&args)));
                 Vec::new()
@@ -1734,6 +1741,7 @@ impl Model {
 
     fn start_run(
         &mut self,
+        allowed: Allowed,
         args: Vec<Vec<OsString>>,
         target: Target,
         hands_back: HandsBack,
@@ -1770,6 +1778,7 @@ impl Model {
             program: self.program.clone(),
             args: flat(&args),
             login,
+            allowed,
         }]
     }
 
@@ -1785,13 +1794,20 @@ impl Model {
         } else {
             Login::default()
         };
+        let allowed = match allowed(action, self) {
+            Ok(allowed) => allowed,
+            Err(text) => {
+                self.notice = Some(text);
+                return Vec::new();
+            }
+        };
         let asks = verdict(action, self) == Verdict::Ask;
         if asks && !action.writes() {
             args.push(vec![OsString::from(YES)]);
         }
         let text = match action.ask {
             Ask::No | Ask::Yes | Ask::Saying(_) if !asks => {
-                let mut commands = self.start_run(args, target, action.hands_back, login);
+                let mut commands = self.start_run(allowed, args, target, action.hands_back, login);
                 if action.hands_back == HandsBack::Lines {
                     self.tab = Tab::Config;
                     commands.push(Command::OpenTab(Tab::Config));
@@ -1799,14 +1815,14 @@ impl Model {
                 return commands;
             }
             Ask::No => format!("run nobs {}? y/n", joined(&args)),
-            Ask::Yes if action.row == Row::Stack => {
+            Ask::Yes | Ask::Always if action.row == Row::Stack => {
                 format!("run nobs {}? It acts on every service. y/n", joined(&args))
             }
             Ask::Saying(saying) if action.row == Row::Stack => format!(
                 "run nobs {}? Every service: it {saying}. y/n",
                 joined(&args)
             ),
-            Ask::Yes => format!("run nobs {}? y/n", joined(&args)),
+            Ask::Yes | Ask::Always => format!("run nobs {}? y/n", joined(&args)),
             Ask::Saying(saying) => format!("run nobs {}? It {saying}. y/n", joined(&args)),
             Ask::Push => {
                 let Some(text) = self.push_question(&target) else {
@@ -1847,6 +1863,7 @@ impl Model {
             text,
             login: action.login.then_some(login),
             hands_back: action.hands_back,
+            allowed,
         });
         Vec::new()
     }
@@ -1925,13 +1942,16 @@ impl Model {
     ) -> Vec<Command> {
         match then {
             Then::Act(action) => self.act(action, args, target, login),
-            Then::Terminal => self.open_terminal(args, target, login),
-            Then::Run(hands_back) => self.start_run(args, target, hands_back, login),
+            Then::Terminal(allowed) => self.open_terminal(allowed, args, target, login),
+            Then::Run(hands_back, allowed) => {
+                self.start_run(allowed, args, target, hands_back, login)
+            }
         }
     }
 
     fn open_terminal(
         &mut self,
+        allowed: Allowed,
         args: Vec<Vec<OsString>>,
         target: Target,
         login: Login,
@@ -1966,15 +1986,19 @@ impl Model {
             dir,
             size: self.sessions.size(),
             login,
+            allowed,
         });
         commands
     }
 
     fn type_in_terminal(&mut self) -> Vec<Command> {
-        if !self.can_type_in_terminal() || self.denied(&SHELL).is_some() {
-            self.notice = self.blocked(&SHELL);
-            return Vec::new();
-        }
+        let allowed = match allowed(&SHELL, self) {
+            Ok(allowed) if self.can_type_in_terminal() => allowed,
+            _ => {
+                self.notice = self.blocked(&SHELL);
+                return Vec::new();
+            }
+        };
         let Some(target) = self.action_target(SHELL.row) else {
             return Vec::new();
         };
@@ -1987,7 +2011,7 @@ impl Model {
         match pieces(&SHELL, &target, self) {
             Some(args) => {
                 let args = self.asked_in_terminal(&SHELL, args);
-                self.ask_login_then(Then::Terminal, args, target)
+                self.ask_login_then(Then::Terminal(allowed), args, target)
             }
             None => Vec::new(),
         }
@@ -2014,13 +2038,18 @@ impl Model {
         vec![Command::OpenTab(Tab::Terminal)]
     }
 
-    fn open_service_shell(&mut self, args: Vec<Vec<OsString>>, target: Target) -> Vec<Command> {
+    fn open_service_shell(
+        &mut self,
+        allowed: Allowed,
+        args: Vec<Vec<OsString>>,
+        target: Target,
+    ) -> Vec<Command> {
         if let Target::Service(service) = &target {
             if self.sessions.resume(&service_session(service)) {
                 return self.show_terminal();
             }
         }
-        self.open_terminal(args, target, Login::default())
+        self.open_terminal(allowed, args, target, Login::default())
     }
 
     fn terminal_shown(&self) -> bool {
@@ -2199,10 +2228,13 @@ impl Model {
         if action.row == Row::Service && !self.service_actions_reach() {
             return None;
         }
-        if let Some(text) = self.denied(action) {
-            self.notice = Some(text);
-            return Some(Vec::new());
-        }
+        let allowed = match allowed(action, self) {
+            Ok(allowed) => allowed,
+            Err(text) => {
+                self.notice = Some(text);
+                return Some(Vec::new());
+            }
+        };
         let Some(target) = self.action_target(action.row) else {
             self.notice = Some(works_on(action));
             return Some(Vec::new());
@@ -2212,7 +2244,7 @@ impl Model {
             Some(args) if action.words() == EXEC => {
                 self.notice = None;
                 let args = self.asked_in_terminal(action, args);
-                return Some(self.open_service_shell(args, target));
+                return Some(self.open_service_shell(allowed, args, target));
             }
             Some(_) if running.is_some() => {
                 self.notice =
@@ -3779,6 +3811,17 @@ impl Model {
             let name = match asked.step {
                 Step::Command => {
                     asked.args.push(vec![OsString::from(text)]);
+                    let allowed = match asked.then {
+                        Then::Act(action) => allowed(action, self),
+                        Then::Terminal(allowed) | Then::Run(_, allowed) => Ok(allowed),
+                    };
+                    let allowed = match allowed {
+                        Ok(allowed) => allowed,
+                        Err(text) => {
+                            self.notice = Some(text);
+                            return Vec::new();
+                        }
+                    };
                     if matches!(asked.then, Then::Act(action) if verdict(action, self) == Verdict::Ask)
                     {
                         self.question = Some(Question::Pending {
@@ -3787,10 +3830,12 @@ impl Model {
                             target: asked.target,
                             login: Some(asked.typed),
                             hands_back: HandsBack::Nothing,
+                            allowed,
                         });
                         return Vec::new();
                     }
                     return self.start_run(
+                        allowed,
                         asked.args,
                         asked.target,
                         HandsBack::Nothing,
@@ -4102,11 +4147,26 @@ impl Model {
         }
         let asks = verdict(&SONDA_ACTIONS[0], self) == Verdict::Ask;
         self.sonda.ask_before_load(asks);
-        self.sonda
+        let load = allowed(&SONDA_ACTIONS[0], self);
+        let delete = allowed(&SONDA_ACTIONS[1], self);
+        let refused = match self.sonda.prompt() {
+            Prompt::Path(_) | Prompt::Load(_) => load.clone().err(),
+            Prompt::Delete(_) => delete.clone().err(),
+            Prompt::None => None,
+        };
+        self.sonda.allow(load.ok(), delete.ok());
+        let commands: Vec<Command> = self
+            .sonda
             .handle(key)
             .into_iter()
             .map(Command::Sonda)
-            .collect()
+            .collect();
+        if commands.is_empty() && key.code != KeyCode::Esc && self.sonda.prompt() == &Prompt::None {
+            if let Some(text) = refused {
+                self.notice = Some(text);
+            }
+        }
+        commands
     }
 
     fn services_key(&mut self, key: KeyEvent) -> Vec<Command> {
@@ -5195,7 +5255,7 @@ pub(crate) mod tests {
     use std::sync::mpsc::{self, Sender};
 
     use super::*;
-    use crate::actions::{arguments, Action};
+    use crate::actions::{arguments, granted, Action};
     use crate::pty::tests::{Call, FakeTerminals};
     use crate::pty::{Terminals, Wire};
     use crate::screen::{help_entries, key_line};
@@ -6372,7 +6432,10 @@ pub(crate) mod tests {
         assert_eq!(model.sonda().prompt(), &Prompt::Delete("b2".to_string()));
         assert_eq!(
             ch(&mut model, 'y'),
-            [Command::Sonda(data::Command::Delete("b2".to_string()))]
+            [Command::Sonda(data::Command::Delete(
+                "b2".to_string(),
+                granted()
+            ))]
         );
 
         ch(&mut model, 'n');
@@ -6381,7 +6444,10 @@ pub(crate) mod tests {
         assert_eq!(model.sonda().prompt(), &Prompt::Path("a1x.yml".to_string()));
         assert_eq!(
             code(&mut model, KeyCode::Enter),
-            [Command::Sonda(data::Command::Load("a1x.yml".to_string()))]
+            [Command::Sonda(data::Command::Load(
+                "a1x.yml".to_string(),
+                granted()
+            ))]
         );
         assert!(!model.quit());
         assert_eq!(model.focus(), Focus::Tabs);
@@ -8766,6 +8832,7 @@ pub(crate) mod tests {
             program: PathBuf::from("/bin/nobs"),
             args: os(args),
             login: Login::default(),
+            allowed: granted(),
         }
     }
 
@@ -8799,12 +8866,14 @@ pub(crate) mod tests {
     #[test]
     fn y_after_each_action_key_runs_nobs_with_the_folder_and_the_words() {
         let ws = "/ws/nobs-t-packt";
-        for (typed, word) in [('u', "up"), ('d', "down")] {
+        for (typed, word, asks) in [('u', "up", false), ('d', "down", true)] {
             let mut model = opened(&["nobs-t-packt"]);
-            assert_eq!(
-                ch(&mut model, typed),
-                [nobs(&["--environment", ws, word, "--yes"])]
-            );
+            let mut commands = ch(&mut model, typed);
+            if asks {
+                assert_eq!(commands, []);
+                commands = ch(&mut model, 'y');
+            }
+            assert_eq!(commands, [nobs(&["--environment", ws, word, "--yes"])]);
             assert!(model.run_pane());
             assert_eq!(model.question(), None);
             assert_eq!(model.run().unwrap().words, format!("nobs-t-packt {word}"));
@@ -9624,7 +9693,7 @@ pub(crate) mod tests {
         for action in &ACTIONS {
             let saying = match action.ask {
                 Ask::Saying(saying) => Some(saying),
-                Ask::No | Ask::Yes | Ask::Text | Ask::Push | Ask::Flap => None,
+                Ask::No | Ask::Yes | Ask::Always | Ask::Text | Ask::Push | Ask::Flap => None,
             };
             assert_eq!(saying, agreed_clause(action), "{}", action.key);
             if action.words() == EXEC {
@@ -9637,6 +9706,7 @@ pub(crate) mod tests {
                 program: PathBuf::from("/bin/nobs"),
                 args: arguments(action, &target, &model).unwrap(),
                 login: Login::default(),
+                allowed: granted(),
             };
             let commands = ch(&mut model, action.key);
             if action.ask == Ask::Text {
@@ -9645,7 +9715,7 @@ pub(crate) mod tests {
                 assert!(model.entry().is_some(), "{}", action.key);
                 continue;
             }
-            if !action.entry().confirm {
+            if !action.entry().confirm && action.ask != Ask::Always {
                 let opened = (action.hands_back == HandsBack::Lines)
                     .then_some(Command::OpenTab(Tab::Config));
                 let expected: Vec<Command> = [run].into_iter().chain(opened).collect();
@@ -9676,6 +9746,44 @@ pub(crate) mod tests {
             );
 
             assert_eq!(ch(&mut model, 'y'), [run], "{}", action.key);
+        }
+    }
+
+    #[test]
+    fn down_and_maintenance_ask_first_and_up_runs_at_once() {
+        for (key, row, rule, saying) in [
+            (
+                'd',
+                Row::Stack,
+                Verdict::Run,
+                Some(" It acts on every service."),
+            ),
+            ('m', Row::Device, Verdict::Ask, Some("")),
+            ('u', Row::Stack, Verdict::Run, None),
+        ] {
+            let action = ACTIONS
+                .iter()
+                .find(|action| action.key == key && action.row == row)
+                .unwrap();
+            let mut model = on_its_row(row);
+            assert_eq!(verdict(action, &model), rule, "{key}");
+            let target = model.action_target(row).unwrap();
+            let args = pieces(action, &target, &model).unwrap();
+            let commands = ch(&mut model, key);
+            let Some(saying) = saying else {
+                assert!(matches!(commands[..], [Command::Run { .. }]), "{key}");
+                assert_eq!(model.question(), None, "{key}");
+                continue;
+            };
+            assert_eq!(commands, [], "{key}");
+            assert_eq!(
+                model.question().unwrap().text(),
+                format!("run nobs {}?{saying} y/n", joined(&args))
+            );
+            assert!(
+                matches!(ch(&mut model, 'y')[..], [Command::Run { .. }]),
+                "{key}"
+            );
         }
     }
 
@@ -10430,7 +10538,10 @@ pub(crate) mod tests {
         assert_eq!(model.sonda().prompt(), &Prompt::Delete("a1".to_string()));
         assert_eq!(
             ch(&mut model, 'y'),
-            [Command::Sonda(data::Command::Delete("a1".to_string()))]
+            [Command::Sonda(data::Command::Delete(
+                "a1".to_string(),
+                granted()
+            ))]
         );
         assert_eq!(model.focus(), Focus::Lines);
     }
@@ -11097,7 +11208,10 @@ pub(crate) mod tests {
         model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Ask));
         for (answer, sent) in [
             ('n', vec![]),
-            ('y', vec![data::Command::Load("q.yml".to_string())]),
+            (
+                'y',
+                vec![data::Command::Load("q.yml".to_string(), granted())],
+            ),
         ] {
             ch(&mut model, 'n');
             typed(&mut model, "q.yml");
@@ -11122,7 +11236,10 @@ pub(crate) mod tests {
         typed(&mut model, "q.yml");
         assert_eq!(
             code(&mut model, KeyCode::Enter),
-            [Command::Sonda(data::Command::Load("q.yml".to_string()))]
+            [Command::Sonda(data::Command::Load(
+                "q.yml".to_string(),
+                granted()
+            ))]
         );
     }
 
@@ -11143,6 +11260,32 @@ pub(crate) mod tests {
             ch(&mut model, 'r'),
             [Command::Sonda(data::Command::Refresh)]
         );
+    }
+
+    #[test]
+    fn a_sonda_load_or_delete_confirmed_after_the_rule_turned_to_deny_sends_nothing() {
+        let mut model = sonda_tab();
+        sonda_rows(&mut model);
+        let deny = written(nobs_core::environment::Allow::Deny);
+        let Verdict::Deny(text) = nobs_core::actions::rule(
+            Some(&deny),
+            nobs_core::actions::action("scenario-load").unwrap(),
+        ) else {
+            panic!("scenario-load is not denied");
+        };
+        let kept = model.stacks[0].environment.clone();
+        ch(&mut model, 'n');
+        typed(&mut model, "q.yml");
+        model.stacks[0].environment = Some(deny.clone());
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(model.notice(), Some(text.as_str()));
+
+        model.stacks[0].environment = kept;
+        ch(&mut model, 'd');
+        assert!(matches!(model.sonda().prompt(), Prompt::Delete(_)));
+        model.stacks[0].environment = Some(deny);
+        assert_eq!(ch(&mut model, 'y'), []);
+        assert_eq!(model.sonda().prompt(), &Prompt::None);
     }
 
     #[test]
@@ -12592,6 +12735,7 @@ pub(crate) mod tests {
             program: PathBuf::from("/bin/nobs"),
             args: push_args(device),
             login,
+            allowed: granted(),
         }
     }
 
@@ -12767,6 +12911,7 @@ pub(crate) mod tests {
                 interface,
             ]),
             login,
+            allowed: granted(),
         }
     }
 
@@ -13583,6 +13728,7 @@ pub(crate) mod tests {
                 program: PathBuf::from("/bin/nobs"),
                 args: os(&["--environment", lab, "device", "fetch", "nobs-t-srl1"]),
                 login,
+                allowed: granted(),
             },
             Command::OpenTab(Tab::Config),
         ]
@@ -13601,6 +13747,7 @@ pub(crate) mod tests {
                 "show version",
             ]),
             login,
+            allowed: granted(),
         }
     }
 
@@ -14470,6 +14617,7 @@ pub(crate) mod tests {
                     dir,
                     size,
                     login,
+                    ..
                 } => {
                     let wire = terminals
                         .open(
@@ -15076,6 +15224,7 @@ pub(crate) mod tests {
                 dir: dir.clone(),
                 size: model.sessions.size(),
                 login: Login::default(),
+                allowed: granted(),
             })
         );
     }
@@ -15190,6 +15339,7 @@ pub(crate) mod tests {
                 dir: PathBuf::from("/"),
                 size: (24, 80),
                 login: Login::default(),
+                allowed: granted(),
             }],
         );
 

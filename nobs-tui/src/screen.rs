@@ -3201,18 +3201,6 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         lines.extend(sessions);
         lines.extend(alert_lines);
     }
-    if let Some(environment) = model.environment().filter(|_| lines.len() < height) {
-        let reach = match environment.devices.reach {
-            nobs_core::environment::Reach::Simulated => "simulated",
-            nobs_core::environment::Reach::Ssh => "ssh",
-        };
-        let label = "maintenance".len();
-        let fact = vec![
-            (format!("{:<label$}  ", "reach"), theme.dim()),
-            (reach.to_string(), plain),
-        ];
-        lines.insert(2, whole_parts(vec![fact], "   ", width));
-    }
     if lines.len() > height {
         lines.retain(|line| line.width() > 0);
     }
@@ -3226,8 +3214,8 @@ fn fact_lines(model: &Model, device: &Device, width: usize) -> Vec<Line<'static>
     let seen = model.devices_at().map_or("—".to_string(), |at| {
         format!("{}s ago", seconds(model, at))
     });
-    let grid = [
-        [
+    let mut grid = vec![
+        vec![
             (
                 "kind",
                 devices::kind_short(device.kind.as_deref()).to_string(),
@@ -3235,14 +3223,32 @@ fn fact_lines(model: &Model, device: &Device, width: usize) -> Vec<Line<'static>
             ("site", device.site.clone().unwrap_or("—".to_string())),
             ("role", device.role.clone().unwrap_or("—".to_string())),
         ],
-        [
+        vec![
             ("maintenance", "no".to_string()),
             ("sot", model.sot()),
             ("seen", seen),
         ],
     ];
+    if let Some(environment) = model.environment() {
+        let reach = match environment.devices.reach {
+            nobs_core::environment::Reach::Simulated => "simulated",
+            nobs_core::environment::Reach::Ssh => "ssh",
+        };
+        grid.push(vec![("reach", reach.to_string())]);
+    }
     let widest = |column: usize, part: fn(&(&str, String)) -> usize| {
-        grid.iter().map(|row| part(&row[column])).max().unwrap_or(0)
+        grid.iter()
+            .filter_map(|row| row.get(column))
+            .map(part)
+            .max()
+            .unwrap_or(0)
+    };
+    let padded = |column: usize| {
+        grid.iter()
+            .filter(|row| column + 1 < row.len())
+            .map(|row| row[column].1.chars().count())
+            .max()
+            .unwrap_or(0)
     };
     grid.iter()
         .enumerate()
@@ -3252,7 +3258,7 @@ fn fact_lines(model: &Model, device: &Device, width: usize) -> Vec<Line<'static>
                 .enumerate()
                 .map(|(column, (name, value))| {
                     let label = widest(column, |(name, _)| name.len());
-                    let size = label + 2 + widest(column, |(_, value)| value.chars().count());
+                    let size = label + 2 + padded(column);
                     let mut parts = if at == 1 && column == 0 && device.maintenance {
                         marked_parts(theme, "maintenance", "maintenance".to_string())
                     } else {
@@ -7639,6 +7645,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_busy_device_overview_at_60x15_keeps_the_reach_fact() {
+        let mut model = sessions_of(12);
+        let reach = match model.environment().unwrap().devices.reach {
+            nobs_core::environment::Reach::Simulated => "simulated",
+            nobs_core::environment::Reach::Ssh => "ssh",
+        };
+        let rows = drawn(&mut model, 60, 15);
+        assert!(
+            rows.iter()
+                .any(|row| row.contains(&format!("reach        {reach}"))),
+            "{}",
+            rows.join("\n")
+        );
+    }
+
+    #[test]
     fn the_device_overview_moves_by_one_line_and_says_how_many_lines_are_hidden() {
         let mut model = sessions_of(12);
         let turn = |model: &mut Model, key: char, times: usize| {
@@ -7659,10 +7681,10 @@ pub(crate) mod tests {
             rows.join("\n")
         };
         let steps = [
-            ('j', 0, "↓13", "kind ", true),
-            ('j', 1, "↑1 ↓12", "kind ", false),
-            ('j', 20, "↑13", "││ none", true),
-            ('k', 1, "↑12 ↓1", "││ none", false),
+            ('j', 0, "↓14", "kind ", true),
+            ('j', 1, "↑1 ↓13", "kind ", false),
+            ('j', 20, "↑14", "││ none", true),
+            ('k', 1, "↑13 ↓1", "││ none", false),
         ];
         for (key, times, mark, line, shown) in steps {
             let screen = turn(&mut model, key, times);

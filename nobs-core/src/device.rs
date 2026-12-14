@@ -389,8 +389,15 @@ pub fn flap(
 
 pub fn flap_question(name: &str, flap: &Flap) -> String {
     format!(
-        "flap {} of {name}? It goes down for {}, {}; the device brings it back. y/n",
+        "flap {} of {name}? {} y/n",
         flap.interface,
+        flap_effect(flap)
+    )
+}
+
+pub fn flap_effect(flap: &Flap) -> String {
+    format!(
+        "It goes down for {}, {}; the device brings it back.",
         counted(flap.delay.as_secs(), "second"),
         counted(flap.count, "time")
     )

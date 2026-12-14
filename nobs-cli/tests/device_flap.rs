@@ -149,8 +149,18 @@ fn with_no_login_a_node_with_no_driver_and_a_fit_flap_keep_their_lines() {
 fn with_no_terminal_and_no_yes_nothing_is_sent_and_the_line_asks_for_a_yes() {
     let lab = Lab::srl("no-terminal");
     assert_fails_with(
-        &flap(&lab, &["nobs-t-srl1", "ethernet-1/1"]),
-        "flap ethernet-1/1 on nobs-t-srl1 in cli-device_flap-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
+        &flap(
+            &lab,
+            &[
+                "nobs-t-srl1",
+                "ethernet-1/1",
+                "--delay",
+                "20",
+                "--count",
+                "3",
+            ],
+        ),
+        "flap ethernet-1/1 on nobs-t-srl1 in cli-device_flap-no-terminal, over SSH? It goes down for 20 seconds, 3 times; the device brings it back.\nnobs: needs a yes; run it in a terminal, or add --yes",
     );
 }
 
