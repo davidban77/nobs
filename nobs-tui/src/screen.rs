@@ -31,9 +31,9 @@ use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
 use crate::history::{window_start, Key, Series};
 use crate::run::End;
 use crate::shell::{
-    absent, kind_text, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry, Model, Need,
-    Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL, NO_BREAK,
-    OBSERVABILITY_TABS, RUNNING,
+    absent, kind_text, major_minor, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry,
+    Model, Need, Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL,
+    NO_BREAK, OBSERVABILITY_TABS, RUNNING,
 };
 use crate::terminal::{When, SHELL};
 use crate::theme::{fitting, state, text_width, Emoji, Mark, Role, Theme};
@@ -996,10 +996,9 @@ fn behind(model: &Model) -> Vec<String> {
             if let Some(version) =
                 environment.and_then(|environment| environment.sot.version.as_ref())
             {
-                system = system.map(|system| format!("{system} {version}"));
+                system = system.map(|system| format!("{system} {}", major_minor(version)));
             }
-            let mut pieces = vec!["source of truth".to_string()];
-            pieces.extend(system);
+            let mut pieces: Vec<String> = system.into_iter().collect();
             pieces.push(counted(model.devices().len(), "device"));
             pieces
         }
@@ -1017,25 +1016,18 @@ fn behind(model: &Model) -> Vec<String> {
         Workbench::Observability => {
             let observability = environment.map(|environment| &environment.observability);
             [
-                (
-                    "metrics",
-                    Service::Metrics,
-                    observability.map(|o| &o.metrics),
-                ),
-                ("logs", Service::Logs, observability.map(|o| &o.logs)),
-                ("alerts", Service::Alerts, observability.map(|o| &o.alerts)),
+                (Service::Metrics, observability.map(|o| &o.metrics)),
+                (Service::Logs, observability.map(|o| &o.logs)),
+                (Service::Alerts, observability.map(|o| &o.alerts)),
             ]
             .into_iter()
-            .map(|(label, service, system)| {
-                let mut shown = label.to_string();
-                if let Some(system) = system {
-                    shown = format!("{shown} {}", capitalised(&system.backend));
-                }
+            .filter_map(|(service, system)| {
+                let mut shown = system.map(|system| capitalised(&system.backend))?;
                 let configured = system.and_then(|system| system.version.as_deref());
                 if let Some(version) = model.version(service).or(configured) {
-                    shown = format!("{shown} {version}");
+                    shown = format!("{shown} {}", major_minor(version));
                 }
-                shown
+                Some(shown)
             })
             .collect()
         }
@@ -6867,18 +6859,18 @@ pub(crate) mod tests {
         assert_eq!(
             behind_each(versions),
             [
-                "source of truth · Infrahub 1.11 · 2 devices".to_string(),
+                "Infrahub 1.11 · 2 devices".to_string(),
                 format!("services · external · {up} of {up} up"),
-                "metrics Prometheus 2.53 · logs Loki 3.1 · alerts Alertmanager 0.27".to_string(),
+                "Prometheus 2.53 · Loki 3.1 · Alertmanager 0.27".to_string(),
             ]
         );
         let mut plain = plain;
         assert_eq!(
             behind_each_from(&mut plain),
             [
-                "source of truth · file lab_vars.yml · 2 devices".to_string(),
+                "file lab_vars.yml · 2 devices".to_string(),
                 format!("services · compose · {up} of {up} up"),
-                "metrics Prometheus · logs Loki · alerts Alertmanager".to_string(),
+                "Prometheus · Loki · Alertmanager".to_string(),
             ]
         );
         plain.apply(Update::Services(0, defined(&[]), Ok(Vec::new())));
@@ -6902,7 +6894,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             behind_each_from(&mut model)[2],
-            "metrics Prometheus 3.1.0 · logs Loki 3.1 · alerts Alertmanager"
+            "Prometheus 3.1 · Loki 3.1 · Alertmanager"
         );
     }
 
@@ -6943,11 +6935,8 @@ pub(crate) mod tests {
 
         assert_eq!(no_file.workbench(), Workbench::Devices);
         assert_eq!(none.sot(), "none");
-        assert_eq!(
-            behind(&no_file),
-            ["source of truth", "no file", "0 devices"]
-        );
-        assert_eq!(behind(&none), ["source of truth", "0 devices"]);
+        assert_eq!(behind(&no_file), ["no file", "0 devices"]);
+        assert_eq!(behind(&none), ["0 devices"]);
     }
 
     #[test]
@@ -6955,11 +6944,31 @@ pub(crate) mod tests {
         let mut model = environment_model("[sot]\nbackend = \"infrahub\"\n");
         press(&mut model, '3');
 
-        let rows = drawn(&mut model, 93, 15);
+        let rows = drawn(&mut model, 80, 15);
 
         assert_eq!(
             rows[1],
-            " nobs-t-folder › observability › alerts  ·  metrics Prometheus · logs Loki …  ? help  q quit"
+            " nobs-t-folder › observability › alerts  ·  Prometheus · Loki …  ? help  q quit"
+        );
+    }
+
+    #[test]
+    fn at_100_and_60_columns_the_trail_stays_whole_and_the_systems_text_is_cut_first() {
+        let mut model = environment_model(
+            "[sot]\nbackend = \"infrahub\"\n\
+             [observability]\nmetrics = { backend = \"prometheus\", version = \"3.14.0\" }\n\
+             logs = { backend = \"loki\", version = \"3.6.16\" }\n\
+             alerts = { backend = \"alertmanager\", version = \"0.34.0\" }\n",
+        );
+        press(&mut model, '3');
+
+        assert_eq!(
+            drawn(&mut model, 100, 15)[1],
+            " nobs-t-folder › observability › alerts  ·  Prometheus 3.14 · Loki 3.6 …             ? help  q quit"
+        );
+        assert_eq!(
+            drawn(&mut model, 60, 15)[1],
+            " nobs-t-folder › observability › alerts      ? help  q quit"
         );
     }
 
@@ -7057,9 +7066,8 @@ pub(crate) mod tests {
         key(&mut model, KeyCode::Enter);
         let wide = drawn(&mut model, 100, 30);
         assert!(
-            wide[1].starts_with(
-                " nobs-t-one › devices › srl1 › overview  ·  source of truth · Infrahub · 2 devices "
-            ),
+            wide[1]
+                .starts_with(" nobs-t-one › devices › srl1 › overview  ·  Infrahub · 2 devices "),
             "{}",
             wide[1]
         );
@@ -7068,7 +7076,8 @@ pub(crate) mod tests {
         model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
         let ascii = drawn(&mut model, 100, 30);
         assert!(
-            ascii[1].starts_with(" nobs-t-one > devices > srl1 > overview  ·  source of truth"),
+            ascii[1]
+                .starts_with(" nobs-t-one > devices > srl1 > overview  ·  Infrahub · 2 devices"),
             "{}",
             ascii[1]
         );

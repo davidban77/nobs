@@ -1,5 +1,5 @@
  nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
- nobs-t-project › observability › metrics  ·  metrics Prometheus · logs Loki …       ? help  q quit
+ nobs-t-project › observability › metrics  ·  Prometheus · Loki · Alertmanager       ? help  q quit
 ╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
 │ ○ no alerts in this … ││ ○ no alerts in this … ││ ○ no metrics in this… ││ ○ no logs in this en… │
 │                       ││                       ││                       ││                       │

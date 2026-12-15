@@ -5243,11 +5243,15 @@ const TESTED: [(status::Service, &[&str]); 3] = [
     (status::Service::Alerts, &["0.26", "0.34"]),
 ];
 
+pub(crate) fn major_minor(version: &str) -> String {
+    let minor: Vec<&str> = version.trim_start_matches('v').split('.').take(2).collect();
+    minor.join(".")
+}
+
 fn untested(service: status::Service, version: &str) -> Option<String> {
     let (_, tested) = TESTED.iter().find(|(known, _)| *known == service)?;
     let name = status::row(service).tool;
-    let minor: Vec<&str> = version.trim_start_matches('v').split('.').take(2).collect();
-    (!tested.contains(&minor.join(".").as_str())).then(|| {
+    (!tested.contains(&major_minor(version).as_str())).then(|| {
         format!(
             "{name} {version} is not a version nobs was tested with (tested: {})",
             tested.join(", ")

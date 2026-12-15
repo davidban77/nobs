@@ -2987,7 +2987,7 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
         "{shown}"
     );
     assert!(
-        wide[1].starts_with(" hand-written › devices › overview  ·  source of truth · "),
+        wide[1].starts_with(" hand-written › devices › overview  ·  file "),
         "{}",
         wide[1]
     );

@@ -1,5 +1,5 @@
  nobs   autocon5   1 devices   2   3            m○— l○— a○—
- autocon5 › devices  ·  source of truth …    ? help  q quit
+ autocon5 › devices  ·  Infrahub …           ? help  q quit
 ╭ devices 0 ──────────╮╭ devices ──────────────────────────╮
 │the environment is d…││ Overview   Ifaces  Timeline  Logs │
 │                     ││                                   │
