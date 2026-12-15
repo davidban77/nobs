@@ -947,6 +947,17 @@ fn the_services_list_frame_is_pinned() {
     pinned(services_list(), "services-list", 80, 24);
 }
 
+#[test]
+fn a_container_health_reads_the_device_words_in_their_roles() {
+    let buffer = render(services_list(), 120, 30);
+
+    for (service, word) in [("infrahub-server", "degraded"), ("prefect-server", "ok")] {
+        let at = position(&buffer, service, &format!("● {word} "));
+        let row = &lines(&buffer)[usize::from(at.1)];
+        assert!(!row.contains("healthy"), "{row}");
+    }
+}
+
 const PROMETHEUS_PS: &str = r#"{"Service":"prometheus","State":"running","Health":"","Image":"prom/prometheus:v2.52.0","Publishers":[{"URL":"0.0.0.0","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"},{"URL":"::","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"}],"RunningFor":"41 seconds ago"}"#;
 
 const PROMETHEUS_LOG_LINES: [&str; 3] = [
@@ -1135,9 +1146,13 @@ fn a_service_that_needs_attention_has_the_bad_background_and_every_row_its_open_
         buffer[(10, y)].bg
     };
 
-    for name in ["loki", "infrahub-server", "telegraf"] {
+    for name in ["loki", "telegraf"] {
         assert_eq!(background(name), bad.unwrap(), "{name}");
     }
+    assert_eq!(
+        background("infrahub-server"),
+        theme().chip(Role::Warning).bg.unwrap()
+    );
     for name in [
         "prometheus",
         "alertmanager",
@@ -4157,8 +4172,13 @@ fn the_metrics_view_draws_the_bgp_column_only_when_the_metrics_have_bgp() {
 
 fn wave(base: f64, swing: f64) -> Vec<(i64, f64)> {
     let now = i64::try_from(CLOCK_SECONDS).unwrap();
-    (0..30)
-        .map(|minute| (now - 60 * (29 - minute), base + swing * (minute % 7) as f64))
+    (0..60)
+        .map(|step| {
+            (
+                now - 30 * (59 - step),
+                base + swing * ((step / 2) % 7) as f64,
+            )
+        })
         .collect()
 }
 
@@ -4170,7 +4190,7 @@ fn graphs() -> Shell {
         (device("srl2"), wave(300_000.0, 100_000.0)),
         (Key::Environment(Series::Firing), wave(0.0, 1.0)),
         (Key::Environment(Series::TimeSeries), wave(40.0, 1.0)),
-        (Key::Environment(Series::LogLines), wave(1.0, 2.0)),
+        (Key::Environment(Series::LogLines), wave(0.5, 1.0)),
     ])));
     for seconds in [120, 60, 0] {
         let at = clock() - Duration::from_secs(seconds);
@@ -4488,10 +4508,10 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
 
 fn steps(first: f64, then: f64) -> Vec<(i64, f64)> {
     let now = i64::try_from(CLOCK_SECONDS).unwrap();
-    (0..30)
-        .map(|minute| {
-            let value = if minute < 20 { first } else { then };
-            (now - 60 * (29 - minute), value)
+    (0..60)
+        .map(|step| {
+            let value = if step < 40 { first } else { then };
+            (now - 30 * (59 - step), value)
         })
         .collect()
 }
@@ -4591,6 +4611,29 @@ fn the_device_overview_draws_a_small_graph_per_series_under_a_bold_heading() {
     }
     let value = position(&buffer, "││ interfaces up", "2 of 2");
     assert!(buffer[value].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_small_graph_reaches_the_right_padding_of_its_box() {
+    let (_, screen) = graph_rows(with_graphs(devices_model()));
+    let heading = graph_row(&screen, "Graphs").unwrap();
+    let edge = heading.chars().count();
+    assert!(heading.ends_with("last 30m│"), "{heading}");
+
+    for label in [
+        "interfaces up",
+        "traffic in",
+        "traffic out",
+        "BGP sessions up",
+    ] {
+        let row = graph_row(&screen, label).unwrap();
+        let end: Vec<char> = row.chars().rev().take(2).collect();
+        assert_eq!(row.chars().count(), edge, "{row}");
+        assert!(
+            ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'].contains(&end[1]),
+            "{row}"
+        );
+    }
 }
 
 #[test]

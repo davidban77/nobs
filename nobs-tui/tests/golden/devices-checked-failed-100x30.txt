@@ -3,7 +3,7 @@
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME     KIND HLTH   SYNC      ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
 │▌  nobs-t-… —    —      ● in sync    — ›││                                                        │
-│   nobs-t-… —    —      ● unknown    — ›││ kind         —    site  lab    role  edge              │
+│   nobs-t-… —    —      ● failed     — ›││ kind         —    site  lab    role  edge              │
 │                                        ││ maintenance  no   sot   file   seen  2s ago            │
 │                                        ││ reach        ssh                                       │
 │                                        ││                                                        │

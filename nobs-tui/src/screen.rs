@@ -1645,8 +1645,8 @@ fn attention(roles: [Role; 2]) -> Option<Role> {
 
 fn service_health(service: &crate::shell::Service) -> (&str, &str) {
     match service.container_health.as_deref() {
-        Some("healthy") => ("ok", "healthy"),
-        Some("unhealthy") => ("failed", "unhealthy"),
+        Some("healthy") => ("ok", "ok"),
+        Some("unhealthy") => ("degraded", "degraded"),
         Some(health) => (health, health),
         None => {
             let probed = service.health.as_deref().unwrap_or("—");
@@ -3397,9 +3397,7 @@ fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
         .map(|(_, value, _)| value.chars().count())
         .max()
         .unwrap_or(0);
-    let cells = width
-        .saturating_sub(label + value + 6)
-        .clamp(SPARK_LEAST, SPARK_WIDTH);
+    let cells = width.saturating_sub(label + value + 6).max(SPARK_LEAST);
     graphs
         .into_iter()
         .map(|(text, shown, series)| {
@@ -3877,7 +3875,7 @@ fn level(text: &str) -> Option<(usize, usize, Role)> {
 fn sync_cell(agreement: Agreement) -> (&'static str, String) {
     match agreement {
         Agreement::Unknown => ("—", "—".to_string()),
-        Agreement::Failed => ("failed", "unknown".to_string()),
+        Agreement::Failed => ("failed", "failed".to_string()),
         Agreement::InSync => ("in sync", "in sync".to_string()),
         Agreement::Missing(_) => ("drift", "drift".to_string()),
     }
@@ -5435,8 +5433,8 @@ pub(crate) mod tests {
         .map(|agreement| sync_cell(agreement).1);
 
         assert_eq!(health, ["ok", "degraded", "down", "unknown"]);
-        assert_eq!(sync, ["in sync", "drift", "drift", "unknown"]);
-        for word in ["ok", "degraded", "down", "in sync", "drift"] {
+        assert_eq!(sync, ["in sync", "drift", "drift", "failed"]);
+        for word in ["ok", "degraded", "down", "in sync", "drift", "failed"] {
             assert_ne!(state(word).mark, Mark::Hollow, "{word}");
         }
         let (word, text) = sync_cell(Agreement::Failed);

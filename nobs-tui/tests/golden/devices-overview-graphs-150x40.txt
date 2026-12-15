@@ -5,8 +5,8 @@
 │▌  srl1 —    ● degraded —       ▲ 1    ›││                                                                                                          │
 │ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge                   Graphs                           last 30m│
 │                                        ││ maintenance  no   sot   infrahub   seen  2s ago                 interfaces up     2 of 2   █████████▄▄▄▄▄│
-│                                        ││ reach        ssh                                                traffic in        800k     ▃▅▇▂▄▆█▄▆█▃▅▇▃│
-│                                        ││                                                                 traffic out       250k     ▄▅▇▃▄▆█▄▆█▄▅▇▄│
+│                                        ││ reach        ssh                                                traffic in        800k     ▃▅▇▃▅▇▂▄▆█▄▆█▃│
+│                                        ││                                                                 traffic out       250k     ▄▅▇▄▅▇▃▄▆█▄▆█▄│
 │                                        ││ Alerts                                                          BGP sessions up   2 of 3   █████████▅▅▅▅▅│
 │                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning    firing for 21s                                                 │
 │                                        ││                                                                                                          │
