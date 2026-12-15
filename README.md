@@ -35,9 +35,11 @@ If macOS says that it cannot check `nobs` for malicious software, run `xattr -d 
 
 A release is made in three steps. The maintainer is the owner of this repository.
 
-1. The maintainer pushes a tag `v<version>` with the version of `Cargo.toml`, for example `v0.1.0`. A tag with another version stops before anything is built.
-2. GitHub builds the three programs, checks the archives, and makes a draft release with the four files and notes from the merged pull requests. Nobody else sees the draft.
-3. The maintainer publishes the draft.
+1. After each merge into `main`, GitHub opens or updates one pull request named "release". It holds the next version in `Cargo.toml` and `Cargo.lock` and the new part of `CHANGELOG.md`, the list of changes. The tool release-please writes it from the titles of the merged commits: a `fix` raises the last number of the version, a `feat` the middle one.
+2. The maintainer merges that pull request. GitHub then makes the tag `v<version>` and the release with its notes.
+3. GitHub builds the three programs, checks the archives, and adds the four files to the release. A tag with another version than `Cargo.toml` stops before anything is built.
+
+A pull request needs a title in the form `type: what changed`, for example `fix: keep the trail on one line`. A check on every pull request says so when the title has another form.
 
 ## The screen
 
