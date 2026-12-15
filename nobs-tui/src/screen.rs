@@ -3790,13 +3790,19 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         .padding(Padding::top(1));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    let first = first_row(chosen, usize::from(inner.height));
     if !rows.is_empty() {
-        let line = u16::try_from(chosen).unwrap_or(u16::MAX);
+        let line = u16::try_from(chosen.saturating_sub(first)).unwrap_or(u16::MAX);
         let bar =
             Rect::new(inner.x, inner.y.saturating_add(line), inner.width, 1).intersection(inner);
         frame.buffer_mut().set_style(bar, theme.selected_row());
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    let total = lines.len();
+    frame.render_widget(
+        Paragraph::new(lines).scroll((u16::try_from(first).unwrap_or(u16::MAX), 0)),
+        inner,
+    );
+    scrollbar(frame, inner, first, total, theme);
 }
 
 fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
@@ -6660,10 +6666,36 @@ pub(crate) mod tests {
                 .expect(&screen);
             for row in &cells[top..=bottom] {
                 let [menu, outer] = [row[row.len() - 2], row[row.len() - 1]];
-                assert!("╮│╯".contains(menu), "{screen}");
+                assert!("╮│╯█".contains(menu), "{screen}");
                 assert!("╮│╯┤".contains(outer), "{screen}");
             }
         }
+    }
+
+    #[test]
+    fn a_menu_taller_than_the_screen_scrolls_to_the_last_row_and_shows_the_scrollbar() {
+        let mut model = devices_bench();
+        press(&mut model, 'a');
+        let rows = model.menu_rows();
+        let last = model.menu_words(&rows[rows.len() - 1].0);
+        for _ in 1..rows.len() {
+            key(&mut model, KeyCode::Down);
+        }
+
+        let rows = drawn(&mut model, 60, 15);
+
+        let screen = rows.join("\n");
+        assert!(screen.contains(last.as_str()), "{screen}");
+        let top = rows
+            .iter()
+            .position(|row| row.contains("╭ actions"))
+            .expect(&screen);
+        assert!(
+            rows[top..]
+                .iter()
+                .any(|row| row.chars().nth_back(1) == Some('█')),
+            "{screen}"
+        );
     }
 
     #[test]

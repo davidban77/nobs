@@ -5,7 +5,7 @@
 │▌ … ● degraded  ▲ 1 ›││                                   │
 │ ●╭ actions ─────────────────────────────────────────────╮│
 │  │                                                      ││
-│  │ m  maintenance: set on srl1  write · cannot run here ││
+│  │ m  maintenance: set on srl1  write · cannot run here █│
 │  │    needs an environment with a nobs.toml             ││
 ├ a│    type nobs maintenance                             ││
 │ ▲│ g  fetch                     read · cannot run here  ││
