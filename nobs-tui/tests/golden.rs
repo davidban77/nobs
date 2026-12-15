@@ -2601,6 +2601,13 @@ fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
         .unwrap_or_default()
 }
 
+fn unmarked(cells: Vec<&str>) -> Vec<&str> {
+    cells
+        .into_iter()
+        .filter(|cell| !["●", "○", "▲"].contains(cell))
+        .collect()
+}
+
 fn value(reach: Reach, answered: &'static str) -> &'static str {
     match reach {
         Reach::Answers => answered,
@@ -2646,19 +2653,23 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let list = &screens[0];
             match row.service {
                 status::Service::Metrics => {
-                    let health = cells_after(list, 1, "srl1").get(3).copied();
-                    assert_eq!(health, Some(value(reach, "warn")), "{label}");
+                    let health = unmarked(cells_after(list, 1, "srl1")).get(2).copied();
+                    let word = match reach {
+                        Reach::NoAnswer => "unknown",
+                        reach => value(reach, "degraded"),
+                    };
+                    assert_eq!(health, Some(word), "{label}");
                     let bgp = cells_after(list, 3, "10.1.2.2").get(3).copied();
                     let found = matches!(reach, Reach::Answers | Reach::NoAnswer);
                     assert_eq!(bgp, found.then(|| value(reach, "up")), "{label}");
-                    let interface = cells_after(&all, 3, "ethernet-1/1");
-                    let states = (interface.get(3).copied(), interface.get(8).copied());
+                    let interface = unmarked(cells_after(&all, 3, "ethernet-1/1"));
+                    let states = (interface.get(2).copied(), interface.get(5).copied());
                     let up = Some(value(reach, "up"));
                     assert_eq!(states, (up, up), "{label}");
                 }
                 status::Service::Alerts => {
-                    let cells = cells_after(list, 1, "srl1");
-                    assert_eq!(cells.get(7).copied(), Some(value(reach, "1")), "{label}");
+                    let cells = unmarked(cells_after(list, 1, "srl1"));
+                    assert_eq!(cells.get(4).copied(), Some(value(reach, "1")), "{label}");
                     let title = format!(" alerts {} ", value(reach, "2"));
                     assert!(list.contains(&title), "{label}");
                     let rows: Vec<&str> = list
@@ -3202,7 +3213,7 @@ fn a_failed_maintenance_marks_its_device_row() {
     let screen = lines(&render(model, 100, 30));
 
     assert!(
-        screen.iter().any(|line| line.starts_with("│!   srl1")),
+        screen.iter().any(|line| line.starts_with("│!  srl1")),
         "{}",
         screen.join("\n")
     );
@@ -4820,8 +4831,8 @@ fn the_bar_takes_only_the_gutter_and_the_row_keeps_its_own_mark() {
     press(&mut moved, KeyCode::Char('j'));
     let after = lines(&render(moved, 100, 30)).join("\n");
 
-    assert!(before.contains("│  ● srl2 "), "{before}");
-    assert!(after.contains("│▌ ● srl2 "), "{after}");
+    assert!(before.contains("│ ● srl2 "), "{before}");
+    assert!(after.contains("│▌● srl2 "), "{after}");
 }
 
 #[test]
@@ -4832,10 +4843,10 @@ fn the_device_colours_are_fixed() {
         buffer[(x, y)].clone()
     };
 
-    assert_eq!(cell("srl1", "warn").fg, warning());
+    assert_eq!(cell("srl1", "degraded").fg, warning());
     assert_eq!(cell("srl2", "ok").fg, good());
     assert_eq!(cell("● srl2", "●").fg, warning());
-    assert!(cell("srl2", "○ —").modifier.contains(dim()));
+    assert!(cell("● ok", "—").modifier.contains(dim()));
     assert_eq!(cell("BgpSessionNot… srl1", "firing").fg, bad());
     assert!(cell("BgpSessionNot… srl1", "silenced")
         .modifier
@@ -4859,8 +4870,8 @@ fn a_state_is_a_coloured_mark_and_its_word() {
 
     for (buffer, anchor, marked, colour) in [
         (&devices, "srl2", "● ok", good()),
-        (&devices, "srl1", "● warn", warning()),
-        (&devices, "srl1  ", "▲ 1", warning()),
+        (&devices, "srl1", "● degraded", warning()),
+        (&devices, "srl1 ", "▲ 1", warning()),
         (&chooser, "demo", "● down 0/3", bad()),
         (&chooser, "autocon5", "● up 7/7", good()),
     ] {
@@ -4868,17 +4879,17 @@ fn a_state_is_a_coloured_mark_and_its_word() {
             assert_eq!(cell.fg, colour, "{anchor} {marked}");
         }
     }
-    for cell in mark_and_word(&devices, "srl1", "○ —") {
-        assert!(cell.modifier.contains(dim()), "srl1 ○ —");
-    }
-    assert_eq!(buffer_cell(&devices, "│  ● srl2", "●").fg, warning());
+    assert!(buffer_cell(&devices, "● degraded", "—")
+        .modifier
+        .contains(dim()));
+    assert_eq!(buffer_cell(&devices, "│ ● srl2", "●").fg, warning());
 }
 
 #[test]
 fn a_device_alert_count_is_a_red_triangle_only_when_an_alert_is_critical() {
     let count_colour = |model: Shell| {
         let buffer = render(model, 100, 30);
-        mark_and_word(&buffer, "srl1  ", "▲ 1").map(|cell| cell.fg)
+        mark_and_word(&buffer, "srl1 ", "▲ 1").map(|cell| cell.fg)
     };
     let mut critical = devices_model();
     let mut raised = alerts();
@@ -4923,7 +4934,7 @@ fn an_unknown_health_is_a_hollow_dim_mark_and_a_question_mark() {
 
     let buffer = render(model, 100, 30);
 
-    for cell in mark_and_word(&buffer, "srl1", "○ ?") {
+    for cell in mark_and_word(&buffer, "srl1", "○ unknown") {
         assert!(cell.modifier.contains(dim()));
     }
 }
@@ -4979,7 +4990,7 @@ fn an_ascii_locale_draws_ascii_marks_and_no_unicode_mark() {
         assert!(!screen.contains(['●', '○', '▲']), "{screen}");
     }
     let all = screens.join("\n");
-    for mark in ["* ok", "o —", "* running"] {
+    for mark in ["* ok", "* degraded", "* running"] {
         assert!(all.contains(mark), "{mark}\n{all}");
     }
     assert!(screens[2].contains(" firing "), "{}", screens[2]);

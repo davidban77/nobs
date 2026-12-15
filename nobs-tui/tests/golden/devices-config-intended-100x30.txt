@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › config  ·  file containerlab/lab_vars.yml …      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
-│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││ intended 13:42:07  6 lines                             │
+│▌  nobs-t-srl1 —    —      —         — ›││                                                        │
+│   nobs-t-srl2 —    —      —         — ›││ intended 13:42:07  6 lines                             │
 │                                        ││ press g to compare with the device                     │
 │                                        ││  set / system name host-name nobs-t-srl1               │
 │                                        ││  set / interface ethernet-1/1 admin-state enable       │

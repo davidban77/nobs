@@ -1,8 +1,8 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1  ·  Infrahub …    ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME HLTH   ALRT  ││ Overview   Ifaces  Timeline  Logs │
-│▌  srl1 ● warn  ▲ 1 ›││                                   │
+│  … HLTH       ALRT  ││ Overview   Ifaces  Timeline  Logs │
+│▌ … ● degraded  ▲ 1 ›││                                   │
 │ ●╭ actions ─────────────────────────────────────────────╮│
 │  │                                                      ││
 │  │ m  maintenance: set on srl1  write · cannot run here ││

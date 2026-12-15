@@ -2,9 +2,9 @@
  book-lab › devices › nobs-t-srl1 › interfaces  ·  file containerlab/lab_vars.yml …  ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview   Interfaces   Config  Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
-│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││   INTERFACE     INTENT  ADMIN  OPER  PEER       BGP    │
-│                                        ││ ▌ ethernet-1/1  up      ○ —    ○ —   192.0.2.1  ○ —    │
+│▌  nobs-t-srl1 —    —      —         — ›││                                                        │
+│   nobs-t-srl2 —    —      —         — ›││   INTERFACE     INTENT  ADMIN  OPER  PEER       BGP    │
+│                                        ││ ▌ ethernet-1/1  up      —      —     192.0.2.1  —      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl2  ·  file containerlab/lab_vars.yml · 2 devices     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl2 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
-│ t nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
-│▌  nobs-t-srl2 —    ○ —    ○ —     ○ — ›││ kind         —    site  lab    role  edge              │
+│ t nobs-t-srl1 —    —      —         — ›││                                                        │
+│▌  nobs-t-srl2 —    —      —         — ›││ kind         —    site  lab    role  edge              │
 │                                        ││ maintenance  no   sot   file   seen  2s ago            │
 │                                        ││ reach        ssh                                       │
 │                                        ││                                                        │

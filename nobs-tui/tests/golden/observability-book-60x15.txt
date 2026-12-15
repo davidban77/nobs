@@ -10,6 +10,6 @@
 ├ BgpSessionNotUp  nobs-t-srl1 ────────────────────────────┤
 │summary   peer 10.1.99.2 is active, expected established  │
 │started   13:41:46                                        │
-╰ metrics ○ —  logs ○ —  alerts ● ok ──────────────────────╯
+╰ metrics —  logs —  alerts ● ok ──────────────────────────╯
  run  no action has run yet · a actions
  Tab next view  [ ] view  a actions  ? help

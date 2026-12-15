@@ -112,7 +112,7 @@ const UNKNOWN: State = State {
     role: Role::Dim,
 };
 
-const STATES: [(&str, Mark, Role); 31] = [
+const STATES: [(&str, Mark, Role); 33] = [
     ("ok", Mark::Dot, Role::Good),
     ("up", Mark::Dot, Role::Good),
     ("running", Mark::Dot, Role::Good),
@@ -120,6 +120,7 @@ const STATES: [(&str, Mark, Role); 31] = [
     ("in sync", Mark::Dot, Role::Good),
     ("warn", Mark::Dot, Role::Warning),
     ("degraded", Mark::Dot, Role::Warning),
+    ("drift", Mark::Dot, Role::Warning),
     ("missing", Mark::Dot, Role::Warning),
     ("maintenance", Mark::Dot, Role::Warning),
     ("starting", Mark::Dot, Role::Warning),
@@ -144,6 +145,7 @@ const STATES: [(&str, Mark, Role); 31] = [
     ("finished", Mark::Hollow, Role::Dim),
     ("stopped", Mark::Hollow, Role::Dim),
     ("created", Mark::Hollow, Role::Dim),
+    ("unknown", Mark::Hollow, Role::Dim),
 ];
 
 pub fn state(word: &str) -> State {

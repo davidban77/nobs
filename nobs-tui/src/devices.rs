@@ -31,9 +31,9 @@ impl Health {
     pub fn text(self) -> &'static str {
         match self {
             Health::Ok => "ok",
-            Health::Warn => "warn",
+            Health::Warn => "degraded",
             Health::Down => "down",
-            Health::Unknown => UNKNOWN,
+            Health::Unknown => "unknown",
             Health::NoSessions => DASH,
         }
     }

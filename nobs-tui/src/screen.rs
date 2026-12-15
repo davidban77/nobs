@@ -2191,9 +2191,18 @@ fn device_rows(
         .max()
         .unwrap_or(0)
         .max(4);
+    let health_cell = |health: devices::Health| match metrics {
+        Reach::NoAnswer => devices::Health::Unknown.text(),
+        reach => cell(reach, health.text()),
+    };
     let health_width = rows
         .iter()
-        .map(|row| cell(metrics, row.health.text()).chars().count())
+        .map(|row| health_cell(row.health).chars().count())
+        .fold(4, usize::max)
+        + MARK_WIDTH;
+    let sync_width = rows
+        .iter()
+        .map(|row| sync_cell(model.agreement(&row.name)).1.chars().count())
         .fold(4, usize::max)
         + MARK_WIDTH;
     let mut columns = vec![Column {
@@ -2205,7 +2214,7 @@ fn device_rows(
     }
     columns.push(column("HLTH", health_width));
     if wide {
-        columns.push(column("SYNC", 4 + MARK_WIDTH));
+        columns.push(column("SYNC", sync_width));
     }
     columns.push(Column {
         right: true,
@@ -2240,7 +2249,7 @@ fn device_rows(
         if wide {
             cells.push(Line::from(fit(&row.kind, 4)));
         }
-        let health = cell(metrics, row.health.text());
+        let health = health_cell(row.health);
         cells.push(Line::from(theme.marked(health, health)));
         if wide {
             let (word, text) = sync_cell(model.agreement(&row.name));
@@ -3859,10 +3868,9 @@ fn level(text: &str) -> Option<(usize, usize, Role)> {
 fn sync_cell(agreement: Agreement) -> (&'static str, String) {
     match agreement {
         Agreement::Unknown => ("—", "—".to_string()),
-        Agreement::Failed => ("failed", "!".to_string()),
-        Agreement::InSync => ("in sync", "=".to_string()),
-        Agreement::Missing(count) if count >= 1000 => ("missing", "999+".to_string()),
-        Agreement::Missing(count) => ("missing", format!("+{count}")),
+        Agreement::Failed => ("failed", "unknown".to_string()),
+        Agreement::InSync => ("in sync", "in sync".to_string()),
+        Agreement::Missing(_) => ("drift", "drift".to_string()),
     }
 }
 
@@ -5406,24 +5414,35 @@ pub(crate) mod tests {
     use crate::theme::{Depth, Mark};
 
     #[test]
-    fn a_cell_is_four_wide_and_a_count_of_a_thousand_or_more_says_999_plus() {
-        let cells = [
-            Agreement::Unknown,
-            Agreement::Failed,
+    fn the_state_cells_read_words_and_an_empty_cell_is_a_dim_dash_without_a_hollow_dot() {
+        use crate::devices::Health;
+        let health = [Health::Ok, Health::Warn, Health::Down, Health::Unknown].map(Health::text);
+        let sync = [
             Agreement::InSync,
             Agreement::Missing(1),
-            Agreement::Missing(999),
-            Agreement::Missing(1000),
             Agreement::Missing(123_456),
+            Agreement::Failed,
         ]
-        .map(|agreement| format!("  {:<4}", sync_cell(agreement).1));
+        .map(|agreement| sync_cell(agreement).1);
 
-        assert_eq!(
-            cells,
-            ["  —   ", "  !   ", "  =   ", "  +1  ", "  +999", "  999+", "  999+"]
-        );
+        assert_eq!(health, ["ok", "degraded", "down", "unknown"]);
+        assert_eq!(sync, ["in sync", "drift", "drift", "unknown"]);
+        for word in ["ok", "degraded", "down", "in sync", "drift"] {
+            assert_ne!(state(word).mark, Mark::Hollow, "{word}");
+        }
         let (word, text) = sync_cell(Agreement::Failed);
         assert_eq!(theme().marked(word, text)[1].style, theme().bad());
+        for empty in [Health::NoSessions.text(), sync_cell(Agreement::Unknown).0] {
+            assert_eq!(
+                theme().marked(empty, empty),
+                [Span::styled("—", theme().dim())]
+            );
+        }
+
+        let rows = drawn(&mut devices_model(environment_located("infrahub")), 100, 30);
+        let srl2 = rows.iter().find(|row| row.contains(" srl2 ")).unwrap();
+        assert!(srl2.contains("○ unknown —"), "{srl2}");
+        assert!(!srl2.contains("○ —"), "{srl2}");
     }
 
     #[test]

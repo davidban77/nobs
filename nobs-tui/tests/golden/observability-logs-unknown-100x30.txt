@@ -25,6 +25,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-╰ metrics ○ —  logs ○ —  alerts ○ — ───────────────────────────────────────────────────────────────╯
+╰ metrics —  logs —  alerts — ─────────────────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions
  Tab next view  [ ] view  - + time window  r refresh  a actions  ? help

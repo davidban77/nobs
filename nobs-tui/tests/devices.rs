@@ -207,7 +207,10 @@ fn the_health_rule_gives_ok_warn_down_and_unknown_from_values() {
         .into_iter()
         .map(Health::text)
         .collect();
-    assert_eq!(words, ["ok", "warn", "warn", "down", "?", "—"]);
+    assert_eq!(
+        words,
+        ["ok", "degraded", "degraded", "down", "unknown", "—"]
+    );
 }
 
 #[test]

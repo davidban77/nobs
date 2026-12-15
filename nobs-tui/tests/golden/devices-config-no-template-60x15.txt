@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
-│▌  nob… ○ —     ○ — ›││                                   │
-│   nob… ○ —     ○ — ›││ no template for kind nokia_srlinu…│
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││ no template for kind nokia_srlinu…│
 │                     ││ fetched 13:42:07  41 lines        │
 │                     ││ set / acl acl-filter cpm type ipv…│
 │                     ││ set / acl acl-filter cpm type ipv…│

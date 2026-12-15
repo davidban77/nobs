@@ -48,11 +48,15 @@ impl Theme {
     }
 
     pub fn marked(self, word: &str, text: impl Into<String>) -> Vec<Span<'static>> {
+        let text = text.into();
+        if text == "—" {
+            return vec![Span::styled(text, self.dim())];
+        }
         let State { mark, role } = state(word);
         let style = self.role(role);
         vec![
             Span::styled(format!("{} ", self.glyph(mark)), style),
-            Span::styled(text.into(), style),
+            Span::styled(text, style),
         ]
     }
 

@@ -2,8 +2,8 @@
  nobs-t-project › devices › nobs-t-srl2      ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
 │   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
-│   nob… ○ —     ○ — ›││ kind         —    site  lab …     │
-│▌  nob… ○ —     ○ — ›││ maintenance  no   sot   file …    │
+│   nob… —         — ›││ kind         —    site  lab …     │
+│▌  nob… —         — ›││ maintenance  no   sot   file …    │
 ├ alerts — ───────────┤│ reach        ssh                  │
 │no alerts in this en…││ Graphs                    last 30m│
 │                     ││ no metrics in this environment    │

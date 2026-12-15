@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
-│▌  nob… ○ —     ○ — ›││                                   │
-│   nob… ○ —     ○ — ›││ intended 13:42:07  6 lines        │
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││ intended 13:42:07  6 lines        │
 │                     ││ fetched 13:42:07  2 missing       │
 │                     ││ +set / interface …ess 192.0.2.0/31│
 │                     ││ -set / interface …ess 192.0.2.9/31│

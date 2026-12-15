@@ -1,9 +1,9 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  … devices › srl1 › timeline › entry         ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME HLTH   ALRT  ││Overview  Ifaces   Timeline   Logs │
-│▌  srl1 ● warn  ▲ 1 ›││                                   │
-│ ● srl2 ● ok        ›││                                   │
+│  … HLTH       ALRT  ││Overview  Ifaces   Timeline   Logs │
+│▌ … ● degraded  ▲ 1 ›││                                   │
+│ ●… ● ok            ›││                                   │
 │                     ││   ╭ alert  13:41:46  Esc close ╮  │
 │                     ││   │BgpSessionNotUp  firing     │  █
 │                     ││   │alertname=BgpSessionNotUp   │  █

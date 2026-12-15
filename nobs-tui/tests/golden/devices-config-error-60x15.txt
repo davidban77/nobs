@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
-│▌  nob… ○ —     ○ — ›││                                   │
-│   nob… ○ —     ○ — ›││ intended: error                   │
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││ intended: error                   │
 │                     ││ templates/srl.j2: undefined value:│
 │                     ││ nobs_t_missing (in srl.j2:7)      │
 │                     ││                                   │

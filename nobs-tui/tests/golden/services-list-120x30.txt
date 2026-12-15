@@ -9,7 +9,7 @@
 │  ● infrahub-server  running     ● unhealthy  8000   1m  sot       ›││ version  —                                     │
 │  ● prefect-server   running     ● healthy    4200   2m  flows     ›││ health   ● last result ok · /api/health        │
 │  ● sonda-server     running     ● ok         8085   2h  simulator ›││                                                │
-│  ● telegraf         exited (1)  ○ —             —   3d            ›││ Ports                                          │
+│  ● telegraf         exited (1)  —               —   3d            ›││ Ports                                          │
 │                                                                    ││ 3000/tcp   http://localhost:3000               │
 │                                                                    ││                                                │
 │                                                                    ││ Last lines                                     │

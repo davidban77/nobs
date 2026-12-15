@@ -2,8 +2,8 @@
  book-lab › devices › nobs-t-srl1 › config  ·  file containerlab/lab_vars.yml …      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
 │   NAME        KIND HLTH   SYNC   ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ○ —     ○ — ›││                                                        │
-│   nobs-t-srl2 —    ○ —    ○ —     ○ — ›││ intended: error                                        │
+│▌  nobs-t-srl1 —    —      —         — ›││                                                        │
+│   nobs-t-srl2 —    —      —         — ›││ intended: error                                        │
 │                                        ││ templates/srl.j2: undefined value: nobs_t_missing (in  │
 │                                        ││ srl.j2:7)                                              │
 │                                        ││                                                        │

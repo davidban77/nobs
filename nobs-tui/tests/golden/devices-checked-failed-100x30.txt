@@ -1,9 +1,9 @@
  nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
  nobs-t-project › devices › nobs-t-srl1  ·  file nobs_project.yml · 2 devices        ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME        KIND HLTH   SYNC   ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
-│▌  nobs-t-srl1 —    ○ —    ● =     ○ — ›││                                                        │
-│   nobs-t-srl2 —    ○ —    ● !     ○ — ›││ kind         —    site  lab    role  edge              │
+│   NAME     KIND HLTH   SYNC      ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
+│▌  nobs-t-… —    —      ● in sync    — ›││                                                        │
+│   nobs-t-… —    —      ● unknown    — ›││ kind         —    site  lab    role  edge              │
 │                                        ││ maintenance  no   sot   file   seen  2s ago            │
 │                                        ││ reach        ssh                                       │
 │                                        ││                                                        │

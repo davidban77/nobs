@@ -1,9 +1,9 @@
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
  autocon5 › devices › srl1 › logs            ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME HLTH   ALRT  ││Overview  Ifaces  Timeline   Logs  │
-│▌  srl1 ● warn  ▲ 1 ›││                                   │
-│ ● srl2 ● ok        ›││ 13:41:17  chassis|1044|8|00012|Te…│
+│  … HLTH       ALRT  ││Overview  Ifaces  Timeline   Logs  │
+│▌ … ● degraded  ▲ 1 ›││                                   │
+│ ●… ● ok            ›││ 13:41:17  chassis|1044|8|00012|Te…│
 │                     ││ 13:41:17  BGP neighbor 10.1.7.2: …│
 │                     ││ 13:41:07  BGP neighbor 10.1.99.2:…│
 │                     ││ 13:40:57  BGP neighbor 10.1.7.2: …│

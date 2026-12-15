@@ -9,7 +9,7 @@
 │ ● infrahub-serv… running    ● unhealthy ›││ version  2.52.0                  │
 │ ● prefect-server running    ● healthy   ›││ health   ● last result ok · /-/r…│
 │ ● sonda-server   running    ● ok        ›││                                  │
-│ ● telegraf       exited (1) ○ —         ›││ Ports                            │
+│ ● telegraf       exited (1) —           ›││ Ports                            │
 │                                          ││ 9090 → 9090/tcp   http://localho…│
 │                                          ││                                  │
 │                                          ││ Depends on                       │

@@ -1,13 +1,13 @@
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
  autocon5 › devices › srl1 › interfaces  ·  Infrahub · 2 devices                     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│    NAME  KIND  HLTH    SYNC    ALRT    ││Overview   Interfaces 4   Timeline 11  Logs             │
-│▌   srl1  —     ● warn  ○ —      ▲ 1   ›││                                                        │
-│  ● srl2  —     ● ok    ○ —            ›││   INTERFACE      INTENT  ADMIN  OPER    PEER      BGP  │
+│   NAME KIND HLTH       SYNC   ALRT     ││Overview   Interfaces 4   Timeline 11  Logs             │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││   INTERFACE      INTENT  ADMIN  OPER    PEER      BGP  │
 │                                        ││ ▌ ethernet-1/1   up      ● up   ● up    10.1.2.2  ● up │
 │                                        ││   ethernet-1/10  up      ● up   ● up    10.1.7.2  ● up │
 │                                        ││   ethernet-1/11  down    ● up   ● down                 │
-│                                        ││   lo0            up      ○ —    ○ —                    │
+│                                        ││   lo0            up      —      —                      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

@@ -9,7 +9,7 @@
 │ ● infrahub-serv… running    ● unhealthy ›││ version  —                       │
 │ ● prefect-server running    ● healthy   ›││ health   ● last result ok · /api…│
 │ ● sonda-server   running    ● ok        ›││                                  │
-│ ● telegraf       exited (1) ○ —         ›││ Ports                            │
+│ ● telegraf       exited (1) —           ›││ Ports                            │
 │                                          ││ 3000/tcp   http://localhost:3000 │
 │                                          ││                                  │
 │                                          ││ Last lines                       │

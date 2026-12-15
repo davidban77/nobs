@@ -1,9 +1,9 @@
  nobs   environment autocon5   1 devices   2 services   3 observability ▲1           metrics ● logs ● alerts ● 13:42:07
  autocon5 › devices › srl1  ·  Infrahub · 2 devices                                                      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────────────────────────╮
-│    NAME  KIND  HLTH    SYNC    ALRT    ││ Overview   Interfaces 4  Timeline 11  Logs                                 │
-│▌   srl1  —     ● warn  ○ —      ▲ 1   ›││                                                                            │
-│  ● srl2  —     ● ok    ○ —            ›││ kind         —    site  lab        role  edge                              │
+│   NAME KIND HLTH       SYNC   ALRT     ││ Overview   Interfaces 4  Timeline 11  Logs                                 │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                                            │
+│ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge                              │
 │                                        ││ maintenance  no   sot   infrahub   seen  2s ago                            │
 │                                        ││ reach        ssh                                                           │
 │                                        ││                                                                            │
