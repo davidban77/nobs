@@ -42,7 +42,7 @@ jobs:
         run: |
           tags=$(gh release list --json tagName --jq '.[].tagName')
           if echo "$tags" | grep -qxF -- "$TAG"; then
-            echo "a release for $TAG exists already" >&2
-            exit 1
+            gh release upload "$TAG" dist/*
+          else
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/*
           fi
-          gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/*
