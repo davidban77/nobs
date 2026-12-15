@@ -1,16 +1,16 @@
- nobs  hand-written lab  sot none                                                          13:42:07
- 1 devices  2 services  [3 lab]  4 observability                                     ? keys  q quit
+ nobs   lab hand-written   1 devices   2 services   3 lab   4 obs              m○— l○— a○— 13:42:07
+ hand-written › lab › nobs-t-srl1  ·  topology · containerlab/lab.clab.yml           ? help  q quit
 ╭ nodes 2 ───────────────────────────────╮╭ hand-written ──────────────────────────────────────────╮
-│ NAME         KIND           STATE      ││OVERVIEW                                                │
-│>nobs-t-srl1  nokia_srlinux  running    ││ topology  containerlab/lab.clab.yml                    │
-│ nobs-t-srl2  nokia_srlinux  running    ││ nodes     2 of 2 running                               │
-│                                        ││ last      containerlab deploy --sudo-no-prompt  exit 0 │
+│  NAME         KIND           STATE     ││ Overview                                               │
+│▌ nobs-t-srl1  nokia_srlinux  ● running ││                                                        │
+│  nobs-t-srl2  nokia_srlinux  ● running ││ Lab                                                    │
+│                                        ││ topology  containerlab/lab.clab.yml                    │
 │                                        ││                                                        │
+│                                        ││ Nodes   2 of 2 running                                 │
+│                                        ││ ● nobs-t-srl1  nokia_srlinux  running                  │
+│                                        ││ ● nobs-t-srl2  nokia_srlinux  running                  │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Last run   containerlab deploy …   exit 0              │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  containerlab deploy --sudo-no-prompt  exit 0  30s                                      o open
- Tab focus  j/k move  D deploy  X destroy  S show  r refresh  o pane
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

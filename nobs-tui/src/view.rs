@@ -1,21 +1,22 @@
 use std::time::Instant;
 
-use nobs_core::sonda::pretty;
+use nobs_core::sonda::{plays, pretty};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
 use crate::screen::{
-    border_below, cut_words, first_row, fit, framed, rows_mark, table_room, whole_hints, widest,
-    wrapped, Keep,
+    border_below, column, cut_words, framed, marked_width, rows_mark, table, table_room, table_row,
+    whole_hints, widest, wrapped, Column, Keep, TableRow, GUTTER, OPENS_WIDTH,
 };
 use crate::theme::Theme;
 
+const PLAYS: &str = "plays";
 const SELECT: &str = "j/k select";
 const DELETE: &str = "d delete";
-const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "l load", DELETE];
+const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "n load", DELETE];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
@@ -37,22 +38,22 @@ pub fn draw_in(
         Paragraph::new(top_line(model, now, usize::from(top.width), theme)),
         top,
     );
-    let rows = Block::bordered().inner(left);
-    let room = table_room(rows);
-    let first = first_row(model.selected_index().unwrap_or(0), room);
-    let mut state = TableState::default()
-        .with_selected(model.selected_index())
-        .with_offset(first);
-    frame.render_stateful_widget(
-        table(model, left.width, focus == Some(Part::Scenarios), theme),
-        left,
-        &mut state,
-    );
-    rows_mark(frame, border_below(rows), first, room, model.rows().len());
+    let block = framed(theme, focus == Some(Part::Scenarios));
+    let rows = block.inner(left);
+    frame.render_widget(block, left);
+    scenarios(frame, rows, model, theme);
     let block = framed(theme, details_focused);
     let inner = block.inner(right);
     frame.render_widget(block, right);
-    let lines = details_lines(model, inner.width);
+    let mut lines = details_lines(model, inner.width);
+    if let Some(first) = lines.first_mut().filter(|_| model.show_body().is_some()) {
+        if let Some(rest) = first.to_string().strip_prefix(PLAYS) {
+            *first = Line::from(vec![
+                Span::styled(PLAYS, theme.dim()),
+                Span::raw(rest.to_string()),
+            ]);
+        }
+    }
     let (room, total) = (usize::from(inner.height), lines.len());
     let first = model.details_scroll().min(total.saturating_sub(room));
     let shown: Vec<Line> = lines.into_iter().skip(first).collect();
@@ -70,6 +71,9 @@ pub fn draw_in(
     );
 }
 
+// The borders, the selection mark, NAME, a running STATE and the open mark.
+const TABLE_LEAST: u16 = 20;
+
 fn panes(area: Rect) -> [Rect; 4] {
     let [top, middle, bottom] = Layout::vertical([
         Constraint::Length(1),
@@ -79,6 +83,11 @@ fn panes(area: Rect) -> [Rect; 4] {
     .areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(middle);
+    if left.width >= TABLE_LEAST {
+        return [top, left, right, bottom];
+    }
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(TABLE_LEAST), Constraint::Min(0)]).areas(middle);
     [top, left, right, bottom]
 }
 
@@ -142,7 +151,7 @@ fn seconds(now: Instant, at: Instant) -> u64 {
     now.saturating_duration_since(at).as_secs()
 }
 
-fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
+fn scenarios(frame: &mut Frame, area: Rect, model: &Model, theme: Theme) {
     const TITLES: [&str; 5] = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"];
     let cells: Vec<[String; 5]> = model
         .rows()
@@ -152,50 +161,74 @@ fn table(model: &Model, width: u16, focused: bool, theme: Theme) -> Table<'_> {
                 row.id.chars().take(8).collect::<String>(),
                 row.name.clone(),
                 row.state.clone(),
-                row.elapsed_secs.clone(),
+                nobs_core::time::elapsed(&row.elapsed_secs),
                 row.degraded.clone(),
             ]
         })
         .collect();
     let mut widths = widest(TITLES, &cells);
-    let room = usize::from(width).saturating_sub(2 + "> ".len());
+    widths[2] = widths[2].max(marked_width(&cells, 2));
+    let room = usize::from(area.width).saturating_sub(GUTTER);
+    let longest_name = cells
+        .iter()
+        .map(|row| row[1].chars().count())
+        .max()
+        .unwrap_or(0);
     let mut kept = [true; 5];
     for leaving in [0, 4, 3, 2] {
         let used = (0..TITLES.len())
             .filter(|column| kept[*column])
-            .map(|column| widths[column] + 1)
+            .map(|column| {
+                let name = longest_name.max(TITLES[1].len());
+                (if column == 1 { name } else { widths[column] }) + 1
+            })
             .sum::<usize>()
-            .saturating_sub(1);
+            .saturating_sub(1)
+            + OPENS_WIDTH;
         if used <= room {
             break;
         }
         kept[leaving] = false;
     }
-    let columns: Vec<usize> = (0..TITLES.len()).filter(|column| kept[*column]).collect();
-    widths[1] = widths[1].min(room);
-    let rows = cells.into_iter().map(|row| {
-        Row::new(columns.iter().map(|column| match column {
-            1 => fit(&row[1], widths[1]),
-            _ => row[*column].clone(),
-        }))
-    });
-    let constraints = columns.iter().map(|column| {
-        let least = u16::try_from(widths[*column]).unwrap_or(u16::MAX);
-        if *column == 1 {
-            Constraint::Min(least)
-        } else {
-            Constraint::Length(least)
-        }
-    });
-    Table::new(rows, constraints)
-        .header(Row::new(columns.iter().map(|column| TITLES[*column])).style(theme.table_header()))
-        .block(framed(theme, focused))
-        .highlight_symbol("> ")
-        .row_highlight_style(theme.selected_row())
+    let shown: Vec<usize> = (0..TITLES.len()).filter(|column| kept[*column]).collect();
+    let columns: Vec<Column> = shown
+        .iter()
+        .map(|&index| Column {
+            grow: index == 1,
+            right: index >= 3,
+            ..column(TITLES[index], widths[index])
+        })
+        .collect();
+    let rows = cells
+        .into_iter()
+        .map(|row| TableRow {
+            opens: true,
+            ..table_row(
+                shown
+                    .iter()
+                    .map(|&index| match index {
+                        2 => Line::from(theme.marked(&row[2], row[2].clone())),
+                        _ => Line::from(row[index].clone()),
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let at = model.selected_index();
+    table(
+        frame,
+        area,
+        &columns,
+        rows,
+        at.unwrap_or(0),
+        at.is_some(),
+        theme,
+    );
 }
 
 fn details_lines(model: &Model, width: u16) -> Vec<Line<'static>> {
-    let mut lines = model.stats_body().map(stats_lines).unwrap_or_default();
+    let mut lines: Vec<String> = model.show_body().map(plays).into_iter().collect();
+    lines.extend(model.stats_body().map(stats_lines).unwrap_or_default());
     if let Some(show) = model.show_body() {
         lines.extend(pretty(show).lines().map(String::from));
     }
@@ -238,6 +271,10 @@ fn bottom_line(
 ) -> Line<'static> {
     match model.prompt() {
         Prompt::Path(path) => Line::from(format!("load: {path}")),
+        Prompt::Load(path) => Line::from(format!(
+            "load {path} into the simulator at {}? y/n",
+            model.server()
+        )),
         Prompt::Delete(id) => {
             let name = model
                 .rows()
@@ -481,13 +518,20 @@ mod tests {
                     format!("{index}abcdefg"),
                     format!("name-{index}"),
                     (*state).to_string(),
-                    index.to_string(),
+                    format!("{index}s"),
                     "false".to_string(),
                 ];
                 let row = table(&lines[top + 1 + index]);
-                let shown: Vec<&str> = row.trim_start_matches('>').split_whitespace().collect();
-                let expected: Vec<&str> =
-                    kept.iter().map(|column| cells[*column].as_str()).collect();
+                let shown: Vec<&str> = row.trim_start_matches('▌').split_whitespace().collect();
+                let mark = theme().glyph(crate::theme::state(state).mark);
+                let expected: Vec<&str> = kept
+                    .iter()
+                    .flat_map(|column| match column {
+                        2 => vec![mark, cells[2].as_str()],
+                        _ => vec![cells[*column].as_str()],
+                    })
+                    .chain([theme().glyph(crate::theme::Mark::Step)])
+                    .collect();
                 assert_eq!(shown, expected, "{width}");
             }
             if width == 100 {
@@ -502,8 +546,9 @@ mod tests {
 
         let lines = screen(&model(now), now, 100, 30);
 
-        assert!(lines[line_of(&lines, "name-0")].contains("> 0abcdefg"));
-        assert!(!lines[line_of(&lines, "name-1")].contains("> "));
+        assert!(lines[line_of(&lines, "name-0")].contains("│▌ 0abcdefg"));
+        assert!(!lines[line_of(&lines, "name-1")].contains('▌'));
+        assert!(!lines.iter().any(|line| line.contains("│>")));
     }
 
     #[test]
@@ -516,6 +561,7 @@ mod tests {
         for text in ["current_rate  1.0", "errors  0", "state  \"running\""] {
             line_of(&lines, text);
         }
+        assert!(line_of(&lines, nobs_core::sonda::UNREAD) < total);
         assert!(total < line_of(&lines, "\"config\": {"));
     }
 
@@ -526,7 +572,7 @@ mod tests {
         let lines = screen(&model(now), now, 100, 30);
 
         assert!(
-            lines[29].starts_with("q quit  j/k select  r refresh  l load  d delete"),
+            lines[29].starts_with("q quit  j/k select  r refresh  n load  d delete"),
             "{}",
             lines[29]
         );
@@ -536,7 +582,7 @@ mod tests {
     fn the_bottom_line_holds_the_path_prompt_while_it_is_open() {
         let now = Instant::now();
         let mut model = model(now);
-        press(&mut model, KeyCode::Char('l'));
+        press(&mut model, KeyCode::Char('n'));
         for typed in "a.yaml".chars() {
             press(&mut model, KeyCode::Char(typed));
         }
@@ -558,6 +604,23 @@ mod tests {
     }
 
     #[test]
+    fn the_bottom_line_holds_the_load_question_with_the_file_and_the_simulator() {
+        let now = Instant::now();
+        let mut model = model(now);
+        model.ask_before_load(true);
+        press(&mut model, KeyCode::Char('n'));
+        for typed in "a.yaml".chars() {
+            press(&mut model, KeyCode::Char(typed));
+        }
+        press(&mut model, KeyCode::Enter);
+
+        let lines = screen(&model, now, 100, 30);
+
+        let question = format!("load a.yaml into the simulator at {}? y/n", model.server());
+        assert!(lines[29].starts_with(&question), "{}", lines[29]);
+    }
+
+    #[test]
     fn the_bottom_line_holds_a_note_for_three_seconds() {
         let now = Instant::now();
         let mut model = model(now);
@@ -568,7 +631,7 @@ mod tests {
 
         assert!(within[29].starts_with("loaded x1"), "{}", within[29]);
         assert!(
-            after[29].starts_with("q quit  j/k select  r refresh  l load  d delete"),
+            after[29].starts_with("q quit  j/k select  r refresh  n load  d delete"),
             "{}",
             after[29]
         );

@@ -3,9 +3,11 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use nobs_core::actions::{self, Verdict, Way};
 use nobs_core::alertmanager::{Alert, Alertmanager, Silence};
 use nobs_core::cascade;
 use nobs_core::check;
@@ -17,16 +19,22 @@ use nobs_core::device::{
     self, Credentials, Flap, Flapped, NotBack, Pushed, Terminal, Transport, Turn,
 };
 use nobs_core::env::{load_env, read_env};
+use nobs_core::environment::{
+    Allow, Backend, Devices, Environment, Extras, Host, Reach, Sot, System,
+};
 use nobs_core::evidence::{self, decode_admin, decode_oper, rca_record, value_text, Metrics};
 use nobs_core::grafana::Grafana;
 use nobs_core::http;
-use nobs_core::infrahub::{annotation, connect, read_schema, Infrahub, Seed, KINDS};
+use nobs_core::infrahub::{
+    annotation, connect, is_local_address, read_schema, Infrahub, Seed, KINDS,
+};
 use nobs_core::intended::{self, intended, Failure};
 use nobs_core::lab::{self, TopologyNode, WaitError};
 use nobs_core::lab_vars;
 use nobs_core::layers;
-use nobs_core::locate::{find_workshops, locate, Kind, LocateError, Located};
+use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located, Nodes, FILE};
 use nobs_core::loki::{self, Loki};
+use nobs_core::names::{self, Names};
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
 use nobs_core::prefect::{FlowRun, Prefect};
 use nobs_core::preflight::{preflight, Check, Status};
@@ -34,17 +42,19 @@ use nobs_core::project;
 use nobs_core::prometheus::Prometheus;
 use nobs_core::reset;
 use nobs_core::runner::{Output, Runner};
-use nobs_core::settings::Workshop;
 use nobs_core::sonda::{
     build_info, check_runnable, pretty, scenario_rows, Reply, ScenarioRow, Sonda,
 };
-use nobs_core::sot::{self, Device, Maintenance, Session, SourceOfTruth};
+use nobs_core::sot::{self, Device, FileSource, Maintenance, Session, SourceOfTruth};
+use nobs_core::stack::{bootstrap, foreign_containers, Bootstrap};
 use nobs_core::status::{self, probe_all, Probe, Service, State, Urls, SERVICES};
 use nobs_core::time;
 use nobs_core::try_it;
 use nobs_core::webhook;
-use nobs_core::workshop::{bootstrap, foreign_containers, Bootstrap};
 use nobs_ssh::Ssh;
+use styled::{Frame, Paint};
+
+mod styled;
 
 const SERVICES_HELP: &str = "Services to act on; all of them when none is given";
 
@@ -71,6 +81,8 @@ const TRIGGER_SECONDS: i64 = 30;
 const TRIGGER_PAUSE: Duration = Duration::from_secs(2);
 
 const AUTO_PAUSE: Duration = Duration::from_secs(2);
+
+const FOUND_WAIT: Duration = Duration::from_secs(2);
 
 const SILENCES_SHOWN: usize = 5;
 
@@ -105,29 +117,55 @@ const HOSTS: [&str; 5] = [
 #[command(
     name = "nobs",
     version,
-    about = "Plain nobs opens the screen on the lab found from here, or a list of labs to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen",
-    after_help = "Each workshop has its own commands: nobs <workshop> <command>.\nnobs workshops lists the workshops; nobs <workshop> --help lists the commands of a workshop."
+    about = "Plain nobs opens the screen on the environment found from here, or a list of environments to choose from; without a terminal it prints this help and exits with 2. The commands below run one step without the screen"
 )]
 pub struct Cli {
     #[arg(
+        short,
         long,
         global = true,
+        display_order = 100,
         value_name = "PATH",
-        help = "Lab or workshop folder to use instead of the one nobs finds; NOBS_DIR sets it too"
+        help = "Environment folder to use instead of the one nobs finds; NOBS_ENVIRONMENT sets it too"
     )]
-    pub dir: Option<PathBuf>,
+    pub environment: Option<PathBuf>,
+    #[arg(
+        long,
+        global = true,
+        display_order = 101,
+        help = "Run a write without asking, when nobs.toml lets it run after a yes"
+    )]
+    pub yes: bool,
+    #[arg(
+        long,
+        global = true,
+        display_order = 102,
+        overrides_with = "no_verbose",
+        help = "Print more: the settings nobs changed, the whole build log, and, in nobs docker commands, the detail of Docker Compose"
+    )]
+    pub verbose: bool,
+    #[arg(
+        long,
+        global = true,
+        display_order = 103,
+        overrides_with = "verbose",
+        help = "Print as usual; this is the default"
+    )]
+    pub no_verbose: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
 
+static VERBOSE: AtomicBool = AtomicBool::new(false);
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    #[command(about = "Run the Docker Compose stack of a lab")]
+    #[command(about = "Run the services of an environment with Docker Compose")]
     Docker {
         #[command(subcommand)]
         command: DockerCommand,
     },
-    #[command(about = "Run the containerlab topology of a lab")]
+    #[command(about = "Run the containerlab topology of an environment")]
     Containerlab {
         #[command(subcommand)]
         command: ContainerlabCommand,
@@ -137,13 +175,13 @@ pub enum Command {
         #[command(subcommand)]
         command: LabCommand,
     },
-    #[command(about = "Load the lab into Nautobot, or delete it from there")]
+    #[command(about = "Load the nodes of an environment into Nautobot, or delete them from there")]
     Utils {
         #[command(subcommand)]
         command: UtilsCommand,
     },
     #[command(
-        about = "Write the containerlab files of a lab from nobs_project.yml, and deploy them"
+        about = "Write the containerlab files of an environment from nobs_project.yml, and deploy them"
     )]
     Project {
         #[command(flatten)]
@@ -152,7 +190,7 @@ pub enum Command {
         command: ProjectCommand,
     },
     #[command(
-        about = "Commands for the devices of a lab: fetch, run, shell, render, push, flap and check"
+        about = "Commands for the devices of an environment: fetch, run, shell, render, push, flap and check"
     )]
     Device {
         #[command(subcommand)]
@@ -166,43 +204,83 @@ pub enum Command {
         command: SondaCommand,
     },
     #[command(
-        about = "Open the screen on the lab found from here; with no lab, a screen with the scenarios of a running sonda-server",
-        mut_arg("server", |arg| arg.help("Address of Sonda for every stack; nobs looks at --server, then SONDA_SERVER_URL, then the .env file of the stack, then http://localhost:8085 (http://localhost:8080 for sonda only)")),
-        mut_arg("api_key", |arg|arg.help("Key to send to Sonda with each call except health and ready; nobs looks at --api-key, then SONDA_API_KEY, then the .env file of the stack"))
+        about = "Open the screen on the environment found from here; with no environment, a screen with the scenarios of a running sonda-server",
+        mut_arg("server", |arg| arg.help("Address of Sonda for every environment; nobs looks at --server, then SONDA_SERVER_URL, then the .env file of the environment, then http://localhost:8085 (http://localhost:8080 for sonda only)")),
+        mut_arg("api_key", |arg|arg.help("Key to send to Sonda with each call except health and ready; nobs looks at --api-key, then SONDA_API_KEY, then the .env file of the environment"))
     )]
     Tui {
         #[command(flatten)]
         flags: SondaFlags,
     },
-    #[command(about = "List the workshops nobs can find")]
-    Workshops,
+    #[command(flatten)]
+    Plain(PlainCommand),
     #[command(
-        about = "Check this machine, then create the .env file of every workshop nobs can find"
+        about = "Fill the source of truth of the environment: load the data, or apply a schema"
+    )]
+    Sot {
+        #[command(subcommand)]
+        command: SotCommand,
+    },
+    #[command(
+        about = "The workshop's own commands: rca, evidence, cycle, page, try-it, reset and preflight"
+    )]
+    Workshop {
+        #[command(subcommand)]
+        command: ExtraCommand,
+    },
+    #[command(about = "The environments nobs can find")]
+    Environment {
+        #[command(subcommand)]
+        command: EnvironmentCommand,
+    },
+    #[command(
+        about = "Check this machine, then create the .env file of this environment or of the one named with -e"
     )]
     Setup,
-    #[command(about = "Check that this machine can run a workshop")]
+    #[command(about = "Check that this machine can run an environment")]
     Preflight,
-    #[command(external_subcommand)]
-    External(Vec<OsString>),
-}
-
-#[derive(Debug, Parser)]
-#[command(bin_name = "nobs <workshop>", no_binary_name = true)]
-pub struct WorkshopCli {
-    #[command(subcommand)]
-    pub command: WorkshopCommand,
+    #[command(about = "The actions nobs knows, and whether each can run here")]
+    Action {
+        #[command(subcommand)]
+        command: ActionCommand,
+    },
 }
 
 #[derive(Debug, Subcommand)]
-pub enum WorkshopCommand {
-    #[command(about = "Create the .env file of the workshop from .env.example when it is missing")]
-    Setup,
-    #[command(about = "Start the workshop in the background and print its addresses")]
+pub enum ActionCommand {
+    #[command(
+        about = "List every action, its kind, what it acts on, its ways and whether it can run here"
+    )]
+    List,
+    #[command(about = "Run one action by its name, with the arguments of its command")]
+    Run {
+        #[arg(help = "Name of the action, as nobs action list shows it")]
+        name: String,
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            help = "Arguments and options of the action's command"
+        )]
+        rest: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EnvironmentCommand {
+    #[command(about = "List the environments nobs can find")]
+    List,
+    #[command(about = "Print the blocks of this environment and what nobs does with each")]
+    Show,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PlainCommand {
+    #[command(about = "Start the environment in the background and print its addresses")]
     Up {
         #[arg(
             long,
             overrides_with = "no_build",
-            help = "Rebuild the images built from the workshop's files before starting"
+            help = "Rebuild the images built from the environment's files before starting"
         )]
         build: bool,
         #[arg(
@@ -214,23 +292,25 @@ pub enum WorkshopCommand {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "Stop the workshop and remove its containers; the volumes stay")]
+    #[command(about = "Stop the environment and remove its containers; the volumes stay")]
     Down,
-    #[command(about = "Stop the workshop and remove its containers and its volumes")]
+    #[command(about = "Stop the environment and remove its containers and its volumes")]
     Destroy,
     #[command(
-        about = "Restart the services; with none given, take the stack down and up again with a rebuild"
+        about = "Restart the services; with none given, take the environment down and up again with a rebuild"
     )]
     Restart {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "List the containers of the workshop, stopped ones included")]
+    #[command(about = "List the containers of the environment, stopped ones included")]
     Ps {
         #[arg(help = SERVICES_HELP)]
         services: Vec<String>,
     },
-    #[command(about = "Show the logs of one service, or of all of them")]
+    #[command(
+        about = "Show the logs of one service, or of all of them, and keep following them until Ctrl-C; with --no-follow, print them and stop"
+    )]
     Logs {
         #[arg(help = "Service to show; all of them when none is given")]
         service: Option<String>,
@@ -275,64 +355,25 @@ pub enum WorkshopCommand {
         #[command(flatten)]
         flags: StatusFlags,
     },
-    #[command(about = "List the active alerts of Alertmanager as one table")]
+    #[command(about = "List the active alerts as one table")]
     Alerts {
         #[command(flatten)]
         flags: AlertsFlags,
     },
-    #[command(about = "List the silences of Alertmanager as one table")]
+    #[command(about = "List the silences as one table")]
     Silences {
         #[command(flatten)]
         flags: SilencesFlags,
     },
-    #[command(about = "Apply the schema to Infrahub, then load the lab variables into it")]
-    LoadInfrahub {
-        #[command(flatten)]
-        flags: LoadInfrahubFlags,
-    },
-    #[command(about = "Manage the Infrahub schema")]
-    Schema {
-        #[command(subcommand)]
-        command: SchemaCommand,
-    },
-    #[command(about = "Set or clear the maintenance flag of a device in Infrahub")]
-    Maintenance {
-        #[command(flatten)]
-        flags: MaintenanceFlags,
-    },
-    #[command(about = "Print the devices of the lab's source of truth")]
+    #[command(about = "Print the devices of the environment's source of truth")]
     Devices {
         #[command(flatten)]
         flags: DevicesFlags,
     },
-    #[command(about = "Print the most recent AI RCA narratives from Loki")]
-    Rca {
+    #[command(about = "Set or clear the maintenance flag of a device in the source of truth")]
+    Maintenance {
         #[command(flatten)]
-        flags: RcaFlags,
-    },
-    #[command(
-        about = "Print the source-of-truth gate, BGP metrics snapshot, recent log lines, and a policy hint for one device and peer"
-    )]
-    Evidence {
-        #[command(flatten)]
-        flags: EvidenceFlags,
-    },
-    #[command(
-        about = "Capture the workflow's full cycle state for one device and peer; optionally re-drive it"
-    )]
-    Cycle {
-        #[command(flatten)]
-        flags: CycleFlags,
-    },
-    #[command(about = "Render a fake on-call page from a live alert")]
-    Page {
-        #[command(flatten)]
-        flags: PageFlags,
-    },
-    #[command(about = "Walk the four canonical alert paths one at a time and prove each in Loki")]
-    TryIt {
-        #[command(flatten)]
-        flags: TryItFlags,
+        flags: MaintenanceFlags,
     },
     #[command(
         about = "Flap an interface in Sonda, and the BGP sessions of its healthy peers with it"
@@ -353,12 +394,65 @@ pub enum WorkshopCommand {
         #[command(flatten)]
         flags: ScenariosFlags,
     },
-    #[command(about = "Return the lab to the workshop's known-good baseline")]
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SotCommand {
+    #[command(
+        about = "Apply the schema to the source of truth, then load the lab variables into it"
+    )]
+    Load {
+        #[command(flatten)]
+        flags: LoadInfrahubFlags,
+    },
+    #[command(about = "Apply a schema file to the source of truth")]
+    Schema {
+        #[command(flatten)]
+        schema: SchemaArgs,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ExtraCommand {
+    #[command(
+        about = "Print the most recent root-cause analyses written by the AI, from the logs"
+    )]
+    Rca {
+        #[command(flatten)]
+        flags: RcaFlags,
+    },
+    #[command(
+        about = "For one device and peer, print what the source of truth says, the BGP metrics now, the recent log lines and a hint on the policy"
+    )]
+    Evidence {
+        #[command(flatten)]
+        flags: EvidenceFlags,
+    },
+    #[command(
+        about = "Print every step of the workflow for one device and peer; with --trigger, send a new alert first"
+    )]
+    Cycle {
+        #[command(flatten)]
+        flags: CycleFlags,
+    },
+    #[command(about = "Print a sample on-call page made from a firing alert")]
+    Page {
+        #[command(flatten)]
+        flags: PageFlags,
+    },
+    #[command(about = "Run the four example alert paths one at a time and check each in the logs")]
+    TryIt {
+        #[command(flatten)]
+        flags: TryItFlags,
+    },
+    #[command(about = "Return the environment to the workshop's known good state")]
     Reset {
         #[command(flatten)]
         flags: ResetFlags,
     },
-    #[command(about = "Run layers A and B of the workshop's check against the live stack")]
+    #[command(
+        about = "Check the running environment for the workshop: the data check waits for the metrics and logs, the dashboard check runs the query of each panel"
+    )]
     Preflight {
         #[command(flatten)]
         flags: PreflightFlags,
@@ -386,21 +480,21 @@ pub struct FlapInterfaceFlags {
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "4m",
-        help = "Bounded lifetime of the cascade (sonda duration string, e.g. 4m)"
+        default_value = cascade::FLAP_DURATION,
+        help = "How long the flap runs, as a Sonda duration such as 4m"
     )]
     duration: String,
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "30s",
-        help = "Time the interface stays up before each down phase (sonda duration string)"
+        default_value = cascade::FLAP_UP,
+        help = "How long the interface stays up before each down phase, as a Sonda duration"
     )]
     up_duration: String,
     #[arg(
         long,
         value_name = "DURATION",
-        default_value = "60s",
+        default_value = cascade::FLAP_DOWN,
         help = "Time the interface stays down in each cycle; the default is long enough for the alert BgpSessionNotUp to fire"
     )]
     down_duration: String,
@@ -425,7 +519,7 @@ pub struct FlapInterfaceFlags {
     #[arg(
         long,
         value_name = "URL",
-        help = "Address of Loki that Sonda writes the UPDOWN log lines to; nobs looks at --loki-url, then SONDA_LOKI_SINK_URL, then http://loki:3001"
+        help = "Address of the logs service that Sonda writes the UPDOWN log lines to; nobs looks at --loki-url, then SONDA_LOKI_SINK_URL, then http://loki:3001"
     )]
     loki_url: Option<String>,
     #[arg(
@@ -434,10 +528,7 @@ pub struct FlapInterfaceFlags {
         help = "Key for sonda-server; nobs looks at --sonda-api-key, then SONDA_API_KEY"
     )]
     sonda_api_key: Option<String>,
-    #[arg(
-        long,
-        help = "Poll the cascade scenarios until each one is finished or stopped"
-    )]
+    #[arg(long, help = "Wait until each flap scenario is finished or stopped")]
     follow: bool,
 }
 
@@ -448,7 +539,7 @@ pub struct IncidentFlags {
         long,
         value_name = "DEVICE",
         default_value = "srl1",
-        help = "Lab device label applied to every signal"
+        help = "Device that all the incident's data is about"
     )]
     device: String,
     #[arg(
@@ -477,7 +568,7 @@ pub struct IncidentFlags {
         long,
         value_name = "DURATION",
         default_value = "3m",
-        help = "Scenario duration in sonda's format (e.g. `2m`, `5m`, `30s`). Bare integers are treated as seconds"
+        help = "How long the incident runs, such as 2m, 5m or 30s; a bare number is seconds"
     )]
     duration: String,
     #[arg(
@@ -498,7 +589,7 @@ pub struct IncidentFlags {
         help = "Key for sonda-server; nobs looks at --sonda-api-key, then SONDA_API_KEY"
     )]
     sonda_api_key: Option<String>,
-    #[arg(long, help = "Poll the running scenario(s) until completion")]
+    #[arg(long, help = "Wait until the scenarios are finished")]
     follow: bool,
 }
 
@@ -676,28 +767,33 @@ pub struct ResetFlags {
     sot: SotUrl,
     #[arg(
         long,
-        help = "Don't restart sonda-logs even if the loki sink looks wedged"
+        help = "Do not restart sonda-logs, even when its sending of log lines seems stuck"
     )]
     skip_sonda_logs: bool,
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct PreflightFlags {
     #[arg(
         long,
-        help = "Accepted so the Python's command line still works; layer C is not built in nobs, so this changes nothing"
+        help = "Accepted so old command lines still work; the screenshot check is not built in nobs, so this changes nothing"
     )]
     skip_c: bool,
     #[arg(
         long,
         value_name = "DIR",
-        help = "Where to write layer_a.json, layer_b.json and REPORT.md; nobs looks at --out-dir, then PREFLIGHT_OUT_DIR, then /tmp/preflight-out"
+        help = "Where to write the data check to layer_a.json, the dashboard check to layer_b.json, and REPORT.md; nobs looks at --out-dir, then PREFLIGHT_OUT_DIR, then /tmp/preflight-out"
     )]
     out_dir: Option<PathBuf>,
     #[command(flatten)]
@@ -721,20 +817,20 @@ pub struct PreflightFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct TryItFlags {
-    #[arg(long, help = "Skip the between-step prompts (CI mode).")]
+    #[arg(long, help = "Do not wait for a key between the steps")]
     auto: bool,
     #[arg(
         long,
         value_name = "SECONDS",
         default_value_t = 60,
-        help = "How many seconds to wait for the Loki match of each path"
+        help = "How many seconds to wait for the log line of each path"
     )]
     timeout: u64,
     #[command(flatten)]
@@ -754,7 +850,7 @@ pub struct TryItFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -765,10 +861,7 @@ pub struct CycleFlags {
     device: String,
     #[arg(help = "Peer IP (e.g. 10.1.99.2).")]
     peer: String,
-    #[arg(
-        long,
-        help = "Post a fresh alert payload through the webhook before rendering."
-    )]
+    #[arg(long, help = "Send a new alert through the webhook first")]
     trigger: bool,
     #[arg(
         long,
@@ -783,7 +876,7 @@ pub struct CycleFlags {
         long,
         value_name = "N",
         default_value_t = 30,
-        help = "Lookback window for recent panels."
+        help = "How many minutes back to look for the recent lines"
     )]
     minutes: u64,
     #[command(flatten)]
@@ -817,7 +910,7 @@ pub struct PageFlags {
         value_name = "DEVICE",
         default_value = "",
         hide_default_value = true,
-        help = "Filter to alerts on this device."
+        help = "Show only alerts on this device"
     )]
     device: String,
     #[arg(
@@ -826,13 +919,13 @@ pub struct PageFlags {
         value_name = "PEER",
         default_value = "",
         hide_default_value = true,
-        help = "Filter to alerts on this peer_address."
+        help = "Show only alerts on this peer address"
     )]
     peer: String,
     #[arg(
         long,
         value_name = "HH:MM",
-        help = "Override the wall-clock printed in the page (HH:MM). Default: the current time in UTC."
+        help = "Time to print on the page, as HH:MM; the current time in UTC when none is given"
     )]
     now: Option<String>,
     #[command(flatten)]
@@ -906,7 +999,7 @@ pub struct EvidenceFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -918,7 +1011,7 @@ pub struct InfrahubFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
@@ -944,17 +1037,22 @@ pub struct LoadInfrahubFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Schema file; the schema_file setting of nobs.toml when none is given; a relative path is taken from the workshop folder"
+        help = "Schema file; the schema key of the [sot] block of nobs.toml when none is given; a relative path is taken from the environment folder"
     )]
     schema: Option<PathBuf>,
     #[arg(
         long,
         value_name = "PATH",
-        help = "Lab variables file; lab_vars.yml when none is given; a relative path is taken from the workshop folder"
+        help = "Lab variables file; the load_from key of the [sot] block of nobs.toml, else lab_vars.yml, when none is given; a relative path is taken from the environment folder"
     )]
     lab_vars: Option<PathBuf>,
     #[arg(long, help = "Do not apply the schema; only load the lab variables")]
     skip_schema: bool,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
     #[command(flatten)]
     infrahub: InfrahubFlags,
 }
@@ -965,7 +1063,7 @@ pub struct MaintenanceFlags {
         short,
         long,
         value_name = "NAME",
-        help = "Name of the device in Infrahub"
+        help = "Name of the device in the source of truth"
     )]
     device: String,
     #[arg(
@@ -984,7 +1082,7 @@ pub struct MaintenanceFlags {
         long,
         value_name = "KIND",
         default_value = "WorkshopDevice",
-        help = "Kind of the Infrahub node to update"
+        help = "Kind of the source-of-truth object to update"
     )]
     kind: String,
     #[command(flatten)]
@@ -998,20 +1096,24 @@ pub struct DevicesFlags {
     #[arg(
         long,
         value_name = "TOKEN",
-        help = "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN"
+        help = "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN"
     )]
     token: Option<String>,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum SchemaCommand {
-    #[command(about = "Apply a schema file to Infrahub")]
-    Load {
-        #[arg(help = "Schema file; a relative path is taken from the workshop folder")]
-        path: PathBuf,
-        #[command(flatten)]
-        infrahub: InfrahubFlags,
-    },
+#[derive(Debug, Args)]
+pub struct SchemaArgs {
+    #[arg(
+        help = "Schema file; the schema key of the [sot] block of nobs.toml when none is given; a relative path is taken from the environment folder"
+    )]
+    path: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Load even when the source of truth is not a local address"
+    )]
+    remote: bool,
+    #[command(flatten)]
+    infrahub: InfrahubFlags,
 }
 
 #[derive(Debug, Args)]
@@ -1146,34 +1248,34 @@ pub enum SondaCommand {
 pub enum DeviceCommand {
     #[command(about = "Print the running configuration of a device, one set line per setting")]
     Fetch {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
     #[command(about = "Run one command on a device and print its answer")]
     Run {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
         #[arg(help = "The command, as one quoted text")]
         command: String,
     },
     #[command(about = "Open a shell on a device in this terminal, until the shell ends")]
     Shell {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
-    #[command(about = "Print the intended configuration of a device, from the lab's template")]
+    #[command(
+        about = "Print the intended configuration of a device, from the environment's template"
+    )]
     Render {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
     },
     #[command(
         about = "Send the intended configuration to a device in one commit, after a yes, and fetch it again"
     )]
     Push {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
-        #[arg(long, help = "Push without asking")]
-        yes: bool,
         #[arg(long, value_name = "FOLDER", help = SAVE_HELP)]
         save: Option<PathBuf>,
     },
@@ -1188,12 +1290,10 @@ pub enum DeviceCommand {
         about = "Take one interface of a device down after a yes; the device brings it back by itself after the delay"
     )]
     Flap {
-        #[arg(help = "Node name in the lab's topology file")]
+        #[arg(help = "Node name in the environment's topology file")]
         name: String,
         #[arg(help = "The device's own name of the interface, such as ethernet-1/1")]
         interface: String,
-        #[arg(long, help = "Flap without asking")]
-        yes: bool,
         #[arg(
             long,
             value_name = "SECONDS",
@@ -1220,7 +1320,7 @@ pub enum DeviceCommand {
 #[derive(Debug, Args)]
 pub struct ContainerlabFlags {
     #[arg(
-        help = "Topology file; the one under containerlab/ in the lab folder when none is given"
+        help = "Topology file; the one under containerlab/ in the environment folder when none is given"
     )]
     topology: Option<PathBuf>,
     #[arg(
@@ -1263,7 +1363,7 @@ pub struct ProjectFlags {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Project file to read (default: nobs_project.yml in the lab folder); a relative path starts at the lab folder"
+        help = "Project file to read (default: nobs_project.yml in the environment folder); a relative path starts at the environment folder"
     )]
     project: Option<PathBuf>,
     #[arg(
@@ -1303,7 +1403,7 @@ pub enum ProjectCommand {
 
 const SUDO_NO_PROMPT_HELP: &str = "Fail instead of asking for a password when sudo needs one";
 
-const LAB_TOPOLOGY_HELP: &str = "Topology file, a relative path starts at the lab folder; the topology setting of nobs.toml, else containerlab/lab.yml in the lab folder, when none is given";
+const LAB_TOPOLOGY_HELP: &str = "Topology file, a relative path starts at the environment folder; the topology setting of nobs.toml, else containerlab/lab.yml in the environment folder, when none is given";
 
 const LAB_SCENARIO_HELP: &str =
     "Scenario to use, a folder of chapters/ in the lab folder; LAB_SCENARIO when none is given";
@@ -1438,20 +1538,16 @@ pub enum LabCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum UtilsCommand {
-    #[command(about = "Write the nodes, addresses and prefixes of the lab into Nautobot")]
+    #[command(about = "Write the nodes, addresses and prefixes of the environment into Nautobot")]
     LoadNautobot {
         #[command(flatten)]
         nautobot: NautobotFlags,
-        #[arg(
-            long,
-            value_name = "FILE",
-            help = "Topology file, a relative path starts at the lab folder; the topology setting of nobs.toml, else containerlab/lab.yml in the lab folder, when none is given"
-        )]
+        #[arg(long, value_name = "FILE", help = LAB_TOPOLOGY_HELP)]
         topology: Option<PathBuf>,
         #[arg(
             long,
             value_name = "FILE",
-            help = "Lab variables file, a relative path starts at the lab folder; containerlab/lab_vars.yml in the lab folder when none is given"
+            help = "Lab variables file, a relative path starts at the environment folder; containerlab/lab_vars.yml in the environment folder when none is given"
         )]
         extra_topology_vars: Option<PathBuf>,
     },
@@ -1470,7 +1566,7 @@ pub struct ComposeFlags {
         short,
         long,
         value_name = "FILE",
-        help = "Compose file to use; docker-compose.yml of the lab folder when none is given"
+        help = "Compose file to use; docker-compose.yml of the environment folder when none is given"
     )]
     compose: Option<PathBuf>,
     #[arg(
@@ -1478,7 +1574,7 @@ pub struct ComposeFlags {
         long,
         value_name = "NAME",
         conflicts_with = "compose",
-        help = "Scenario to use; its file is chapters/NAME/docker-compose.yml in the lab folder"
+        help = "Scenario to use; its file is chapters/NAME/docker-compose.yml in the environment folder"
     )]
     scenario: Option<String>,
     #[arg(
@@ -1488,18 +1584,6 @@ pub struct ComposeFlags {
         help = "Compose profile to enable; repeat the flag for several"
     )]
     profile: Vec<String>,
-    #[arg(
-        long,
-        overrides_with = "no_verbose",
-        help = "Make Docker Compose print more"
-    )]
-    verbose: bool,
-    #[arg(
-        long,
-        overrides_with = "verbose",
-        help = "Let Docker Compose print as usual; this is the default"
-    )]
-    no_verbose: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1628,6 +1712,7 @@ pub enum DockerCommand {
 }
 
 pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
+    VERBOSE.store(cli.verbose, Ordering::Relaxed);
     if matches!(
         cli.command,
         None | Some(Command::Sonda { .. } | Command::Tui { .. })
@@ -1640,7 +1725,10 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
     if matches!(cli.command, Some(Command::Device { .. })) {
         remove_blank_variables(&["NETWORK_AGENT_USER", "NETWORK_AGENT_PASSWORD"]);
     }
-    if matches!(cli.command, Some(Command::External(_))) {
+    if matches!(
+        cli.command,
+        Some(Command::Plain(_) | Command::Sot { .. } | Command::Workshop { .. })
+    ) {
         let names: Vec<&str> = SERVICES
             .iter()
             .flat_map(|row| [row.setting, row.old_setting])
@@ -1659,12 +1747,18 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
             .collect();
         remove_blank_variables(&names);
     }
-    let given = cli.dir.or_else(|| {
-        std::env::var_os("NOBS_DIR")
+    let given = cli.environment.or_else(|| {
+        std::env::var_os("NOBS_ENVIRONMENT")
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
     });
     let given = given.as_deref();
+    if let Some(Command::Action {
+        command: ActionCommand::Run { name, rest },
+    }) = &cli.command
+    {
+        return run_action(name, rest, given, cli.yes, runner);
+    }
     let Some(command) = cli.command else {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
             eprintln!("{}", Cli::command().render_help());
@@ -1676,6 +1770,59 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         };
         return open_screen(given, flags, true);
     };
+    let found = found_lab(given);
+    if let Some((name, target, way)) = gated(&command) {
+        let environment = match &found {
+            Ok(located) => located.as_ref().map(Located::environment),
+            Err(error) => {
+                eprintln!("nobs: {error}");
+                return 1;
+            }
+        };
+        let place = environment
+            .as_ref()
+            .map_or("this folder", |environment| &environment.name);
+        let change = || {
+            let target = match &command {
+                Command::Device {
+                    command: DeviceCommand::Push { name: device, .. },
+                } => lines_to_push(given, device)
+                    .map_or_else(|| target.clone(), |lines| format!("{lines} {target}")),
+                _ => target.clone(),
+            };
+            let asked = format!("{name} {target} in {place}, {way}");
+            match &command {
+                Command::Device {
+                    command:
+                        DeviceCommand::Flap {
+                            interface,
+                            delay,
+                            count,
+                            ..
+                        },
+                } => {
+                    let flap = Flap {
+                        interface,
+                        delay: Duration::from_secs(*delay),
+                        count: *count,
+                    };
+                    format!("{asked}? {}", device::flap_effect(&flap))
+                }
+                _ => asked,
+            }
+        };
+        if let Err(text) = permit(
+            environment.as_ref(),
+            name,
+            way == BY_SSH,
+            &change,
+            cli.yes,
+            &mut answered_on_terminal,
+        ) {
+            eprintln!("nobs: {text}");
+            return 1;
+        }
+    }
     let command = match command {
         Command::Docker { command } => command,
         Command::Containerlab { command } => {
@@ -1686,13 +1833,41 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
         Command::Project { flags, command } => return run_project(flags, command, given, runner),
         Command::Device { command } => return run_device(command, given, &Ssh, local_terminal),
         Command::Sonda { flags, command } => {
-            return with_env(Path::new("."), || run_sonda(flags, command))
+            let dir = found
+                .ok()
+                .flatten()
+                .map_or_else(|| PathBuf::from("."), |located| located.dir);
+            return with_env(&dir, || run_sonda(flags, command));
         }
         Command::Tui { flags } => return open_screen(given, flags, false),
-        Command::Workshops => return with_env(Path::new("."), || list_workshops(given)),
+        Command::Plain(command) => {
+            return in_environment(
+                command.word(),
+                command.needs_compose(),
+                command.runs_in_every_folder(),
+                given,
+                |located, here| run_plain_command(command, located, here, given, runner),
+            )
+        }
+        Command::Sot { command } => {
+            return in_environment(command.word(), false, false, given, |located, _| {
+                run_sot_command(command, located)
+            })
+        }
+        Command::Workshop { command } => {
+            return in_environment(command.word(), false, false, given, |located, _| {
+                run_extra_command(command, located, runner)
+            })
+        }
+        Command::Environment {
+            command: EnvironmentCommand::List,
+        } => return with_env(Path::new("."), || list_environments(given)),
+        Command::Environment {
+            command: EnvironmentCommand::Show,
+        } => return in_environment("environment show", false, true, given, show_environment),
         Command::Setup => {
             return with_env(Path::new("."), || {
-                in_current_folder(|here| run_setup(runner, here, given, &HOSTS))
+                in_current_folder(|here| run_setup(runner, here, given, &HOSTS, &mut io::stdout()))
             })
         }
         Command::Preflight => {
@@ -1700,7 +1875,7 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
                 in_current_folder(|here| run_preflight(runner, here, &HOSTS))
             })
         }
-        Command::External(words) => return run_workshop(&words, given, runner),
+        Command::Action { .. } => return list_actions(found_environment(given).as_ref()),
     };
     match command {
         DockerCommand::Build { flags, services } => run_compose(flags, given, runner, |compose| {
@@ -1790,6 +1965,455 @@ pub fn run(cli: Cli, runner: &dyn Runner) -> i32 {
     }
 }
 
+const BY_COMPOSE: &str = "with docker compose";
+const BY_LAB: &str = "with docker compose and containerlab";
+const BY_CONTAINERLAB: &str = "with containerlab";
+const BY_SSH: &str = "over SSH";
+const BY_SIMULATOR: &str = "in the simulator";
+const BY_API: &str = "through the API of each service";
+const BY_SOT: &str = "in the source of truth";
+const BY_NAUTOBOT: &str = "in Nautobot";
+const ON_THIS_MACHINE: &str = "on this machine";
+const EVERY_SERVICE: &str = "every service";
+const WORKSHOP: &str = "the workshop";
+const TOPOLOGY: &str = "the topology";
+
+fn services_named(services: &[String]) -> String {
+    if services.is_empty() {
+        EVERY_SERVICE.to_string()
+    } else {
+        services.join(" ")
+    }
+}
+
+fn chapter_named(scenario: Option<&str>) -> String {
+    scenario.map_or("the lab".to_string(), |name| format!("chapter {name}"))
+}
+
+fn gated(command: &Command) -> Option<(&'static str, String, &'static str)> {
+    let text = str::to_string;
+    Some(match command {
+        Command::Docker { command } => match command {
+            DockerCommand::Build { services, .. } => {
+                ("build", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Pull { services, .. } => ("pull", services_named(services), BY_COMPOSE),
+            DockerCommand::Exec { service, .. } => ("exec", service.clone(), BY_COMPOSE),
+            DockerCommand::Debug { services, .. } => {
+                ("debug", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Start { services, .. } => {
+                ("start", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Stop { services, .. } => ("stop", services_named(services), BY_COMPOSE),
+            DockerCommand::Restart { services, .. } => {
+                ("restart", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Logs { services, .. } => ("logs", services_named(services), BY_COMPOSE),
+            DockerCommand::Ps { .. } => return None,
+            DockerCommand::Destroy { services, .. } => {
+                ("destroy", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Rm { services, .. } => ("remove", services_named(services), BY_COMPOSE),
+            DockerCommand::Update { services, .. } => {
+                ("update", services_named(services), BY_COMPOSE)
+            }
+            DockerCommand::Network {
+                action: NetworkAction::Ls | NetworkAction::Inspect,
+                ..
+            } => return None,
+            DockerCommand::Network { action, name, .. } => (
+                "network",
+                name.clone().unwrap_or_else(|| text(action.word())),
+                "with docker",
+            ),
+        },
+        Command::Containerlab { command } => match command {
+            ContainerlabCommand::Deploy { .. } => {
+                ("containerlab-deploy", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+            ContainerlabCommand::Destroy { .. } => {
+                ("containerlab-destroy", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+            ContainerlabCommand::Inspect { .. } => {
+                ("containerlab-inspect", text(TOPOLOGY), BY_CONTAINERLAB)
+            }
+        },
+        Command::Lab { command } => match command {
+            LabCommand::Deploy { flags, .. } => (
+                "lab-deploy",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Destroy { flags } => (
+                "lab-destroy",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Purge { .. } => ("lab-purge", text("every scenario"), BY_LAB),
+            LabCommand::Show { flags } => {
+                ("lab-show", chapter_named(flags.scenario.as_deref()), BY_LAB)
+            }
+            LabCommand::Prepare { flags, .. } => (
+                "lab-prepare",
+                chapter_named(flags.scenario.as_deref()),
+                BY_LAB,
+            ),
+            LabCommand::Update { services, .. } => {
+                ("lab-update", services_named(services), BY_COMPOSE)
+            }
+            LabCommand::Rebuild { services, .. } => {
+                ("lab-rebuild", services_named(services), BY_COMPOSE)
+            }
+        },
+        Command::Utils { command } => match command {
+            UtilsCommand::LoadNautobot { .. } => ("nautobot-load", text("the lab"), BY_NAUTOBOT),
+            UtilsCommand::DeleteNautobot { .. } => {
+                ("nautobot-delete", text("the lab"), BY_NAUTOBOT)
+            }
+        },
+        Command::Project { command, .. } => match command {
+            ProjectCommand::Render { check: true } => return None,
+            ProjectCommand::Render { check: false } => (
+                "project-render",
+                text("the containerlab files"),
+                ON_THIS_MACHINE,
+            ),
+            ProjectCommand::Deploy { .. } => ("project-deploy", text(TOPOLOGY), BY_CONTAINERLAB),
+        },
+        Command::Device { command } => match command {
+            DeviceCommand::Fetch { name } => ("fetch", name.clone(), BY_SSH),
+            DeviceCommand::Run { name, .. } => ("run", name.clone(), BY_SSH),
+            DeviceCommand::Shell { name } => ("shell", name.clone(), BY_SSH),
+            DeviceCommand::Render { .. } => return None,
+            DeviceCommand::Push { name, .. } => ("push", format!("to {name}"), BY_SSH),
+            DeviceCommand::Check { .. } => ("check", text("every device"), BY_SSH),
+            DeviceCommand::Flap {
+                name, interface, ..
+            } => ("flap", format!("{interface} on {name}"), BY_SSH),
+        },
+        Command::Sonda { command, .. } => match command {
+            SondaCommand::Delete { id } => ("scenario-delete", id.clone(), BY_SIMULATOR),
+            SondaCommand::Load { file } => {
+                ("scenario-load", file.display().to_string(), BY_SIMULATOR)
+            }
+            SondaCommand::Event { file } => ("event", file.display().to_string(), BY_SIMULATOR),
+            SondaCommand::List => ("scenarios", text("every scenario"), BY_SIMULATOR),
+            SondaCommand::Health
+            | SondaCommand::Ready
+            | SondaCommand::Show { .. }
+            | SondaCommand::Stats { .. }
+            | SondaCommand::Metrics
+            | SondaCommand::Version => return None,
+        },
+        Command::Tui { .. } => return None,
+        Command::Plain(command) => match command {
+            PlainCommand::Up { services, .. } => ("up", services_named(services), BY_COMPOSE),
+            PlainCommand::Down => ("down", text(EVERY_SERVICE), BY_COMPOSE),
+            PlainCommand::Destroy => ("destroy", text(EVERY_SERVICE), BY_COMPOSE),
+            PlainCommand::Restart { services } => ("restart", services_named(services), BY_COMPOSE),
+            PlainCommand::Ps { .. }
+            | PlainCommand::Alerts { .. }
+            | PlainCommand::Devices { .. } => return None,
+            PlainCommand::Logs { service, .. } => (
+                "logs",
+                service.clone().unwrap_or_else(|| text(EVERY_SERVICE)),
+                BY_COMPOSE,
+            ),
+            PlainCommand::Exec { service, .. } => ("exec", service.clone(), BY_COMPOSE),
+            PlainCommand::Build { services } => ("build", services_named(services), BY_COMPOSE),
+            PlainCommand::Status { .. } => ("status", text(EVERY_SERVICE), BY_API),
+            PlainCommand::Silences { .. } => ("silences", text("the alerts service"), BY_API),
+            PlainCommand::Maintenance { flags } => ("maintenance", flags.device.clone(), BY_SOT),
+            PlainCommand::FlapInterface { flags } => (
+                "flap",
+                format!("{} on {}", flags.interface, flags.device),
+                BY_SIMULATOR,
+            ),
+            PlainCommand::Incident { flags } => ("incident", flags.device.clone(), BY_SIMULATOR),
+            PlainCommand::Scenarios { .. } => ("scenarios", text("every scenario"), BY_SIMULATOR),
+        },
+        Command::Sot { command } => match command {
+            SotCommand::Load { .. } => ("sot-load", text("the lab variables"), BY_SOT),
+            SotCommand::Schema { .. } => ("sot-schema", text("a schema"), BY_SOT),
+        },
+        Command::Workshop { command } => match command {
+            ExtraCommand::Rca { .. }
+            | ExtraCommand::Evidence { .. }
+            | ExtraCommand::Page { .. } => return None,
+            ExtraCommand::Cycle { flags } => (
+                "cycle",
+                format!("{} and {}", flags.device, flags.peer),
+                BY_API,
+            ),
+            ExtraCommand::TryIt { .. } => ("try-it", text(WORKSHOP), BY_API),
+            ExtraCommand::Reset { .. } => (
+                "reset",
+                text(WORKSHOP),
+                "through the API of each service and docker compose",
+            ),
+            ExtraCommand::Preflight { .. } => (
+                "workshop-preflight",
+                text(WORKSHOP),
+                "in the simulator and through the API of each service",
+            ),
+        },
+        Command::Environment { .. } | Command::Preflight | Command::Action { .. } => return None,
+        Command::Setup => ("setup", text("the .env file"), ON_THIS_MACHINE),
+    })
+}
+
+fn permit(
+    environment: Option<&Environment>,
+    name: &str,
+    over_ssh: bool,
+    change: &dyn Fn() -> String,
+    yes: bool,
+    answer: &mut dyn FnMut(&str) -> Option<bool>,
+) -> Result<(), String> {
+    let action = actions::action(name).unwrap_or_else(|| panic!("no action {name} in the table"));
+    match actions::rule_over(environment, action, over_ssh) {
+        Verdict::Run => Ok(()),
+        Verdict::Deny(text) => Err(text),
+        Verdict::Ask if yes => Ok(()),
+        Verdict::Ask => match answer(&change()) {
+            Some(true) => Ok(()),
+            Some(false) => Err(format!("{name}: not done")),
+            None => Err(NEEDS_A_YES.to_string()),
+        },
+    }
+}
+
+fn answered_on_terminal(change: &str) -> Option<bool> {
+    if !io::stdin().is_terminal() {
+        eprintln!("{change}");
+        return None;
+    }
+    let mark = if change.ends_with('.') { "" } else { "?" };
+    eprint!("{change}{mark} y/n ");
+    let mut answer = String::new();
+    let _ = io::stdin().read_line(&mut answer);
+    Some(says_yes(&answer))
+}
+
+fn lines_to_push(given: Option<&Path>, device: &str) -> Option<String> {
+    let located = locate(&current_folder().ok()?, given).ok()?;
+    load_env(&located.dir).ok()?;
+    let node = ssh_node(&located, device).ok()?;
+    let text = node_intended(&located, &node).ok()?;
+    Some(counted(intended::line_count(&text), "line"))
+}
+
+fn found_lab(given: Option<&Path>) -> Result<Option<Located>, String> {
+    match locate(&current_folder()?, given) {
+        Ok(located) => Ok(Some(located)),
+        Err(LocateError::NotFound) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn found_environment(given: Option<&Path>) -> Option<Environment> {
+    found_lab(given)
+        .ok()
+        .flatten()
+        .as_ref()
+        .map(Located::environment)
+}
+
+fn run_action(
+    name: &str,
+    rest: &[String],
+    given: Option<&Path>,
+    yes: bool,
+    runner: &dyn Runner,
+) -> i32 {
+    let Some(action) = actions::action(name) else {
+        eprintln!("nobs: no action {name}; nobs action list shows them");
+        return 1;
+    };
+    let mut words = vec![OsString::from("nobs")];
+    if let Some(dir) = given {
+        words.extend([OsString::from("--environment"), dir.into()]);
+    }
+    if yes {
+        words.push(OsString::from("--yes"));
+    }
+    let (path, rest) = match (name, rest) {
+        ("flap", [device, interface, options @ ..]) => {
+            let reach = found_environment(given).map(|environment| environment.devices.reach);
+            let (path, mut words): (&[&str], Vec<&str>) = match reach {
+                Some(Reach::Ssh) => (&["device", "flap"], vec![device, interface]),
+                _ => (&["flap-interface"], vec!["-d", device, "-i", interface]),
+            };
+            words.extend(options.iter().map(String::as_str));
+            (path, words.into_iter().map(str::to_string).collect())
+        }
+        _ => (action.commands[0], rest.to_vec()),
+    };
+    words.extend(action_words(path, &rest).into_iter().map(OsString::from));
+    match Cli::try_parse_from(words) {
+        Ok(cli) => run(cli, runner),
+        Err(error) if error.kind() == clap::error::ErrorKind::MissingRequiredArgument => {
+            eprintln!("{}", action_usage(action));
+            2
+        }
+        Err(error) => error.exit(),
+    }
+}
+
+fn action_usage(action: &actions::Action) -> String {
+    let root = Cli::command();
+    let command = action.commands[0].iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .expect("every command path parses")
+    });
+    let mut usage = format!("Usage: nobs action run {}", action.name);
+    let mut values = Vec::new();
+    for argument in command
+        .get_arguments()
+        .filter(|argument| argument.is_required_set() && !argument.is_hide_set())
+    {
+        let value = argument
+            .get_value_names()
+            .and_then(|names| names.first())
+            .map_or_else(|| argument.get_id().to_string(), |name| name.to_string())
+            .to_lowercase();
+        let value = if value == "name" {
+            "device".to_string()
+        } else {
+            value
+        };
+        match argument.get_long() {
+            Some(long) => usage.push_str(&format!(" --{long} <{value}>")),
+            None => usage.push_str(&format!(" <{value}>")),
+        }
+        values.push(value);
+    }
+    let has = |value: &str| values.iter().any(|given| given == value);
+    let hint = if has("interface") {
+        Some("nobs devices lists the devices; the screen (nobs) lists the interfaces of a device in its interfaces tab")
+    } else if has("device") {
+        Some("nobs devices lists the devices")
+    } else if has("service") {
+        Some("nobs ps lists the services")
+    } else if has("id") {
+        Some("nobs scenarios lists the scenarios and their ids")
+    } else {
+        None
+    };
+    match hint {
+        Some(hint) => format!("{usage}\n{hint}"),
+        None => usage,
+    }
+}
+
+fn action_words(path: &[&str], rest: &[String]) -> Vec<String> {
+    let root = Cli::command();
+    let (last, parents) = path.split_last().expect("every action has a command path");
+    let parent = parents.iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .expect("every command path parses")
+    });
+    let takes_value = |word: &str| {
+        let long = word.strip_prefix("--")?.split('=').next()?;
+        parent
+            .get_arguments()
+            .find(|argument| argument.get_long() == Some(long))
+            .map(|argument| argument.get_action().takes_values() && !word.contains('='))
+    };
+    let (mut moved, mut kept) = (Vec::new(), Vec::new());
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match takes_value(word) {
+            Some(value) => {
+                moved.push(word.clone());
+                if value {
+                    moved.extend(words.next().cloned());
+                }
+            }
+            None => kept.push(word.clone()),
+        }
+    }
+    parents
+        .iter()
+        .map(|word| word.to_string())
+        .chain(moved)
+        .chain([last.to_string()])
+        .chain(kept)
+        .collect()
+}
+
+fn list_actions(environment: Option<&Environment>) -> i32 {
+    let mut lines = vec![["NAME", "KIND", "ON", "WAYS", "HERE"].map(String::from)];
+    lines.extend(actions::ACTIONS.iter().map(|action| {
+        [
+            action.name.to_string(),
+            format!("{:?}", action.kind).to_lowercase(),
+            format!("{:?}", action.on).to_lowercase(),
+            ways_here(environment, action),
+            runs_here(environment, action),
+        ]
+    }));
+    let name = environment.map_or("this folder", |environment| &environment.name);
+    let count = counted(actions::ACTIONS.len(), "action");
+    let reads: Vec<&str> = actions::ACTIONS
+        .iter()
+        .filter(|action| action.kind == actions::Kind::Read)
+        .map(|action| action.name)
+        .collect();
+    let frame = Frame {
+        title: &[name, &count],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: Some(format!(
+            "[actions] read covers the read actions of this table: {}; commands that only show something, such as ps or alerts, are outside the rule",
+            reads.join(", ")
+        )),
+    };
+    println!("{}", styled::table(styled::stdout_paint(), frame, &lines));
+    0
+}
+
+fn ways_here(environment: Option<&Environment>, action: &actions::Action) -> String {
+    let ways: Vec<String> = action
+        .ways
+        .iter()
+        .filter(|way| match (way, environment) {
+            (Way::Simulated, Some(environment)) => environment.devices.reach == Reach::Simulated,
+            (Way::Ssh, Some(environment)) => environment.devices.reach == Reach::Ssh,
+            _ => true,
+        })
+        .map(|way| match way {
+            Way::Simulated => "simulated".to_string(),
+            Way::Ssh => "ssh".to_string(),
+            Way::Api(service) => format!("api {service}"),
+            Way::Docker => "docker".to_string(),
+            Way::Local => "local".to_string(),
+        })
+        .collect();
+    if ways.is_empty() {
+        "none".to_string()
+    } else {
+        ways.join(", ")
+    }
+}
+
+fn runs_here(environment: Option<&Environment>, action: &actions::Action) -> String {
+    let over_ssh = environment.map(|environment| environment.devices.reach) == Some(Reach::Ssh);
+    match (
+        actions::rule_over(environment, action, over_ssh),
+        actions::missing(environment, action),
+    ) {
+        (Verdict::Deny(text), _) => format!("no: {text}"),
+        (_, Some(need)) => format!("no: {need}"),
+        (Verdict::Run, None) => "yes".to_string(),
+        (Verdict::Ask, None) => "asks first".to_string(),
+    }
+}
+
 fn with_env(dir: &Path, arm: impl FnOnce() -> i32) -> i32 {
     if let Err(message) = load_env(dir) {
         eprintln!("nobs: {message}");
@@ -1804,6 +2428,50 @@ fn in_lab(given: Option<&Path>, arm: impl FnOnce(&Located) -> i32) -> i32 {
         Ok(located) => with_env(&located.dir, || arm(&located)),
         Err(message) => {
             eprintln!("nobs: {message}");
+            1
+        }
+    }
+}
+
+fn in_environment(
+    word: &str,
+    needs_compose: bool,
+    in_every_folder: bool,
+    given: Option<&Path>,
+    arm: impl FnOnce(&Located, &Path) -> i32,
+) -> i32 {
+    let here = match current_folder() {
+        Ok(here) => here,
+        Err(message) => {
+            eprintln!("nobs: {message}");
+            return 1;
+        }
+    };
+    if let Some(error) = bad_settings_upward(&here) {
+        eprintln!("nobs: {error}");
+        return 1;
+    }
+    match locate(&here, given) {
+        Ok(Located {
+            kind: Kind::BookLab(_),
+            ..
+        }) if needs_compose => {
+            eprintln!("nobs: {word} does not work in a book lab; use nobs lab deploy and the other nobs lab commands");
+            1
+        }
+        Ok(
+            located @ Located {
+                kind: Kind::Environment(_) | Kind::BookLab(Some(_)),
+                ..
+            },
+        ) => with_env(&located.dir, || arm(&located, &here)),
+        Ok(located) if in_every_folder => with_env(&located.dir, || arm(&located, &here)),
+        Ok(_) | Err(LocateError::NotFound) => {
+            eprintln!("nobs: {word} needs an environment with a nobs.toml");
+            1
+        }
+        Err(error) => {
+            eprintln!("nobs: {error}");
             1
         }
     }
@@ -1830,19 +2498,19 @@ fn in_current_folder(arm: impl FnOnce(&Path) -> i32) -> i32 {
     }
 }
 
-fn workshop_list(
+fn environment_list(
     here: &Path,
     given: Option<&Path>,
 ) -> Result<Vec<(String, String, PathBuf)>, String> {
     if let Some(error) = bad_settings_upward(here) {
         return Err(error.to_string());
     }
-    let mut found = find_workshops(here);
+    let mut found = find_environments(here);
     match locate(here, given) {
         Ok(Located {
             dir,
-            kind: Kind::Workshop(workshop),
-        }) => found.push((workshop.name, workshop.title, here.join(dir))),
+            kind: Kind::Environment(environment) | Kind::BookLab(Some(environment)),
+        }) => found.push((environment.name, environment.title, here.join(dir))),
         Ok(_) | Err(LocateError::NotFound) => {}
         Err(error) => return Err(error.to_string()),
     }
@@ -1851,11 +2519,18 @@ fn workshop_list(
     Ok(found)
 }
 
-fn list_workshops(given: Option<&Path>) -> i32 {
-    in_current_folder(|here| match workshop_list(here, given) {
+fn list_environments(given: Option<&Path>) -> i32 {
+    in_current_folder(|here| match environment_list(here, given) {
         Ok(found) => {
-            for (name, title, folder) in found {
-                println!("{name}  {title}  {}", folder.display());
+            match styled::stdout_paint() {
+                Some(paint) if !found.is_empty() => {
+                    println!("{}", environments_box(paint, &found))
+                }
+                _ => {
+                    for (name, title, folder) in found {
+                        println!("{}", environment_line(&name, &title, &folder));
+                    }
+                }
             }
             0
         }
@@ -1866,15 +2541,204 @@ fn list_workshops(given: Option<&Path>) -> i32 {
     })
 }
 
+fn show_environment(located: &Located, here: &Path) -> i32 {
+    let process = |name: &str| std::env::var(name).ok();
+    let prometheus = Prometheus::new(status::address(Service::Metrics, &[], &[&process]))
+        .with_timeout(FOUND_WAIT);
+    let environment = located.environment();
+    let devices = match &environment.sot.backend {
+        Backend::File { path } => FileSource::new(&located.dir.join(path)).devices().ok(),
+        _ => None,
+    };
+    let named: Option<Vec<&str>> = devices
+        .as_ref()
+        .map(|devices| devices.iter().map(|device| device.name.as_str()).collect());
+    let found = found_row(
+        &prometheus,
+        &environment.observability.names,
+        named.as_deref(),
+    );
+    println!(
+        "{}",
+        environment_table(located, here, &found, styled::stdout_paint())
+    );
+    0
+}
+
+fn found_row(prometheus: &Prometheus, names: &Names, devices: Option<&[&str]>) -> String {
+    let Ok(samples) = prometheus.samples(&names.selector()) else {
+        return "metrics not reached".to_string();
+    };
+    let interfaces = samples.iter().any(|sample| {
+        let metric = sample.labels.get("__name__");
+        metric == Some(&names.interface_state) || metric == Some(&names.interface_admin)
+    });
+    let titles: Vec<&str> = interfaces
+        .then_some("interfaces")
+        .into_iter()
+        .chain(
+            names::found(names, &samples, devices)
+                .into_iter()
+                .map(names::Kind::title),
+        )
+        .collect();
+    if titles.is_empty() {
+        "nothing yet".to_string()
+    } else {
+        titles.join(", ")
+    }
+}
+
+fn environment_table(located: &Located, here: &Path, found: &str, paint: Option<Paint>) -> String {
+    let environment = located.environment();
+    let from_file = matches!(located.kind, Kind::Environment(_) | Kind::BookLab(Some(_)));
+    let file = match from_file {
+        true => FILE.to_string(),
+        false => format!("none; found as {}", found_as(located)),
+    };
+    let note = if from_file {
+        "read and checked"
+    } else {
+        "default"
+    };
+    let observability = &environment.observability;
+    let setting = |service| status::row(service).setting.unwrap_or_default();
+    let rows = [
+        ("name", environment.name.clone()),
+        ("title", environment.title.clone()),
+        ("folder", here.join(&located.dir).display().to_string()),
+        ("file", file),
+        ("sot", sot_row(&environment.sot)),
+        ("devices", devices_row(located, &environment.devices, note)),
+        (
+            "observability",
+            format!(
+                "metrics {}, logs {}, alerts {} ({note}; addresses come from {}, {} and {})",
+                system_row(&observability.metrics),
+                system_row(&observability.logs),
+                system_row(&observability.alerts),
+                setting(Service::Metrics),
+                setting(Service::Logs),
+                setting(Service::Alerts)
+            ),
+        ),
+        ("found", found.to_string()),
+        ("services", services_row(&environment.services.host)),
+        (
+            "actions",
+            format!(
+                "read {}, write {} ({note}; every action follows it)",
+                allow_word(environment.actions.read),
+                allow_word(environment.actions.write)
+            ),
+        ),
+        (
+            "extras",
+            match environment.workshop {
+                Some(_) => "[workshop] block: nobs workshop rca, evidence, cycle, page, try-it, reset, preflight".to_string(),
+                None => "none".to_string(),
+            },
+        ),
+    ]
+    .map(|(key, value)| [key.to_string(), value]);
+    let frame = Frame {
+        title: &["environment", &environment.name],
+        header: false,
+        states: &[],
+        links: &[],
+        closing: None,
+    };
+    styled::table(paint, frame, &rows)
+}
+
+fn found_as(located: &Located) -> &'static str {
+    match located.kind {
+        Kind::BookLab(_) => "a book lab",
+        _ if located.nodes() == Some(Nodes::Project) => "a project",
+        _ if located.compose(None).is_file() => "a compose environment",
+        _ => "a topology",
+    }
+}
+
+fn shown(backend: &str, version: &Option<String>) -> String {
+    match version {
+        Some(version) => format!("{backend} {version} (shown only)"),
+        None => backend.to_string(),
+    }
+}
+
+fn sot_row(sot: &Sot) -> String {
+    let mut parts = Vec::new();
+    match &sot.backend {
+        Backend::Infrahub { load_from, schema } => {
+            parts.push(shown("infrahub", &sot.version));
+            if let Some(schema) = schema {
+                parts.push(format!("schema {}", schema.display()));
+            }
+            if let Some(load_from) = load_from {
+                parts.push(format!("load_from {}", load_from.display()));
+            }
+        }
+        Backend::File { path } => {
+            parts.push(shown("file", &sot.version));
+            parts.push(format!("path {}", path.display()));
+        }
+        Backend::NoFile => parts.push(
+            "none: add containerlab/lab_vars.yml or a nobs.toml with a [sot] block".to_string(),
+        ),
+    }
+    parts.join("; ")
+}
+
+fn devices_row(located: &Located, devices: &Devices, note: &str) -> String {
+    let reach = match devices.reach {
+        Reach::Simulated => "simulated",
+        Reach::Ssh => "ssh",
+    };
+    let mut parts = vec![format!(
+        "{reach} ({note}; shown only, it does not change how nobs reaches devices)"
+    )];
+    let topology = located.topology();
+    if topology.is_file() || devices.topology.is_some() {
+        let shown = topology.strip_prefix(&located.dir).unwrap_or(&topology);
+        parts.push(format!("topology {}", shown.display()));
+    }
+    if let Some(network) = located.network() {
+        parts.push(format!("network {network}"));
+    }
+    parts.join("; ")
+}
+
+fn system_row(system: &System) -> String {
+    shown(&system.backend, &system.version)
+}
+
+fn services_row(host: &Host) -> String {
+    match host {
+        Host::Compose { file, project } => {
+            let mut row = format!("compose; file {}", file.display());
+            if let Some(project) = project {
+                row.push_str(&format!("; project {project}"));
+            }
+            row
+        }
+        Host::External => "external".to_string(),
+    }
+}
+
+fn allow_word(allow: Allow) -> &'static str {
+    match allow {
+        Allow::Allow => "allow",
+        Allow::Ask => "ask",
+        Allow::Deny => "deny",
+    }
+}
+
 fn check_lines(checks: &[Check]) -> Vec<String> {
     checks
         .iter()
         .map(|check| {
-            let status = match check.status {
-                Status::Ok => "ok",
-                Status::Warn => "warn",
-                Status::Fail => "fail",
-            };
+            let status = check.status.word();
             format!("{:<7}  {status:<4}  {}", check.name, check.detail)
                 .trim_end()
                 .to_string()
@@ -1882,16 +2746,25 @@ fn check_lines(checks: &[Check]) -> Vec<String> {
         .collect()
 }
 
-fn print_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str]) -> bool {
+fn print_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str], word: &str) -> bool {
     let checks = preflight(runner, dir, hosts);
-    for line in check_lines(&checks) {
-        println!("{line}");
-    }
+    println!("{}", checks_text(&checks, word, styled::stdout_paint()));
     checks.iter().all(|check| check.status != Status::Fail)
 }
 
+fn checks_text(checks: &[Check], word: &str, paint: Option<Paint>) -> String {
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|check| check.status == Status::Fail)
+        .map(|check| check.name.as_str())
+        .collect();
+    let closing = (!failed.is_empty())
+        .then(|| format!("Fix {}, then run nobs {word} again.", failed.join(" and ")));
+    styled::checks(paint, &["this machine"], checks, closing)
+}
+
 fn run_preflight(runner: &dyn Runner, dir: &Path, hosts: &[&str]) -> i32 {
-    i32::from(!print_preflight(runner, dir, hosts))
+    i32::from(!print_preflight(runner, dir, hosts, "preflight"))
 }
 
 fn bootstrap_message(dir: &Path, outcome: Bootstrap) -> String {
@@ -1902,34 +2775,76 @@ fn bootstrap_message(dir: &Path, outcome: Bootstrap) -> String {
     }
 }
 
-fn run_setup(runner: &dyn Runner, here: &Path, given: Option<&Path>, hosts: &[&str]) -> i32 {
-    if !print_preflight(runner, here, hosts) {
+fn run_setup(
+    runner: &dyn Runner,
+    here: &Path,
+    given: Option<&Path>,
+    hosts: &[&str],
+    out: &mut dyn Write,
+) -> i32 {
+    if !print_preflight(runner, here, hosts, "setup") {
         return 1;
     }
-    let workshops = match workshop_list(here, given) {
-        Ok(workshops) => workshops,
+    match locate(here, given) {
+        Ok(located) => return bootstrap_and_say(&located.dir, true, out).unwrap_or(0),
+        Err(LocateError::NotFound) => {}
+        Err(error) => {
+            eprintln!("nobs: {error}");
+            return 1;
+        }
+    }
+    let environments = match environment_list(here, given) {
+        Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
             return 1;
         }
     };
-    for (name, _, dir) in workshops {
-        match bootstrap(&dir) {
-            Ok(outcome) => println!("{name}: {}", bootstrap_message(&dir, outcome)),
-            Err(error) => {
-                eprintln!("nobs: {error}");
-                return 1;
+    match styled::stdout_paint() {
+        Some(paint) if !environments.is_empty() => {
+            let _ = writeln!(out, "{}", environments_box(paint, &environments));
+        }
+        _ => {
+            for (name, title, folder) in &environments {
+                let _ = writeln!(out, "{}", environment_line(name, title, folder));
             }
         }
     }
+    let closing = if environments.is_empty() {
+        "no environment found here or below, so no .env was created"
+    } else {
+        "no environment here, so no .env was created; run nobs setup -e <folder> to create one"
+    };
+    let _ = writeln!(out, "{closing}");
     0
 }
 
-fn bootstrap_and_say(dir: &Path, say_kept: bool) -> Option<i32> {
+fn environment_line(name: &str, title: &str, folder: &Path) -> String {
+    format!("{name}  {title}  {}", folder.display())
+}
+
+fn environments_box(paint: Paint, found: &[(String, String, PathBuf)]) -> String {
+    let mut lines = vec![["NAME", "TITLE", "FOLDER"].map(String::from)];
+    lines.extend(
+        found.iter().map(|(name, title, folder)| {
+            [name.clone(), title.clone(), folder.display().to_string()]
+        }),
+    );
+    let frame = Frame {
+        title: &["environments"],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: None,
+    };
+    styled::table(Some(paint), frame, &lines)
+}
+
+fn bootstrap_and_say(dir: &Path, say_kept: bool, out: &mut dyn Write) -> Option<i32> {
     match bootstrap(dir) {
         Ok(Bootstrap::Kept) if !say_kept => None,
         Ok(outcome) => {
-            println!("{}", bootstrap_message(dir, outcome));
+            let _ = writeln!(out, "{}", bootstrap_message(dir, outcome));
             None
         }
         Err(error) => {
@@ -1940,14 +2855,14 @@ fn bootstrap_and_say(dir: &Path, say_kept: bool) -> Option<i32> {
 }
 
 fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runner) -> Option<i32> {
-    let workshops = match workshop_list(here, given) {
-        Ok(workshops) => workshops,
+    let environments = match environment_list(here, given) {
+        Ok(environments) => environments,
         Err(message) => {
             eprintln!("nobs: {message}");
             return Some(1);
         }
     };
-    for (name, title, dir) in workshops {
+    for (_, title, dir) in environments {
         let Some(project) = locate(here, Some(&dir))
             .ok()
             .and_then(|other| other.project().map(str::to_string))
@@ -1962,8 +2877,9 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
             Ok(mut names) => {
                 names.sort();
                 eprintln!(
-                    "nobs: containers of the {title} stack are present and share names and ports with this one: {}; run nobs {name} down first",
-                    names.join(", ")
+                    "nobs: containers of the {title} environment are present and share names and ports with this one: {}; run nobs -e {} down first",
+                    names.join(", "),
+                    dir.display()
                 );
                 return Some(1);
             }
@@ -1977,91 +2893,110 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
 }
 
 fn print_urls() {
-    println!(
-        "{}",
-        pad_lines(&SERVICES.map(|row| [row.label(), row.default.to_string()]))
-    );
+    let process = |name: &str| std::env::var(name).ok();
+    println!("{}", addresses_table(styled::stdout_paint(), &process));
 }
 
-fn run_workshop(words: &[OsString], given: Option<&Path>, runner: &dyn Runner) -> i32 {
-    let name = words[0].to_string_lossy();
-    let rest = &words[1..];
-    let here = match current_folder() {
-        Ok(here) => here,
-        Err(message) => {
-            eprintln!("nobs: {message}");
-            return 1;
-        }
+fn addresses_table(paint: Option<Paint>, place: Place<'_>) -> String {
+    let frame = Frame {
+        title: &["addresses"],
+        header: false,
+        states: &[],
+        links: &[1],
+        closing: None,
     };
-    if let Some(error) = bad_settings_upward(&here) {
-        eprintln!("nobs: {error}");
-        return 1;
-    }
-    let mut known = Vec::new();
-    let mut current = None;
-    match locate(&here, given) {
-        Ok(located) => {
-            if let Kind::Workshop(workshop) = &located.kind {
-                if workshop.name == name {
-                    return with_env(&located.dir, || {
-                        run_workshop_command(&located, rest, &here, given, runner)
-                    });
-                }
-                current = Some(located);
-            }
-        }
-        Err(LocateError::NotFound) => {}
-        Err(error) => {
-            eprintln!("nobs: {error}");
-            return 1;
-        }
-    }
-    for (found, _, dir) in find_workshops(&here) {
-        if found == name {
-            return in_lab(Some(&dir), |located| {
-                run_workshop_command(located, rest, &here, given, runner)
-            });
-        }
-        known.push(found);
-    }
-    if let Some(located) = current {
-        return with_env(&located.dir, || {
-            run_workshop_command(&located, words, &here, given, runner)
-        });
-    }
-    known.sort();
-    known.dedup();
-    eprintln!("nobs: no workshop named {name}");
-    if !known.is_empty() {
-        eprintln!("known: {}", known.join(", "));
-    }
-    2
+    let lines: Vec<[String; 2]> = status::targets(&Urls::from_lookup(&[place]))
+        .iter()
+        .map(|target| {
+            [
+                status::row(target.service).label(),
+                status::without_login(&target.base),
+            ]
+        })
+        .collect();
+    styled::table(paint, frame, &lines)
 }
 
-fn run_workshop_command(
+impl PlainCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Up { .. } => "up",
+            Self::Down => "down",
+            Self::Destroy => "destroy",
+            Self::Restart { .. } => "restart",
+            Self::Ps { .. } => "ps",
+            Self::Logs { .. } => "logs",
+            Self::Exec { .. } => "exec",
+            Self::Build { .. } => "build",
+            Self::Status { .. } => "status",
+            Self::Alerts { .. } => "alerts",
+            Self::Silences { .. } => "silences",
+            Self::Devices { .. } => "devices",
+            Self::Maintenance { .. } => "maintenance",
+            Self::FlapInterface { .. } => "flap-interface",
+            Self::Incident { .. } => "incident",
+            Self::Scenarios { .. } => "scenarios",
+        }
+    }
+
+    fn needs_compose(&self) -> bool {
+        matches!(
+            self,
+            Self::Up { .. }
+                | Self::Down
+                | Self::Destroy
+                | Self::Restart { .. }
+                | Self::Ps { .. }
+                | Self::Logs { .. }
+                | Self::Exec { .. }
+                | Self::Build { .. }
+        )
+    }
+
+    fn runs_in_every_folder(&self) -> bool {
+        matches!(self, Self::Devices { .. })
+    }
+}
+
+impl SotCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Load { .. } => "sot load",
+            Self::Schema { .. } => "sot schema",
+        }
+    }
+}
+
+impl ExtraCommand {
+    fn word(&self) -> &'static str {
+        match self {
+            Self::Rca { .. } => "workshop rca",
+            Self::Evidence { .. } => "workshop evidence",
+            Self::Cycle { .. } => "workshop cycle",
+            Self::Page { .. } => "workshop page",
+            Self::TryIt { .. } => "workshop try-it",
+            Self::Reset { .. } => "workshop reset",
+            Self::Preflight { .. } => "workshop preflight",
+        }
+    }
+}
+
+fn run_plain_command(
+    command: PlainCommand,
     located: &Located,
-    args: &[OsString],
     here: &Path,
     given: Option<&Path>,
     runner: &dyn Runner,
 ) -> i32 {
-    let cli = match WorkshopCli::try_parse_from(args) {
-        Ok(cli) => cli,
-        Err(error) => {
-            let _ = error.print();
-            return error.exit_code();
-        }
-    };
     let stack = || compose_in(located, None);
-    match cli.command {
-        WorkshopCommand::Setup => bootstrap_and_say(&located.dir, true).unwrap_or(0),
-        WorkshopCommand::Up {
+    match command {
+        PlainCommand::Up {
             build, services, ..
         } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
-            if let Some(code) = bootstrap_and_say(&located.dir, false) {
+            if let Some(code) = bootstrap_and_say(&located.dir, false, &mut io::stdout()) {
                 return code;
             }
             let code = run_compose_file(stack(), runner, |compose| {
@@ -2072,13 +3007,13 @@ fn run_workshop_command(
             }
             code
         }
-        WorkshopCommand::Down => {
+        PlainCommand::Down => {
             run_compose_file(stack(), runner, |compose| vec![compose.down_args()])
         }
-        WorkshopCommand::Destroy => run_compose_file(stack(), runner, |compose| {
+        PlainCommand::Destroy => run_compose_file(stack(), runner, |compose| {
             vec![compose.destroy_args(&[], true)]
         }),
-        WorkshopCommand::Restart { services } => {
+        PlainCommand::Restart { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2088,17 +3023,21 @@ fn run_workshop_command(
                 });
             }
             let code = run_compose_file(stack(), runner, |compose| {
-                vec![compose.down_args(), compose.up_args(&[], true)]
+                vec![
+                    compose.down_args(),
+                    compose.build_args(&[]),
+                    compose.up_args(&[], false),
+                ]
             });
             if code == 0 {
                 print_urls();
             }
             code
         }
-        WorkshopCommand::Ps { services } => {
+        PlainCommand::Ps { services } => {
             run_compose_file(stack(), runner, |compose| vec![compose.ps_args(&services)])
         }
-        WorkshopCommand::Logs {
+        PlainCommand::Logs {
             service,
             tail,
             follow,
@@ -2106,13 +3045,13 @@ fn run_workshop_command(
         } => run_compose_file(stack(), runner, |compose| {
             vec![compose.logs_args(service.as_slice(), follow || !no_follow, Some(tail))]
         }),
-        WorkshopCommand::Exec { service, command } => {
+        PlainCommand::Exec { service, command } => {
             let tty = std::io::stdin().is_terminal();
             run_compose_file(stack(), runner, |compose| {
                 vec![compose.exec_args(&service, &command, tty)]
             })
         }
-        WorkshopCommand::Build { services } => {
+        PlainCommand::Build { services } => {
             if let Some(code) = guard(located, here, given, runner) {
                 return code;
             }
@@ -2123,30 +3062,94 @@ fn run_workshop_command(
                 ]
             })
         }
-        WorkshopCommand::Status { flags } => {
-            let Kind::Workshop(workshop) = &located.kind else {
-                unreachable!("a workshop command runs in a workshop");
-            };
-            run_status(flags, &workshop.name)
+        PlainCommand::Status { flags } => run_status(flags, &located.environment().name),
+        PlainCommand::Alerts { flags } => {
+            run_alerts(flags, &located.environment().observability.names)
         }
-        WorkshopCommand::Alerts { flags } => run_alerts(flags),
-        WorkshopCommand::Silences { flags } => run_silences(flags),
-        WorkshopCommand::LoadInfrahub { flags } => run_load_infrahub(flags, located),
-        WorkshopCommand::Schema {
-            command: SchemaCommand::Load { path, infrahub },
-        } => run_schema_load(&located.dir.join(path), infrahub),
-        WorkshopCommand::Maintenance { flags } => run_maintenance(flags, located),
-        WorkshopCommand::Devices { flags } => run_devices(flags, located),
-        WorkshopCommand::Rca { flags } => run_rca(flags, located),
-        WorkshopCommand::Evidence { flags } => run_evidence(flags, located),
-        WorkshopCommand::Cycle { flags } => run_cycle(flags, located),
-        WorkshopCommand::Page { flags } => run_page(flags, located),
-        WorkshopCommand::TryIt { flags } => run_try_it(flags, located),
-        WorkshopCommand::FlapInterface { flags } => run_flap_interface(flags, located),
-        WorkshopCommand::Incident { flags } => run_incident(flags),
-        WorkshopCommand::Scenarios { flags } => run_scenarios(flags),
-        WorkshopCommand::Reset { flags } => run_reset(flags, located, runner),
-        WorkshopCommand::Preflight { flags } => run_workshop_preflight(flags, located),
+        PlainCommand::Silences { flags } => run_silences(flags),
+        PlainCommand::Devices { flags } => run_devices(flags, located),
+        PlainCommand::Maintenance { flags } => run_maintenance(flags, located),
+        PlainCommand::FlapInterface { flags } => {
+            flap_by(located, &flags.device.clone(), FlapBy::Simulator(flags))
+        }
+        PlainCommand::Incident { flags } => run_incident(flags),
+        PlainCommand::Scenarios { flags } => run_scenarios(flags),
+    }
+}
+
+fn run_sot_command(command: SotCommand, located: &Located) -> i32 {
+    match command {
+        SotCommand::Load { flags } => run_load_infrahub(flags, located),
+        SotCommand::Schema {
+            schema:
+                SchemaArgs {
+                    path,
+                    remote,
+                    infrahub,
+                },
+        } => match schema_file(located, path.as_ref(), or_on_the_command_line("sot schema")) {
+            Ok(file) => run_schema_load(&file, remote, infrahub),
+            Err(error) => infrahub_failed(error),
+        },
+    }
+}
+
+fn needs_infrahub(word: &str) -> String {
+    format!("{word} needs [sot] backend = \"infrahub\"")
+}
+
+fn or_on_the_command_line(word: &str) -> String {
+    format!(
+        "{}, or a schema file on the command line",
+        needs_infrahub(word)
+    )
+}
+
+fn schema_file(
+    located: &Located,
+    given: Option<&PathBuf>,
+    without_infrahub: String,
+) -> Result<PathBuf, String> {
+    let missing = match located.environment().sot.backend {
+        Backend::Infrahub {
+            schema: Some(schema),
+            ..
+        } => return Ok(located.dir.join(given.unwrap_or(&schema))),
+        Backend::Infrahub { schema: None, .. } => "sot.schema: missing in nobs.toml".to_string(),
+        Backend::File { .. } | Backend::NoFile => without_infrahub,
+    };
+    given.map(|file| located.dir.join(file)).ok_or(missing)
+}
+
+fn lab_vars_file(located: &Located, given: Option<PathBuf>) -> PathBuf {
+    let load_from = match located.environment().sot.backend {
+        Backend::Infrahub { load_from, .. } => load_from,
+        Backend::File { .. } | Backend::NoFile => None,
+    };
+    located.dir.join(
+        given
+            .or(load_from)
+            .unwrap_or_else(|| PathBuf::from("lab_vars.yml")),
+    )
+}
+
+fn run_extra_command(command: ExtraCommand, located: &Located, runner: &dyn Runner) -> i32 {
+    let environment = located.environment();
+    let Some(extras) = &environment.workshop else {
+        eprintln!(
+            "nobs: {} needs a [workshop] block in nobs.toml",
+            command.word()
+        );
+        return 1;
+    };
+    match command {
+        ExtraCommand::Rca { flags } => run_rca(flags, located),
+        ExtraCommand::Evidence { flags } => run_evidence(flags, located, extras),
+        ExtraCommand::Cycle { flags } => run_cycle(flags, located),
+        ExtraCommand::Page { flags } => run_page(flags, located),
+        ExtraCommand::TryIt { flags } => run_try_it(flags, located),
+        ExtraCommand::Reset { flags } => run_reset(flags, located, extras, runner),
+        ExtraCommand::Preflight { flags } => run_workshop_preflight(flags, located),
     }
 }
 
@@ -2160,11 +3163,10 @@ fn compose_in(located: &Located, scenario: Option<&str>) -> Compose {
 
 impl ComposeFlags {
     fn options(&self, compose: Compose) -> Compose {
-        self.profile
-            .iter()
-            .fold(compose.verbose(self.verbose), |compose, profile| {
-                compose.with_profile(profile)
-            })
+        self.profile.iter().fold(
+            compose.verbose(VERBOSE.load(Ordering::Relaxed)),
+            |compose, profile| compose.with_profile(profile),
+        )
     }
 }
 
@@ -2195,12 +3197,32 @@ fn run_compose_file(
         return 1;
     }
     for args in lists(&compose) {
-        let code = run_docker(runner, &args);
+        let code = if args.starts_with(&compose.build_args(&[])) {
+            docker_code(build_folded(runner, &args))
+        } else {
+            run_docker(runner, &args)
+        };
         if code != 0 {
             return code;
         }
     }
     0
+}
+
+fn build_folded(runner: &dyn Runner, args: &[OsString]) -> io::Result<i32> {
+    if VERBOSE.load(Ordering::Relaxed) {
+        return runner.run(Compose::PROGRAM, args);
+    }
+    println!("building the images; nobs --verbose shows the build log");
+    let output = runner.run_captured(Compose::PROGRAM, args)?;
+    if output.code == 0 {
+        let lines = output.stdout.lines().count() + output.stderr.lines().count();
+        println!("build done; {lines} lines of build log folded");
+    } else {
+        print!("{}", output.stdout);
+        eprint!("{}", output.stderr);
+    }
+    Ok(output.code)
 }
 
 fn run_containerlab_command(
@@ -2319,18 +3341,26 @@ fn run_with(
 }
 
 fn read_topology(topology: &Path) -> Result<String, i32> {
+    topology_text(topology).map_err(said)
+}
+
+fn topology_text(topology: &Path) -> Result<String, String> {
     if !topology.is_file() {
-        eprintln!("nobs: topology file not found: {}", topology.display());
-        return Err(1);
+        return Err(format!("topology file not found: {}", topology.display()));
     }
-    fs::read_to_string(topology).map_err(|error| unreadable_topology(topology, error))
+    fs::read_to_string(topology).map_err(|error| unreadable_line(topology, error))
 }
 
 fn unreadable_topology(topology: &Path, error: impl std::fmt::Display) -> i32 {
-    eprintln!(
-        "nobs: cannot read topology file: {}: {error}",
-        topology.display()
-    );
+    said(unreadable_line(topology, error))
+}
+
+fn unreadable_line(topology: &Path, error: impl std::fmt::Display) -> String {
+    format!("cannot read topology file: {}: {error}", topology.display())
+}
+
+fn said(line: String) -> i32 {
+    eprintln!("nobs: {line}");
     1
 }
 
@@ -2341,6 +3371,20 @@ fn run_device(
     terminal: impl FnOnce() -> Option<Box<dyn Terminal>>,
 ) -> i32 {
     in_lab(given, |located| {
+        if let DeviceCommand::Flap {
+            name,
+            interface,
+            delay,
+            count,
+        } = &command
+        {
+            let flap = Flap {
+                interface,
+                delay: Duration::from_secs(*delay),
+                count: *count,
+            };
+            return flap_by(located, name, FlapBy::Ssh(&flap, transport));
+        }
         let (topology, nodes) = match device_nodes(located) {
             Ok(found) => found,
             Err(code) => return code,
@@ -2365,7 +3409,7 @@ fn run_device(
             DeviceCommand::Render { name } => {
                 return render_device(name, located, &topology, &nodes);
             }
-            DeviceCommand::Push { name, yes, save } => {
+            DeviceCommand::Push { name, save } => {
                 let node = match topology_node(name, &topology, &nodes) {
                     Ok(node) => node,
                     Err(error) => {
@@ -2377,41 +3421,12 @@ fn run_device(
                     node,
                     transport,
                     &|node| node_intended(located, node),
-                    &mut |question| asked(*yes, question),
                     save.as_deref(),
                     &mut io::stdout(),
                     &mut io::stderr(),
                 );
             }
-            DeviceCommand::Flap {
-                name,
-                interface,
-                yes,
-                delay,
-                count,
-            } => {
-                let node = match topology_node(name, &topology, &nodes) {
-                    Ok(node) => node,
-                    Err(error) => {
-                        device_says(&mut io::stderr(), FLAP, name, error);
-                        return 1;
-                    }
-                };
-                let flap = Flap {
-                    interface,
-                    delay: Duration::from_secs(*delay),
-                    count: *count,
-                };
-                return flap_device(
-                    node,
-                    transport,
-                    &flap,
-                    &mut |question| asked(*yes, question),
-                    &mut std::thread::sleep,
-                    &mut io::stdout(),
-                    &mut io::stderr(),
-                );
-            }
+            DeviceCommand::Flap { .. } => unreachable!("flap returns before the topology is read"),
             DeviceCommand::Check { save } => {
                 return check_devices(
                     &nodes,
@@ -2434,17 +3449,19 @@ fn run_device(
 }
 
 fn device_nodes(located: &Located) -> Result<(PathBuf, Vec<TopologyNode>), i32> {
-    if matches!(located.kind, Kind::Workshop(_)) {
-        eprintln!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
+    lab_nodes(located).map_err(said)
+}
+
+fn lab_nodes(located: &Located) -> Result<(PathBuf, Vec<TopologyNode>), String> {
+    if matches!(located.kind, Kind::Environment(_)) && located.nodes().is_none() {
+        return Err(format!(
+            "device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
             located.dir.display()
-        );
-        return Err(1);
+        ));
     }
     let topology = located.topology();
-    let text = read_topology(&topology)?;
-    let nodes =
-        lab::topology_nodes(&text).map_err(|error| unreadable_topology(&topology, error))?;
+    let text = topology_text(&topology)?;
+    let nodes = lab::topology_nodes(&text).map_err(|error| unreadable_line(&topology, error))?;
     Ok((topology, nodes))
 }
 
@@ -2472,16 +3489,26 @@ fn rendered(
 }
 
 fn node_intended(located: &Located, node: &TopologyNode) -> Result<String, Failure> {
-    let source = containerlab_source(located);
-    let source = sot::source_or_error(source.as_deref());
-    intended(&located.dir, &node.name, &node.kind, source)
+    let (_, source) = sot::open(
+        &located.environment(),
+        &located.dir,
+        None,
+        None,
+        None,
+        &|name| std::env::var(name).ok(),
+    );
+    intended(
+        &located.dir,
+        &node.name,
+        &node.kind,
+        source.as_deref().map_err(String::clone),
+    )
 }
 
 fn push_device(
     node: &TopologyNode,
     transport: &dyn Transport,
     intended_of: &dyn Fn(&TopologyNode) -> Result<String, Failure>,
-    ask: &mut dyn FnMut(&str) -> Option<bool>,
     save: Option<&Path>,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -2506,25 +3533,12 @@ fn push_device(
         device_says(err, PUSH, name, "the intended configuration has no line");
         return 1;
     }
-    let lines = counted(count, "line");
-    let mut answer = None;
-    let pushed = device::push(node, transport, &text, &mut || {
-        answer = ask(&format!("push {lines} to {name}? y/n"));
-        answer == Some(true)
-    });
-    match pushed {
+    match device::push(node, transport, &text, &mut || true) {
         Err(error) => {
             let _ = writeln!(err, "{}", device::error_line(name, &error));
             1
         }
-        Ok(Pushed::Declined) if answer.is_none() => {
-            device_says(err, PUSH, name, NEEDS_A_YES);
-            1
-        }
-        Ok(Pushed::Declined) => {
-            device_says(err, PUSH, name, "not pushed");
-            1
-        }
+        Ok(Pushed::Declined) => unreachable!("the rule asked before the push"),
         Ok(Pushed::Refused(output)) => {
             pass_through(&output, out, err);
             device_says(
@@ -2569,11 +3583,44 @@ fn device_says(err: &mut impl Write, verb: &str, name: &str, words: impl std::fm
 
 const NEEDS_A_YES: &str = "needs a yes; run it in a terminal, or add --yes";
 
+enum FlapBy<'a> {
+    Simulator(FlapInterfaceFlags),
+    Ssh(&'a Flap<'a>, &'a dyn Transport),
+}
+
+fn flap_by(located: &Located, device: &str, by: FlapBy) -> i32 {
+    match by {
+        FlapBy::Simulator(flags) => run_flap_interface(flags, located),
+        FlapBy::Ssh(flap, transport) => match ssh_node(located, device) {
+            Ok(node) => flap_device(
+                &node,
+                transport,
+                flap,
+                &mut std::thread::sleep,
+                &mut io::stdout(),
+                &mut io::stderr(),
+            ),
+            Err(why) => {
+                eprintln!(
+                    "nobs: flap cannot run over SSH on {device} ({why}); it can run: simulated"
+                );
+                1
+            }
+        },
+    }
+}
+
+fn ssh_node(located: &Located, device: &str) -> Result<TopologyNode, String> {
+    let (topology, nodes) = lab_nodes(located).map_err(|_| "no topology".to_string())?;
+    let node = topology_node(device, &topology, &nodes).map_err(|error| error.to_string())?;
+    device::driver(&node.kind).map_err(|error| error.to_string())?;
+    Ok(node.clone())
+}
+
 fn flap_device(
     node: &TopologyNode,
     transport: &dyn Transport,
     flap: &Flap,
-    ask: &mut dyn FnMut(&str) -> Option<bool>,
     wait: &mut dyn FnMut(Duration),
     out: &mut impl Write,
     err: &mut impl Write,
@@ -2581,36 +3628,27 @@ fn flap_device(
     let name = &node.name;
     let interface = flap.interface;
     let seconds = counted(flap.delay.as_secs(), "second");
-    let mut answer = None;
-    let flapped = device::flap(
-        node,
-        transport,
-        flap,
-        &mut || {
-            answer = ask(&device::flap_question(name, flap));
-            answer == Some(true)
-        },
-        wait,
-        &mut |_, turn| {
-            let _ = match turn {
-                Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
-                Turn::Back => writeln!(out, "{name}  {interface} back"),
-            };
-        },
-    );
+    let mut ran = false;
+    let flapped = device::flap(node, transport, flap, &mut || true, wait, &mut |_, turn| {
+        if !ran {
+            ran = true;
+            let _ = writeln!(
+                out,
+                "flap started over SSH: {name} {interface} goes down for {seconds}, {}",
+                counted(flap.count, "time")
+            );
+        }
+        let _ = match turn {
+            Turn::Down => writeln!(out, "{name}  {interface} down for {seconds}"),
+            Turn::Back => writeln!(out, "{name}  {interface} back"),
+        };
+    });
     match flapped {
         Err(error) => {
             let _ = writeln!(err, "{}", device::error_line(name, &error));
             1
         }
-        Ok(Flapped::Declined) if answer.is_none() => {
-            device_says(err, FLAP, name, NEEDS_A_YES);
-            1
-        }
-        Ok(Flapped::Declined) => {
-            device_says(err, FLAP, name, "not flapped");
-            1
-        }
+        Ok(Flapped::Declined) => unreachable!("the rule asked before the flap"),
         Ok(Flapped::Unfit(unfit)) => {
             let _ = writeln!(err, "{}", device::unfit_line(name, &unfit));
             1
@@ -2664,26 +3702,11 @@ fn flap_device(
             );
             4
         }
-        Ok(Flapped::Back) => 0,
+        Ok(Flapped::Back) => {
+            let _ = writeln!(out, "flap done: {name} {interface} is back");
+            0
+        }
     }
-}
-
-fn asked(yes: bool, question: &str) -> Option<bool> {
-    if yes {
-        Some(true)
-    } else {
-        asked_on_terminal(question)
-    }
-}
-
-fn asked_on_terminal(question: &str) -> Option<bool> {
-    if !io::stdin().is_terminal() {
-        return None;
-    }
-    eprint!("{question} ");
-    let mut answer = String::new();
-    let _ = io::stdin().read_line(&mut answer);
-    Some(says_yes(&answer))
 }
 
 fn says_yes(answer: &str) -> bool {
@@ -2957,8 +3980,8 @@ fn nautobot_client(
 ) -> Result<(Nautobot, String), i32> {
     let other = match located.kind {
         Kind::BookLab(_) => None,
-        Kind::Workshop(_) => Some("a workshop"),
-        Kind::LabcliLab(_) => Some("a labcli lab"),
+        Kind::Environment(_) => Some("an environment with a nobs.toml"),
+        Kind::LabcliLab => Some("a labcli lab"),
     };
     if let Some(kind) = other {
         eprintln!(
@@ -2977,10 +4000,13 @@ fn nautobot_client(
         return Err(1);
     };
     if url.starts_with("https://") {
-        eprintln!("nobs: utils {name}: {url}: this build of nobs has no TLS; use an http:// URL");
+        eprintln!(
+            "nobs: utils {name}: {}: this build of nobs has no TLS; use an http:// URL",
+            status::without_login(&url)
+        );
         return Err(1);
     }
-    let shown = url.trim_end_matches('/').to_string();
+    let shown = status::without_login(url.trim_end_matches('/'));
     Ok((Nautobot::new(&url, &token), shown))
 }
 
@@ -3063,8 +4089,8 @@ fn nautobot_table(load: &Load) -> String {
 fn run_lab_command(command: LabCommand, located: &Located, runner: &dyn Runner) -> Result<(), i32> {
     let other = match located.kind {
         Kind::BookLab(_) => None,
-        Kind::Workshop(_) => Some("a workshop"),
-        Kind::LabcliLab(_) => Some("a labcli lab"),
+        Kind::Environment(_) => Some("an environment with a nobs.toml"),
+        Kind::LabcliLab => Some("a labcli lab"),
     };
     if let Some(kind) = other {
         eprintln!(
@@ -3435,10 +4461,10 @@ impl<'a, Topo> LabRun<'a, Topo> {
             "compose stop",
         )?;
         println!("lab rebuild: building {names}");
-        self.step(
-            Compose::PROGRAM,
-            &compose.build_args(services),
+        self.finished(
             "compose build",
+            Compose::PROGRAM,
+            build_folded(self.runner, &compose.build_args(services)),
         )?;
         println!("lab rebuild: starting {names}");
         self.step(
@@ -3818,7 +4844,7 @@ fn now_seconds() -> i64 {
     seconds_of(SystemTime::now())
 }
 
-fn run_alerts(flags: AlertsFlags) -> i32 {
+fn run_alerts(flags: AlertsFlags, names: &Names) -> i32 {
     let filters: Result<BTreeMap<_, _>, _> =
         flags.label.iter().map(|text| label_filter(text)).collect();
     let filters = match filters {
@@ -3848,7 +4874,7 @@ fn run_alerts(flags: AlertsFlags) -> i32 {
                 .all(|(key, value)| alert.labels.get(key) == Some(value))
         })
         .collect();
-    let table = alerts_table(&kept, now_seconds());
+    let table = alerts_table(&kept, names, now_seconds(), styled::stdout_paint());
     if kept.is_empty() {
         println!("{table}\nNo alerts match.");
     } else {
@@ -3877,15 +4903,21 @@ fn run_silences(flags: SilencesFlags) -> i32 {
         } else {
             "active or pending"
         };
-        println!("No silences {states} in Alertmanager at {}.", client.url());
+        println!(
+            "No silences {states} in Alertmanager at {}.",
+            status::without_login(client.url())
+        );
     } else {
-        println!("{}", silences_table(&shown, now_seconds()));
+        println!(
+            "{}",
+            silences_table(&shown, now_seconds(), styled::stdout_paint())
+        );
     }
     0
 }
 
 fn print_line(line: Option<String>) {
-    if let Some(line) = line {
+    if let Some(line) = line.filter(|_| VERBOSE.load(Ordering::Relaxed)) {
         println!("{line}");
     }
 }
@@ -3901,14 +4933,19 @@ fn connected(address: Option<&str>, token: Option<&str>) -> Option<Infrahub> {
 }
 
 fn opened(
-    workshop: &Workshop,
+    located: &Located,
     address: Option<&str>,
     token: Option<&str>,
     kind: Option<&str>,
 ) -> Option<Box<dyn SourceOfTruth>> {
-    let (line, source) = sot::open(workshop, address, token, kind, &|name| {
-        std::env::var(name).ok()
-    });
+    let (line, source) = sot::open(
+        &located.environment(),
+        &located.dir,
+        address,
+        token,
+        kind,
+        &|name| std::env::var(name).ok(),
+    );
     print_line(line);
     or_report(source)
 }
@@ -3965,21 +5002,30 @@ fn apply_schema(
     Ok(())
 }
 
+fn local_or_remote(infrahub: &Infrahub, remote: bool) -> Result<(), String> {
+    if !remote && !is_local_address(infrahub.address()) {
+        return Err(format!(
+            "refusing to load into {}, which is not a local address; give --remote to load anyway",
+            status::without_login(infrahub.address())
+        ));
+    }
+    Ok(())
+}
+
 fn load_into_infrahub(
     infrahub: &Infrahub,
-    schema_file: &Path,
+    schema_file: Option<&Path>,
     lab_file: &Path,
-    skip_schema: bool,
+    remote: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Seed, String> {
-    let schema = if skip_schema {
-        None
-    } else {
-        Some(read_text(schema_file, "schema", read_schema)?)
-    };
+    local_or_remote(infrahub, remote)?;
+    let schema = schema_file
+        .map(|file| read_text(file, "schema", read_schema).map(|schema| (file, schema)))
+        .transpose()?;
     let lab = read_text(lab_file, "lab_vars", lab_vars::read)?;
-    if let Some(schema) = &schema {
-        apply_schema(schema_file, || infrahub.load_schema(schema), say)?;
+    if let Some((file, schema)) = &schema {
+        apply_schema(file, || infrahub.load_schema(schema), say)?;
     }
     say(format!(
         "Loading {} into Infrahub at {}",
@@ -4004,46 +5050,43 @@ fn devices_seeded(seed: &Seed) -> u32 {
 }
 
 fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let Some(infrahub) = connected(
         flags.infrahub.sot.given().as_deref(),
         flags.infrahub.token.as_deref(),
     ) else {
         return 1;
     };
-    let schema_file = located
-        .dir
-        .join(flags.schema.as_ref().unwrap_or(&workshop.schema_file));
-    let lab_file = located.dir.join(
-        flags
-            .lab_vars
-            .unwrap_or_else(|| PathBuf::from("lab_vars.yml")),
-    );
+    let schema_file = if flags.skip_schema {
+        None
+    } else {
+        match schema_file(
+            located,
+            flags.schema.as_ref(),
+            or_on_the_command_line("sot load"),
+        ) {
+            Ok(file) => Some(file),
+            Err(error) => return infrahub_failed(error),
+        }
+    };
+    let lab_file = lab_vars_file(located, flags.lab_vars);
     let seed = load_into_infrahub(
         &infrahub,
-        &schema_file,
+        schema_file.as_deref(),
         &lab_file,
-        flags.skip_schema,
+        flags.remote,
         &mut |line| println!("{line}"),
     );
     let seed = match seed {
         Ok(seed) => seed,
         Err(error) => return infrahub_failed(error),
     };
-    println!("{}", seed_table(&seed));
-    let nodes: u64 = seed
-        .rows
-        .iter()
-        .map(|(_, created, updated)| u64::from(*created) + u64::from(*updated))
-        .sum();
-    println!(
+    let done = format!(
         "Done: {} across {}. Open Infrahub at {}.",
-        counted(nodes, "node"),
+        counted(seed_nodes(&seed), "node"),
         counted(seed.rows.len(), "type"),
         infrahub.address()
     );
+    println!("{}", seed_table(&seed, &done, styled::stdout_paint()));
     if devices_seeded(&seed) == 0 {
         eprintln!(
             "nobs: no devices found in {}: is --lab-vars the right file?",
@@ -4053,7 +5096,7 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
     0
 }
 
-fn seed_table(seed: &Seed) -> String {
+fn seed_table(seed: &Seed, done: &str, paint: Option<Paint>) -> String {
     let header = ["Node type", "Created", "Updated", "Total"].map(String::from);
     let mut lines = vec![header];
     lines.extend(seed.rows.iter().map(|(kind, created, updated)| {
@@ -4064,10 +5107,29 @@ fn seed_table(seed: &Seed) -> String {
             (u64::from(*created) + u64::from(*updated)).to_string(),
         ]
     }));
-    pad_lines(&lines)
+    let nodes = counted(seed_nodes(seed), "node");
+    let frame = Frame {
+        title: &["sot load", &nodes],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: paint.is_some().then(|| done.to_string()),
+    };
+    let table = styled::table(paint, frame, &lines);
+    match paint {
+        Some(_) => table,
+        None => format!("{table}\n{done}"),
+    }
 }
 
-fn run_schema_load(file: &Path, flags: InfrahubFlags) -> i32 {
+fn seed_nodes(seed: &Seed) -> u64 {
+    seed.rows
+        .iter()
+        .map(|(_, created, updated)| u64::from(*created) + u64::from(*updated))
+        .sum()
+}
+
+fn run_schema_load(file: &Path, remote: bool, flags: InfrahubFlags) -> i32 {
     let (line, client) = connect(
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
@@ -4080,6 +5142,9 @@ fn run_schema_load(file: &Path, flags: InfrahubFlags) -> i32 {
     let Some(infrahub) = or_report(client) else {
         return 1;
     };
+    if let Err(error) = local_or_remote(&infrahub, remote) {
+        return infrahub_failed(error);
+    }
     let Some(schema) = read_input(file, "schema", read_schema) else {
         return 1;
     };
@@ -4101,6 +5166,7 @@ fn clear_or_set_maintenance(
     source: &dyn SourceOfTruth,
     sonda: &Sonda,
     sink: &str,
+    trigger: &str,
     device: &str,
     state: bool,
     say: &mut dyn FnMut(String),
@@ -4112,7 +5178,7 @@ fn clear_or_set_maintenance(
         "{device}.maintenance: {} → {state}",
         saved.previous
     ));
-    let body = annotation(device, state, sink);
+    let body = annotation(device, state, sink, trigger);
     let posted = match sonda.event(body.as_bytes()) {
         Ok(reply) if reply.status >= 400 => {
             Err(format!("sonda answered {}: {}", reply.status, reply.body))
@@ -4124,12 +5190,9 @@ fn clear_or_set_maintenance(
 }
 
 fn run_maintenance(flags: MaintenanceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let state = flags.state || !flags.clear;
     let Some(source) = opened(
-        workshop,
+        located,
         flags.infrahub.sot.given().as_deref(),
         flags.infrahub.token.as_deref(),
         Some(&flags.kind),
@@ -4139,15 +5202,13 @@ fn run_maintenance(flags: MaintenanceFlags, located: &Located) -> i32 {
     let (server, sink) = event_addresses(|name| std::env::var(name).ok());
     let key = given(std::env::var("SONDA_API_KEY").ok());
     let sonda = Sonda::new(server).api_key(key);
-    update_maintenance(&*source, &sonda, &sink, &flags.device, state)
+    let trigger = located.environment().trigger_source();
+    update_maintenance(&*source, &sonda, &sink, trigger, &flags.device, state)
 }
 
 fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let Some(source) = opened(
-        workshop,
+        located,
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
         None,
@@ -4156,14 +5217,17 @@ fn run_devices(flags: DevicesFlags, located: &Located) -> i32 {
     };
     match source.devices() {
         Ok(devices) => {
-            println!("{}", devices_table(&devices));
+            println!("{}", devices_table(&devices, styled::stdout_paint()));
+            if located.environment().sot.backend == Backend::NoFile {
+                println!("{}", sot::NO_FILE);
+            }
             0
         }
         Err(error) => infrahub_failed(error),
     }
 }
 
-fn devices_table(devices: &[Device]) -> String {
+fn devices_table(devices: &[Device], paint: Option<Paint>) -> String {
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| DASH.to_string());
     let mut lines = vec![["NAME", "KIND", "SITE", "ROLE", "MAINT"].map(String::from)];
     lines.extend(devices.iter().map(|device| {
@@ -4175,19 +5239,29 @@ fn devices_table(devices: &[Device]) -> String {
             if device.maintenance { "yes" } else { "no" }.to_string(),
         ]
     }));
-    pad_lines(&lines)
+    let frame = Frame {
+        title: &["devices"],
+        header: true,
+        states: &[],
+        links: &[],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
 fn update_maintenance(
     source: &dyn SourceOfTruth,
     sonda: &Sonda,
     sink: &str,
+    trigger: &str,
     device: &str,
     state: bool,
 ) -> i32 {
-    if let Err(error) = clear_or_set_maintenance(source, sonda, sink, device, state, &mut |line| {
-        println!("{line}")
-    }) {
+    if let Err(error) =
+        clear_or_set_maintenance(source, sonda, sink, trigger, device, state, &mut |line| {
+            println!("{line}")
+        })
+    {
         eprintln!("nobs: {error}");
         return 1;
     }
@@ -4210,9 +5284,6 @@ fn service_address(
 }
 
 fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let device = given(flags.device);
     let peer = given(flags.peer);
     let mut query = loki::rca_selector(device.as_deref());
@@ -4231,7 +5302,7 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
             };
             eprintln!(
                 "nobs: Failed to query the logs service at {}: {reason}",
-                client.url()
+                status::without_login(client.url())
             );
             return 1;
         }
@@ -4244,10 +5315,9 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
             (None, None) => "any device/peer".to_string(),
         };
         println!(
-            "No AI RCA records found in the last {}m for {scope}. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs {} up`.",
+            "No AI RCA records found in the last {}m for {scope}. If you haven't enabled it yet, set ENABLE_AI_RCA=true in {}/.env and re-run `nobs up`.",
             flags.minutes,
-            located.dir.display(),
-            workshop.name
+            located.dir.display()
         );
         return 0;
     }
@@ -4266,30 +5336,33 @@ fn run_rca(flags: RcaFlags, located: &Located) -> i32 {
 
 fn read_metrics(
     client: &Prometheus,
+    names: &Names,
     device: &str,
     peer: &str,
     afi_safi: &str,
     instance: &str,
 ) -> Metrics {
+    let bgp = &names.bgp;
     let labels = format!(
-        r#"{{device="{device}",peer_address="{peer}",afi_safi_name="{afi_safi}",name="{instance}"}}"#
+        r#"{{{}="{device}",{}="{peer}",{}="{afi_safi}",{}="{instance}"}}"#,
+        names.device, bgp.peer, bgp.family, bgp.instance
     );
     let ask = |metric: &str| client.instant(&format!("{metric}{labels}")).ok().flatten();
     Metrics {
-        admin: ask("bgp_admin_state"),
-        oper: ask("bgp_oper_state"),
-        received: ask("bgp_received_routes"),
-        sent: ask("bgp_sent_routes"),
-        active: ask("bgp_active_routes"),
-        suppressed: ask("bgp_suppressed_routes"),
+        admin: ask(&bgp.admin),
+        oper: ask(&bgp.metric),
+        received: ask(&bgp.received_routes),
+        sent: ask(&bgp.sent_routes),
+        active: ask(&bgp.active_routes),
+        suppressed: ask(&bgp.suppressed_routes),
     }
 }
 
-fn source_found(intent: &Device, session: Option<&Session>) -> String {
+fn source_found(named: &str, intent: &Device, session: Option<&Session>) -> String {
     let unknown = |text: &Option<String>| text.clone().unwrap_or_else(|| "?".to_string());
     let row = |label: &str, value: &str| format!("{label:<16}{value}");
     let mut lines = vec![
-        format!("Source of truth ({})", status::row(Service::Sot).tool),
+        format!("Source of truth ({named})"),
         format!(
             "{:<16}{}   site={}  role={}",
             "device",
@@ -4372,12 +5445,9 @@ fn metrics_block(metrics: &Metrics) -> String {
     )
 }
 
-fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+fn run_evidence(flags: EvidenceFlags, located: &Located, extras: &Extras) -> i32 {
     let Some(source) = opened(
-        workshop,
+        located,
         flags.sot.given().as_deref(),
         flags.token.as_deref(),
         None,
@@ -4389,12 +5459,13 @@ fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
     let prometheus = Prometheus::new(flags.metrics.address(&[&process]));
     let metrics = read_metrics(
         &prometheus,
+        &located.environment().observability.names,
         &flags.device,
         &flags.peer,
         &flags.afi_safi,
         &flags.instance,
     );
-    let query = evidence::fill(&workshop.evidence_query, &flags.device, &flags.peer);
+    let query = evidence::fill(&extras.evidence_query, &flags.device, &flags.peer);
     let lines = Loki::new(flags.logs.address(&[&process]))
         .query_range(
             &query,
@@ -4405,16 +5476,16 @@ fn run_evidence(flags: EvidenceFlags, located: &Located) -> i32 {
         .unwrap_or_default();
     let found = intent.as_ref().ok().and_then(Option::as_ref);
     let session = found.and_then(|found| evidence::session(found, &flags.peer, &flags.afi_safi));
+    let named = sot::named(&located.environment().sot.backend);
     let missing = match &intent {
-        Ok(_) if workshop.sot == "none" => sot::Error::NoSource.to_string(),
         Ok(_) => format!(
-            "device not found in the {}",
-            status::row(Service::Sot).label()
+            "device not found in the {} ({named})",
+            status::row(Service::Sot).word
         ),
         Err(error) => format!("sot query failed: {error}"),
     };
     let source = match (found, &intent) {
-        (Some(found), _) => source_found(found, session),
+        (Some(found), _) => source_found(&named, found, session),
         (None, Ok(_)) => format!("Source of truth\n{missing}."),
         (None, Err(_)) => format!("Source of truth\n{missing}"),
     };
@@ -4513,7 +5584,7 @@ fn cycle_alert_lines(alert: &Alert, now: i64) -> String {
         other => other,
     };
     let age = if time::parse_rfc3339(&alert.starts_at).is_some() {
-        time::age(&alert.starts_at, now)
+        time::age_plain(&alert.starts_at, now)
     } else {
         "?".to_string()
     };
@@ -4525,7 +5596,13 @@ fn cycle_alert_lines(alert: &Alert, now: i64) -> String {
     format!("{ALERTNAME} · {severity} · state={state} · age {age}\nsilencedBy: {silenced}")
 }
 
-fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) -> String {
+fn alert_panel(
+    alertmanager: &Alertmanager,
+    names: &Names,
+    device: &str,
+    peer: &str,
+    now: i64,
+) -> String {
     let body = match alertmanager.alerts(true, true) {
         Err(error) => format!("alerts query failed: {error}"),
         Ok(alerts) => {
@@ -4533,8 +5610,8 @@ fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) 
                 .iter()
                 .filter(|alert| {
                     let label = |name: &str| alert.labels.get(name).map(String::as_str);
-                    label("device") == Some(device)
-                        && label("peer_address") == Some(peer)
+                    label(&names.device) == Some(device)
+                        && label(&names.bgp.peer) == Some(peer)
                         && label("alertname") == Some(ALERTNAME)
                 })
                 .map(|alert| cycle_alert_lines(alert, now))
@@ -4549,13 +5626,14 @@ fn alert_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) 
     format!("\nAlert\n{body}")
 }
 
-fn scoped_to(silence: &Silence, device: &str, peer: &str) -> bool {
+fn scoped_to(silence: &Silence, names: &Names, device: &str, peer: &str) -> bool {
     let matchers: BTreeMap<&str, &str> = silence
         .matchers
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    matchers.get("device") == Some(&device) && matchers.get("peer_address") == Some(&peer)
+    matchers.get(names.device.as_str()) == Some(&device)
+        && matchers.get(names.bgp.peer.as_str()) == Some(&peer)
 }
 
 fn peer_silences_table(silences: &[Silence], now: i64) -> String {
@@ -4575,19 +5653,25 @@ fn peer_silences_table(silences: &[Silence], now: i64) -> String {
             },
             time::clock(&silence.starts_at),
             time::clock(&silence.ends_at),
-            time::remaining(&silence.ends_at, now),
+            time::remaining_plain(&silence.ends_at, now),
         ]
     }));
     pad_lines(&lines)
 }
 
-fn silences_panel(alertmanager: &Alertmanager, device: &str, peer: &str, now: i64) -> String {
+fn silences_panel(
+    alertmanager: &Alertmanager,
+    names: &Names,
+    device: &str,
+    peer: &str,
+    now: i64,
+) -> String {
     let body = match alertmanager.silences() {
         Err(error) => format!("silences query failed: {error}"),
         Ok(silences) => {
             let mut scoped: Vec<Silence> = silences
                 .into_iter()
-                .filter(|silence| scoped_to(silence, device, peer))
+                .filter(|silence| scoped_to(silence, names, device, peer))
                 .collect();
             scoped.sort_by(|first, second| second.starts_at.cmp(&first.starts_at));
             scoped.truncate(SILENCES_SHOWN);
@@ -4697,9 +5781,6 @@ fn decision_panel(
 }
 
 fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let CycleFlags {
         device,
         peer,
@@ -4723,8 +5804,15 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     let loki = Loki::new(logs.address(&[&lookup]));
     let now = SystemTime::now();
     let seconds = seconds_of(now);
-    println!("{}", alert_panel(&alertmanager, &device, &peer, seconds));
-    println!("{}", silences_panel(&alertmanager, &device, &peer, seconds));
+    let names = located.environment().observability.names;
+    println!(
+        "{}",
+        alert_panel(&alertmanager, &names, &device, &peer, seconds)
+    );
+    println!(
+        "{}",
+        silences_panel(&alertmanager, &names, &device, &peer, seconds)
+    );
     println!(
         "{}",
         flow_runs_panel(&prefect, &device, &peer, minutes, seconds)
@@ -4733,7 +5821,7 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
         "{}",
         decision_panel(
             &loki,
-            &workshop.workflow_label,
+            &located.environment().workflow_label(),
             &device,
             &peer,
             minutes,
@@ -4742,19 +5830,18 @@ fn run_cycle(flags: CycleFlags, located: &Located) -> i32 {
     );
     if !trigger {
         println!(
-            "\n  To drive a fresh cycle (bypassing Alertmanager's repeat_interval):\n    nobs {} cycle {device} {peer} --trigger",
-            workshop.name
+            "\n  To drive a fresh cycle (without waiting for the repeat interval of the alerts):\n    nobs workshop cycle {device} {peer} --trigger"
         );
     }
     0
 }
 
-fn default_summary(labels: &BTreeMap<String, String>) -> String {
+fn default_summary(labels: &BTreeMap<String, String>, names: &Names) -> String {
     let label = |name: &str| labels.get(name).map_or("?", String::as_str);
     match labels.get("alertname").map_or("", String::as_str) {
         ALERTNAME => format!(
             "BGP peer {} not reaching Established",
-            label("peer_address")
+            label(&names.bgp.peer)
         ),
         "PeerInterfaceFlapping" => {
             format!("interface {} flapping above threshold", label("interface"))
@@ -4769,9 +5856,6 @@ fn utc_clock() -> String {
 }
 
 fn run_page(flags: PageFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let process = |name: &str| std::env::var(name).ok();
     let alertmanager = Alertmanager::new(flags.alerts.address(&[&process]));
     let alerts = match alertmanager.alerts(true, true) {
@@ -4784,10 +5868,11 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
             return 1;
         }
     };
+    let names = located.environment().observability.names;
     let filters = [
         ("alertname", &flags.alert),
-        ("device", &flags.device),
-        ("peer_address", &flags.peer),
+        (names.device.as_str(), &flags.device),
+        (names.bgp.peer.as_str(), &flags.peer),
     ];
     let chosen = alerts.iter().find(|alert| {
         alert.state == "active"
@@ -4797,17 +5882,16 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
     });
     let Some(alert) = chosen else {
         eprintln!(
-            "nobs: no firing alert matched the filters. Run `nobs {} alerts` to see what's currently firing.",
-            workshop.name
+            "nobs: no firing alert matched the filters. Run `nobs alerts` to see what's currently firing."
         );
         return 1;
     };
     let label = |name: &str| alert.labels.get(name).map(String::as_str);
     let mut title = label("alertname").unwrap_or("unknown alert").to_string();
-    if let Some(device) = label("device").filter(|text| !text.is_empty()) {
+    if let Some(device) = label(&names.device).filter(|text| !text.is_empty()) {
         title.push_str(&format!(" on {device}"));
     }
-    if let Some(peer) = label("peer_address").filter(|text| !text.is_empty()) {
+    if let Some(peer) = label(&names.bgp.peer).filter(|text| !text.is_empty()) {
         title.push_str(&format!(" — peer {peer}"));
     }
     let summary = alert
@@ -4815,16 +5899,15 @@ fn run_page(flags: PageFlags, located: &Located) -> i32 {
         .get("summary")
         .filter(|text| !text.is_empty())
         .cloned()
-        .unwrap_or_else(|| default_summary(&alert.labels));
+        .unwrap_or_else(|| default_summary(&alert.labels, &names));
     let clock = flags
         .now
         .filter(|text| !text.is_empty())
         .unwrap_or_else(utc_clock);
     println!(
-        "on-call\nPAGED {clock}\n{title}\n{summary}\nfiring for: {}\nseverity: {}\n\nYou're awake. The dashboard is your only friend.\n\n  Confirm the alert: nobs {} alerts\n  Open the runbook:  {}/guides/",
+        "on-call\nPAGED {clock}\n{title}\n{summary}\nfiring for: {}\nseverity: {}\n\nYou're awake. The dashboard is your only friend.\n\n  Confirm the alert: nobs alerts\n  Open the runbook:  {}/guides/",
         time::age_rough(&alert.starts_at, now_seconds()),
         label("severity").unwrap_or("unknown"),
-        workshop.name,
         located.dir.display()
     );
     0
@@ -4844,14 +5927,8 @@ fn pause(auto: bool) -> bool {
     matches!(std::io::stdin().read_line(&mut String::new()), Ok(read) if read > 0)
 }
 
-fn stack_ready(
-    workshop: &str,
-    prometheus: &str,
-    loki: &str,
-    alertmanager: &str,
-    infrahub: &str,
-) -> bool {
-    print_panel("Pre-flight", "Checking the stack is reachable...");
+fn stack_ready(prometheus: &str, loki: &str, alertmanager: &str, infrahub: &str) -> bool {
+    print_panel("Pre-flight", "Checking the environment is reachable...");
     for (service, base) in [
         (Service::Metrics, prometheus),
         (Service::Logs, loki),
@@ -4867,8 +5944,9 @@ fn stack_ready(
         });
         if !ready {
             eprintln!(
-                "nobs: {} NOT reachable at {url} - bring the stack up first (nobs {workshop} up)",
-                row.label()
+                "nobs: {} NOT reachable at {} - bring the environment up first (nobs up)",
+                row.label(),
+                status::without_login(&url)
             );
             return false;
         }
@@ -4882,7 +5960,7 @@ fn stack_ready(
     if healthy {
         println!("{sot} reachable");
     } else {
-        eprintln!("nobs: {sot} NOT reachable - bring the stack up first (nobs {workshop} up)");
+        eprintln!("nobs: {sot} NOT reachable - bring the environment up first (nobs up)");
     }
     healthy
 }
@@ -4902,9 +5980,7 @@ fn set_maintenance(source: &dyn SourceOfTruth, device: &str, state: bool) -> Opt
 }
 
 fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+    let workflow_label = located.environment().workflow_label();
     let lookup = |name: &str| std::env::var(name).ok();
     let prometheus = flags.metrics.address(&[&lookup]);
     let loki_address = flags.logs.address(&[&lookup]);
@@ -4914,7 +5990,6 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
         return 1;
     };
     if !stack_ready(
-        &workshop.name,
         &prometheus,
         &loki_address,
         &alertmanager,
@@ -4924,7 +5999,7 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
         return 1;
     }
     let loki = Loki::new(loki_address);
-    let paths = try_it::paths(&workshop.workflow_label);
+    let paths = try_it::paths(&workflow_label);
     let mut timed_out = 0;
     for (index, path) in paths.iter().enumerate() {
         print_panel(path.title, path.body);
@@ -4975,8 +6050,7 @@ fn run_try_it(flags: TryItFlags, located: &Located) -> i32 {
     print_panel(
         "Done",
         &format!(
-            "All four canonical paths exercised.\nOpen Grafana → Explore → Loki and run:\n  {{workflow=\"{}\"}}\nto see the audit trail.",
-            workshop.workflow_label
+            "All four canonical paths exercised.\nOpen Grafana → Explore → Loki and run:\n  {{workflow=\"{workflow_label}\"}}\nto see the audit trail."
         ),
     );
     if timed_out > 0 {
@@ -5018,9 +6092,7 @@ fn follow_scenarios(sonda: &Sonda, ids: &[String], done: &[&str]) {
 }
 
 fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+    let environment = located.environment();
     let FlapInterfaceFlags {
         device,
         interface,
@@ -5034,10 +6106,14 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
         sonda_api_key,
         follow,
     } = flags;
+    if environment.devices.reach_written && environment.devices.reach == Reach::Ssh {
+        eprintln!("nobs: flap cannot run in the simulator on {device} (reach = \"ssh\" in nobs.toml); it can run: over SSH");
+        return 1;
+    }
     let sink = service_address(loki_url, ("SONDA_LOKI_SINK_URL", LOKI_SINK), |name| {
         std::env::var(name).ok()
     });
-    let (prefix, title) = (&workshop.cascade_prefix, &workshop.title);
+    let (prefix, title) = (&environment.cascade_prefix(), &environment.title);
     let cycle = cascade::Cycle {
         duration: &duration,
         up: &up_duration,
@@ -5086,7 +6162,7 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
         );
     }
     let summary = if no_cascade {
-        "no-cascade".to_string()
+        "not flapped".to_string()
     } else if peers.is_empty() {
         "interface only".to_string()
     } else {
@@ -5097,11 +6173,14 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
             .join(", ")
     };
     let sonda = cascade_client(sonda_url, sonda_api_key, |name| std::env::var(name).ok());
-    let url = sonda.url();
-    println!(
-        "Posting inversion cascade for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
-    );
-    let mut lines = vec![["CASCADE", "SCENARIO_NAME", "ENTRIES"].map(String::from)];
+    let url = status::without_login(sonda.url());
+    let verbose = VERBOSE.load(Ordering::Relaxed);
+    if verbose {
+        println!(
+            "Posting the flap scenarios for {device}:{interface} (peers: {summary}, duration {duration}, cycle {up_duration} up / {down_duration} down) to {url}/scenarios"
+        );
+    }
+    let mut lines = vec![["FLAP", "SCENARIO_NAME", "ENTRIES"].map(String::from)];
     let mut ids = Vec::new();
     let mut total = 0;
     for (kind, name, body) in &posts {
@@ -5141,20 +6220,78 @@ fn run_flap_interface(flags: FlapInterfaceFlags, located: &Located) -> i32 {
                 .filter(|id| !id.is_empty()),
         );
     }
-    println!("{}", pad_lines(&lines));
+    if verbose {
+        println!("{}", pad_lines(&lines));
+    }
+    let addresses: Vec<&str> = peers.iter().map(|peer| peer.address.as_str()).collect();
+    let flap = SimulatedFlap {
+        device: &device,
+        interface: &interface,
+        down: &down_duration,
+        up: &up_duration,
+        duration: &duration,
+        peers: &addresses,
+    };
+    println!("{}", flap_story(&flap, styled::stdout_paint()));
     if follow {
         follow_scenarios(&sonda, &ids, &["finished", "stopped"]);
-        println!("all cascade scenarios finished or stopped; baselines back to running");
+        println!("all flap scenarios finished or stopped; the baseline scenarios run again");
         return 0;
     }
-    println!(
-        "registered {total} scenario(s) across {} cascade body(s); duration {duration}",
-        posts.len()
-    );
-    println!("  Baselines auto-resume when cascade reaches `finished` (~{duration}).");
-    println!("  Inspect:  curl {url}/scenarios");
-    println!("  Stop early: curl -X DELETE {url}/scenarios/<id>");
+    if verbose {
+        println!(
+            "registered {total} scenario(s) in {} flap(s); duration {duration}",
+            posts.len()
+        );
+        println!("  The baseline scenarios run again when the flap ends (~{duration}).");
+        println!("  See them:   nobs sonda list");
+        println!("  Stop early: nobs sonda delete <id>");
+    }
     0
+}
+
+struct SimulatedFlap<'a> {
+    device: &'a str,
+    interface: &'a str,
+    down: &'a str,
+    up: &'a str,
+    duration: &'a str,
+    peers: &'a [&'a str],
+}
+
+fn flap_story(flap: &SimulatedFlap, paint: Option<Paint>) -> String {
+    let mut checks = vec![Check {
+        name: format!("{} {}", flap.device, flap.interface),
+        status: Status::Ok,
+        detail: format!(
+            "goes down for {}, up for {}, again and again for {}, in the simulator",
+            flap.down, flap.up, flap.duration
+        ),
+    }];
+    checks.extend(flap.peers.iter().map(|peer| Check {
+        name: format!("the session to {peer}"),
+        status: Status::Ok,
+        detail: "follows".to_string(),
+    }));
+    let closing = format!("flap started; ends in about {}", flap.duration);
+    match paint {
+        Some(_) => styled::checks(
+            paint,
+            &[
+                "flap",
+                &format!("{} {}", flap.device, flap.interface),
+                &counted(flap.peers.len(), "BGP session"),
+            ],
+            &checks,
+            Some(closing),
+        ),
+        None => checks
+            .iter()
+            .map(|check| format!("{} {}", check.name, check.detail))
+            .chain([closing])
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
 }
 
 const INCIDENT_KIND: &str = "link-failover";
@@ -5183,9 +6320,9 @@ fn run_incident(flags: IncidentFlags) -> i32 {
     let sonda = cascade_client(flags.sonda_url, flags.sonda_api_key, |name| {
         std::env::var(name).ok()
     });
-    let url = sonda.url();
+    let url = status::without_login(sonda.url());
     println!(
-        "Posting {} cascade for {} ({} → {}, duration {duration}) to {url}/scenarios",
+        "Posting the {} scenarios for {} ({} → {}, duration {duration}) to {url}/scenarios",
         flags.kind, flags.device, flags.primary_interface, flags.backup_interface
     );
     let answer = match reply_body(sonda.post_scenario(body.to_string().as_bytes())) {
@@ -5231,8 +6368,8 @@ fn run_incident(flags: IncidentFlags) -> i32 {
         return 0;
     }
     println!("registered {count} scenario(s): {}", ids.join(", "));
-    println!("  Inspect:  curl {url}/scenarios");
-    println!("  Stop:     curl -X DELETE {url}/scenarios/<id>");
+    println!("  See them:  nobs sonda list");
+    println!("  Stop:      nobs sonda delete <id>");
     0
 }
 
@@ -5261,15 +6398,12 @@ impl Warnings {
     }
 }
 
-fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
+fn run_reset(flags: ResetFlags, located: &Located, extras: &Extras, runner: &dyn Runner) -> i32 {
     let lookup = |name: &str| std::env::var(name).ok();
     let alertmanager = Alertmanager::new(flags.alerts.address(&[&lookup]));
     let loki = Loki::new(flags.logs.address(&[&lookup]));
     let sonda = cascade_client(flags.sonda_url, None, lookup);
-    println!("Resetting lab to known-good state.");
+    println!("Resetting the environment to its known-good state.");
     let Some(infrahub) = connected(flags.sot.given().as_deref(), flags.token.as_deref()) else {
         return 1;
     };
@@ -5278,22 +6412,26 @@ fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
     let mut warnings = Warnings::default();
     reset_infrahub_data(
         &infrahub,
-        &located.dir.join(&workshop.schema_file),
-        &located.dir.join("lab_vars.yml"),
+        schema_file(located, None, needs_infrahub("workshop reset")),
+        &lab_vars_file(located, None),
+        flags.remote,
         &mut warnings,
     );
-    clear_workshop_maintenance(&infrahub, &sonda, &sink, &mut warnings);
+    match local_or_remote(&infrahub, flags.remote) {
+        Ok(()) => clear_workshop_maintenance(&infrahub, &sonda, &sink, &mut warnings),
+        Err(error) => warnings.add(format!("maintenance not cleared: {error}")),
+    }
     match run_sonda_setup(&compose, runner) {
         Ok(()) => println!("  re-applied sonda-server baseline scenarios (idempotent)"),
         Err(error) => warnings.add(error),
     }
-    expire_workshop_silences(&alertmanager, &workshop.silence_hints, &mut warnings);
+    expire_workshop_silences(&alertmanager, &extras.silence_hints, &mut warnings);
     delete_cascade_scenarios(&sonda, &mut warnings);
     restart_sonda_server_if_wedged(
         &sonda,
         &compose,
         runner,
-        &workshop.cascade_prefix,
+        &located.environment().cascade_prefix(),
         &mut warnings,
     );
     if !flags.skip_sonda_logs {
@@ -5302,14 +6440,15 @@ fn run_reset(flags: ResetFlags, located: &Located, runner: &dyn Runner) -> i32 {
     if warnings.0 > 0 {
         return 1;
     }
-    println!("lab reset complete — both broken peers should be firing within ~60s");
+    println!("environment reset complete — both broken peers should be firing within ~60s");
     0
 }
 
 fn reset_infrahub_data(
     infrahub: &Infrahub,
-    schema_file: &Path,
+    schema_file: Result<PathBuf, String>,
     lab_file: &Path,
+    remote: bool,
     warnings: &mut Warnings,
 ) {
     let sot = status::row(Service::Sot).label();
@@ -5329,12 +6468,14 @@ fn reset_infrahub_data(
         names.len(),
         KINDS[0]
     );
-    match load_into_infrahub(infrahub, schema_file, lab_file, false, &mut |_| {}) {
+    let seed = schema_file
+        .and_then(|file| load_into_infrahub(infrahub, Some(&file), lab_file, remote, &mut |_| {}));
+    match seed {
         Ok(seed) => println!(
             "  re-loaded Infrahub schema + data ({} device(s) seeded)",
             devices_seeded(&seed)
         ),
-        Err(error) => warnings.add(format!("load-infrahub failed: {error}")),
+        Err(error) => warnings.add(format!("sot load failed: {error}")),
     }
 }
 
@@ -5346,7 +6487,15 @@ fn clear_workshop_maintenance(
 ) {
     let mut cleared = Vec::new();
     for device in cascade::DEVICES {
-        let result = clear_or_set_maintenance(source, sonda, sink, device, false, &mut |_| {});
+        let result = clear_or_set_maintenance(
+            source,
+            sonda,
+            sink,
+            Extras::TRIGGER_SOURCE,
+            device,
+            false,
+            &mut |_| {},
+        );
         match result {
             Ok(_) => cleared.push(device),
             Err(error) => warnings.add(format!("maintenance --clear failed for {device}: {error}")),
@@ -5370,9 +6519,6 @@ fn write_output(path: &Path, text: &str) -> bool {
 }
 
 fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
-    let Kind::Workshop(workshop) = &located.kind else {
-        unreachable!("a workshop command runs in a workshop");
-    };
     let lookup = |name: &str| std::env::var(name).ok();
     let prometheus = Prometheus::new(flags.metrics.address(&[&lookup]));
     let loki = Loki::new(flags.logs.address(&[&lookup]));
@@ -5405,10 +6551,11 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     };
     let started = Instant::now();
     println!();
-    println!("Layer A — data shape waits");
+    println!("Data check — waits for the metrics and logs");
     let (waits, code_a) = layers::layer_a(
         &prometheus,
         &loki,
+        &located.environment().observability.names,
         layers::Steps {
             flap: || {
                 run_flap_interface(
@@ -5428,7 +6575,16 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
                     located,
                 )
             },
-            maintenance: || update_maintenance(&infrahub, &sonda, &sink, PREFLIGHT_DEVICE, true),
+            maintenance: || {
+                update_maintenance(
+                    &infrahub,
+                    &sonda,
+                    &sink,
+                    Extras::TRIGGER_SOURCE,
+                    PREFLIGHT_DEVICE,
+                    true,
+                )
+            },
         },
         layers::Timing {
             clock: SystemTime::now,
@@ -5442,8 +6598,8 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
         return 1;
     }
     println!();
-    println!("Layer A — wrote {}", layer_a_file.display());
-    println!("Layer B — per-panel /api/ds/query");
+    println!("Data check — wrote {}", layer_a_file.display());
+    println!("Dashboard check — the query of each panel");
     let (results, code_b) = layers::layer_b(
         &dashboards,
         |body| grafana.ds_query(body),
@@ -5454,7 +6610,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     if !write_output(&layer_b_file, &layers::dashboards_json(&results)) {
         return 1;
     }
-    println!("Layer B — wrote {}", layer_b_file.display());
+    println!("Dashboard check — wrote {}", layer_b_file.display());
     let report_file = out_dir.join("REPORT.md");
     let tail = layers::tail(
         code_a,
@@ -5464,7 +6620,7 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
     );
     println!("{}", tail.layer_c);
     let report = layers::report(
-        &workshop.title,
+        &located.environment().title,
         &layers::stamp(SystemTime::now()),
         &waits,
         &results,
@@ -5539,7 +6695,7 @@ fn expire_workshop_silences(
         .filter(|id| alertmanager.delete_silence(id).is_ok())
         .count();
     if expired > 0 {
-        println!("  expired {expired} workshop-related Alertmanager silence(s)");
+        println!("  expired {expired} workshop silence(s)");
     }
 }
 
@@ -5555,7 +6711,7 @@ fn delete_cascade_scenarios(sonda: &Sonda, warnings: &mut Warnings) {
         Ok(rows) => rows,
         Err(error) => {
             warnings.add(format!(
-                "Sonda /scenarios fetch failed: {error} — skipping cascade cleanup"
+                "Sonda /scenarios fetch failed: {error} — skipping the cleanup of the flap scenarios"
             ));
             return;
         }
@@ -5565,7 +6721,7 @@ fn delete_cascade_scenarios(sonda: &Sonda, warnings: &mut Warnings) {
         .filter(|id| sonda.delete(id).is_ok_and(|reply| reply.status == 200))
         .count();
     if deleted > 0 {
-        println!("  deleted {deleted} lingering cascade scenario(s)");
+        println!("  deleted {deleted} leftover flap scenario(s)");
     }
 }
 
@@ -5580,7 +6736,7 @@ fn restart_sonda_server_if_wedged(
         Ok(rows) => rows,
         Err(error) => {
             warnings.add(format!(
-                "Sonda /scenarios fetch failed: {error} — skipping wedge check"
+                "Sonda /scenarios fetch failed: {error} — skipping the check for stuck baseline scenarios"
             ));
             return;
         }
@@ -5596,7 +6752,7 @@ fn restart_sonda_server_if_wedged(
     if wedged == 0 {
         return;
     }
-    println!("detected {wedged} wedged baseline(s) after cascade delete; restarting sonda-server");
+    println!("detected {wedged} stuck baseline scenario(s) after deleting the flap scenarios; restarting sonda-server");
     if let Err(error) = restart_service(compose, runner, "sonda-server") {
         warnings.add(error);
         return;
@@ -5625,21 +6781,24 @@ fn restart_sonda_logs_if_wedged(
             return;
         }
     }
-    println!("sonda-logs srl1 streams look wedged (no {logs} activity in last 60s); restarting");
+    println!("sonda-logs srl1 streams look stuck (no {logs} activity in last 60s); restarting");
     match restart_service(compose, runner, "sonda-logs") {
         Ok(()) => println!("  restarted sonda-logs (loki sink reset)"),
         Err(error) => warnings.add(error),
     }
 }
 
-fn run_status(flags: StatusFlags, workshop: &str) -> i32 {
+fn run_status(flags: StatusFlags, name: &str) -> i32 {
     let urls = urls(flags, |name| std::env::var(name).ok());
     let probes = probe_all(&urls);
-    println!("{}", status_table(&probes));
+    let paint = styled::stdout_paint();
+    println!("{}", status_table(&probes, name, paint));
     if probes.iter().all(|probe| probe.state == State::Ok) {
         return 0;
     }
-    println!("Some services are not ready yet: give them a minute, or check nobs {workshop} logs.");
+    if paint.is_none() {
+        println!("Some services are not ready yet: give them a minute, or check nobs logs.");
+    }
     1
 }
 
@@ -5682,8 +6841,8 @@ fn screen_start_with(
                 dir: here.join(&located.dir),
                 ..located
             };
-            let workshops = workshop_list(here, given_dir)?;
-            let stacks = nobs_tui::shell::stacks(Some(&located), workshops)?;
+            let environments = environment_list(here, given_dir)?;
+            let stacks = nobs_tui::shell::stacks(Some(&located), environments)?;
             let lab_env = stacks
                 .iter()
                 .find(|stack| stack.path == located.dir)
@@ -5691,30 +6850,28 @@ fn screen_start_with(
             let lab_file = |name: &str| lab_env.and_then(|env| env.get(name)).map(str::to_string);
             let lookup = |name: &str| given(process(name)).or_else(|| given(lab_file(name)));
             let urls = Urls::from_lookup(&[process, &lab_file]);
-            let ((source, source_error), source_service): (
-                (Option<std::sync::Arc<dyn SourceOfTruth>>, _),
+            let environment = located.environment();
+            let (source, source_error, source_service): (
+                Option<std::sync::Arc<dyn SourceOfTruth>>,
                 _,
-            ) = match &located.kind {
-                Kind::Workshop(workshop) if workshop.sot == "none" => ((None, None), None),
-                Kind::Workshop(workshop) => {
-                    match sot::open(workshop, None, None, None, &lookup).1 {
-                        Ok(source) => (
-                            (Some(std::sync::Arc::from(source)), None),
-                            Some(Service::Sot),
-                        ),
-                        Err(text) => ((None, Some(text)), None),
-                    }
-                }
-                Kind::BookLab(_) | Kind::LabcliLab(_) => {
-                    ((containerlab_source(&located), None), None)
-                }
+                _,
+            ) = match sot::open(&environment, &located.dir, None, None, None, &lookup).1 {
+                Ok(source) => (
+                    Some(std::sync::Arc::from(source)),
+                    None,
+                    matches!(environment.sot.backend, Backend::Infrahub { .. })
+                        .then_some(Service::Sot),
+                ),
+                Err(text) => (None, Some(text), None),
             };
             let nodes = located.nodes();
             let topology = Some(located.topology());
             let home = match located.kind {
                 _ if nodes.is_some() => nobs_tui::Workbench::Lab,
-                Kind::Workshop(_) => nobs_tui::Workbench::Devices,
-                Kind::LabcliLab(_) if source.is_some() => nobs_tui::Workbench::Devices,
+                Kind::Environment(_) => nobs_tui::Workbench::Devices,
+                Kind::LabcliLab if environment.sot.backend != Backend::NoFile => {
+                    nobs_tui::Workbench::Devices
+                }
                 _ => home,
             };
             let shell = [device::USER, device::PASSWORD].map(|name| (name, process(name)));
@@ -5736,6 +6893,7 @@ fn screen_start_with(
                 source,
                 source_error,
                 source_service,
+                backend: Some(environment.sot.backend),
                 urls,
                 chooser: false,
                 program,
@@ -5743,8 +6901,8 @@ fn screen_start_with(
             })
         }
         Err(LocateError::NotFound) if chooser => {
-            let workshops = workshop_list(here, given_dir)?;
-            let mut stacks = nobs_tui::shell::stacks(None, workshops)?;
+            let environments = environment_list(here, given_dir)?;
+            let mut stacks = nobs_tui::shell::stacks(None, environments)?;
             stacks.push(nobs_tui::shell::sonda_only(here)?);
             Ok(nobs_tui::Start {
                 lab: None,
@@ -5756,6 +6914,7 @@ fn screen_start_with(
                 source: None,
                 source_error: None,
                 source_service: None,
+                backend: None,
                 urls: Urls::from_lookup(&[process]),
                 chooser: true,
                 program,
@@ -5772,6 +6931,7 @@ fn screen_start_with(
             source: None,
             source_error: None,
             source_service: None,
+            backend: None,
             urls: Urls::from_lookup(&[process]),
             chooser: false,
             program,
@@ -5779,18 +6939,6 @@ fn screen_start_with(
         }),
         Err(error) => Err(error.to_string()),
     }
-}
-
-fn containerlab_source(located: &Located) -> Option<std::sync::Arc<dyn SourceOfTruth>> {
-    let path = located.dir.join("containerlab").join("lab_vars.yml");
-    let followed = match located.kind {
-        Kind::BookLab(_) => true,
-        Kind::LabcliLab(_) => path.exists(),
-        Kind::Workshop(_) => false,
-    };
-    followed.then(|| {
-        std::sync::Arc::new(sot::LabVarsFile::new(&path)) as std::sync::Arc<dyn SourceOfTruth>
-    })
 }
 
 struct SudoValidate<R: Runner>(R);
@@ -5889,7 +7037,7 @@ fn print_body(body: &str) -> i32 {
 fn print_table(body: &str) -> i32 {
     match scenario_rows(body) {
         Ok(rows) => {
-            println!("{}", table(&rows));
+            println!("{}", table(&rows, styled::stdout_paint()));
             0
         }
         Err(reason) => {
@@ -5912,7 +7060,7 @@ fn print_version(metrics: &str) -> i32 {
     }
 }
 
-fn table(rows: &[ScenarioRow]) -> String {
+fn table(rows: &[ScenarioRow], paint: Option<Paint>) -> String {
     let header = ["ID", "NAME", "STATE", "ELAPSED", "DEGRADED"].map(String::from);
     let mut lines = vec![header];
     lines.extend(rows.iter().map(|row| {
@@ -5920,38 +7068,95 @@ fn table(rows: &[ScenarioRow]) -> String {
             row.id.clone(),
             row.name.clone(),
             row.state.clone(),
-            row.elapsed_secs.clone(),
+            match paint {
+                Some(_) => time::elapsed(&row.elapsed_secs),
+                None => row.elapsed_secs.clone(),
+            },
             row.degraded.clone(),
         ]
     }));
-    pad_lines(&lines)
+    let frame = Frame {
+        title: &["scenarios"],
+        header: true,
+        states: &[2],
+        links: &[],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn status_table(probes: &[Probe]) -> String {
-    let header = ["Service", "URL", "State"].map(String::from);
-    let mut lines = vec![header];
+fn status_table(probes: &[Probe], name: &str, paint: Option<Paint>) -> String {
+    let header = match paint {
+        Some(_) => ["Service", "Address", "State"],
+        None => ["Service", "URL", "State"],
+    };
+    let mut lines = vec![header.map(String::from)];
     lines.extend(probes.iter().map(|probe| {
+        let row = status::row(probe.target.service);
         [
-            status::row(probe.target.service).label(),
-            probe.target.base.clone(),
-            state_text(&probe.state),
+            match paint {
+                Some(_) => row.word.to_string(),
+                None => row.label(),
+            },
+            status::without_login(&probe.target.base),
+            match (&probe.state, paint) {
+                (State::Down(reason), Some(_)) => format!("down ({})", plain_reason(reason)),
+                (state, _) => state_text(state),
+            },
         ]
     }));
-    pad_lines(&lines)
+    let not_up = probes
+        .iter()
+        .filter(|probe| probe.state != State::Ok)
+        .count();
+    let services = counted(probes.len(), "service");
+    let frame = Frame {
+        title: &[name, &services],
+        header: true,
+        states: &[2],
+        links: &[1],
+        closing: (not_up > 0).then(|| {
+            format!(
+                "{not_up} of {services} {} not up yet. Run nobs status again in a few seconds.",
+                if not_up == 1 { "is" } else { "are" }
+            )
+        }),
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn alerts_table(alerts: &[Alert], now: i64) -> String {
+fn alerts_table(alerts: &[Alert], names: &Names, now: i64, paint: Option<Paint>) -> String {
     let header = ["Alertname", "Severity", "Device / target", "State", "Age"].map(String::from);
     let mut lines = vec![header];
-    lines.extend(alerts.iter().map(|alert| alert_row(alert, now)));
-    pad_lines(&lines)
+    lines.extend(
+        alerts
+            .iter()
+            .map(|alert| alert_row(alert, names, now, paint.is_some())),
+    );
+    let firing = alerts
+        .iter()
+        .filter(|alert| alert.state_word() == "firing")
+        .count();
+    let frame = Frame {
+        title: &["alerts"],
+        header: true,
+        states: &[3],
+        links: &[],
+        closing: (firing > 0).then(|| {
+            format!(
+                "{} firing. Run nobs to follow the alerts on the screen.",
+                counted(firing, "alert")
+            )
+        }),
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn alert_row(alert: &Alert, now: i64) -> [String; 5] {
+fn alert_row(alert: &Alert, names: &Names, now: i64, styled: bool) -> [String; 5] {
     let label = |name: &str| alert.labels.get(name).map_or("", String::as_str);
     let or_dash = |text: &str| String::from(if text.is_empty() { DASH } else { text });
-    let device = or_dash(label("device"));
-    let target = match ["peer_address", "interface"]
+    let device = or_dash(label(&names.device));
+    let target = match [names.bgp.peer.as_str(), "interface"]
         .into_iter()
         .map(label)
         .find(|text| !text.is_empty())
@@ -5968,11 +7173,15 @@ fn alert_row(alert: &Alert, now: i64) -> [String; 5] {
         or_dash(label("severity")),
         target,
         alert.state_word(),
-        time::age(&alert.starts_at, now),
+        if styled {
+            time::age(&alert.starts_at, now)
+        } else {
+            time::age_plain(&alert.starts_at, now)
+        },
     ]
 }
 
-fn silences_table(silences: &[Silence], now: i64) -> String {
+fn silences_table(silences: &[Silence], now: i64, paint: Option<Paint>) -> String {
     let header = [
         "ID",
         "State",
@@ -5984,11 +7193,22 @@ fn silences_table(silences: &[Silence], now: i64) -> String {
     ]
     .map(String::from);
     let mut lines = vec![header];
-    lines.extend(silences.iter().map(|silence| silence_row(silence, now)));
-    pad_lines(&lines)
+    lines.extend(
+        silences
+            .iter()
+            .map(|silence| silence_row(silence, now, paint.is_some())),
+    );
+    let frame = Frame {
+        title: &["silences"],
+        header: true,
+        states: &[1],
+        links: &[],
+        closing: None,
+    };
+    styled::table(paint, frame, &lines)
 }
 
-fn silence_row(silence: &Silence, now: i64) -> [String; 7] {
+fn silence_row(silence: &Silence, now: i64, styled: bool) -> [String; 7] {
     let first = |text: &str, count: usize| text.chars().take(count).collect::<String>();
     [
         format!("{}…", first(&silence.id, 12)),
@@ -5999,7 +7219,11 @@ fn silence_row(silence: &Silence, now: i64) -> [String; 7] {
         },
         time::clock(&silence.starts_at),
         time::clock(&silence.ends_at),
-        time::remaining(&silence.ends_at, now),
+        if styled {
+            time::remaining(&silence.ends_at, now)
+        } else {
+            time::remaining_plain(&silence.ends_at, now)
+        },
         silence
             .matchers
             .iter()
@@ -6015,6 +7239,19 @@ fn state_text(state: &State) -> String {
         State::Ok => "ok".to_string(),
         State::Http(code) => format!("http {code}"),
         State::Down(reason) => format!("down ({reason})"),
+    }
+}
+
+fn plain_reason(reason: &str) -> &'static str {
+    let reason = reason.to_lowercase();
+    if reason.contains("connection refused") || reason.contains("connection failed") {
+        "no answer"
+    } else if reason.starts_with("timeout") {
+        "no answer in time"
+    } else if reason.contains("host not found") {
+        "host not found"
+    } else {
+        "cannot reach"
     }
 }
 
@@ -6041,7 +7278,11 @@ fn pad_lines<const N: usize>(lines: &[[String; N]]) -> String {
 }
 
 fn run_docker(runner: &dyn Runner, args: &[OsString]) -> i32 {
-    match runner.run(Compose::PROGRAM, args) {
+    docker_code(runner.run(Compose::PROGRAM, args))
+}
+
+fn docker_code(result: io::Result<i32>) -> i32 {
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("nobs: cannot run {}: {error}", Compose::PROGRAM);
@@ -6102,6 +7343,14 @@ mod tests {
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
+    #[test]
+    fn the_refusal_to_load_into_a_remote_address_hides_its_login() {
+        let infrahub = Infrahub::new("http://nobs-t-x:nobs-t-not-a-secret@sot.example:8000", "");
+        let refusal = local_or_remote(&infrahub, false).unwrap_err();
+        assert!(!refusal.contains("nobs-t-not-a-secret"), "{refusal}");
+        assert!(refusal.contains("sot.example:8000"), "{refusal}");
+    }
+
     struct Scratch(PathBuf);
 
     impl Scratch {
@@ -6134,14 +7383,14 @@ mod tests {
         ])
     }
 
-    fn two_workshops(name: &str) -> Scratch {
+    fn two_environments(name: &str) -> Scratch {
         let scratch = Scratch::new(name);
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
         for (folder, source) in [
-            ("one", "workshop-one"),
-            ("two", "workshops-repo/workshops/nobs-t-two"),
+            ("one", "env-one"),
+            ("two", "environments-repo/environments/nobs-t-two"),
         ] {
-            let dir = scratch.0.join("workshops").join(folder);
+            let dir = scratch.0.join("environments").join(folder);
             fs::create_dir_all(&dir).unwrap();
             fs::copy(
                 fixtures.join(source).join("nobs.toml"),
@@ -6368,11 +7617,11 @@ mod tests {
     #[test]
     fn the_new_and_the_old_flag_of_one_kind_parse_on_one_line_and_the_new_one_is_given() {
         for line in [
-            ["status", "--metrics-url", NEW, "--prom-url", OLD],
-            ["status", "--prom-url", OLD, "--metrics-url", NEW],
+            ["nobs", "status", "--metrics-url", NEW, "--prom-url", OLD],
+            ["nobs", "status", "--prom-url", OLD, "--metrics-url", NEW],
         ] {
-            let parsed = WorkshopCli::try_parse_from(line).unwrap();
-            let WorkshopCommand::Status { flags } = parsed.command else {
+            let parsed = Cli::try_parse_from(line).unwrap();
+            let Some(Command::Plain(PlainCommand::Status { flags })) = parsed.command else {
                 panic!("{line:?} is not status");
             };
             assert_eq!(
@@ -6398,39 +7647,40 @@ mod tests {
             ),
             (&["alerts"], &["--am-url"]),
             (&["silences"], &["--am-url"]),
-            (&["page"], &["--am-url"]),
-            (&["rca"], &["--loki-url"]),
+            (&["workshop", "page"], &["--am-url"]),
+            (&["workshop", "rca"], &["--loki-url"]),
             (
-                &["cycle", "srl1", "10.1.99.2"],
+                &["workshop", "cycle", "srl1", "10.1.99.2"],
                 &["--am-url", "--loki-url", "--prefect-url"],
             ),
             (
-                &["evidence", "srl1", "10.1.99.2"],
+                &["workshop", "evidence", "srl1", "10.1.99.2"],
                 &["--prom-url", "--loki-url", "--infrahub-url"],
             ),
             (
-                &["try-it"],
+                &["workshop", "try-it"],
                 &["--prom-url", "--loki-url", "--am-url", "--infrahub-url"],
             ),
             (
-                &["preflight"],
+                &["workshop", "preflight"],
                 &["--prom-url", "--loki-url", "--infrahub-url"],
             ),
             (
-                &["reset"],
+                &["workshop", "reset"],
                 &["--alertmanager-url", "--loki-url", "--infrahub-url"],
             ),
             (&["devices"], &["--infrahub-url"]),
-            (&["load-infrahub"], &["--address"]),
+            (&["sot", "load"], &["--address"]),
             (&["maintenance", "-d", "srl1"], &["--address"]),
         ];
-        let schema: (&[&str], &[&str]) = (&["schema", "load", "schema.yml"], &["--address"]);
+        let schema: (&[&str], &[&str]) = (&["sot", "schema", "schema.yml"], &["--address"]);
 
         for (command, words) in commands.into_iter().chain([schema]) {
             for word in words {
-                let mut line: Vec<&str> = command.to_vec();
+                let mut line: Vec<&str> = vec!["nobs"];
+                line.extend(command);
                 line.extend([*word, OLD]);
-                assert!(WorkshopCli::try_parse_from(&line).is_ok(), "{line:?}");
+                assert!(Cli::try_parse_from(&line).is_ok(), "{line:?}");
             }
         }
     }
@@ -6464,7 +7714,7 @@ mod tests {
                 ["flows-url", "prefect-url", ""],
             ),
         ];
-        let command = WorkshopCli::command();
+        let command = Cli::command();
         let status = command.find_subcommand("status").unwrap();
         let argument = |id: &str| {
             status
@@ -6524,10 +7774,11 @@ mod tests {
         for (flags, expected) in pair_cases("verbose") {
             let mut line = vec!["nobs".to_string(), "docker".into(), "build".into()];
             line.extend(flags);
-            let verbose = match Cli::try_parse_from(&line).unwrap().command {
+            let cli = Cli::try_parse_from(&line).unwrap();
+            let verbose = match cli.command {
                 Some(Command::Docker {
-                    command: DockerCommand::Build { flags, .. },
-                }) => flags.verbose,
+                    command: DockerCommand::Build { .. },
+                }) => cli.verbose,
                 other => panic!("{other:?}"),
             };
 
@@ -6538,15 +7789,49 @@ mod tests {
     #[test]
     fn the_last_of_build_and_no_build_wins() {
         for (flags, expected) in pair_cases("build") {
-            let mut line = vec!["up".to_string()];
+            let mut line = vec!["nobs".to_string(), "up".into()];
             line.extend(flags);
-            let build = match WorkshopCli::try_parse_from(&line).unwrap().command {
-                WorkshopCommand::Up { build, .. } => build,
+            let build = match Cli::try_parse_from(&line).unwrap().command {
+                Some(Command::Plain(PlainCommand::Up { build, .. })) => build,
                 other => panic!("{other:?}"),
             };
 
             assert_eq!(build, expected, "{line:?}");
         }
+    }
+
+    #[test]
+    fn every_action_that_needs_a_target_names_action_run_and_its_targets() {
+        let usages: Vec<String> = actions::ACTIONS
+            .iter()
+            .filter(|action| {
+                let words = ["nobs".to_string()]
+                    .into_iter()
+                    .chain(action_words(action.commands[0], &[]));
+                Cli::try_parse_from(words).is_err_and(|error| {
+                    error.kind() == clap::error::ErrorKind::MissingRequiredArgument
+                })
+            })
+            .map(action_usage)
+            .collect();
+        let interfaces = "nobs devices lists the devices; the screen (nobs) lists the interfaces of a device in its interfaces tab";
+        assert_eq!(
+            usages,
+            [
+                "Usage: nobs action run network <action>".to_string(),
+                "Usage: nobs action run exec <service>\nnobs ps lists the services".to_string(),
+                "Usage: nobs action run maintenance --device <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run fetch <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run run <device> <command>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run push <device>\nnobs devices lists the devices".to_string(),
+                "Usage: nobs action run shell <device>\nnobs devices lists the devices".to_string(),
+                format!("Usage: nobs action run flap <device> <interface>\n{interfaces}"),
+                "Usage: nobs action run scenario-load <file>".to_string(),
+                "Usage: nobs action run scenario-delete <id>\nnobs scenarios lists the scenarios and their ids".to_string(),
+                "Usage: nobs action run event <file>".to_string(),
+                "Usage: nobs action run cycle <device> <peer>\nnobs devices lists the devices".to_string(),
+            ]
+        );
     }
 
     #[test]
@@ -6677,7 +7962,12 @@ mod tests {
     #[test]
     fn an_alert_row_follows_the_label_and_state_rules() {
         let row = |labels: &[(&str, &str)], state: &str, silenced, inhibited| {
-            alert_row(&alert(labels, state, silenced, inhibited), NOW)
+            alert_row(
+                &alert(labels, state, silenced, inhibited),
+                &Names::default(),
+                NOW,
+                false,
+            )
         };
 
         assert_eq!(row(&[], "", false, false), ["—", "—", "—", "—", "42s"]);
@@ -6721,6 +8011,26 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_row_reads_the_device_and_peer_labels_from_the_map() {
+        let mut names = Names {
+            device: "host".to_string(),
+            ..Names::default()
+        };
+        names.bgp.peer = "neighbor".to_string();
+        let renamed = alert(
+            &[("host", "srl1"), ("neighbor", "10.0.0.2"), ("device", "x")],
+            "active",
+            false,
+            false,
+        );
+
+        assert_eq!(
+            alert_row(&renamed, &names, NOW, false)[2],
+            "srl1 → 10.0.0.2"
+        );
+    }
+
+    #[test]
     fn a_silence_row_cuts_the_id_and_creator_by_character_and_marks_a_missing_state() {
         let silence = Silence {
             id: "é".repeat(13),
@@ -6736,7 +8046,7 @@ mod tests {
         };
 
         assert_eq!(
-            silence_row(&silence, NOW - 42),
+            silence_row(&silence, NOW - 42, false),
             [
                 format!("{}…", "é".repeat(12)),
                 "?".to_string(),
@@ -6784,33 +8094,104 @@ mod tests {
     }
 
     #[test]
-    fn setup_creates_the_env_file_of_every_workshop_after_a_passing_preflight() {
-        let scratch = two_workshops("setup-passes");
+    fn setup_outside_an_environment_lists_the_environments_found_and_creates_nothing() {
+        let scratch = two_environments("setup-passes");
         let host = closed_host();
+        let mut out = Vec::new();
 
-        let code = run_setup(&passing(), &scratch.0, None, &[&host]);
+        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut out);
 
         assert_eq!(code, 0);
         for folder in ["one", "two"] {
-            let env = scratch.0.join("workshops").join(folder).join(".env");
-            assert_eq!(
-                fs::read_to_string(&env).unwrap(),
-                format!("FROM={folder}\n"),
-                "{folder}"
-            );
+            let env = scratch.0.join("environments").join(folder).join(".env");
+            assert!(!env.exists(), "{folder}");
+        }
+        let root = scratch.0.display();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!(
+                "nobs-t-one  Environment one  {root}/environments/one\n\
+                 nobs-t-two  Environment two  {root}/environments/two\n\
+                 no environment here, so no .env was created; run nobs setup -e <folder> to create one\n"
+            )
+        );
+    }
+
+    #[test]
+    fn setup_with_no_environment_anywhere_says_so_and_creates_nothing() {
+        let scratch = Scratch::new("setup-none");
+        let host = closed_host();
+        let mut out = Vec::new();
+
+        let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut out);
+
+        assert_eq!(code, 0);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "no environment found here or below, so no .env was created\n"
+        );
+    }
+
+    #[test]
+    fn setup_inside_an_environment_creates_the_env_file_of_that_environment_alone() {
+        let scratch = two_environments("setup-inside");
+        let host = closed_host();
+        let one = scratch.0.join("environments/one");
+
+        for (here, given) in [
+            (one.join("sub"), None),
+            (scratch.0.clone(), Some(one.as_path())),
+        ] {
+            fs::create_dir_all(&here).unwrap();
+            let _ = fs::remove_file(one.join(".env"));
+
+            let code = run_setup(&passing(), &here, given, &[&host], &mut Vec::new());
+
+            assert_eq!(code, 0, "{}", here.display());
+            assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
+            assert!(!scratch.0.join("environments/two/.env").exists());
         }
     }
 
     #[test]
+    fn setup_copies_the_example_once_and_then_keeps_the_env_file() {
+        let scratch = two_environments("setup-once");
+        let host = closed_host();
+        let one = scratch.0.join("environments/one");
+
+        let mut first = Vec::new();
+        assert_eq!(run_setup(&passing(), &one, None, &[&host], &mut first), 0);
+        assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "FROM=one\n");
+        fs::write(one.join(".env"), "KEPT=yes\n").unwrap();
+        let mut second = Vec::new();
+        assert_eq!(run_setup(&passing(), &one, None, &[&host], &mut second), 0);
+        assert_eq!(fs::read_to_string(one.join(".env")).unwrap(), "KEPT=yes\n");
+        assert_eq!(
+            String::from_utf8(first).unwrap(),
+            format!("created {}/.env from .env.example\n", one.display())
+        );
+        assert_eq!(
+            String::from_utf8(second).unwrap(),
+            format!("kept {}/.env\n", one.display())
+        );
+    }
+
+    #[test]
     fn setup_creates_nothing_after_a_failed_preflight() {
-        let scratch = two_workshops("setup-fails");
+        let scratch = two_environments("setup-fails");
         let host = closed_host();
 
-        let code = run_setup(&FakeRunner::failing(), &scratch.0, None, &[&host]);
+        let code = run_setup(
+            &FakeRunner::failing(),
+            &scratch.0,
+            None,
+            &[&host],
+            &mut Vec::new(),
+        );
 
         assert_eq!(code, 1);
         for folder in ["one", "two"] {
-            let env = scratch.0.join("workshops").join(folder).join(".env");
+            let env = scratch.0.join("environments").join(folder).join(".env");
             assert!(!env.exists(), "{folder}");
         }
     }
@@ -6823,8 +8204,8 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_folder_starts_the_screen_on_that_workshop() {
-        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    fn an_environment_folder_starts_the_screen_on_that_environment() {
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
         let start = screen_start(&here, None, flags(None), false).unwrap();
 
@@ -6833,7 +8214,7 @@ mod tests {
         assert!(start
             .stacks
             .iter()
-            .any(|stack| stack.kind == nobs_tui::StackKind::Workshop && stack.path == lab.dir));
+            .any(|stack| stack.kind == nobs_tui::StackKind::Environment && stack.path == lab.dir));
     }
 
     #[test]
@@ -6887,37 +8268,40 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_dir_naming_the_second_workshop_selects_that_workshop() {
-        let scratch = two_workshops("screen-relative");
+    fn a_relative_dir_naming_the_second_environment_selects_that_environment() {
+        let scratch = two_environments("screen-relative");
         fs::write(
-            scratch.0.join("workshops/two/.env"),
+            scratch.0.join("environments/two/.env"),
             "INFRAHUB_ADDRESS=http://x\n",
         )
         .unwrap();
         let _cwd = Cwd::enter(&scratch.0);
         let here = std::env::current_dir().unwrap();
 
-        let start =
-            screen_start(&here, Some(Path::new("workshops/two")), flags(None), false).unwrap();
+        let start = screen_start(
+            &here,
+            Some(Path::new("environments/two")),
+            flags(None),
+            false,
+        )
+        .unwrap();
 
         let model = nobs_tui::Shell::new(start);
         assert_eq!(model.selected_stack(), 1);
         assert_eq!(model.stacks()[1].name, "nobs-t-two");
-        assert!(
-            model.header().ends_with("sot infrahub"),
-            "{}",
-            model.header()
-        );
+        assert_eq!(model.sot(), "infrahub");
     }
 
-    fn workshop_scratch(name: &str, sot: Option<&str>, env: Option<&str>) -> Scratch {
+    fn environment_scratch(name: &str, file_source: bool, env: Option<&str>) -> Scratch {
         let scratch = Scratch::new(name);
-        let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
         let mut settings = fs::read_to_string(fixture.join("nobs.toml")).unwrap();
-        if let Some(sot) = sot {
-            settings =
-                settings.replace("[image_pins]", &format!("sot = \"{sot}\"\n\n[image_pins]"));
+        if file_source {
+            settings = settings.replace(
+                "backend = \"infrahub\"\nschema = \"infrahub/schema.yml\"\n",
+                "backend = \"file\"\npath = \"lab_vars.yml\"\n",
+            );
+            assert!(settings.contains("backend = \"file\""), "{settings}");
         }
         fs::write(scratch.0.join("nobs.toml"), settings).unwrap();
         fs::copy(fixture.join("lab_vars.yml"), scratch.0.join("lab_vars.yml")).unwrap();
@@ -6928,19 +8312,18 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_starts_on_the_devices_workbench_and_the_book_lab_on_the_lab_one() {
-        let workshop = workshop_scratch(
-            "screen-home-workshop",
-            None,
+    fn an_environment_starts_on_the_devices_workbench_and_the_book_lab_on_the_lab_one() {
+        let infrahub = environment_scratch(
+            "screen-home-infrahub",
+            false,
             Some("INFRAHUB_API_TOKEN=nobs-t-token\nINFRAHUB_ADDRESS=http://127.0.0.1:1\n"),
         );
-        let start = screen_start_with(&workshop.0, None, flags(None), false, &|_| None).unwrap();
+        let start = screen_start_with(&infrahub.0, None, flags(None), false, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source.is_some());
         assert!(start.source_error.is_none());
         assert_eq!(start.urls.infrahub, "http://127.0.0.1:1");
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot infrahub"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "infrahub");
 
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let start = screen_start_with(&book, None, flags(None), false, &|_| None).unwrap();
@@ -6956,16 +8339,24 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot lab_vars"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
 
-        let none = workshop_scratch("screen-home-none", Some("none"), None);
-        let start = screen_start_with(&none.0, None, flags(None), false, &|_| None).unwrap();
+        let file = environment_scratch("screen-home-file", true, None);
+        let start = screen_start_with(&file.0, None, flags(None), false, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
-        assert!(start.source.is_none());
         assert!(start.source_error.is_none());
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot none"), "{header}");
+        assert!(start.source_service.is_none());
+        let names: Vec<_> = start
+            .source
+            .as_ref()
+            .unwrap()
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| device.name)
+            .collect();
+        assert_eq!(names, ["srl1", "srl2"]);
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     #[test]
@@ -7072,7 +8463,7 @@ mod tests {
         ];
 
         for (name, shell, env, setup) in cases {
-            let lab = workshop_scratch(&format!("screen-names-{name}"), Some("none"), Some(&env));
+            let lab = environment_scratch(&format!("screen-names-{name}"), true, Some(&env));
             if let Some(setup) = setup {
                 fs::write(lab.0.join(".setup.env"), setup).unwrap();
             }
@@ -7129,8 +8520,7 @@ mod tests {
             .map(|device| device.name)
             .collect();
         assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot lab_vars"), "{header}");
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     struct NoDocker;
@@ -7178,7 +8568,7 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_text_equals_device_render_for_the_same_device_and_follows_lab_vars() {
+    fn the_screen_text_equals_device_render_for_the_same_device_and_follows_the_project_file() {
         let lab = project_lab(
             "screen-intended",
             &[
@@ -7214,7 +8604,10 @@ mod tests {
                 .source
                 .clone()
                 .map(|source| (source, start.source_service)),
-            Some(start.urls.clone()),
+            Some((
+                start.urls.clone(),
+                located.environment().observability.names,
+            )),
             Some(files),
         );
 
@@ -7236,7 +8629,7 @@ mod tests {
             assert_eq!(text, command(name), "{name}");
         }
 
-        let path = lab.0.join("containerlab/lab_vars.yml");
+        let path = lab.0.join("nobs_project.yml");
         let vars = fs::read_to_string(&path).unwrap();
         fs::write(&path, vars.replace("nobs-t-srl2", "nobs-t-srl3")).unwrap();
         pollers.send(nobs_tui::Command::Refresh);
@@ -7254,15 +8647,15 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_gives_the_screen_no_lab_files_and_so_no_intended_poller() {
-        let workshop = workshop_scratch("screen-intended-workshop", Some("none"), None);
+    fn an_environment_file_gives_the_screen_no_lab_files_and_so_no_intended_poller() {
+        let with_file = environment_scratch("screen-intended-file", true, None);
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let files = |dir: &Path| {
             let start = screen_start_with(dir, None, flags(None), false, &|_| None).unwrap();
             nobs_tui::poll::LabFiles::of(&start).is_some()
         };
 
-        assert!(!files(&workshop.0));
+        assert!(!files(&with_file.0));
         assert!(files(&book));
     }
 
@@ -7288,7 +8681,7 @@ mod tests {
     }
 
     #[test]
-    fn a_labcli_lab_without_lab_vars_shows_what_it_shows_today() {
+    fn a_project_folder_without_lab_vars_takes_its_devices_from_the_project_file() {
         let lab = project_lab(
             "screen-project-no-vars",
             &[("expected/lab.clab.yml", "lab.clab.yml")],
@@ -7297,30 +8690,50 @@ mod tests {
         let start = screen_start_with(&lab.0, None, flags(None), false, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
-        assert!(start.source.is_none());
         assert!(start.source_error.is_none());
-        let header = nobs_tui::Shell::new(start).header();
-        assert!(header.ends_with("sot none"), "{header}");
+        let names: Vec<_> = start
+            .source
+            .as_ref()
+            .unwrap()
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| device.name)
+            .collect();
+        assert_eq!(names, ["nobs-t-srl1", "nobs-t-srl2"]);
+        assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
     }
 
     #[test]
-    fn an_unreadable_lab_vars_in_a_project_lab_gives_the_book_lab_error() {
+    fn an_unreadable_project_file_gives_its_path_and_error_until_it_is_mended() {
         let lab = project_lab(
             "screen-project-bad-vars",
             &[("expected/lab.clab.yml", "lab.clab.yml")],
         );
-        let path = lab.0.join("containerlab").join("lab_vars.yml");
-        fs::write(&path, "nodes: [\n").unwrap();
-        let error = lab_vars::read("nodes: [\n").unwrap_err();
+        let path = lab.0.join("nobs_project.yml");
+        let good = fs::read_to_string(&path).unwrap();
+        let broken = "main: {}\nvars: {}\n";
+        fs::write(&path, broken).unwrap();
+        let error = nobs_core::project::read(broken).unwrap_err();
 
         let start = screen_start_with(&lab.0, None, flags(None), false, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
+        let source = start.source.clone().unwrap();
+        let words = format!("{}: {error}", path.display());
+        assert_eq!(source.devices().unwrap_err().to_string(), words);
+        let mut shell = nobs_tui::Shell::new(start);
+        let poll = || nobs_tui::Update::Devices(source.devices().map_err(|e| e.to_string()));
+        shell.apply(poll());
         assert_eq!(
-            start.source.unwrap().devices().unwrap_err().to_string(),
-            format!("{}: {error}", path.display())
+            shell.error().map(|(row, text, _)| (row, text)),
+            Some((status::row(Service::Sot).word, words.as_str()))
         );
+        fs::write(&path, good).unwrap();
+        shell.apply(poll());
+        assert_eq!(shell.error(), None);
+        assert_eq!(source.devices().unwrap().len(), 2);
     }
 
     #[test]
@@ -7334,10 +8747,6 @@ mod tests {
         };
         let book = book_lab("screen-broken-book");
         let missing = book_lab("screen-missing-book");
-        let nodes = project_lab(
-            "screen-broken-nodes",
-            &[("expected/lab.clab.yml", "lab.clab.yml")],
-        );
         let compose = Scratch::new("screen-broken-compose");
         fs::create_dir_all(compose.0.join("containerlab")).unwrap();
         fs::copy(
@@ -7351,7 +8760,6 @@ mod tests {
 
         for (dir, home, broken) in [
             (&book.0, nobs_tui::Workbench::Lab, true),
-            (&nodes.0, nobs_tui::Workbench::Lab, true),
             (&compose.0, nobs_tui::Workbench::Devices, true),
             (&missing.0, nobs_tui::Workbench::Lab, false),
         ] {
@@ -7392,8 +8800,8 @@ mod tests {
     }
 
     #[test]
-    fn a_workshop_without_a_token_opens_with_the_source_error_and_no_source() {
-        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    fn an_environment_without_a_token_opens_with_the_source_error_and_no_source() {
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
         let start = screen_start_with(&here, None, flags(None), false, &|_| None).unwrap();
 
@@ -7693,7 +9101,7 @@ mod tests {
         }
 
         set_credentials();
-        let workshop = workshop_scratch("device-shell-workshop", None, None);
+        let folder = environment_scratch("device-shell-environment", false, None);
         for command in [
             DeviceCommand::Run {
                 name: "nobs-t-srl1".to_string(),
@@ -7703,7 +9111,7 @@ mod tests {
         ] {
             let transport = FakeTransport::answering(Ok(answer(0, "", "")));
 
-            let code = run_device(command, Some(&workshop.0), &transport, || {
+            let code = run_device(command, Some(&folder.0), &transport, || {
                 Some(fake_terminal())
             });
 
@@ -7756,6 +9164,12 @@ mod tests {
         fs::write(
             lab.0.join("containerlab/lab_vars.yml"),
             format!("nodes:\n{vars}"),
+        )
+        .unwrap();
+        let settings = fs::read_to_string(lab.0.join("nobs.toml")).unwrap();
+        fs::write(
+            lab.0.join("nobs.toml"),
+            settings.replace("lab.clab.yml", "lab_vars.yml"),
         )
         .unwrap();
         fs::create_dir_all(lab.0.join("templates")).unwrap();
@@ -8250,28 +9664,20 @@ mod tests {
         vec![call(&container("nobs-t-srl1"), &sent)]
     }
 
-    const SRL1_QUESTION: &str = "push 2 lines to nobs-t-srl1? y/n";
-
     fn pushed_with(
         lab: &Path,
         name: &str,
         transport: &dyn Transport,
-        answer: Option<bool>,
         save: Option<&Path>,
-    ) -> (i32, String, String, Vec<String>) {
+    ) -> (i32, String, String) {
         let located = locate(lab, None).unwrap();
         let (topology, nodes) = device_nodes(&located).unwrap();
         let node = topology_node(name, &topology, &nodes).unwrap();
-        let mut asked = Vec::new();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = push_device(
             node,
             transport,
             &|node| node_intended(&located, node),
-            &mut |question| {
-                asked.push(question.to_string());
-                answer
-            },
             save,
             &mut out,
             &mut err,
@@ -8280,7 +9686,6 @@ mod tests {
             code,
             String::from_utf8(out).unwrap(),
             String::from_utf8(err).unwrap(),
-            asked,
         )
     }
 
@@ -8317,8 +9722,7 @@ mod tests {
             let folder = lab.0.join("check");
             let transport = push_then_fetch(taken(), fetch);
 
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!(
                 out,
@@ -8327,7 +9731,6 @@ mod tests {
             );
             assert_eq!(err, "nobs-t-answer-err\n", "case {case}");
             assert_eq!(code, exit, "case {case}");
-            assert_eq!(asked, [SRL1_QUESTION], "case {case}");
             assert_eq!(transport.session.calls(), srl1_session(), "case {case}");
             assert_eq!(
                 transport.fetch.calls(),
@@ -8348,8 +9751,7 @@ mod tests {
             synced("nobs-t-srl1"),
         );
 
-        let (code, out, err, _) =
-            pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
         assert_eq!(out, "nobs-t-answer-out\n");
         assert_eq!(
@@ -8370,8 +9772,7 @@ mod tests {
         let folder = lab.0.join("check");
         let transport = push_then_fetch(Err(device::Error::NoAnswer), synced("nobs-t-srl1"));
 
-        let (code, out, err, _) =
-            pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
         assert_eq!(out, "");
         assert_eq!(
@@ -8405,8 +9806,7 @@ mod tests {
             let folder = lab.0.join("check");
             let transport = push_then_fetch(session, synced("nobs-t-srl1"));
 
-            let (code, out, err, _) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "case {case}");
             assert!(transport.fetch.calls().is_empty(), "case {case}");
@@ -8421,43 +9821,13 @@ mod tests {
         fs::write(lab.0.join("templates/ceos.j2"), CHECK_TEMPLATE).unwrap();
         let transport = push_then_fetch(taken(), synced("x1"));
 
-        let (code, out, err, asked) = pushed_with(&lab.0, "x1", &transport, Some(true), None);
+        let (code, out, err) = pushed_with(&lab.0, "x1", &transport, None);
 
         assert_eq!(
             (code, out.as_str(), err.as_str()),
             (1, "", "nobs: ssh x1: no driver for the kind ceos yet\n")
         );
-        assert!(asked.is_empty());
         assert!(transport.session.calls().is_empty() && transport.fetch.calls().is_empty());
-    }
-
-    #[test]
-    fn a_no_or_no_answer_to_the_question_sends_nothing_and_logs_in_nowhere() {
-        set_credentials();
-        for (answered, line) in [
-            (Some(false), "nobs: push nobs-t-srl1: not pushed\n"),
-            (
-                None,
-                "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
-            ),
-        ] {
-            let lab = push_lab("push-no");
-            let transport = push_then_fetch(taken(), synced("nobs-t-srl1"));
-
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, answered, None);
-
-            assert_eq!(
-                (code, out.as_str(), err.as_str()),
-                (1, "", line),
-                "{answered:?}"
-            );
-            assert_eq!(asked, [SRL1_QUESTION], "{answered:?}");
-            assert!(
-                transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
-                "{answered:?}"
-            );
-        }
     }
 
     #[test]
@@ -8490,10 +9860,9 @@ mod tests {
         ] {
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, asked) = pushed_with(dir, name, &transport, Some(true), None);
+            let (code, out, err) = pushed_with(dir, name, &transport, None);
 
             assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "{name}");
-            assert!(asked.is_empty(), "{name}");
             assert!(
                 transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
                 "{name}"
@@ -8526,8 +9895,7 @@ mod tests {
         {
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, asked) =
-                pushed_with(&lab.0, name, &transport, Some(true), Some(folder));
+            let (code, out, err) = pushed_with(&lab.0, name, &transport, Some(folder));
 
             assert_eq!(
                 (code, out.as_str(), err),
@@ -8538,7 +9906,6 @@ mod tests {
                 ),
                 "case {case}"
             );
-            assert!(asked.is_empty(), "case {case}");
             assert!(
                 transport.session.calls().is_empty() && transport.fetch.calls().is_empty(),
                 "case {case}"
@@ -8557,8 +9924,7 @@ mod tests {
             let before = listing(&lab.0);
             let transport = push_then_fetch(taken(), synced("nobs-t-srl1"));
 
-            let (code, ..) =
-                pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), Some(&folder));
+            let (code, ..) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(&folder));
 
             assert_eq!(code, 1, "{}", folder.display());
             assert_eq!(listing(&lab.0), before, "{}", folder.display());
@@ -8581,56 +9947,36 @@ mod tests {
         fs::write(lab.0.join("templates/ceos.j2"), CHECK_TEMPLATE).unwrap();
         let empty = push_lab("push-save-removed-empty");
         fs::write(empty.0.join("templates/srl.j2"), "\n  \n").unwrap();
-        for (dir, name, answered, line) in [
+        for (dir, name, line) in [
             (
                 &lab.0,
                 "nobs-t-linux1",
-                Some(true),
                 "nobs: push nobs-t-linux1: no template for kind linux: expected templates/linux.j2\n",
             ),
             (
                 &lab.0,
                 "nobs-t-srl9",
-                Some(true),
                 "nobs: push nobs-t-srl9: device nobs-t-srl9 not found in the source of truth.\n",
             ),
             (
                 &empty.0,
                 "nobs-t-srl1",
-                Some(true),
                 "nobs: push nobs-t-srl1: the intended configuration has no line\n",
             ),
             (
                 &lab.0,
                 "x1",
-                Some(true),
                 "nobs: ssh x1: no driver for the kind ceos yet\n",
-            ),
-            (
-                &lab.0,
-                "nobs-t-srl1",
-                Some(false),
-                "nobs: push nobs-t-srl1: not pushed\n",
-            ),
-            (
-                &lab.0,
-                "nobs-t-srl1",
-                None,
-                "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
             ),
         ] {
             let folder = dir.join("check");
             let transport = push_then_fetch(taken(), synced(name));
 
-            let (code, out, err, _) = pushed_with(dir, name, &transport, answered, Some(&folder));
+            let (code, out, err) = pushed_with(dir, name, &transport, Some(&folder));
 
-            assert_eq!(
-                (code, out.as_str(), err.as_str()),
-                (1, "", line),
-                "{name} {answered:?}"
-            );
-            assert!(!folder.exists(), "{name} {answered:?}");
-            assert!(transport.session.calls().is_empty(), "{name} {answered:?}");
+            assert_eq!((code, out.as_str(), err.as_str()), (1, "", line), "{name}");
+            assert!(!folder.exists(), "{name}");
+            assert!(transport.session.calls().is_empty(), "{name}");
         }
     }
 
@@ -8642,7 +9988,7 @@ mod tests {
         let folder = lab.0.join("check");
         let transport = push_then_fetch(taken(), synced(name));
 
-        let (code, out, err, _) = pushed_with(&lab.0, name, &transport, Some(true), Some(&folder));
+        let (code, out, err) = pushed_with(&lab.0, name, &transport, Some(&folder));
 
         assert_eq!(
             out,
@@ -8686,7 +10032,7 @@ mod tests {
             let sent = srl_sent(intended::lines(&text));
             let transport = push_then_fetch(taken(), Ok(answer(0, "", "")));
 
-            pushed_with(&lab.0, name, &transport, Some(true), None);
+            pushed_with(&lab.0, name, &transport, None);
 
             assert_eq!(
                 transport.session.calls(),
@@ -8716,7 +10062,6 @@ mod tests {
                 made.set(made.get() + 1);
                 node_intended(&located, node)
             },
-            &mut |_| Some(true),
             None,
             &mut out,
             &mut err,
@@ -8744,7 +10089,6 @@ mod tests {
         let code = run_device(
             DeviceCommand::Push {
                 name: "nobs-t-srl2".to_string(),
-                yes: true,
                 save: None,
             },
             Some(&lab.0),
@@ -8776,7 +10120,7 @@ mod tests {
         });
         let transport = push_then_fetch(taken(), fetch);
 
-        let (code, out, err, _) = pushed_with(&lab.0, "nobs-t-srl1", &transport, Some(true), None);
+        let (code, out, err) = pushed_with(&lab.0, "nobs-t-srl1", &transport, None);
 
         assert_eq!(code, 0, "{err}");
         for text in [&out, &err] {
@@ -8879,6 +10223,55 @@ mod tests {
         }
     }
 
+    fn permitted(
+        name: &str,
+        over_ssh: bool,
+        answer: Option<bool>,
+    ) -> (Result<(), String>, Vec<String>) {
+        let mut asked = Vec::new();
+        let result = permit(
+            None,
+            name,
+            over_ssh,
+            &|| format!("{name} nobs-t-srl1"),
+            false,
+            &mut |change| {
+                asked.push(change.to_string());
+                answer
+            },
+        );
+        (result, asked)
+    }
+
+    #[test]
+    fn a_no_or_no_answer_to_the_push_question_refuses_and_runs_nothing() {
+        for (answer, line) in [(Some(false), "push: not done"), (None, NEEDS_A_YES)] {
+            let (result, asked) = permitted("push", true, answer);
+            assert_eq!(result, Err(line.to_string()), "{answer:?}");
+            assert_eq!(asked, ["push nobs-t-srl1"], "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_no_or_no_answer_to_a_flap_over_ssh_refuses_and_a_simulated_flap_asks_nothing() {
+        for (answer, line) in [(Some(false), "flap: not done"), (None, NEEDS_A_YES)] {
+            let (result, asked) = permitted("flap", true, answer);
+            assert_eq!(result, Err(line.to_string()), "{answer:?}");
+            assert_eq!(asked, ["flap nobs-t-srl1"], "{answer:?}");
+        }
+        let (result, asked) = permitted("flap", false, None);
+        assert_eq!(result, Ok(()));
+        assert!(asked.is_empty());
+    }
+
+    #[test]
+    fn the_push_and_the_flap_refusals_name_their_own_verb() {
+        let (pushed, _) = permitted("push", true, Some(false));
+        let (flapped, _) = permitted("flap", true, Some(false));
+        assert_eq!(pushed, Err("push: not done".to_string()));
+        assert_eq!(flapped, Err("flap: not done".to_string()));
+    }
+
     #[derive(Clone, Default)]
     struct Seen(Rc<RefCell<Vec<u8>>>);
 
@@ -8903,30 +10296,19 @@ mod tests {
         code: i32,
         out: String,
         err: String,
-        asked: Vec<(String, usize)>,
         waits: Vec<(u64, String)>,
     }
 
-    fn flapped_with(
-        transport: &FakeTransport,
-        node: &str,
-        flap: &Flap,
-        answer: Option<bool>,
-    ) -> Flapping {
+    fn flapped_with(transport: &FakeTransport, node: &str, flap: &Flap) -> Flapping {
         let (_, nodes) = device_lab();
         let node = nodes.iter().find(|found| found.name == node).unwrap();
         let (out, mut err) = (Seen::default(), Vec::new());
-        let mut asked = Vec::new();
         let mut waits = Vec::new();
         let seen = out.clone();
         let code = flap_device(
             node,
             transport,
             flap,
-            &mut |question| {
-                asked.push((question.to_string(), transport.calls().len()));
-                answer
-            },
             &mut |delay| waits.push((delay.as_secs(), seen.text())),
             &mut out.clone(),
             &mut err,
@@ -8935,7 +10317,6 @@ mod tests {
             code,
             out: out.text(),
             err: String::from_utf8(err).unwrap(),
-            asked,
             waits,
         }
     }
@@ -8972,7 +10353,13 @@ mod tests {
         ])
     }
 
-    const SRL1_FLAP_QUESTION: &str = "flap ethernet-1/1 of nobs-t-srl1? It goes down for 20 seconds, 3 times; the device brings it back. y/n";
+    fn srl1_started(seconds: &str, times: &str) -> String {
+        format!(
+            "flap started over SSH: nobs-t-srl1 ethernet-1/1 goes down for {seconds}, {times}\n"
+        )
+    }
+
+    const SRL1_DONE: &str = "flap done: nobs-t-srl1 ethernet-1/1 is back\n";
 
     #[test]
     fn a_flap_that_worked_prints_a_down_and_a_back_line_on_stdout_for_each_flap_and_ends_with_0() {
@@ -8983,43 +10370,29 @@ mod tests {
         }
         let transport = FakeTransport::in_order(answers);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 3),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 20, 3));
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 20 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
-                .repeat(3)
+            srl1_started("20 seconds", "3 times")
+                + &"nobs-t-srl1  ethernet-1/1 down for 20 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
+                    .repeat(3) + SRL1_DONE
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);
-        assert_eq!(flapped.asked, [(SRL1_FLAP_QUESTION.to_string(), 0)]);
         assert_eq!(transport.calls().len(), 7);
     }
 
     #[test]
-    fn a_delay_of_one_second_says_1_second_in_the_down_line_and_the_question() {
+    fn a_delay_of_one_second_says_1_second_in_the_down_line() {
         set_credentials();
         let transport = back_after_one_flap();
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 1, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 1, 1));
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n"
-        );
-        assert_eq!(
-            flapped.asked[0].0,
-            "flap ethernet-1/1 of nobs-t-srl1? It goes down for 1 second, 1 time; the device brings it back. y/n"
+            format!("{}nobs-t-srl1  ethernet-1/1 down for 1 second\nnobs-t-srl1  ethernet-1/1 back\n{SRL1_DONE}", srl1_started("1 second", "1 time"))
         );
         assert_eq!(flapped.code, 0);
     }
@@ -9029,67 +10402,18 @@ mod tests {
         set_credentials();
         let transport = back_after_one_flap();
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 20, 1));
 
         assert_eq!(
             flapped.waits,
             [(
                 20,
-                "nobs-t-srl1  ethernet-1/1 down for 20 seconds\n".to_string()
+                format!(
+                    "{}nobs-t-srl1  ethernet-1/1 down for 20 seconds\n",
+                    srl1_started("20 seconds", "1 time")
+                )
             )]
         );
-    }
-
-    #[test]
-    fn a_no_or_no_terminal_sends_nothing_and_says_why_after_the_question() {
-        set_credentials();
-        let cases = [
-            (Some(false), "nobs: flap nobs-t-srl1: not flapped\n"),
-            (
-                None,
-                "nobs: flap nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n",
-            ),
-        ];
-        for (answer, line) in cases {
-            let transport = FakeTransport::in_order(Vec::new());
-
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-1/1", 20, 3),
-                answer,
-            );
-
-            assert_eq!(flapped.err, line);
-            assert_eq!(flapped.out, "");
-            assert_eq!(flapped.code, 1);
-            assert_eq!(flapped.asked, [(SRL1_FLAP_QUESTION.to_string(), 0)]);
-            assert!(transport.calls().is_empty());
-        }
-    }
-
-    #[test]
-    fn the_push_and_the_flap_lines_name_their_own_verb() {
-        set_credentials();
-        let lab = push_lab("push-own-verb");
-        let transport = FakeTransport::in_order(Vec::new());
-
-        let (_, _, pushed, _) = pushed_with(&lab.0, "nobs-t-srl1", &transport, None, None);
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 20, 3),
-            None,
-        );
-
-        let words = "nobs-t-srl1: needs a yes; run it in a terminal, or add --yes\n";
-        assert_eq!(pushed, format!("nobs: push {words}"));
-        assert_eq!(flapped.err, format!("nobs: flap {words}"));
     }
 
     #[test]
@@ -9115,13 +10439,11 @@ mod tests {
                 &transport,
                 "nobs-t-srl1",
                 &srl1_flap(interface, delay, count),
-                Some(true),
             );
 
             assert_eq!(flapped.err, format!("nobs: flap nobs-t-srl1: {words}\n"));
             assert_eq!(flapped.out, "");
             assert_eq!(flapped.code, 1, "{words}");
-            assert!(flapped.asked.is_empty(), "{words}");
             assert!(transport.calls().is_empty(), "{words}");
         }
     }
@@ -9130,26 +10452,15 @@ mod tests {
     fn a_node_with_no_driver_or_a_failed_first_read_prints_the_ssh_line_and_ends_with_1() {
         set_credentials();
         let transport = FakeTransport::in_order(Vec::new());
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-ceos1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-ceos1", &srl1_flap("ethernet-1/1", 5, 1));
         assert_eq!(
             flapped.err,
             "nobs: ssh nobs-t-ceos1: no driver for the kind ceos yet\n"
         );
         assert_eq!(flapped.code, 1);
-        assert!(flapped.asked.is_empty());
 
         let transport = FakeTransport::in_order(vec![Err(device::Error::AuthenticationFailed)]);
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
         assert_eq!(
             flapped.err,
             "nobs: ssh nobs-t-srl1: authentication failed\n"
@@ -9167,12 +10478,7 @@ mod tests {
             "",
         ))]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/3", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/3", 5, 1));
 
         assert_eq!(
             flapped.err,
@@ -9192,12 +10498,8 @@ mod tests {
             let calls = answers.len();
             let transport = FakeTransport::in_order(answers);
 
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-9/99", 5, 1),
-                Some(true),
-            );
+            let flapped =
+                flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-9/99", 5, 1));
 
             assert_eq!(flapped.out, "nobs-t-answer-out\n");
             assert_eq!(
@@ -9215,12 +10517,7 @@ mod tests {
         let transport =
             FakeTransport::in_order(vec![admin_state("enable"), Err(device::Error::NoAnswer)]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(flapped.out, "");
         assert_eq!(
@@ -9251,16 +10548,14 @@ mod tests {
         for (answers, err) in cases {
             let transport = FakeTransport::in_order(answers);
 
-            let flapped = flapped_with(
-                &transport,
-                "nobs-t-srl1",
-                &srl1_flap("ethernet-1/1", 5, 1),
-                Some(true),
-            );
+            let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
             assert_eq!(
                 flapped.out,
-                "nobs-t-srl1  ethernet-1/1 down for 5 seconds\n"
+                format!(
+                    "{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n",
+                    srl1_started("5 seconds", "1 time")
+                )
             );
             assert_eq!(flapped.err, err);
             assert_eq!(flapped.code, 4);
@@ -9275,16 +10570,14 @@ mod tests {
         answers.extend((1..=10).map(busy));
         let transport = FakeTransport::in_order(answers);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 5 seconds\n"
+            format!(
+                "{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\n",
+                srl1_started("5 seconds", "1 time")
+            )
         );
         assert_eq!(
             flapped.err,
@@ -9304,16 +10597,11 @@ mod tests {
             admin_state("enable"),
         ]);
 
-        let flapped = flapped_with(
-            &transport,
-            "nobs-t-srl1",
-            &srl1_flap("ethernet-1/1", 5, 1),
-            Some(true),
-        );
+        let flapped = flapped_with(&transport, "nobs-t-srl1", &srl1_flap("ethernet-1/1", 5, 1));
 
         assert_eq!(
             flapped.out,
-            "nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n"
+            format!("{}nobs-t-srl1  ethernet-1/1 down for 5 seconds\nnobs-t-srl1  ethernet-1/1 back\n{SRL1_DONE}", srl1_started("5 seconds", "1 time"))
         );
         assert_eq!(flapped.err, "");
         assert_eq!(flapped.code, 0);

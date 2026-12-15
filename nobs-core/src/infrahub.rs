@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,19 @@ pub fn host_address(infrahub: &str) -> String {
     } else {
         infrahub.to_string()
     }
+}
+
+pub fn is_local_address(address: &str) -> bool {
+    let Some(host) = address
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|uri| uri.host().map(str::to_string))
+    else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 pub fn connect(
@@ -540,26 +554,28 @@ pub fn read_schema(text: &str) -> Result<Value, String> {
     serde_saphyr::from_str(text).map_err(|error| error.to_string())
 }
 
-pub fn annotation(device: &str, state: bool, sink: &str) -> String {
+pub fn annotation(device: &str, state: bool, sink: &str, source: &str) -> String {
     let flag = if state { "True" } else { "False" };
     let message = quoted(&format!(
         "Configured from CLI: {device}.maintenance = {flag}"
     ));
     let device = quoted(device);
     let sink = quoted(sink.trim_end_matches('/'));
+    let source = quoted(source);
     format!(
-        r#"{{"signal_type": "logs", "labels": {{"device": {device}, "source": "workshop-trigger", "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": {message}, "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": {sink}}}}}"#
+        r#"{{"signal_type": "logs", "labels": {{"device": {device}, "source": {source}, "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": {message}, "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": {sink}}}}}"#
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::environment::Extras;
     use crate::http::stub::{Stub, CLOSED_URL};
     use crate::lab_vars;
 
     const TOKEN: &str = "nobs-t-token";
-    const LAB: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
+    const LAB: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
     const FOUND_KINDS: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"},{"namespace":"Workshop","name":"BgpSession"},{"namespace":"Core","name":"Account"}]}"#;
     const WITHOUT_SESSIONS: &str = r#"{"nodes":[{"namespace":"Workshop","name":"Device"},{"namespace":"Workshop","name":"Interface"}]}"#;
 
@@ -675,6 +691,32 @@ mod tests {
             host_address("http://localhost:8000"),
             "http://localhost:8000"
         );
+    }
+
+    #[test]
+    fn localhost_the_127_block_and_the_ipv6_loopback_are_local() {
+        for address in [
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://127.9.9.9",
+            "http://[::1]:8000",
+            "http://LOCALHOST:8000",
+            "localhost:8000",
+        ] {
+            assert!(is_local_address(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn any_other_host_is_not_local() {
+        for address in [
+            "http://infra.example.com",
+            "http://10.0.0.5:8000",
+            "http://localhost.example.com",
+            "http://[2001:db8::1]:8000",
+        ] {
+            assert!(!is_local_address(address), "{address}");
+        }
     }
 
     #[test]
@@ -1057,6 +1099,20 @@ mod tests {
     }
 
     #[test]
+    fn a_query_before_the_schema_is_loaded_says_the_source_of_truth_is_empty() {
+        assert_eq!(
+            Error::Graphql("Cannot query field 'WorkshopDevice' on type 'Query'.".to_string())
+                .to_string(),
+            "the source of truth is empty: no schema is loaded yet; run nobs sot load"
+        );
+        assert_eq!(
+            Error::Graphql("Cannot query field 'nobs-t-x' on type 'WorkshopDevice'.".to_string())
+                .to_string(),
+            "the source of truth: Cannot query field 'nobs-t-x' on type 'WorkshopDevice'."
+        );
+    }
+
+    #[test]
     fn the_error_texts_are_the_ones_the_commands_print() {
         assert_eq!(
             Error::Reach {
@@ -1081,7 +1137,7 @@ mod tests {
         );
         assert_eq!(
             Error::NotReady(vec!["A".to_string(), "B".to_string()]).to_string(),
-            "workshop schema kinds A, B not visible to the source of truth after 30 s"
+            "the Infrahub schema kinds nobs needs (A, B) are not visible to the source of truth after 30 s"
         );
         assert_eq!(
             Error::NotFound {
@@ -1116,7 +1172,7 @@ mod tests {
             "signal_type": "logs",
             "labels": {
                 "device": "srl1",
-                "source": "workshop-trigger",
+                "source": Extras::TRIGGER_SOURCE,
                 "event": "config-push",
                 "level": "info"
             },
@@ -1132,20 +1188,30 @@ mod tests {
 
     #[test]
     fn annotation_is_the_body_the_python_sends() {
-        let text = annotation("srl1", true, "http://loki:3001");
+        let text = annotation("srl1", true, "http://loki:3001", Extras::TRIGGER_SOURCE);
         assert_eq!(
             serde_json::from_str::<Value>(&text).unwrap(),
             python_body("True")
         );
         assert_eq!(
             text,
-            r#"{"signal_type": "logs", "labels": {"device": "srl1", "source": "workshop-trigger", "event": "config-push", "level": "info"}, "log": {"severity": "info", "message": "Configured from CLI: srl1.maintenance = True", "fields": {}}, "encoder": {"type": "json_lines"}, "sink": {"type": "loki", "url": "http://loki:3001"}}"#
+            format!(
+                r#"{{"signal_type": "logs", "labels": {{"device": "srl1", "source": "{}", "event": "config-push", "level": "info"}}, "log": {{"severity": "info", "message": "Configured from CLI: srl1.maintenance = True", "fields": {{}}}}, "encoder": {{"type": "json_lines"}}, "sink": {{"type": "loki", "url": "http://loki:3001"}}}}"#,
+                Extras::TRIGGER_SOURCE
+            )
         );
     }
 
     #[test]
+    fn annotation_carries_the_given_source() {
+        let text = annotation("srl1", true, "http://loki:3001", "environment-trigger");
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["labels"]["source"], "environment-trigger");
+    }
+
+    #[test]
     fn annotation_for_false_says_false() {
-        let text = annotation("srl1", false, "http://loki:3001");
+        let text = annotation("srl1", false, "http://loki:3001", Extras::TRIGGER_SOURCE);
         assert_eq!(
             serde_json::from_str::<Value>(&text).unwrap(),
             python_body("False")
@@ -1155,13 +1221,18 @@ mod tests {
 
     #[test]
     fn annotation_drops_the_trailing_slash_of_the_sink() {
-        let text = annotation("srl1", true, "http://loki:3001/");
+        let text = annotation("srl1", true, "http://loki:3001/", Extras::TRIGGER_SOURCE);
         assert!(text.ends_with(r#""url": "http://loki:3001"}}"#), "{text}");
     }
 
     #[test]
     fn annotation_writes_every_non_ascii_character_as_utf16_escapes_like_python() {
-        let text = annotation("é😀\u{7f}", true, "http://loki:3001");
+        let text = annotation(
+            "é😀\u{7f}",
+            true,
+            "http://loki:3001",
+            Extras::TRIGGER_SOURCE,
+        );
 
         assert!(text.is_ascii(), "{text}");
         let escaped: String = [0xe9_u16, 0xd83d, 0xde00, 0x7f]
@@ -1184,7 +1255,7 @@ mod tests {
 
     #[test]
     fn annotation_escapes_the_device_name_wherever_it_appears() {
-        let text = annotation("a\"b", true, "http://loki:3001");
+        let text = annotation("a\"b", true, "http://loki:3001", Extras::TRIGGER_SOURCE);
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["labels"]["device"], "a\"b");
         assert_eq!(

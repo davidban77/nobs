@@ -13,7 +13,11 @@ use nobs_core::device::{self, Error};
 
 fn nobs(here: &Path, args: &[&str], user: Option<&str>, password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.args(args).current_dir(here).env_remove("NOBS_DIR");
+    command.arg("--yes");
+    command
+        .args(args)
+        .current_dir(here)
+        .env_remove("NOBS_ENVIRONMENT");
     for (name, value) in [
         ("NETWORK_AGENT_USER", user),
         ("NETWORK_AGENT_PASSWORD", password),
@@ -48,7 +52,7 @@ fn four(name: &str) -> [Vec<&str>; 4] {
 }
 
 fn in_dir<'a>(dir: &'a Path, args: &[&'a str]) -> Vec<&'a str> {
-    let mut line = vec!["--dir", dir.to_str().unwrap()];
+    let mut line = vec!["--environment", dir.to_str().unwrap()];
     line.extend(args);
     line
 }
@@ -61,24 +65,24 @@ fn outside_a_lab_the_device_commands_exit_1_with_the_locate_line() {
     for args in four("nobs-t-srl1") {
         assert_fails_with(
             &with_credentials(&bare, &args),
-            "nobs: no lab or workshop found from here",
+            "nobs: no environment found from here",
         );
         assert_fails_with(
             &with_credentials(&bare, &in_dir(&bare, &args)),
-            &format!("nobs: no lab or workshop at {}", bare.display()),
+            &format!("nobs: no environment at {}", bare.display()),
         );
     }
 }
 
 #[test]
-fn in_a_workshop_the_device_commands_exit_1_with_the_workshop_line() {
-    let workshop = fixture_path("workshop-one");
+fn in_an_environment_without_a_topology_the_device_commands_exit_1_with_the_environment_line() {
+    let env_one = fixture_path("env-one");
     for args in four("nobs-t-srl1") {
         assert_fails_with(
-            &with_credentials(&workshop, &in_dir(&workshop, &args)),
+            &with_credentials(&env_one, &in_dir(&env_one, &args)),
             &format!(
-                "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
-                workshop.display()
+                "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
+                env_one.display()
             ),
         );
     }
@@ -88,7 +92,7 @@ fn in_a_workshop_the_device_commands_exit_1_with_the_workshop_line() {
 fn a_missing_topology_or_a_text_that_is_not_one_exits_1_with_the_topology_line() {
     let made = Lab::new("device-topology");
     let lab = made.0.clone();
-    made.write("nobs.toml", "kind = \"lab\"\n");
+    made.write("docker-compose.yml", "");
     let topology = lab.join("containerlab/lab.clab.yml");
     for args in both("nobs-t-srl1") {
         assert_fails_with(
@@ -147,7 +151,7 @@ fn a_missing_or_blank_credential_exits_1_naming_both_variables_and_the_places() 
         for args in both("nobs-t-srl1") {
             assert_fails_with(
                 &nobs(&lab, &in_dir(&lab, &args), user, password),
-                "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             );
         }
     }
@@ -246,7 +250,10 @@ fn the_shell_without_a_terminal_exits_1_with_its_line_and_opens_no_connection() 
 fn a_check_of_a_lab_with_no_nodes_exits_0_and_prints_nothing() {
     let made = Lab::new("device-check-empty");
     let lab = made.0.clone();
-    made.write("nobs.toml", "kind = \"lab\"\n");
+    made.write(
+        "nobs.toml",
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.clab.yml\"\n",
+    );
     made.write(
         "containerlab/lab.clab.yml",
         "name: nobs-t-dev\ntopology:\n  nodes: {}\n",

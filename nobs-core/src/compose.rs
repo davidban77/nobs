@@ -47,6 +47,10 @@ impl Compose {
         self.compose_args(words(&["config", "--services"]), &[])
     }
 
+    pub fn config_json_args(&self) -> Vec<OsString> {
+        self.compose_args(words(&["config", "--format", "json"]), &[])
+    }
+
     pub fn build_args(&self, services: &[String]) -> Vec<OsString> {
         self.compose_args(words(&["build"]), services)
     }

@@ -1,0 +1,15 @@
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ … devices › nobs-t-srl1 › interfaces        ? help  q quit
+╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
+│   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
+│▌  nob… —         — ›││   INTERFACE     ADMIN  OPER  BGP  │
+│   nob… —         — ›││ ▌ ethernet-1/1  —      —     —    │
+│                     ││                                   │
+│                     ││                                   │
+├ alerts — ───────────┤│                                   │
+│no alerts in this en…││                                   │
+│                     ││ 1 interface  0 differs            │
+╰─────────────────────╯╰───────────────────────────────────╯
+ run  no action has run yet · a actions
+ Flap ethernet-1/1 on nobs-t-srl1: down for [5] seconds, [1]
+ Tab next  Enter run  Esc cancel

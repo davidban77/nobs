@@ -1,0 +1,17 @@
+name = "nobs-t-two"
+title = "Environment two"
+
+[sot]
+backend = "infrahub"
+schema = "infrahub/schema.yml"
+
+[devices]
+network = "env-nobs-t-two"
+
+[services]
+project = "nobs-t-two"
+
+[workshop]
+workflow_label = "nobs_t_two_quarantine_bgp"
+evidence_query = "{device=\"srl1\"}"
+silence_hints = ["Workshop", "workshop"]

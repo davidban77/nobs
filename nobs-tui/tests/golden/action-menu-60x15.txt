@@ -1,0 +1,15 @@
+ nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
+ autocon5 › devices › srl1  ·  Infrahub …    ? help  q quit
+╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
+│  … HLTH       ALRT  ││ Overview   Ifaces  Timeline  Logs │
+│▌ … ● degraded  ▲ 1 ›││                                   │
+│ ●╭ actions ─────────────────────────────────────────────╮│
+│  │                                                      ││
+│  │ m  maintenance: set on srl1  write · cannot run here █│
+│  │    needs an environment with a nobs.toml             ││
+├ a│    type nobs maintenance                             ││
+│ ▲│ g  fetch                     read · cannot run here  ││
+│ ▲╰──────────────────────────────────────────────────────╯│
+╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
+ run  no action has run yet · a actions
+ j/k select  Enter run  Esc close

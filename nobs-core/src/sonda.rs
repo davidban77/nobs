@@ -216,9 +216,182 @@ pub fn pretty(body: &str) -> String {
         .unwrap_or_else(|| body.to_string())
 }
 
+pub const UNREAD: &str = "plays a scenario nobs cannot read";
+const PEER_LABELS: [&str; 2] = ["peer_address", "bgpPeerRemoteAddr"];
+const INTERFACE_LABELS: [&str; 2] = ["name", "ifDescr"];
+
+pub fn plays(show_body: &str) -> String {
+    played(show_body).unwrap_or_else(|| UNREAD.to_string())
+}
+
+fn played(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let value = value.get("config").unwrap_or(&value);
+    let labels = value.pointer("/defaults/labels")?.as_object()?;
+    let device = match labels.get("device") {
+        Some(device) => device.as_str()?,
+        None if labels.len() == 1 => labels.values().next()?.as_str()?,
+        None => return None,
+    };
+    let metrics: Vec<&Value> = value
+        .get("scenarios")?
+        .as_array()?
+        .iter()
+        .filter(|scenario| scenario["signal_type"] == "metrics")
+        .collect();
+    let Some(gate) = metrics.iter().find_map(|scenario| gated_by(scenario)) else {
+        let steps = metrics
+            .iter()
+            .map(|scenario| step(scenario))
+            .collect::<Option<Vec<String>>>()?;
+        return (!steps.is_empty()).then(|| format!("plays {device}: {}", steps.join(", then ")));
+    };
+    let flap = &metrics
+        .iter()
+        .find(|scenario| scenario["id"] == gate)?
+        .get("generator")?;
+    if flap["type"] != "flap" {
+        return None;
+    }
+    let paused: Vec<&&Value> = metrics
+        .iter()
+        .filter(|scenario| gated_by(scenario) == Some(gate))
+        .collect();
+    let target = target(&paused.first()?["labels"])?;
+    let values = paused
+        .iter()
+        .map(|scenario| constant(scenario))
+        .collect::<Option<Vec<String>>>()?;
+    let values = match values.as_slice() {
+        [one] => one.clone(),
+        [first, rest @ ..] => format!("{first} and {} more", rest.len()),
+        [] => return None,
+    };
+    Some(format!(
+        "plays {device} {target}: the usual values for {}, then {values} for {}",
+        flap["up_duration"].as_str()?,
+        flap["down_duration"].as_str()?
+    ))
+}
+
+fn gated_by(scenario: &Value) -> Option<&str> {
+    scenario.pointer("/while/ref").and_then(Value::as_str)
+}
+
+fn target(labels: &Value) -> Option<String> {
+    let first = |keys: [&str; 2]| keys.iter().find_map(|key| labels.get(key)?.as_str());
+    match first(PEER_LABELS) {
+        Some(peer) => Some(format!("peer {peer}")),
+        None => first(INTERFACE_LABELS).map(str::to_string),
+    }
+}
+
+fn number(value: &Value) -> Option<String> {
+    value.as_f64().map(|number| number.to_string())
+}
+
+fn constant(scenario: &Value) -> Option<String> {
+    let generator = &scenario["generator"];
+    if generator["type"] != "constant" {
+        return None;
+    }
+    Some(format!(
+        "{} {}",
+        scenario["name"].as_str()?,
+        number(&generator["value"])?
+    ))
+}
+
+fn step(scenario: &Value) -> Option<String> {
+    let generator = &scenario["generator"];
+    let name = scenario["name"].as_str()?;
+    let name = match scenario.pointer("/labels/name").and_then(Value::as_str) {
+        Some(on) => format!("{name} on {on}"),
+        None => name.to_string(),
+    };
+    let rises = |time: &str| -> Option<String> {
+        Some(format!(
+            "{name} rises from {} to {} in {}",
+            number(&generator["baseline"])?,
+            number(&generator["ceiling"])?,
+            generator[time].as_str()?
+        ))
+    };
+    match generator["type"].as_str()? {
+        "flap" => Some(format!(
+            "{name} flaps, up {}, down {}",
+            generator["up_duration"].as_str()?,
+            generator["down_duration"].as_str()?
+        )),
+        "saturation" => rises("time_to_saturate"),
+        "degradation" => rises("time_to_degrade"),
+        "constant" => Some(format!("{name} {}", number(&generator["value"])?)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cascade::{bgp_cascade, interface_cascade, link_failover, Cycle, Peer};
+
+    const CYCLE: Cycle = Cycle {
+        duration: "5m",
+        up: "30s",
+        down: "10s",
+        delay: "2s",
+    };
+
+    #[test]
+    fn plays_says_the_device_interface_and_the_values_of_an_interface_cascade() {
+        let body = interface_cascade("", "t", "srl1", "ethernet-1/1", &CYCLE, "http://loki")
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            plays(&body),
+            "plays srl1 ethernet-1/1: the usual values for 30s, then srl_interface_oper_state 2 for 10s"
+        );
+        let wrapped = format!(r#"{{"config":{body}}}"#);
+        assert_eq!(plays(&wrapped), plays(&body));
+    }
+
+    #[test]
+    fn plays_says_the_peer_of_a_bgp_cascade() {
+        let peer = Peer {
+            address: "10.0.0.2".to_string(),
+            asn: "65002".to_string(),
+        };
+        let body = bgp_cascade("", "t", "srl1", &peer, &CYCLE)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            plays(&body),
+            "plays srl1 peer 10.0.0.2: the usual values for 32s, then srl_bgp_oper_state 2 and 5 more for 8s"
+        );
+    }
+
+    #[test]
+    fn plays_says_each_step_of_a_link_failover() {
+        let body =
+            link_failover("srl1", "ethernet-1/1", "ethernet-1/2", "5m", "http://prom").to_string();
+        assert_eq!(
+            plays(&body),
+            "plays srl1: interface_oper_state on ethernet-1/1 flaps, up 60s, down 30s, \
+             then incident_backup_link_utilization on ethernet-1/2 rises from 20 to 85 in 2m, \
+             then incident_latency_ms on ethernet-1/2 rises from 5 to 150 in 3m"
+        );
+    }
+
+    #[test]
+    fn plays_says_it_cannot_read_an_unknown_shape() {
+        for body in [
+            r#"{"config":{"rate":1}}"#,
+            "not json",
+            r#"{"defaults":{"labels":{"device":"srl1"}},"scenarios":[{"signal_type":"metrics","name":"m","generator":{"type":"sine"}}]}"#,
+        ] {
+            assert_eq!(plays(body), UNREAD, "{body}");
+        }
+    }
 
     fn reason(text: &str) -> String {
         check_runnable(text).unwrap_err()

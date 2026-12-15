@@ -102,6 +102,21 @@ impl Alertmanager {
         parse_silences(&body).map_err(|reason| self.body_error(reason))
     }
 
+    pub fn version(&self) -> Result<String, Error> {
+        let body = self.get("/api/v2/status")?;
+        serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|answer| {
+                Some(
+                    answer
+                        .pointer("/versionInfo/version")?
+                        .as_str()?
+                        .to_string(),
+                )
+            })
+            .ok_or_else(|| self.body_error("the reply has no versionInfo.version".to_string()))
+    }
+
     pub fn delete_silence(&self, id: &str) -> Result<(), Error> {
         let url = format!("{}/api/v2/silence/{id}", self.url);
         let reply =
@@ -333,7 +348,7 @@ mod tests {
     #[test]
     fn parse_silences_reads_the_fields_and_gives_matchers_as_pairs() {
         let body = r#"[
-            {"id":"0a1b2c3d-4e5f","status":{"state":"active"},"startsAt":"2026-11-06T10:00:00.000Z","endsAt":"2026-11-06T12:00:00.000Z","matchers":[{"name":"alertname","value":"BgpSessionNotUp","isRegex":false},{"name":"device","value":"srl1"}],"createdBy":"alice","comment":"Workshop test silence"},
+            {"id":"0a1b2c3d-4e5f","status":{"state":"active"},"startsAt":"2026-11-06T10:00:00.000Z","endsAt":"2026-11-06T12:00:00.000Z","matchers":[{"name":"alertname","value":"BgpSessionNotUp","isRegex":false},{"name":"device","value":"srl1"}],"createdBy":"alice","comment":"Lab test silence"},
             {}
         ]"#;
         assert_eq!(
@@ -346,7 +361,7 @@ mod tests {
                     ends_at: "2026-11-06T12:00:00.000Z".to_string(),
                     matchers: pairs(&[("alertname", "BgpSessionNotUp"), ("device", "srl1")]),
                     created_by: "alice".to_string(),
-                    comment: "Workshop test silence".to_string(),
+                    comment: "Lab test silence".to_string(),
                 },
                 Silence {
                     id: String::new(),
@@ -520,5 +535,31 @@ mod tests {
             .to_string(),
             "the alerts service at http://am:9093 answered with a body nobs cannot read: the reply is not a list"
         );
+    }
+
+    #[test]
+    fn version_asks_the_status_and_returns_version_info_version() {
+        let stub = Stub::start(&[(
+            "GET",
+            "/api/v2/status",
+            200,
+            r#"{"cluster":{},"versionInfo":{"version":"0.28.0","branch":"x"}}"#,
+        )]);
+
+        assert_eq!(
+            Alertmanager::new(stub.url()).version(),
+            Ok("0.28.0".to_string())
+        );
+        assert_eq!(stub.requests().len(), 1);
+    }
+
+    #[test]
+    fn a_status_without_a_version_is_a_body_error() {
+        let stub = Stub::start(&[("GET", "/api/v2/status", 200, "{}")]);
+
+        assert!(matches!(
+            Alertmanager::new(stub.url()).version(),
+            Err(Error::Body { .. })
+        ));
     }
 }

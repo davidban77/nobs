@@ -1,7 +1,7 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
-╭ alerts —  LOGS  metrics ─────────────────────────────────╮
-│                                                          │
+ nobs   autocon5   1   2   3 obs                m○— l○— a○—
+ autocon5 › observability › logs             ? help  q quit
+ alerts — · silences — · metrics — · logs —
+╭ Alerts —   Logs   Metrics ───────────────────────────────╮
 │                                                          │
 │                                                          │
 │                                                          │
@@ -11,5 +11,5 @@
 │                                                          │
 │                                                          │
 ╰ metrics —  logs —  alerts — ─────────────────────────────╯
- run  none                                           o open
- [ ] view  r refresh
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  - + time window  a actions  ? help

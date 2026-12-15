@@ -42,6 +42,7 @@ const SERVICES_MIXED: &str = concat!(
     r#"{"Service":"other","State":"exited","Health":""}"#
 );
 const SRLINUX: &str = "ghcr.io/nokia/srlinux:latest";
+const FILE_SOT: &str = "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n";
 
 const START: char = '\u{1e}';
 const END: &str = "\u{1f}";
@@ -211,6 +212,7 @@ impl Lab {
 
     fn run_from(&self, from: &Path, args: &[&str], env: &[(&str, &str)]) -> Run {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
+            .arg("--yes")
             .args(args)
             .current_dir(from)
             .env_clear()
@@ -520,7 +522,10 @@ fn sudo_no_prompt_without_sudo_changes_nothing() {
 #[test]
 fn network_and_subnet_come_from_the_flag_then_the_variable_then_the_setting_then_the_default() {
     let lab = Lab::new("network");
-    lab.file("nobs.toml", "kind = \"lab\"\nnetwork = \"settingnet\"\n");
+    lab.file(
+        "nobs.toml",
+        &format!("{FILE_SOT}[devices]\nnetwork = \"settingnet\"\n"),
+    );
     let created = |subnet: &'static str, name: &'static str| {
         call(&[
             "docker",
@@ -597,7 +602,7 @@ fn the_project_and_topology_settings_apply_and_the_topology_flag_starts_at_the_l
     let lab = Lab::new("settings");
     lab.file(
         "nobs.toml",
-        "kind = \"lab\"\nproject = \"p\"\ntopology = \"t/set.yml\"\ncompose = \"ignored.yml\"\n",
+        &format!("{FILE_SOT}[devices]\ntopology = \"t/set.yml\"\n[services]\nproject = \"p\"\nfile = \"ignored.yml\"\n"),
     );
     lab.file("t/set.yml", OTHER_TOPOLOGY);
     lab.file("t/flag.yml", OTHER_TOPOLOGY);
@@ -1244,11 +1249,11 @@ fn a_lab_sudo_that_is_not_a_truth_word_exits_2_before_anything_runs() {
 }
 
 #[test]
-fn a_workshop_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
+fn an_environment_and_a_labcli_lab_are_refused_with_exit_1_and_nothing_runs() {
     let lab = Lab::new("wrong-kind");
 
     for (folder, kind) in [
-        ("workshop-one", "a workshop"),
+        ("env-one", "an environment with a nobs.toml"),
         ("labcli-example", "a labcli lab"),
     ] {
         let dir = fixture(folder);
@@ -1699,7 +1704,7 @@ fn update_and_rebuild_do_not_read_the_topology_file_but_deploy_does() {
     let lab = Lab::new("no-topology-read");
     lab.file(
         "nobs.toml",
-        "kind = \"lab\"\ntopology = \"t/missing.yml\"\n",
+        &format!("{FILE_SOT}[devices]\ntopology = \"t/missing.yml\"\n"),
     );
 
     for command in ["update", "rebuild"] {
@@ -1747,6 +1752,8 @@ fn rebuild_stops_builds_and_starts_the_service_then_waits_for_it() {
         run.stdout,
         "lab rebuild: stopping builder\n\
          lab rebuild: building builder\n\
+         building the images; nobs --verbose shows the build log\n\
+         build done; 0 lines of build log folded\n\
          lab rebuild: starting builder\n\
          lab rebuild: waiting for 1 service (up to 1s)\n\
          lab rebuild: ready after 0s\n\
@@ -2076,9 +2083,9 @@ fn rebuild_passes_the_names_to_compose_unchecked_and_names_the_failing_step() {
 }
 
 #[test]
-fn prepare_update_and_rebuild_are_refused_in_a_workshop_folder() {
-    let lab = Lab::new("new-commands-workshop");
-    let dir = fixture("workshop-one");
+fn prepare_update_and_rebuild_are_refused_in_an_environment_folder() {
+    let lab = Lab::new("new-commands-environment");
+    let dir = fixture("env-one");
 
     for command in ["prepare", "update", "rebuild"] {
         let run = lab.run_from(&dir, &["lab", command, "-s", "ch1"], &[]);
@@ -2087,7 +2094,7 @@ fn prepare_update_and_rebuild_are_refused_in_a_workshop_folder() {
         assert_eq!(
             run.stderr,
             format!(
-                "nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); {} is a workshop\n",
+                "nobs: lab commands need the book lab (chapters/ and containerlab/lab.yml); {} is an environment with a nobs.toml\n",
                 dir.display()
             ),
             "{command}"

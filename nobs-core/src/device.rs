@@ -65,7 +65,7 @@ impl fmt::Display for Error {
             Error::NotANode(topology) => write!(f, "not a node of {}", topology.display()),
             Error::NoDriver(kind) => write!(f, "no driver for the kind {kind} yet"),
             Error::MissingCredentials => f.write_str(
-                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             ),
             Error::Unreachable { host, reason } => write!(f, "cannot reach {host}: {reason}"),
             Error::NoAnswer => write!(f, "no answer in {} seconds", ANSWER_LIMIT.as_secs()),
@@ -387,10 +387,9 @@ pub fn flap(
     flapper.flapped(yes, wait, told)
 }
 
-pub fn flap_question(name: &str, flap: &Flap) -> String {
+pub fn flap_effect(flap: &Flap) -> String {
     format!(
-        "flap {} of {name}? It goes down for {}, {}; the device brings it back. y/n",
-        flap.interface,
+        "It goes down for {}, {}; the device brings it back.",
         counted(flap.delay.as_secs(), "second"),
         counted(flap.count, "time")
     )
@@ -668,7 +667,7 @@ mod tests {
             ),
             (
                 Error::MissingCredentials,
-                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+                "set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
             ),
             (
                 Error::Unreachable {
@@ -1671,23 +1670,6 @@ mod tests {
                 Ok(Flapped::Unfit(Unfit::Name("nobs-t-if1".to_string()))),
                 vec![]
             )
-        );
-    }
-
-    #[test]
-    fn the_question_names_the_device_the_interface_the_delay_and_the_count() {
-        let flap = |interface, delay, count| Flap {
-            interface,
-            delay: Duration::from_secs(delay),
-            count,
-        };
-        assert_eq!(
-            flap_question("nobs-t-srl1", &flap("ethernet-1/1", 5, 1)),
-            "flap ethernet-1/1 of nobs-t-srl1? It goes down for 5 seconds, 1 time; the device brings it back. y/n"
-        );
-        assert_eq!(
-            flap_question("nobs-t-srl2", &flap("ethernet-1/2", 1, 2)),
-            "flap ethernet-1/2 of nobs-t-srl2? It goes down for 1 second, 2 times; the device brings it back. y/n"
         );
     }
 }

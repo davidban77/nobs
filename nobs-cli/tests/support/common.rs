@@ -10,7 +10,7 @@ use clap::Parser;
 use nobs_cli::Cli;
 
 pub fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one")
 }
 
 pub fn fixture_path(relative: &str) -> PathBuf {
@@ -57,13 +57,13 @@ pub fn path_with(dir: &Path) -> OsString {
 }
 
 pub fn enter(dir: &Path) -> PathBuf {
-    std::env::remove_var("NOBS_DIR");
+    std::env::remove_var("NOBS_ENVIRONMENT");
     std::env::set_current_dir(dir).unwrap();
     std::env::current_dir().unwrap()
 }
 
 pub fn parse(args: &[&str]) -> Cli {
-    Cli::try_parse_from(args).unwrap()
+    Cli::try_parse_from(args[..1].iter().chain(&["--yes"]).chain(&args[1..])).unwrap()
 }
 
 pub fn words(list: &[&str]) -> Vec<OsString> {

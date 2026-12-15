@@ -1,15 +1,15 @@
- nobs  nobs-t-project lab  sot lab_vars            13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
-╭ ALERTS —  logs  metrics ─────────────────────────────────╮
-│no alerts in this lab                                     │
+ nobs   nobs-t-project   1   2   3 obs          m○— l○— a○—
+ nobs-t-project › observability › alerts     ? help  q quit
+ alerts — · silences — · metrics — · logs —
+╭  Alerts  —  Logs  Metrics ───────────────────────────────╮
+│no alerts in this environment                             │
 │                                                          │
-│to add them, write the address in the lab's .env:         │
+│to add them, write the address in the environment's .env: │
 │  ALERTS_URL=http://localhost:9093                        │
 │                                                          │
 │                                                          │
 │                                                          │
 │                                                          │
-│                                                          │
 ╰ metrics —  logs —  alerts — ─────────────────────────────╯
- run  none                                           o open
- [ ] view  r refresh
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  - + time window  a actions  ? help

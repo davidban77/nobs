@@ -1,0 +1,24 @@
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1       m● l● a●
+ autocon5 › observability › metrics  ·  Prometheus · Loki …      ? help  q quit
+╭ alerts ──────────╮╭ silences ────────╮╭ metrics ─────────╮╭ logs ────────────╮
+│ 2 firing         ││ 0 active         ││ 41 series        ││ 200 lines in 30m │
+│ ▁▄▆█▁▄▆▁▂▅█▁▂▅█▁ ││ ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ ││ ▇▇▇█▇▇▇▆▇▇█▆▇▇█▇ ││ ▁▃▅▆▁▃▅▅▂▄▆▃▂▄▆▁ │
+╰──────────────────╯╰──────────────────╯╰──────────────────╯╰──────────────────╯
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────────────────────────╮
+│    DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m              │
+│▌ ● srl1    █████████ 2/2  ███████████ 2/2  ▂▃▅▆▇█▃▄▅▆█▂▃▄▆▇█▂▄▅▆▇▂▃   800k  ›│
+│  ● srl2    ████░░░░░ 1/2  ███████░░░░ 2/3  ▂▃▅▆▇█▃▄▅▆█▂▃▄▆▇█▂▄▅▆▇▂▃   400k  ›│
+│  ○ srl3    █████████ 2/2  —                —                                ›│
+│  ○ srl4    no data                                                          ›│
+│                                                                              │
+│                                                                              │
+│ srl1 · traffic in, bit/s   last 30 minutes                max 1.8M  now 800k │
+│1.8M│           ⣀⣀⠤⠤⠊⠉⢇          ⣀⣀⠤⠤⠊⠉⢇         ⢀⣀⣀⠤⠤⠊⠉⢇         ⢀⣀⣀⠤⠤⠊⠙⡄    │
+│1.2M│      ⣀⣀⠔⠒⠉      ⢸     ⣀⡠⠔⠒⠉      ⢸    ⢀⣀⡠⠔⠒⠁      ⢸    ⢀⣀⡠⠒⠒⠁      ⢣    │
+│600k│ ⠤⠤⠊⠉⠉            ⠧⠤⠊⠉⠉            ⠧⠤⠊⠉⠁            ⠧⠔⠊⠉⠁           ⠈⠦⠔⠊⠉│
+│0   │                                                                         │
+│    └─────────────────────────────────────────────────────────────────────────│
+│13:12                                  13:27                             13:42│
+╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  Enter open the device  a actions  ? help

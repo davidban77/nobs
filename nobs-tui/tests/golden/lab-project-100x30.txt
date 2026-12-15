@@ -1,17 +1,17 @@
- nobs  project-two-node lab  sot none                                                      13:42:07
- 1 devices  2 services  [3 lab]  4 observability                                     ? keys  q quit
+ nobs   lab project-two-node   1 devices   2 services   3 lab   4 obs          m○— l○— a○— 13:42:07
+ project-two-node › lab › nobs-t-srl1  ·  topology · containerlab/lab.clab.yml       ? help  q quit
 ╭ nodes 2 ───────────────────────────────╮╭ project-two-node ──────────────────────────────────────╮
-│ NAME         KIND           STATE      ││OVERVIEW                                                │
-│>nobs-t-srl1  nokia_srlinux  —          ││ topology  containerlab/lab.clab.yml                    │
-│ nobs-t-srl2  nokia_srlinux  —          ││ nodes     0 of 2 running                               │
+│  NAME         KIND           STATE     ││ Overview                                               │
+│▌ nobs-t-srl1  nokia_srlinux  ○ absent  ││                                                        │
+│  nobs-t-srl2  nokia_srlinux  ○ absent  ││ Lab                                                    │
+│                                        ││ topology  containerlab/lab.clab.yml                    │
 │                                        ││ files     as rendered                                  │
-│                                        ││ last      project render  exit 0                       │
 │                                        ││                                                        │
+│                                        ││ Nodes   0 of 2 running                                 │
+│                                        ││ ○ nobs-t-srl1  nokia_srlinux  absent                   │
+│                                        ││ ○ nobs-t-srl2  nokia_srlinux  absent                   │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Last run   project render   exit 0                     │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  project render  exit 0  2s                                                             o open
- Tab focus  j/k move  D deploy  X destroy  R render  S show  r refresh  o pane
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

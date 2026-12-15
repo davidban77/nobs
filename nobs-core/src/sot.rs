@@ -1,14 +1,23 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use serde::de::IgnoredAny;
+
+use crate::environment::{Backend, Environment};
 use crate::infrahub;
+use crate::lab::{self, TopologyNode};
 use crate::lab_vars::{self, LabVars};
+use crate::project;
 use crate::render::NodeVars;
-use crate::settings::Workshop;
+use crate::status::{self, Service};
 
 const BODY_CUT: usize = 200;
+
+pub const NO_FILE: &str =
+    "no source of truth file here; add containerlab/lab_vars.yml or a nobs.toml with a [sot] block";
 
 pub trait SourceOfTruth: Send + Sync {
     fn devices(&self) -> Result<Vec<Device>, Error>;
@@ -69,9 +78,9 @@ pub enum Error {
         kind: String,
         device: String,
     },
-    NoSource,
+    MaintenanceInFile,
     NoTemplateData,
-    LabVars(String),
+    File(String),
 }
 
 impl fmt::Display for Error {
@@ -82,36 +91,70 @@ impl fmt::Display for Error {
                 let body: String = body.chars().take(BODY_CUT).collect();
                 write!(f, "the source of truth answered {status} on {path}: {body}")
             }
+            Error::Graphql(message)
+                if message.starts_with("Cannot query field")
+                    && message.contains("on type 'Query'") =>
+            {
+                write!(
+                    f,
+                    "the source of truth is empty: no schema is loaded yet; run nobs sot load"
+                )
+            }
             Error::Graphql(message) => write!(f, "the source of truth: {message}"),
             Error::NotReady(kinds) => write!(
                 f,
-                "workshop schema kinds {} not visible to the source of truth after 30 s",
+                "the {} schema kinds nobs needs ({}) are not visible to the source of truth after 30 s",
+                status::row(Service::Sot).tool,
                 kinds.join(", ")
             ),
             Error::NotFound { kind, device } => {
                 write!(f, "{kind} {device} not found in the source of truth.")
             }
-            Error::NoSource => write!(f, "this lab has no source of truth"),
+            Error::MaintenanceInFile => write!(
+                f,
+                "this environment's source of truth is a file, which cannot hold the maintenance flag"
+            ),
             Error::NoTemplateData => write!(f, "the source of truth gives no data for templates"),
-            Error::LabVars(text) => f.write_str(text),
+            Error::File(text) => f.write_str(text),
         }
     }
 }
 
 pub struct Fixed {
     devices: Mutex<Vec<Device>>,
-    vars: Vec<(String, NodeVars)>,
+    vars: Option<Vec<(String, NodeVars)>>,
 }
 
 impl Fixed {
     pub fn from_lab_vars(vars: &LabVars) -> Fixed {
         Fixed {
             devices: Mutex::new(vars.devices.iter().map(device_from).collect()),
-            vars: vars
-                .devices
-                .iter()
-                .map(|device| (device.name.clone(), device.vars.clone()))
-                .collect(),
+            vars: Some(
+                vars.devices
+                    .iter()
+                    .map(|device| (device.name.clone(), device.vars.clone()))
+                    .collect(),
+            ),
+        }
+    }
+
+    fn from_topology(nodes: &[TopologyNode]) -> Fixed {
+        let devices = nodes
+            .iter()
+            .map(|node| Device {
+                name: node.name.clone(),
+                kind: Some(node.kind.clone()).filter(|kind| !kind.is_empty()),
+                site: None,
+                role: None,
+                asn: None,
+                maintenance: false,
+                interfaces: Vec::new(),
+                sessions: Vec::new(),
+            })
+            .collect();
+        Fixed {
+            devices: Mutex::new(devices),
+            vars: None,
         }
     }
 }
@@ -148,31 +191,51 @@ impl SourceOfTruth for Fixed {
     fn node_vars(&self, name: &str) -> Result<Option<NodeVars>, Error> {
         Ok(self
             .vars
+            .as_ref()
+            .ok_or(Error::NoTemplateData)?
             .iter()
             .find(|(device, _)| device == name)
             .map(|(_, vars)| vars.clone()))
     }
 }
 
-pub struct LabVarsFile {
+pub struct FileSource {
     path: PathBuf,
 }
 
-impl LabVarsFile {
-    pub fn new(path: &Path) -> LabVarsFile {
-        LabVarsFile {
+impl FileSource {
+    pub fn new(path: &Path) -> FileSource {
+        FileSource {
             path: path.to_path_buf(),
         }
     }
 
     fn fixed(&self) -> Result<Fixed, Error> {
-        read_lab_vars(&self.path)
-            .map(|vars| Fixed::from_lab_vars(&vars))
-            .map_err(Error::LabVars)
+        read_text(&self.path)
+            .and_then(|text| fixed_from(&text).map_err(|error| at(&self.path, error)))
+            .map_err(Error::File)
     }
 }
 
-impl SourceOfTruth for LabVarsFile {
+const NOT_A_SOURCE: &str = "not a source of truth file; it needs a top-level nodes (lab_vars), vars (nobs_project.yml) or topology (containerlab) key";
+
+fn fixed_from(text: &str) -> Result<Fixed, String> {
+    let keys = serde_saphyr::from_str::<HashMap<String, IgnoredAny>>(text).ok();
+    let has = |key: &str| keys.as_ref().is_some_and(|keys| keys.contains_key(key));
+    if has("topology") {
+        return lab::topology_nodes(text).map(|nodes| Fixed::from_topology(&nodes));
+    }
+    let vars = if has("vars") {
+        lab_vars::read(&project::read(text)?.lab_vars_yaml()?)?
+    } else if has("nodes") || keys.is_none() {
+        lab_vars::read(text)?
+    } else {
+        return Err(NOT_A_SOURCE.to_string());
+    };
+    Ok(Fixed::from_lab_vars(&vars))
+}
+
+impl SourceOfTruth for FileSource {
     fn devices(&self) -> Result<Vec<Device>, Error> {
         self.fixed()?.devices()
     }
@@ -181,21 +244,13 @@ impl SourceOfTruth for LabVarsFile {
         self.fixed()?.device(name)
     }
 
-    fn set_maintenance(&self, device: &str, state: bool) -> Result<Maintenance, Error> {
-        self.fixed()?.set_maintenance(device, state)
+    fn set_maintenance(&self, _device: &str, _state: bool) -> Result<Maintenance, Error> {
+        Err(Error::MaintenanceInFile)
     }
 
     fn node_vars(&self, name: &str) -> Result<Option<NodeVars>, Error> {
         self.fixed()?.node_vars(name)
     }
-}
-
-pub fn source_or_error<S>(source: Option<S>) -> Result<S, String> {
-    source.ok_or_else(|| Error::NoSource.to_string())
-}
-
-fn read_lab_vars(path: &Path) -> Result<LabVars, String> {
-    read_text(path).and_then(|text| lab_vars::read(&text).map_err(|error| at(path, error)))
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -206,35 +261,31 @@ fn at(path: &Path, error: impl fmt::Display) -> String {
     format!("{}: {error}", path.display())
 }
 
-struct Empty;
-
-impl SourceOfTruth for Empty {
-    fn devices(&self) -> Result<Vec<Device>, Error> {
-        Ok(Vec::new())
-    }
-
-    fn device(&self, _name: &str) -> Result<Option<Device>, Error> {
-        Ok(None)
-    }
-
-    fn set_maintenance(&self, _device: &str, _state: bool) -> Result<Maintenance, Error> {
-        Err(Error::NoSource)
-    }
-
-    fn node_vars(&self, _name: &str) -> Result<Option<NodeVars>, Error> {
-        Ok(None)
+pub fn named(backend: &Backend) -> String {
+    match backend {
+        Backend::Infrahub { .. } => status::row(Service::Sot).tool.to_string(),
+        Backend::File { path } => format!("file {}", path.display()),
+        Backend::NoFile => "no file".to_string(),
     }
 }
 
 pub fn open(
-    workshop: &Workshop,
+    environment: &Environment,
+    dir: &Path,
     address: Option<&str>,
     token: Option<&str>,
     kind: Option<&str>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> (Option<String>, Result<Box<dyn SourceOfTruth>, String>) {
-    if workshop.sot == "none" {
-        return (None, Ok(Box::new(Empty)));
+    match &environment.sot.backend {
+        Backend::File { path } => return (None, Ok(Box::new(FileSource::new(&dir.join(path))))),
+        Backend::NoFile => {
+            let empty = LabVars {
+                devices: Vec::new(),
+            };
+            return (None, Ok(Box::new(Fixed::from_lab_vars(&empty))));
+        }
+        Backend::Infrahub { .. } => {}
     }
     let (line, client) = infrahub::connect(address, token, lookup);
     let source = client.map(|mut client| {
@@ -286,20 +337,12 @@ mod tests {
     use std::thread;
 
     use super::*;
-    use crate::settings::{read_settings, Settings};
+    use crate::environment::read_environment;
 
-    const NO_SOURCE_WORKSHOP: &str = r#"kind = "workshop"
-sot = "none"
-name = "nobs-t-one"
-title = "Workshop one"
-project = "nobs-t-one"
-network = "workshop-nobs-t-one"
-workflow_label = "nobs_t_one_quarantine_bgp"
-cascade_prefix = "nobs-t-one-cascade-"
-scenario_prefix = "nobs-t-one-"
-evidence_query = "{device=\"srl1\"}"
-silence_hints = ["Workshop"]
-schema_file = "infrahub/schema.yml"
+    const FILE_ENVIRONMENT: &str = r#"name = "nobs-t-one"
+[sot]
+backend = "file"
+path = "containerlab/lab_vars.yml"
 "#;
 
     fn book_lab() -> Fixed {
@@ -446,7 +489,7 @@ schema_file = "infrahub/schema.yml"
     #[test]
     fn a_lab_vars_file_reads_the_file_again_on_every_call() {
         let file = VarsFile::new("edit");
-        let source = LabVarsFile::new(&file.0);
+        let source = FileSource::new(&file.0);
         assert_eq!(source.devices(), book_lab().devices());
         assert_eq!(names(&source), ["nobs-t-srl1", "nobs-t-srl2"]);
 
@@ -462,7 +505,7 @@ schema_file = "infrahub/schema.yml"
     #[test]
     fn a_lab_vars_file_broken_after_the_start_gives_its_path_and_error_until_it_is_mended() {
         let file = VarsFile::new("broken");
-        let source = LabVarsFile::new(&file.0);
+        let source = FileSource::new(&file.0);
         file.write("nodes: [\n");
         let words = format!(
             "{}: {}",
@@ -470,14 +513,14 @@ schema_file = "infrahub/schema.yml"
             lab_vars::read("nodes: [\n").unwrap_err()
         );
 
-        assert_eq!(source.devices(), Err(Error::LabVars(words.clone())));
+        assert_eq!(source.devices(), Err(Error::File(words.clone())));
         assert_eq!(
             source.device("nobs-t-srl1"),
-            Err(Error::LabVars(words.clone()))
+            Err(Error::File(words.clone()))
         );
         assert_eq!(
             source.node_vars("nobs-t-srl1"),
-            Err(Error::LabVars(words.clone()))
+            Err(Error::File(words.clone()))
         );
         assert_eq!(source.devices().unwrap_err().to_string(), words);
 
@@ -495,30 +538,181 @@ schema_file = "infrahub/schema.yml"
             lab_vars::read("nodes: [\n").unwrap_err()
         );
 
-        let source = LabVarsFile::new(&file.0);
+        let source = FileSource::new(&file.0);
 
-        assert_eq!(source.devices(), Err(Error::LabVars(words)));
+        assert_eq!(source.devices(), Err(Error::File(words)));
         file.write(&book_lab_text());
         assert_eq!(names(&source), ["nobs-t-srl1", "nobs-t-srl2"]);
     }
 
+    fn fixture(relative: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures")
+            .join(relative)
+    }
+
+    fn kinds(source: &dyn SourceOfTruth) -> Vec<(String, Option<String>)> {
+        source
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| (device.name, device.kind))
+            .collect()
+    }
+
+    fn pair(name: &str, kind: &str) -> (String, Option<String>) {
+        (name.to_string(), Some(kind.to_string()))
+    }
+
     #[test]
-    fn a_missing_source_gives_the_no_source_words() {
-        assert_eq!(source_or_error(Some(7)), Ok(7));
+    fn open_with_no_data_file_makes_no_connection_and_gives_no_device() {
+        let mut environment = read_environment(FILE_ENVIRONMENT, "lab").unwrap();
+        environment.sot.backend = Backend::NoFile;
+
+        let (line, source) = open(
+            &environment,
+            Path::new("/nowhere"),
+            Some("http://infrahub-server:8000"),
+            None,
+            None,
+            &|_| None,
+        );
+
+        assert_eq!(line, None);
+        assert_eq!(source.unwrap().devices(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_topology_file_gives_each_node_as_a_device_with_its_kind_and_no_template_data() {
+        let source = FileSource::new(&fixture("device-lab/containerlab/lab.clab.yml"));
         assert_eq!(
-            source_or_error::<u8>(None),
-            Err("this lab has no source of truth".to_string())
+            kinds(&source),
+            [
+                pair("nobs-t-ceos1", "ceos"),
+                pair("nobs-t-srl1", "nokia_srlinux"),
+                pair("nobs-t-srl2", "srl"),
+            ]
+        );
+        let device = source.device("nobs-t-srl1").unwrap().unwrap();
+        assert_eq!((device.site, device.role), (None, None));
+        assert_eq!(source.node_vars("nobs-t-srl1"), Err(Error::NoTemplateData));
+
+        let source = FileSource::new(&fixture("labcli-yaml/containerlab/lab.clab.yaml"));
+        assert_eq!(
+            kinds(&source),
+            [
+                pair("nobs-t-srl1", "nokia_srlinux"),
+                pair("nobs-t-srl2", "nokia_srlinux"),
+            ]
         );
     }
 
     #[test]
-    fn open_for_a_lab_with_no_source_makes_no_connection_and_has_nothing_to_set() {
-        let Ok(Settings::Workshop(workshop)) = read_settings(NO_SOURCE_WORKSHOP) else {
-            panic!("the workshop text does not parse");
+    fn a_project_file_gives_the_devices_and_template_data_of_its_vars() {
+        let source = FileSource::new(&fixture("project-two-node/nobs_project.yml"));
+        let expected = Fixed::from_lab_vars(
+            &lab_vars::read(
+                &fs::read_to_string(fixture("project-two-node/expected/lab_vars.yml")).unwrap(),
+            )
+            .unwrap(),
+        );
+        assert_eq!(source.devices(), expected.devices());
+        assert_eq!(names(&source), ["nobs-t-srl1", "nobs-t-srl2"]);
+        assert_eq!(
+            source.node_vars("nobs-t-srl1"),
+            expected.node_vars("nobs-t-srl1")
+        );
+        assert!(source.node_vars("nobs-t-srl1").unwrap().is_some());
+    }
+
+    #[test]
+    fn the_format_comes_from_what_the_file_holds_not_from_its_name() {
+        let file = VarsFile::new("by-content");
+        let devices = file.0.with_file_name("devices.yml");
+        fs::copy(fixture("device-lab/containerlab/lab.clab.yml"), &devices).unwrap();
+        let project = file.0.with_file_name("lab.clab.yml");
+        fs::copy(fixture("project-two-node/nobs_project.yml"), &project).unwrap();
+
+        assert_eq!(
+            names(&FileSource::new(&devices)),
+            ["nobs-t-ceos1", "nobs-t-srl1", "nobs-t-srl2"]
+        );
+        assert!(FileSource::new(&project)
+            .node_vars("nobs-t-srl2")
+            .unwrap()
+            .is_some());
+        assert_eq!(FileSource::new(&file.0).devices(), book_lab().devices());
+    }
+
+    fn refused(tag: &str, text: &str) {
+        let file = VarsFile::new(tag);
+        file.write(text);
+        assert_eq!(
+            FileSource::new(&file.0).devices(),
+            Err(Error::File(format!("{}: {NOT_A_SOURCE}", file.0.display())))
+        );
+    }
+
+    #[test]
+    fn a_compose_file_is_not_a_source_of_truth_file() {
+        refused(
+            "compose",
+            "services:\n  grafana:\n    image: grafana/grafana\n",
+        );
+    }
+
+    #[test]
+    fn a_topology_with_a_misspelt_topology_key_is_not_a_source_of_truth_file() {
+        refused(
+            "misspelt",
+            "name: lab\ntopolgy:\n  nodes:\n    srl1:\n      kind: nokia_srlinux\n",
+        );
+    }
+
+    #[test]
+    fn a_project_file_without_vars_is_not_a_source_of_truth_file() {
+        refused("no-vars", "name: lab\ntopology_file: lab.clab.yml\n");
+    }
+
+    #[test]
+    fn a_lab_vars_file_with_an_empty_nodes_key_gives_no_device() {
+        let file = VarsFile::new("empty-nodes");
+        file.write("nodes:\n");
+        assert_eq!(FileSource::new(&file.0).devices(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error_naming_its_path() {
+        let path = fixture("book-lab/devices.yml");
+        let error = FileSource::new(&path).devices().unwrap_err().to_string();
+        assert!(
+            error.starts_with(&format!("{}: ", path.display())),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn named_says_infrahub_or_the_file_as_written() {
+        let environment = read_environment(FILE_ENVIRONMENT, "lab").unwrap();
+        assert_eq!(
+            named(&environment.sot.backend),
+            "file containerlab/lab_vars.yml"
+        );
+        let infrahub = Backend::Infrahub {
+            load_from: None,
+            schema: None,
         };
+        assert_eq!(named(&infrahub), "Infrahub");
+    }
+
+    #[test]
+    fn open_for_a_file_source_makes_no_connection_reads_the_file_and_refuses_maintenance() {
+        let environment = read_environment(FILE_ENVIRONMENT, "lab").unwrap();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
 
         let (line, source) = open(
-            &workshop,
+            &environment,
+            &dir,
             Some("http://infrahub-server:8000"),
             None,
             None,
@@ -527,14 +721,14 @@ schema_file = "infrahub/schema.yml"
 
         assert_eq!(line, None);
         let source = source.unwrap();
-        assert_eq!(source.devices(), Ok(Vec::new()));
+        assert_eq!(source.devices(), book_lab().devices());
         assert_eq!(source.device("srl1"), Ok(None));
         assert_eq!(
             source
-                .set_maintenance("srl1", true)
+                .set_maintenance("nobs-t-srl1", true)
                 .unwrap_err()
                 .to_string(),
-            "this lab has no source of truth"
+            "this environment's source of truth is a file, which cannot hold the maintenance flag"
         );
     }
 }

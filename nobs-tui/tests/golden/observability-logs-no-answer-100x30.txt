@@ -1,7 +1,11 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- 1 devices  2 services  [3 observability]                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                 m● l○? a● 13:42:07
+ autocon5 › observability › logs  ·  Prometheus · Loki · Alertmanager                ? help  q quit
  logs: refused  2s ago
-╭ alerts 2  LOGS  metrics ─────────────────────────────────────────────────────────────────────────╮
+╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
+│ 2 firing  1 silenced  ││ 0 active              ││ no data yet           ││ ○ no answer           │
+│ no data yet           ││ no data yet           ││                       ││                       │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
+╭ Alerts 2   Logs   Metrics ───────────────────────────────────────────────────────────────────────╮
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -21,10 +25,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-╰ metrics ok  logs ?  alerts ok ───────────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- f pause  [ ] view  r refresh
+╰ metrics ● ok  logs ○ ?  alerts ● ok ─────────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  - + time window  f pause  a actions  ? help

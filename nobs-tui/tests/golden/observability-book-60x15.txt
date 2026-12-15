@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- 1 devices  2 services  3 lab  [4 obs]       ? keys  q quit
-╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
-│  NAME            DEVICE       SEVERITY  STATE      SINCE │
-│> BgpSessionNot…  nobs-t-srl1  warning   firing     21s   │
-│  BgpSessionNot…  nobs-t-srl1  warning   silenced   1m32s │
-│                                                          │
+ nobs   book-lab   1   2   3   4 obs ▲1          m○— l○— a●
+ book-lab › observability › alerts           ? help  q quit
+ alerts 2 firing · silences 0 · metrics — · logs —
+╭  Alerts  2  Logs  Metrics ───────────────────────────────╮
+│ NAME            DEVICE      SEVERITY  STATE       SINCE  │
+│▌BgpSessionNotU… nobs-t-srl1  warning   firing       21s ›│
+│ BgpSessionNotU… nobs-t-srl1  warning   silenced  1m 32s ›│
 │                                                          │
 │                                                          │
 ├ BgpSessionNotUp  nobs-t-srl1 ────────────────────────────┤
-│peer 10.1.99.2 is active, expected established            │
-│started 13:41:46   severity warning                       │
-╰ metrics —  logs —  alerts ok ────────────────────────────╯
- run  none                                           o open
- j/k move  / filter  [ ] view  Enter open the device
+│summary   peer 10.1.99.2 is active, expected established  │
+│started   13:41:46                                        │
+╰ metrics —  logs —  alerts ● ok ──────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  a actions  ? help

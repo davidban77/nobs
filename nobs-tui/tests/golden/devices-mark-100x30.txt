@@ -1,17 +1,17 @@
- nobs  book-lab book lab  sot lab_vars                                                     13:42:07
- [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
+ nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
+ book-lab › devices › nobs-t-srl2  ·  file containerlab/lab_vars.yml · 2 devices     ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl2 ───────────────────────────────────────────╮
-│   NAME         KIND  HLTH  SYNC  ALRT  ││OVERVIEW  interfaces  config  timeline  logs  terminal  │
-│ t nobs-t-srl1  —     —     —        —  ││kind —   site lab   role edge                           │
-│>  nobs-t-srl2  —     —     —        —  ││maintenance no   sot lab_vars   seen 2s ago             │
-│                                        ││bgp sessions  1 intended  0 established  1 other        │
-│                                        ││ 192.0.2.0  ipv4-unicast  —                             │
-│                                        ││no metrics in this lab                                  │
-│                                        ││alerts   —                                              │
+│   NAME        KIND HLTH   SYNC   ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
+│ t nobs-t-srl1 —    —      —         — ›││                                                        │
+│▌  nobs-t-srl2 —    —      —         — ›││ kind         —    site  lab    role  edge              │
+│                                        ││ maintenance  no   sot   file   seen  2s ago            │
+│                                        ││ reach        ssh                                       │
 │                                        ││                                                        │
+│                                        ││ Graphs                                         last 30m│
+│                                        ││ no metrics in this environment                         │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Alerts                                                 │
+│                                        ││ —                                                      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -19,12 +19,12 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
-│no alerts in this lab                   ││                                                        │
+│no alerts in this environment           ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- Tab focus  j/k move  / filter  Enter open  r refresh  g fetch  s run  G check all  t terminal
+ run  no action has run yet · a actions
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

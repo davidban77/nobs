@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  [2 services]  3 observability    ? keys  q quit
-╭ stacks 3 ───────────╮╭ autocon5  refreshed 43s ago ──────╮
-│!autocon5  up 7/7    ││OVERVIEW  logs  sonda              │
-│ packt     down 0/2  ││ SERVICE    STATE    HLTH      PORT│
-│ demo      down 0/3  ││ grafana    running  ok        3000│
-│                     ││ promethe…  running  ok        9090│
-│                     ││ loki       running  down      3001│
-│                     ││ alertman…  running  ok        9093│
-╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
+ nobs   autocon5   1   2 services   3            m○? l● a○?
+ autocon5 › services › grafana               ? help  q quit
+╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
+│   SERVICE  STATE    ││ Overview   Logs                   │
+│▌● grafana  running ›█│ image    —                        │
+│ ● prometh… running ›█│ role     grafana                  │
+│ ● loki     running ›█│ state    running   since 41s      │
+│ ● alertma… running ›█│ version  —                        │
+│ ● infrahub running ›││ health   ● last result ok · /api/…│
+╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
 ╭ run  autocon5 up  exit 1  41s ───────────────── Esc fold ╮
-│$ nobs --dir /home/me/ws/autocon5 autocon5 up             │
+│$ nobs --environment /home/me/ws/autocon5 up --yes        │
 │nobs: up: compose up failed                               │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  j/k move  / filter  l logs  r refresh  u up
+ Tab next tab  Enter open  j/k move  a actions  ? help

@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  [2 services]  3 observability    ? keys  q quit
-  ╭ keys  services workbench ────────────────────────────╮
-  │1 2 3    switch workbench  ?       close              │
-  │Tab      focus list/tabs   Esc     close/clear/back   │
-  │j k ↑ ↓  move              u       up                 │
-  │[ ]      other tab         d       down               │
-  │Enter    open the row      X       destroy            │
-  │/        filter            R       reset              │
-  │r        refresh now       p       preflight          │
-  │PgUp PgDn  move a page where j and k move             │
-  │sonda tab: Tab details  l load  d delete  r refresh   │
-  │↑3 ↓13   3 rows hidden above, 13 below                │
-  ╰───────────────────────────────────────────────── ↓4 ─╯
- j/k more  ? close  Esc close
+ nobs   autocon5   1   2 services   3            m○? l● a○?
+ autocon5 › services › grafana               ? help  q quit
+            ╭ keys  services workbench ────────╮
+            │move                              │
+            │  Tab next tab                    │
+            │  j/k move                        │
+            │open                              │
+            │  → l Enter open                  │
+            │act                               │
+            │  e environments                  │
+            │  r refresh                       │
+            │  u up                            │
+            │  a all actions                   │
+            ╰───────────────── 1 2 3 workbench ╯
+ ? all keys  Esc close

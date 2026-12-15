@@ -59,6 +59,10 @@ pub struct Peer {
     pub asn: String,
 }
 
+pub const FLAP_DURATION: &str = "4m";
+pub const FLAP_UP: &str = "30s";
+pub const FLAP_DOWN: &str = "60s";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cycle<'a> {
     pub duration: &'a str,
@@ -454,7 +458,7 @@ mod tests {
     use super::*;
     use crate::lab_vars;
 
-    const LAB: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
+    const LAB: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
     const INTERFACE_SRL1: &str =
         include_str!("../../tests/fixtures/scenario-bodies/flap-interface-srl1-eth1-1.json");
     const BGP_SRL1: &str =

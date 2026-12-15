@@ -31,6 +31,8 @@ mod aside;
 pub mod book;
 pub mod data;
 pub mod devices;
+mod graph;
+pub mod history;
 mod keys;
 pub mod poll;
 mod pty;
@@ -71,11 +73,24 @@ pub fn run(
     let mut screen = Screen::open(io::stdout(), raw_mode)?;
     let (mut model, pollers, updates) = started(start, runner);
     let variable = |name| std::env::var(name).ok();
-    model.set_theme(Theme::new(theme::depth(
+    model.set_theme(
+        Theme::new(theme::depth(
+            variable("NO_COLOR").as_deref(),
+            variable("COLORTERM").as_deref(),
+            variable("TERM").as_deref(),
+        ))
+        .with_ascii(!theme::utf8(
+            variable("LC_ALL").as_deref(),
+            variable("LC_CTYPE").as_deref(),
+            variable("LANG").as_deref(),
+        ))
+        .with_emoji(theme::emoji_on(variable("NOBS_EMOJI").as_deref())),
+    );
+    model.set_links(nobs_core::look::links_on(
+        io::stdout().is_terminal(),
         variable("NO_COLOR").as_deref(),
-        variable("COLORTERM").as_deref(),
         variable("TERM").as_deref(),
-    )));
+    ));
     let mut actions = Actions::new(launcher, asker);
     let mut wires = Wires::new(terminals);
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))
@@ -119,7 +134,7 @@ fn started(
         model.selected_stack(),
         sonda,
         source,
-        urls,
+        urls.map(|urls| (urls, model.names())),
         lab,
     );
     (model, pollers, updates)
@@ -358,7 +373,8 @@ fn loop_turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
         model.tick(Instant::now(), SystemTime::now(), (size.width, size.height));
         let area = Rect::new(0, 0, size.width, size.height);
         send(measure(model, area), actions, wires, pollers);
-        terminal.draw(|frame| draw(frame, model)).map_err(failed)?;
+        let drawn = terminal.draw(|frame| draw(frame, model)).map_err(failed)?;
+        model.keep_frame(drawn.buffer.clone());
         if let Some(key) = next_key(pace(model).1)? {
             send(handle(model, key), actions, wires, pollers);
             send(model.ask_changes(), actions, wires, pollers);
@@ -388,6 +404,7 @@ fn send(commands: Vec<Command>, actions: &mut Actions, wires: &mut Wires, poller
                 program,
                 args,
                 login,
+                ..
             } => actions.start(Invocation {
                 program,
                 args,
@@ -402,6 +419,7 @@ fn send(commands: Vec<Command>, actions: &mut Actions, wires: &mut Wires, poller
                 dir,
                 size,
                 login,
+                ..
             } => wires.open(
                 *id,
                 Invocation {
@@ -588,7 +606,9 @@ mod tests {
     use crate::data::stub::Stub;
     use crate::pty::tests::{Call, FakeTerminals};
     use crate::run::tests::FakeLauncher;
-    use crate::shell::tests::{defined, every_service_up, finding, listing, SECRET, USER};
+    use crate::shell::tests::{
+        defined, every_service_up, finding, listing, peer_samples, SECRET, USER,
+    };
     use crate::shell::{Agreement, Login, RunState};
 
     // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
@@ -674,7 +694,7 @@ mod tests {
         let path = PathBuf::from("/ws");
         Stack {
             name: "ws".to_string(),
-            kind: StackKind::Workshop,
+            kind: StackKind::Environment,
             compose: path.join("compose.yml"),
             path,
             project: Some("p".to_string()),
@@ -683,12 +703,13 @@ mod tests {
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
             shows_sonda: false,
+            environment: None,
         }
     }
 
     fn composed(env: &[(&str, &str)]) -> Stack {
         Stack {
-            compose: fixture("workshop-one/docker-compose.yml"),
+            compose: fixture("env-one/docker-compose.yml"),
             ..stack(env)
         }
     }
@@ -708,6 +729,7 @@ mod tests {
         Start {
             nodes: lab.as_ref().and_then(Located::nodes),
             topology: lab.as_ref().map(Located::topology),
+            backend: lab.as_ref().map(|lab| lab.environment().sot.backend),
             lab,
             stacks,
             sonda: target(),
@@ -820,9 +842,9 @@ mod tests {
     #[test]
     fn the_first_size_is_the_inside_of_the_pane() {
         for (size, inside) in [
-            ((60, 15), (8, 58)),
-            ((100, 30), (23, 98)),
-            ((80, 20), (13, 78)),
+            ((60, 15), (7, 57)),
+            ((100, 30), (22, 97)),
+            ((80, 20), (12, 77)),
         ] {
             let fake = Arc::new(FakeTerminals::default());
             let mut model = devices_in("book-lab");
@@ -849,7 +871,7 @@ mod tests {
         assert_eq!(resized, [Command::TermResize { id: 1, size }]);
         assert_eq!(
             screen::terminal_size(&model, Rect::new(0, 0, 60, 4)),
-            (2, 58)
+            (2, 57)
         );
     }
 
@@ -878,9 +900,9 @@ mod tests {
             .unwrap_err();
         }
 
-        assert_eq!(opens(&fake.calls()), [(1, (23, 98))]);
+        assert_eq!(opens(&fake.calls()), [(1, (22, 97))]);
         assert!(
-            fake.calls().contains(&Call::Resize(1, (13, 78))),
+            fake.calls().contains(&Call::Resize(1, (12, 77))),
             "{:?}",
             fake.calls()
         );
@@ -1041,7 +1063,7 @@ mod tests {
             cursors.push(terminal.get_cursor_position().unwrap());
         }
 
-        assert_eq!(cursors, [Position::new(11, 4), Position::new(0, 0)]);
+        assert_eq!(cursors, [Position::new(12, 5), Position::new(0, 0)]);
     }
 
     #[test]
@@ -1240,7 +1262,6 @@ mod tests {
         assert_eq!(result, Ok(0));
         assert!(elapsed < HOLD / 4, "{elapsed:?}");
         let screen = text(&terminal);
-        assert!(screen.contains("refreshed"), "{screen}");
         assert!(screen.contains("grafana"), "{screen}");
         assert!(screen.contains("loki"), "{screen}");
     }
@@ -1316,7 +1337,7 @@ mod tests {
             model.selected_stack(),
             target(),
             source.map(|source| (source, None)),
-            urls,
+            urls.map(|urls| (urls, model.names())),
             None,
         );
 
@@ -1357,7 +1378,7 @@ mod tests {
             model.selected_stack(),
             target(),
             Some((Arc::new(Holding), None)),
-            Some(all_at(&stub)),
+            Some((all_at(&stub), model.names())),
             None,
         );
         pollers.send(Command::Ask(Service::Logs, true));
@@ -1467,16 +1488,17 @@ mod tests {
             ),
         ]);
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
-        model.apply(listing(0, lab::services(LOKI)));
+        let opened = model.apply(listing(0, lab::services(LOKI)));
         let mut polled = model.stacks().to_vec();
         polled[0].kind = StackKind::Sonda;
         let (pollers, updates) =
             Pollers::start(runner.clone(), polled, 0, target(), None, None, None);
 
-        for command in [KeyCode::Tab, KeyCode::Char('l')]
-            .into_iter()
-            .flat_map(|code| handle(&mut model, key(code)))
-        {
+        for command in opened.into_iter().chain(
+            [KeyCode::Enter, KeyCode::Char('l')]
+                .into_iter()
+                .flat_map(|code| handle(&mut model, key(code))),
+        ) {
             pollers.send(command);
         }
         pollers.send(Command::Refresh);
@@ -1512,7 +1534,11 @@ mod tests {
             ]
         );
         let (_, lines, _, _) = model.logs().unwrap();
-        assert_eq!(lines, ["one", "two", "three"]);
+        let texts: Vec<&str> = lines
+            .iter()
+            .map(|line| crate::shell::stamped(line).1)
+            .collect();
+        assert_eq!(texts, ["one", "two", "three"]);
     }
 
     #[test]
@@ -1525,7 +1551,7 @@ mod tests {
         ]);
         let model = Model::new(start(vec![composed(&[CLOSED])], false));
         let (pollers, updates) = launch(&runner, &model);
-        let compose = fixture("workshop-one/docker-compose.yml");
+        let compose = fixture("env-one/docker-compose.yml");
         let compose = compose.to_str().unwrap();
 
         let rows = services(&updates).unwrap();
@@ -1821,7 +1847,7 @@ mod tests {
     }
 
     fn devices_model() -> Model {
-        devices_in("workshop-one")
+        devices_in("env-one")
     }
 
     fn devices_in(folder: &str) -> Model {
@@ -1863,20 +1889,28 @@ mod tests {
 
     #[test]
     fn y_after_an_action_key_starts_the_command_the_model_built() {
-        let one = fixture("workshop-one").to_string_lossy().into_owned();
+        let one = fixture("env-one").to_string_lossy().into_owned();
         let book = fixture("book-lab").to_string_lossy().into_owned();
-        let workshop = || Model::new(start(vec![stack(&[CLOSED])], false));
+        let environment = || Model::new(start(vec![stack(&[CLOSED])], false));
         let cases: [(Model, char, Vec<&str>); 5] = [
-            (workshop(), 'u', vec!["--dir", "/ws", "ws", "up"]),
-            (workshop(), 'd', vec!["--dir", "/ws", "ws", "down"]),
+            (
+                environment(),
+                'u',
+                vec!["--environment", "/ws", "up", "--yes"],
+            ),
+            (
+                environment(),
+                'd',
+                vec!["--environment", "/ws", "down", "--yes"],
+            ),
             (
                 devices_model(),
                 'm',
                 vec![
-                    "--dir",
+                    "--environment",
                     &one,
-                    "nobs-t-one",
                     "maintenance",
+                    "--yes",
                     "-d",
                     "srl1",
                     "--state",
@@ -1886,10 +1920,11 @@ mod tests {
                 lab_model(),
                 'D',
                 vec![
-                    "--dir",
+                    "--environment",
                     &book,
                     "lab",
                     "deploy",
+                    "--yes",
                     "--sudo-no-prompt",
                     "-s",
                     "ch1",
@@ -1899,10 +1934,11 @@ mod tests {
                 lab_model(),
                 'X',
                 vec![
-                    "--dir",
+                    "--environment",
                     &book,
                     "lab",
                     "destroy",
+                    "--yes",
                     "--sudo-no-prompt",
                     "-s",
                     "ch1",
@@ -1950,13 +1986,24 @@ mod tests {
 
         press(&mut model, &mut actions, &[ch('X'), ch('y')]).unwrap_err();
 
-        let words = ["--dir", &dir, "containerlab", "destroy", "--sudo-no-prompt"];
+        let words = [
+            "--environment",
+            &dir,
+            "containerlab",
+            "destroy",
+            "--yes",
+            "--sudo-no-prompt",
+        ];
         assert_eq!(launcher.calls(), [(PathBuf::from("nobs"), args(&words))]);
     }
 
     #[test]
     fn the_loop_starts_the_files_poller_of_a_project_folder_and_the_model_gets_its_answer() {
-        let (mut model, pollers, updates) = started(project_start(), scripted(Vec::new()));
+        let start = Start {
+            source_error: Some("refused".to_string()),
+            ..project_start()
+        };
+        let (mut model, pollers, updates) = started(start, scripted(Vec::new()));
         let mut turns_left = 40;
 
         turns(
@@ -2006,7 +2053,7 @@ mod tests {
         let start = Start {
             lab: Some(Located {
                 dir: dir.clone(),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes: Some(nobs_core::locate::Nodes::Topology),
             topology: Some(topology),
@@ -2108,12 +2155,15 @@ mod tests {
             Some(&Call::Open {
                 id: 1,
                 program: PathBuf::from("nobs"),
-                args: [OsString::from("--dir"), book.clone().into_os_string()]
-                    .into_iter()
-                    .chain(args(&["device", "shell", "srl1"]))
-                    .collect(),
+                args: [
+                    OsString::from("--environment"),
+                    book.clone().into_os_string()
+                ]
+                .into_iter()
+                .chain(args(&["device", "shell", "--yes", "srl1"]))
+                .collect(),
                 dir: book,
-                size: (13, 78),
+                size: (12, 77),
                 login: Login {
                     user: Some(USER.to_string()),
                     password: Some(Password::new(SECRET.to_string())),
@@ -2136,7 +2186,7 @@ mod tests {
                 dir: fixture("book-lab"),
                 topology: fixture("book-lab/containerlab/lab.yml"),
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
         let nodes = |limit: Duration| {
@@ -2307,7 +2357,7 @@ mod tests {
                 press(&mut model, &mut actions, &[]).unwrap_err();
             }
 
-            let words = ["--dir", &book, "device", "check", "--save", &save];
+            let words = ["--environment", &book, "device", "check", "--save", &save];
             assert_eq!(launcher.calls(), [(PathBuf::from("nobs"), args(&words))]);
             assert_eq!(run_state(&model), RunState::Ended(end));
             assert!(!folder.exists(), "{end:?}");
@@ -2796,7 +2846,7 @@ mod tests {
                 dir: fixture("book-lab"),
                 topology,
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
 
@@ -2839,7 +2889,7 @@ mod tests {
                 dir: fixture("project-two-node"),
                 topology: fixture("project-two-node/containerlab/lab.clab.yml"),
                 project: None,
-                source: Err(sot::Error::NoSource.to_string()),
+                source: Err("refused".to_string()),
             }),
         );
 
@@ -2852,7 +2902,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ps_of_a_book_lab_chapter_leaves_out_the_other_chapters_and_a_workshop_keeps_them() {
+    fn the_ps_of_a_book_lab_chapter_leaves_out_the_other_chapters_and_an_environment_keeps_them() {
         let runner = scripted(Vec::new());
         let chapter = Stack {
             name: "ch1".to_string(),
@@ -2873,7 +2923,7 @@ mod tests {
             matches!(update, Update::Services(1, ..)).then_some(())
         });
 
-        let compose = fixture("workshop-one/docker-compose.yml");
+        let compose = fixture("env-one/docker-compose.yml");
         let project_and_file = [
             "compose",
             "--project-name",
@@ -2903,7 +2953,8 @@ mod tests {
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
         let (pollers, updates) = launch(&scripted(Vec::new()), &model);
         let mut terminal = terminal(60, 15);
-        let mut keys = std::iter::once(ch('?'))
+        let mut keys = [ch('?'), ch('?')]
+            .into_iter()
             .chain(std::iter::repeat_n(ch('j'), presses))
             .chain(back.then(|| ch('k')));
         turns(
@@ -3020,7 +3071,7 @@ mod tests {
                 for pane in [false, true] {
                     let mut model = build();
                     let mut keys: Vec<KeyEvent> = pane.then(|| ch('o')).into_iter().collect();
-                    keys.push(ch('?'));
+                    keys.extend([ch('?'), ch('?')]);
                     keys.extend(std::iter::repeat_n(ch('j'), 20));
 
                     let rows = help_turn(&mut model, size, &keys);
@@ -3041,7 +3092,7 @@ mod tests {
     #[test]
     fn after_a_shrink_a_grow_and_a_shrink_the_help_scroll_stays_in_its_limit_and_one_k_moves_it() {
         let mut model = services_help_model();
-        help_turn(&mut model, (100, 30), &[ch('?')]);
+        help_turn(&mut model, (100, 30), &[ch('?'), ch('?')]);
         help_turn(&mut model, (60, 15), &[ch('j'); 20]);
         assert_eq!(model.help_scroll(), limit(&model, (60, 15)));
 
@@ -3081,22 +3132,23 @@ mod tests {
             with_sessions("srl1", sessions),
             with_sessions("srl2", sessions),
         ])));
+        model.apply(Update::Metrics(Ok(peer_samples(1.0))));
         model
     }
 
     #[test]
     fn the_overview_is_back_at_its_first_line_with_a_new_device_and_inside_when_lines_leave() {
         let mut model = overview_model(12);
-        let mut keys = vec![key(KeyCode::Tab)];
+        let mut keys = vec![key(KeyCode::Enter)];
         keys.extend([ch('j'); 5]);
         help_turn(&mut model, (60, 15), &keys);
         assert_eq!(model.overview_scroll(), 5);
-        help_turn(&mut model, (60, 15), &[key(KeyCode::Tab), ch('j')]);
+        help_turn(&mut model, (60, 15), &[key(KeyCode::Esc), ch('j')]);
         assert_eq!(model.selected_device().unwrap().name, "srl2");
         assert_eq!(model.overview_scroll(), 0);
 
         let mut model = overview_model(12);
-        let mut keys = vec![key(KeyCode::Tab)];
+        let mut keys = vec![key(KeyCode::Enter)];
         keys.extend([ch('j'); 20]);
         help_turn(&mut model, (60, 15), &keys);
         let limit = model.overview_scroll();
@@ -3109,8 +3161,10 @@ mod tests {
 
         let rows = help_turn(&mut model, (60, 15), &[]).join("\n");
 
-        assert!(rows.contains("kind "), "{rows}");
-        assert_eq!(model.overview_scroll(), 0);
+        let inside = screen::overview_overflow(&model, Rect::new(0, 0, 60, 15));
+        assert!(rows.contains("Alerts"), "{rows}");
+        assert!(inside < limit, "{inside} {limit}");
+        assert_eq!(model.overview_scroll(), inside);
     }
 
     fn boxed_model() -> Model {
@@ -3137,7 +3191,7 @@ mod tests {
     #[test]
     fn the_box_opens_at_its_first_line_and_its_first_line_exists_when_the_room_changes() {
         let mut model = boxed_model();
-        let mut keys = vec![key(KeyCode::Tab), ch(']'), ch(']'), key(KeyCode::Enter)];
+        let mut keys = vec![key(KeyCode::Enter), ch(']'), ch(']'), key(KeyCode::Enter)];
         keys.extend([ch('j'); 5]);
         help_turn(&mut model, (60, 15), &keys);
         assert_eq!(model.tab(), shell::Tab::Timeline);
@@ -3186,8 +3240,8 @@ mod tests {
         let screens = [before.join("\n"), after.join("\n")];
         assert_eq!(model.focus(), Focus::Lines);
         assert!(screens[0].contains(" ps ch1: exit 1"), "{}", screens[0]);
-        assert!(!screens[0].contains("  last "), "{}", screens[0]);
-        assert!(screens[1].contains("  last "), "{}", screens[1]);
+        assert!(!screens[0].contains("  Services   ?"), "{}", screens[0]);
+        assert!(screens[1].contains("  Services   ?"), "{}", screens[1]);
         assert!(focus_drawn_on(&model, "ch1"), "{}", screens[1]);
     }
 
@@ -3198,14 +3252,14 @@ mod tests {
     }
 
     #[test]
-    fn tab_in_the_loop_reaches_the_run_pane_the_loop_measured() {
+    fn o_in_the_loop_reaches_the_run_pane_the_loop_measured() {
         let mut model = lab_model();
         handle(&mut model, ch('D'));
         handle(&mut model, ch('y'));
         model.apply(Update::ActionLine("nobs: lab deploy: refused".to_string()));
         model.apply(Update::ActionEnded(End::Exited(1)));
 
-        let rows = quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab); 3]).join("\n");
+        let rows = quiet_turn(&mut model, (60, 15), &[ch('o')]).join("\n");
 
         assert_eq!(model.focus(), Focus::Run);
         assert!(rows.contains("╭ run  lab deploy"), "{rows}");
@@ -3220,7 +3274,7 @@ mod tests {
         for index in 1..=30 {
             model.apply(Update::ActionLine(format!("step {index:02}")));
         }
-        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab); 3]);
+        quiet_turn(&mut model, (60, 15), &[ch('o')]);
         let (pollers, _polled) = launch(&scripted(Vec::new()), &model);
         let (sender, updates) = mpsc::channel();
         sender
@@ -3237,7 +3291,10 @@ mod tests {
     fn j_on_the_sonda_details_in_the_loop_moves_the_text_the_box_hid() {
         let mut model = Model::new(start(vec![stack(&[CLOSED])], false));
         model.apply(every_service_up(0));
-        handle(&mut model, key(KeyCode::Tab));
+        while model.services()[model.selected_service()].name != "sonda-server" {
+            handle(&mut model, ch('j'));
+        }
+        handle(&mut model, key(KeyCode::Enter));
         handle(&mut model, ch('['));
         let fields: Vec<String> = (1..=30)
             .map(|index| format!(r#""f{index:02}":1"#))
@@ -3253,22 +3310,21 @@ mod tests {
         }));
         assert_eq!(model.tab(), Tab::Sonda);
 
-        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Tab), ch('j')]);
+        quiet_turn(&mut model, (60, 15), &[key(KeyCode::Enter), ch('j')]);
 
         assert_eq!(model.focus(), Focus::Lines);
         assert_eq!(model.sonda().details_scroll(), 1);
     }
 
     #[test]
-    fn the_lab_help_covers_the_open_pane_and_j_brings_all_seventeen_entries_into_view_at_60_by_15()
-    {
+    fn the_lab_help_covers_the_open_pane_and_j_brings_all_eighteen_entries_into_view_at_60_by_15() {
         let mut model = lab_model();
 
-        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?')]);
+        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?'), ch('?')]);
         let scrolled = help_turn(
             &mut lab_model(),
             (60, 15),
-            &[ch('o'), ch('?'), ch('j'), ch('j'), ch('j')],
+            &[ch('o'), ch('?'), ch('?'), ch('j'), ch('j'), ch('j')],
         );
 
         let entries = screen::help_entries(&model);
@@ -3277,7 +3333,7 @@ mod tests {
         assert!(model.run_pane());
         assert!(rows[2].contains("╭ keys"), "{screen}");
         assert!(rows[13].contains('╰'), "{screen}");
-        assert_eq!(entries.len(), 17);
+        assert_eq!(entries.len(), 18);
         for entry in &entries {
             assert!(
                 shows_entry(&rows, entry) || shows_entry(&scrolled, entry),
@@ -3292,7 +3348,7 @@ mod tests {
     fn the_first_frame_after_the_question_mark_names_j_k_more_when_the_list_is_longer() {
         let mut model = lab_model();
 
-        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?')]);
+        let rows = help_turn(&mut model, (60, 15), &[ch('o'), ch('?'), ch('?')]);
 
         assert!(limit(&model, (60, 15)) > 0);
         assert_eq!(rows[14].trim_end(), " j/k more  ? close  Esc close");
@@ -3442,7 +3498,7 @@ mod tests {
                 api_key: None,
             },
             begin.source.map(|source| (source, begin.source_service)),
-            Some(begin.urls),
+            Some((begin.urls, model.names())),
             None,
         );
         pollers.send(Command::SelectDevice("srl1".to_string()));
@@ -3539,7 +3595,7 @@ mod tests {
         let begin = Start {
             lab: Some(Located {
                 dir: PathBuf::from("/ws"),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes: None,
             topology: None,
@@ -3847,7 +3903,10 @@ mod tests {
             |_| false,
         );
         let at_the_first = (model.reach(Service::Sonda), counter.count());
-        let moved = handle(&mut model, key(KeyCode::Char('j')));
+        let moved: Vec<Command> = [KeyCode::Char('e'), KeyCode::Char('j'), KeyCode::Enter]
+            .into_iter()
+            .flat_map(|code| handle(&mut model, key(code)))
+            .collect();
         for command in &moved {
             pollers.send(command.clone());
         }

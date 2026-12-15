@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  [2 services]  3 observability    ? keys  q quit
-╭ stacks 3 ───────────╮╭ autocon5  refreshed 2s ago ───────╮
-│>autocon5  up 7/7    ││overview  LOGS  sonda  loki  paused│
-│ packt     down 0/2  ││level=info msg="line 25"           │
-│ demo      down 0/3  ││level=info msg="line 26"           │
-│                     ││level=info msg="line 27"           │
-│                     ││level=info msg="line 28"           │
-│                     ││level=info msg="line 29"           │
-│                     ││level=info msg="line 30"           │
-│                     ││level=info msg="line 31"           │
-│                     ││level=info msg="line 32"           │
-╰─────────────────────╯╰────────────────────────── ↑29 ↓3 ─╯
- run  none                                           o open
- f follow  / filter  j/k scroll  [ ] tab  Esc back to list
+ nobs   autocon5   1   2 services   3            m○? l● a○?
+ autocon5 › services › loki › logs           ? help  q quit
+╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
+│   SERVICE  STATE    ││Overview   Logs        loki  paused│
+│ ● grafana  running ›││                                   │
+│ ● prometh… running ›││ 13:42:03  level=info msg="line 26"│
+│▌● loki     running ›││ 13:42:03  level=info msg="line 27"│
+│ ● alertma… running ›││ 13:42:03  level=info msg="line 28"│
+│ ● infrahub running ›││ 13:42:03  level=info msg="line 29"│
+│ ● prefect  running ›││ 13:42:03  level=info msg="line 30"│
+│ ● sonda    running ›││ 13:42:03  level=info msg="line 31"│
+│                     ││ 13:42:03  level=info msg="line 32"│
+╰─────────────────────╯╰────────────────────────── ↑30 ↓3 ─╯
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  f follow  a actions  ? help

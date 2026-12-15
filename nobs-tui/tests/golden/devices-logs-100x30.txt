@@ -1,13 +1,13 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ autocon5 › devices › srl1 › logs  ·  Infrahub · 2 devices                           ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│   NAME  KIND  HLTH  SYNC  ALRT         ││overview  interfaces  timeline  LOGS     srl1  following│
-│>  srl1  —     warn  —        1         ││13:41:17  chassis|1044|8|00012|Temperature sensor cpu: …│
-│ M srl2  —     ok    —                  ││13:41:17  BGP neighbor 10.1.7.2: state changed to idle  │
-│                                        ││13:41:07  BGP neighbor 10.1.99.2: connection refused — …│
-│                                        ││13:40:57  BGP neighbor 10.1.7.2: state changed to active│
-│                                        ││13:40:27  BGP neighbor 10.1.99.2: TCP session establish…│
-│                                        ││                                                        │
+│   NAME KIND HLTH       SYNC   ALRT     ││Overview  Interfaces  Timeline   Logs    srl1  following│
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││ 13:41:17  chassis|1044|8|00012|Temperature sensor cpu:…│
+│                                        ││ 13:41:17  BGP neighbor 10.1.7.2: state changed to idle │
+│                                        ││ 13:41:07  BGP neighbor 10.1.99.2: connection refused —…│
+│                                        ││ 13:40:57  BGP neighbor 10.1.7.2: state changed to acti…│
+│                                        ││ 13:40:27  BGP neighbor 10.1.99.2: TCP session establis…│
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -19,12 +19,12 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
-│BgpSessionNotUp  srl1  firing  21s      ││                                                        │
-│BgpSessionNotUp  srl1  silenced  1m32s  ││                                                        │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││                                                        │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- f pause  / filter  j/k scroll  [ ] tab  Esc back to list
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  f pause  / filter  a actions  ? help

@@ -7,7 +7,7 @@ SMOKE_SLEEP=${SMOKE_SLEEP:-5}
 SMOKE_ALERT=${SMOKE_ALERT:-BgpSessionNotUp}
 
 say() {
-    printf 'smoke: %s: %s\n' "$WS" "$1"
+    printf 'smoke: %s: %s\n' "$NAME" "$1"
 }
 
 join_lines() {
@@ -25,21 +25,15 @@ strip_quotes() {
 
 read_settings() {
     PROJECT=""
-    NAME=""
     FIXED=""
     NETWORKS=""
-    if cd "$ROOT/workshops/$WS" 2>/dev/null; then
+    if cd "$DIR" 2>/dev/null; then
         PROJECT=$(grep -m 1 '^project = "' nobs.toml 2>/dev/null | sed 's/^project = "\([^"]*\)".*$/\1/')
-        NAME=$(grep -m 1 '^name = "' nobs.toml 2>/dev/null | sed 's/^name = "\([^"]*\)".*$/\1/')
         FIXED=$(sed -n 's/^[[:space:]]*container_name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
         NETWORKS=$(sed -n '/^networks:/,/^[^[:space:]#]/s/^[[:space:]][[:space:]]*name:[[:space:]]*//p' docker-compose.yml 2>/dev/null | strip_quotes)
     fi
     if [ -z "$PROJECT" ]; then
         say "no project in nobs.toml; refusing to start"
-        return 1
-    fi
-    if [ -z "$NAME" ]; then
-        say "no name in nobs.toml; refusing to start"
         return 1
     fi
 }
@@ -116,7 +110,7 @@ guards() {
 run_nobs() {
     local code
     say "$*"
-    "$NOBS" "$NAME" "$@"
+    "$NOBS" "$@"
     code=$?
     if [ "$code" -ne 0 ]; then
         say "$* failed (exit $code)"
@@ -174,7 +168,7 @@ wait_alert() {
     local out code=0 count
     say "wait $SMOKE_ALERT alert"
     for _ in $(seq 1 24); do
-        out=$("$NOBS" "$NAME" alerts -l "alertname=$SMOKE_ALERT")
+        out=$("$NOBS" alerts -l "alertname=$SMOKE_ALERT")
         code=$?
         count=$(printf '%s\n' "$out" | grep -cw firing)
         if [ "$count" -gt 0 ]; then
@@ -198,9 +192,9 @@ steps() {
         && wait_url http://localhost:9093/-/ready \
         && wait_listener \
         && wait_schema \
-        && run_nobs load-infrahub \
+        && run_nobs sot load \
         && wait_alert \
-        && run_nobs try-it --auto
+        && run_nobs workshop try-it --auto
 }
 
 dump_logs() {
@@ -208,7 +202,7 @@ dump_logs() {
     say logs
     for service in prefect-flows webhook alertmanager prometheus loki infrahub-server; do
         printf '===== %s =====\n' "$service"
-        "$NOBS" "$NAME" logs --no-follow --tail 100 "$service"
+        "$NOBS" logs --no-follow --tail 100 "$service"
     done
 }
 
@@ -216,7 +210,7 @@ destroy_stack() {
     local code
     trap - EXIT
     say destroy
-    "$NOBS" "$NAME" destroy
+    "$NOBS" destroy
     code=$?
     if [ "$code" -ne 0 ]; then
         say "destroy failed (exit $code)"
@@ -228,9 +222,13 @@ on_signal() {
     exit 1
 }
 
-smoke_workshop() {
+smoke_environment() {
     local failed=0
-    WS=$1
+    NAME=$1
+    case $NAME in
+        /*) DIR=$NAME ;;
+        *) DIR=$START/$NAME ;;
+    esac
     SECONDS=0
     if read_settings && guards; then
         trap destroy_stack EXIT
@@ -257,32 +255,24 @@ smoke_workshop() {
 }
 
 if [ $# -lt 1 ]; then
-    echo "smoke: usage: scripts/smoke.sh ROOT [WORKSHOP ...]"
+    echo "smoke: usage: scripts/smoke.sh FOLDER [FOLDER ...]"
     exit 2
 fi
-ROOT=$1
-shift
-case $ROOT in
-    /*) ;;
-    *) ROOT=$(pwd)/$ROOT ;;
-esac
+START=$(pwd)
 case $NOBS in
     /*) ;;
-    */*) NOBS=$(pwd)/$NOBS ;;
+    */*) NOBS=$START/$NOBS ;;
 esac
-if [ $# -eq 0 ]; then
-    set -- autocon5 packt
-fi
 
 total=0
 passed=0
-for workshop in "$@"; do
+for folder in "$@"; do
     total=$((total + 1))
-    if smoke_workshop "$workshop"; then
+    if smoke_environment "$folder"; then
         passed=$((passed + 1))
     fi
 done
-printf 'smoke: %s of %s workshops ok\n' "$passed" "$total"
+printf 'smoke: %s of %s environments ok\n' "$passed" "$total"
 if [ "$passed" -ne "$total" ]; then
     exit 1
 fi

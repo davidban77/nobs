@@ -15,7 +15,10 @@ const TEMPLATE: &str =
 impl Lab {
     fn with(name: &str, kind: &str, template: &str) -> Lab {
         let lab = Lab::new(name);
-        lab.write("nobs.toml", "kind = \"lab\"\n");
+        lab.write(
+            "nobs.toml",
+            "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n",
+        );
         lab.write(
             "containerlab/lab.clab.yml",
             &format!(
@@ -33,7 +36,10 @@ impl Lab {
 
 fn nobs(here: &Path, args: &[&str], password: Option<&str>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.args(args).current_dir(here).env_remove("NOBS_DIR");
+    command
+        .args(args)
+        .current_dir(here)
+        .env_remove("NOBS_ENVIRONMENT");
     match password {
         Some(password) => command
             .env("NETWORK_AGENT_USER", "admin")
@@ -46,7 +52,7 @@ fn nobs(here: &Path, args: &[&str], password: Option<&str>) -> Output {
 }
 
 fn push(dir: &Path, args: &[&str], password: Option<&str>) -> Output {
-    let mut line = vec!["--dir", dir.to_str().unwrap(), "device", "push"];
+    let mut line = vec!["--environment", dir.to_str().unwrap(), "device", "push"];
     line.extend(args);
     nobs(dir, &line, password)
 }
@@ -55,7 +61,7 @@ fn push(dir: &Path, args: &[&str], password: Option<&str>) -> Output {
 fn a_kind_with_no_template_is_not_pushed_and_names_the_template() {
     let lab = Lab::with("no-template", "linux", TEMPLATE);
     assert_fails_with(
-        &push(&lab.0, &["nobs-t-srl1"], None),
+        &push(&lab.0, &["nobs-t-srl1", "--yes"], None),
         "nobs: push nobs-t-srl1: no template for kind linux: expected templates/linux.j2",
     );
 }
@@ -100,7 +106,7 @@ fn a_name_the_topology_does_not_hold_names_the_topology_file() {
 }
 
 #[test]
-fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
+fn outside_a_lab_or_in_an_environment_the_lines_of_today() {
     let bare = Lab::new("no-lab");
     assert_fails_with(
         &nobs(
@@ -108,15 +114,15 @@ fn outside_a_lab_or_in_a_workshop_the_lines_of_today() {
             &["device", "push", "nobs-t-srl1", "--yes"],
             Some(TEST_PASSWORD),
         ),
-        "nobs: no lab or workshop found from here",
+        "nobs: no environment found from here",
     );
 
-    let workshop = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    let env_one = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
     assert_fails_with(
-        &push(&workshop, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
+        &push(&env_one, &["nobs-t-srl1", "--yes"], Some(TEST_PASSWORD)),
         &format!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
-            workshop.display()
+            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
+            env_one.display()
         ),
     );
 }
@@ -126,7 +132,7 @@ fn with_no_login_set_nothing_is_sent_and_the_line_names_both_variables() {
     let lab = Lab::with("no-login", "srl", TEMPLATE);
     assert_fails_with(
         &push(&lab.0, &["nobs-t-srl1", "--yes"], None),
-        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the lab's .env file or in the shell",
+        "nobs: ssh nobs-t-srl1: set NETWORK_AGENT_USER and NETWORK_AGENT_PASSWORD in the environment's .env file or in the shell",
     );
 }
 
@@ -135,7 +141,7 @@ fn with_no_terminal_and_no_yes_nothing_is_sent_and_the_line_asks_for_a_yes() {
     let lab = Lab::with("no-terminal", "srl", TEMPLATE);
     assert_fails_with(
         &push(&lab.0, &["nobs-t-srl1"], Some(TEST_PASSWORD)),
-        "nobs: push nobs-t-srl1: needs a yes; run it in a terminal, or add --yes",
+        "push 2 lines to nobs-t-srl1 in cli-device_push-no-terminal, over SSH\nnobs: needs a yes; run it in a terminal, or add --yes",
     );
 }
 
@@ -166,9 +172,9 @@ fn the_push_help_gives_its_row_its_arguments_and_the_save_words_of_check() {
     let push = help(&["device", "push"]);
     for words in [
         "Usage: nobs device push [OPTIONS] <NAME>",
-        "  <NAME>  Node name in the lab's topology file",
-        "      --yes            Push without asking",
-        "      --save <FOLDER>  Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
+        "  <NAME>  Node name in the environment's topology file",
+        "      --yes                 Run a write without asking, when nobs.toml lets it run after a yes",
+        "      --save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist",
     ] {
         assert!(push.contains(words), "{push}");
     }

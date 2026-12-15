@@ -51,7 +51,10 @@ impl Lab {
 
     fn linux(name: &str) -> Lab {
         let lab = Lab::new(name);
-        lab.write("nobs.toml", "kind = \"lab\"\n");
+        lab.write(
+            "nobs.toml",
+            "[sot]\nbackend = \"file\"\npath = \"containerlab/lab_vars.yml\"\n",
+        );
         lab.write("containerlab/lab.clab.yml", LINUX_TOPOLOGY);
         lab.write("containerlab/lab_vars.yml", LINUX_VARS);
         lab.write(
@@ -64,9 +67,10 @@ impl Lab {
 
 fn nobs(here: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_nobs"))
+        .arg("--yes")
         .args(args)
         .current_dir(here)
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap()
 }
@@ -74,7 +78,13 @@ fn nobs(here: &Path, args: &[&str]) -> Output {
 fn render(dir: &Path, name: &str) -> Output {
     nobs(
         dir,
-        &["--dir", dir.to_str().unwrap(), "device", "render", name],
+        &[
+            "--environment",
+            dir.to_str().unwrap(),
+            "device",
+            "render",
+            name,
+        ],
     )
 }
 
@@ -83,7 +93,12 @@ fn each_node_prints_the_startup_config_project_render_wrote_and_the_folder_stays
     let lab = Lab::project("equal");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
 
@@ -105,14 +120,19 @@ fn each_node_prints_the_startup_config_project_render_wrote_and_the_folder_stays
 }
 
 #[test]
-fn an_edit_of_lab_vars_after_project_render_reaches_the_next_render() {
+fn an_edit_of_the_project_file_after_project_render_reaches_the_next_render() {
     let lab = Lab::project("edit");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
-    let vars = lab.0.join("containerlab/lab_vars.yml");
+    let vars = lab.0.join("nobs_project.yml");
     let text = fs::read_to_string(&vars).unwrap();
     fs::write(&vars, text.replace("192.0.2.0/31", "198.51.100.0/31")).unwrap();
     let written = fs::read_to_string(lab.0.join("containerlab/configs/nobs-t-srl1.cfg")).unwrap();
@@ -165,12 +185,16 @@ fn in_the_book_lab_the_kind_has_no_template() {
 }
 
 #[test]
-fn a_lab_without_lab_vars_has_no_source_of_truth() {
+fn a_missing_source_file_named_in_nobs_toml_is_an_error_with_its_path() {
     let lab = Lab::linux("no-source");
-    fs::remove_file(lab.0.join("containerlab/lab_vars.yml")).unwrap();
+    let path = lab.0.join("containerlab/lab_vars.yml");
+    fs::remove_file(&path).unwrap();
     assert_fails_with(
         &render(&lab.0, "nobs-t-host1"),
-        "nobs: render nobs-t-host1: this lab has no source of truth",
+        &format!(
+            "nobs: render nobs-t-host1: {}: No such file or directory (os error 2)",
+            path.display()
+        ),
     );
 }
 
@@ -217,7 +241,12 @@ fn a_name_the_data_lacks_names_the_device_the_template_and_the_name() {
     let lab = Lab::project("missing-name");
     let rendered = nobs(
         &lab.0,
-        &["--dir", lab.0.to_str().unwrap(), "project", "render"],
+        &[
+            "--environment",
+            lab.0.to_str().unwrap(),
+            "project",
+            "render",
+        ],
     );
     assert_eq!(rendered.status.code(), Some(0), "{}", stderr(&rendered));
     let template = lab.0.join("templates/srl.j2");
@@ -252,19 +281,19 @@ fn a_project_not_yet_rendered_gives_the_topology_line() {
 }
 
 #[test]
-fn in_a_workshop_or_outside_a_lab_the_lines_of_today() {
-    let workshop = fixture_path("workshop-one");
+fn in_an_environment_or_outside_a_lab_the_lines_of_today() {
+    let env_one = fixture_path("env-one");
     assert_fails_with(
-        &render(&workshop, "nobs-t-srl1"),
+        &render(&env_one, "nobs-t-srl1"),
         &format!(
-            "nobs: device commands need a lab with containerlab nodes; {} is a workshop",
-            workshop.display()
+            "nobs: device commands need a lab with containerlab nodes; {} is an environment with a nobs.toml and no topology",
+            env_one.display()
         ),
     );
 
     let bare = Lab::new("no-lab");
     assert_fails_with(
         &nobs(&bare.0, &["device", "render", "nobs-t-srl1"]),
-        "nobs: no lab or workshop found from here",
+        "nobs: no environment found from here",
     );
 }

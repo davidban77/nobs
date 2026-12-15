@@ -1,5 +1,5 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- 1 devices  [2 services]  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
+ autocon5 › services › run  ·  services · compose · 7 of 7 up                        ? help  q quit
 ╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
 │ Step 14  done                                                                                    │
 │ Step 15  done                                                                                    │
@@ -27,4 +27,4 @@
 │ Step 37  done                                                                                    │
 │ Step 38  done                                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────── ↑16 ─╯
- j/k scroll  Tab focus  Esc fold
+ j/k scroll  Esc fold  a actions  ? help

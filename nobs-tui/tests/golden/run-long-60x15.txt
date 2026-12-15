@@ -1,15 +1,15 @@
- nobs  nobs-t-packt workshop  sot none             13:42:07
- 1 devices  [2 services]  3 observability    ? keys  q quit
-╭ stacks 1 ───────────╮╭ nobs-t-packt  no answer yet ──────╮
-│>nobs-t-packt  ?     ││OVERVIEW  logs  sonda              │
-│                     ││ SERVICE  STATE  HLTH  PORT        │
+ nobs   nobs-t-packt   1   2 services   3       m○— l○— a○—
+ nobs-t-packt › services  ·  services …      ? help  q quit
+╭ services ───────────╮╭ services ─────────────────────────╮
+│                     ││ Overview   Logs                   │
+│                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
-╭ run  nobs-t-packt up  running 2s ────────────── Esc fold ╮
-│$ nobs --dir /Users/netpanda/projects/nobs/target/slice-21│
-│-workshops/workshops/packt nobs-t-packt up                │
+╭ run  nobs-t-packt destroy  running 2s ───────── Esc fold ╮
+│$ nobs --environment /Users/netpanda/projects/nobs/target/│
+│slice-21-workshops/workshops/packt destroy --yes          │
 │ Container nobs-t-packt-sonda-1  Starting                 │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  / filter  r refresh  u up  d down  X destroy
+ Tab next tab  Enter open  e environments  a actions  ? help

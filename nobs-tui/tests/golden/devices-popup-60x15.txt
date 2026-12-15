@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- [1 devices]  2 services  3 observability    ? keys  q quit
+ nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
+ … devices › srl1 › timeline › entry         ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME  HLTH  ALRT  ││overview  ifaces  TIMELINE  logs   │
-│>  srl1  warn     1  ││                                   │
-│ M srl2  ok          ││  ╭ alert  13:41:46 ─ Esc close ╮  │
-│                     ││  │BgpSessionNotUp  firing      │  │
-│                     ││  │alertname=BgpSessionNotUp    │  │
-│                     ││  │device=srl1                  │  │
-├ alerts 2 ───────────┤│  │peer_address=10.1.99.2       │  │
-│srl1  BgpSessionNotUp││  ╰──────────────────────── ↓1 ─╯  │
-│srl1  BgpSessionNotUp││                                   │
-╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
- run  none                                           o open
- j/k move  Esc close
+│  … HLTH       ALRT  ││Overview  Ifaces   Timeline   Logs │
+│▌ … ● degraded  ▲ 1 ›││                                   │
+│ ●… ● ok            ›││                                   │
+│                     ││   ╭ alert  13:41:46  Esc close ╮  │
+│                     ││   │BgpSessionNotUp  firing     │  █
+│                     ││   │alertname=BgpSessionNotUp   │  █
+├ alerts 2 ───────────┤│   │device=srl1                 │  │
+│ ▲ srl1  BgpSessio… ›││   ╰─────────────────────── ↓2 ─╯  │
+│ ▲ srl1  BgpSessio… ›││                                   │
+╰─────────────────────╯╰───────────────────────────────────╯
+ run  no action has run yet · a actions
+ Esc close  j/k move  a actions  ? help

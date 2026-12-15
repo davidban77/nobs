@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -14,19 +15,21 @@ use nobs_core::intended::intended;
 use nobs_core::lab;
 use nobs_core::locate::Nodes;
 use nobs_core::loki::{rca_selector, Loki};
+use nobs_core::names::Names;
 use nobs_core::prefect::Prefect;
 use nobs_core::project;
-use nobs_core::prometheus::Prometheus;
+use nobs_core::prometheus::{self, Prometheus};
 use nobs_core::runner::{Output, Runner};
 use nobs_core::sonda::Sonda;
-use nobs_core::sot::{self, SourceOfTruth};
+use nobs_core::sot::SourceOfTruth;
 use nobs_core::status::{self, Service, State, Urls, SERVICES};
 
 use crate::book;
 use crate::data;
+use crate::history::{since_1970, window_start, Key, Points, Series};
 use crate::shell::{
-    env_value, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start, Tab,
-    Update, DOCKER_LOGS, WINDOW_MINUTES,
+    env_value, external, sonda_url, watched, Command, Health, SondaTarget, Stack, StackKind, Start,
+    Tab, Update, DOCKER_LOGS, EXTERNAL, WINDOW_MINUTES,
 };
 
 pub(crate) const PS_PERIOD: Duration = Duration::from_secs(2);
@@ -39,11 +42,9 @@ const DEVICE_LOGS_PERIOD: Duration = Duration::from_secs(2);
 const FLOWS_PERIOD: Duration = Duration::from_secs(5);
 const NODES_PERIOD: Duration = Duration::from_secs(5);
 const FILES_PERIOD: Duration = Duration::from_secs(5);
+const HISTORY_PERIOD: Duration = Duration::from_secs(15);
 const DEVICE_LOG_LIMIT: u64 = 200;
 const FLOW_RUN_LIMIT: u64 = 100;
-const METRICS_QUERY: &str =
-    r#"{__name__=~"bgp_oper_state|interface_admin_state|interface_oper_state"}"#;
-const LAB_QUERY: &str = r#"{device=~".+", ai_rca!="true"}"#;
 const FORWARD_WAIT: Duration = Duration::from_millis(50);
 const SONDA_KEY_ENV: &str = "SONDA_API_KEY";
 
@@ -61,6 +62,7 @@ pub struct Pollers {
     alertmanager: Option<Source>,
     loki: Option<Source>,
     prefect: Option<Source>,
+    history: Option<Source>,
     nodes: Option<Source>,
     files: Option<Source>,
     intended: Option<Source>,
@@ -81,7 +83,12 @@ impl LabFiles {
             dir: lab.dir.clone(),
             topology: start.topology.clone()?,
             project: (nodes == Nodes::Project).then(|| lab.dir.clone()),
-            source: sot::source_or_error(start.source.clone()),
+            source: start.source.clone().ok_or_else(|| {
+                start
+                    .source_error
+                    .clone()
+                    .expect("a start with a lab has a source or the error that opening it gave")
+            }),
         })
     }
 }
@@ -127,7 +134,7 @@ impl Pollers {
         selected: usize,
         sonda: SondaTarget,
         source: Option<(Arc<dyn SourceOfTruth>, Option<Service>)>,
-        urls: Option<Urls>,
+        urls: Option<(Urls, Names)>,
         lab: Option<LabFiles>,
     ) -> (Pollers, Receiver<Update>) {
         let (updates, out) = mpsc::channel();
@@ -154,8 +161,9 @@ impl Pollers {
         });
         let ps = {
             let (runner, stacks) = (Arc::clone(&runner), Arc::clone(&stacks));
+            let server = sonda.server.clone();
             spawn("ps", &updates, move |inbox, out| {
-                ps(runner.as_ref(), &stacks, inbox, out)
+                ps(runner.as_ref(), &stacks, server.as_deref(), inbox, out)
             })
         };
         let health = {
@@ -176,14 +184,23 @@ impl Pollers {
             &updates,
             move |inbox, out| forward_sonda(&stacks, selected, &sonda, inbox, out),
         );
-        let alertmanager = urls.as_ref().map(|urls| {
+        let alertmanager = urls.as_ref().map(|(urls, _)| {
             let client = Alertmanager::new(&urls.alertmanager);
             spawn(
                 status::row(Service::Alerts).word,
                 &updates,
                 move |inbox, out| {
+                    let mut versioned = false;
                     every(ALERTS_PERIOD, true, inbox, out, || {
-                        Update::Alerts(client.alerts(true, true).map_err(|error| error.to_string()))
+                        let silences = client.silences().map_err(|error| error.to_string());
+                        let _ = out.send(Update::Silences(silences));
+                        let alerts = client.alerts(true, true).map_err(|error| error.to_string());
+                        if alerts.is_ok() {
+                            version_once(&mut versioned, Service::Alerts, out, || {
+                                client.version().ok()
+                            });
+                        }
+                        Update::Alerts(alerts)
                     })
                 },
             )
@@ -201,31 +218,43 @@ impl Pollers {
                 },
             )
         });
-        let prometheus = with_source.as_ref().map(|(urls, _)| {
+        let prometheus = with_source.as_ref().map(|((urls, names), _)| {
             let client = Prometheus::new(&urls.prometheus);
+            let query = names.selector();
             spawn(
                 status::row(Service::Metrics).word,
                 &updates,
                 move |inbox, out| {
+                    let mut versioned = false;
                     every(METRICS_PERIOD, true, inbox, out, || {
-                        Update::Metrics(
-                            client
-                                .samples(METRICS_QUERY)
-                                .map_err(|error| error.to_string()),
-                        )
+                        let samples = client.samples(&query).map_err(|error| error.to_string());
+                        if samples.is_ok() {
+                            version_once(&mut versioned, Service::Metrics, out, || {
+                                client.version().ok()
+                            });
+                        }
+                        Update::Metrics(samples)
                     })
                 },
             )
         });
-        let loki = with_source.as_ref().map(|(urls, _)| {
+        let loki = with_source.as_ref().map(|((urls, names), _)| {
             let client = Loki::new(&urls.loki);
+            let device = names.device.clone();
             spawn(
                 status::row(Service::Logs).word,
                 &updates,
-                move |inbox, out| device_logs(&client, inbox, out),
+                move |inbox, out| device_logs(&client, &device, inbox, out),
             )
         });
-        let prefect = with_source.as_ref().map(|(urls, _)| {
+        let history = with_source.as_ref().map(|((urls, names), _)| {
+            let (prometheus, loki) = (Prometheus::new(&urls.prometheus), Loki::new(&urls.loki));
+            let names = names.clone();
+            spawn("history", &updates, move |inbox, out| {
+                history(&prometheus, &loki, &names, inbox, out)
+            })
+        });
+        let prefect = with_source.as_ref().map(|((urls, _), _)| {
             let client = Prefect::new(&urls.prefect);
             spawn(
                 status::row(Service::Flows).word,
@@ -244,6 +273,7 @@ impl Pollers {
                 alertmanager,
                 loki,
                 prefect,
+                history,
                 nodes,
                 files,
                 intended,
@@ -262,19 +292,20 @@ impl Pollers {
                     &self.alertmanager,
                     &self.loki,
                     &self.prefect,
+                    &self.history,
                     &self.nodes,
                     &self.files,
                     &self.intended,
                 ],
             ),
             Command::SelectStack(_) => (&[&self.health, &self.sonda], &[]),
+            Command::Depends(_) => (&[&self.ps], &[]),
             Command::OpenLogs { .. } | Command::CloseLogs => (&[&self.logs], &[]),
             Command::Follow(_) => (&[&self.logs], &[]),
             Command::FollowDevice(_) | Command::FollowLab(_) => (&[], &[&self.loki]),
             Command::Sonda(_) => (&[&self.sonda], &[]),
-            Command::SelectDevice(_) | Command::OpenTab(_) | Command::Window(_) => {
-                (&[], &[&self.loki, &self.prefect])
-            }
+            Command::SelectDevice(_) | Command::OpenTab(_) => (&[], &[&self.loki, &self.prefect]),
+            Command::Window(_) => (&[], &[&self.loki, &self.prefect, &self.history]),
             Command::Run { .. }
             | Command::Stop
             | Command::TermOpen { .. }
@@ -283,8 +314,8 @@ impl Pollers {
             | Command::TermClose(_)
             | Command::Collect(_) => (&[], &[]),
             Command::Ask(service, _) => match service {
-                Service::Metrics => (&[&self.health], &[&self.prometheus]),
-                Service::Logs => (&[&self.health], &[&self.loki]),
+                Service::Metrics => (&[&self.health], &[&self.prometheus, &self.history]),
+                Service::Logs => (&[&self.health], &[&self.loki, &self.history]),
                 Service::Alerts => (&[&self.health], &[&self.alertmanager]),
                 Service::Flows => (&[&self.health], &[&self.prefect]),
                 Service::Sot => (&[&self.health], &[&self.sot]),
@@ -337,6 +368,7 @@ fn wake(inbox: &Receiver<Command>, received: Result<Command, RecvTimeoutError>) 
 fn ps(
     runner: &dyn Runner,
     stacks: &[Stack],
+    server: Option<&str>,
     inbox: &Receiver<Command>,
     out: &Sender<Update>,
 ) -> bool {
@@ -346,7 +378,9 @@ fn ps(
             .enumerate()
             .filter(|(_, stack)| watched(stack))
         {
-            let (defined, listed) = if stack.compose.is_file() {
+            let (defined, listed) = if external(stack) {
+                (Ok(Vec::new()), Ok(external_rows(stack, server)))
+            } else if stack.compose.is_file() {
                 (defined(runner, stack), services(runner, stack))
             } else {
                 (Ok(Vec::new()), Ok(Vec::new()))
@@ -360,6 +394,17 @@ fn ps(
             match wait(inbox, Some(next)) {
                 Wake::Stop => return true,
                 Wake::Timeout | Wake::Command(Command::Refresh) => break,
+                Wake::Command(Command::Depends(index)) => {
+                    let stack = stacks.get(index);
+                    let composed =
+                        stack.filter(|stack| !external(stack) && stack.compose.is_file());
+                    if let Some(stack) = composed {
+                        let needs = depends(runner, stack);
+                        if out.send(Update::Depends(index, needs)).is_err() {
+                            return true;
+                        }
+                    }
+                }
                 Wake::Command(_) => {}
             }
         }
@@ -485,7 +530,28 @@ fn every(
     }
 }
 
-fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -> bool {
+fn version_once(
+    versioned: &mut bool,
+    service: Service,
+    out: &Sender<Update>,
+    ask: impl FnOnce() -> Option<String>,
+) {
+    if *versioned {
+        return;
+    }
+    if let Some(version) = ask() {
+        *versioned = true;
+        let _ = out.send(Update::Version(service, version));
+    }
+}
+
+fn device_logs(
+    client: &Loki,
+    label: &str,
+    inbox: &Receiver<Command>,
+    out: &Sender<Update>,
+) -> bool {
+    let mut versioned = false;
     let mut device: Option<String> = None;
     let mut tab = Tab::Overview;
     let mut window = WINDOW_MINUTES;
@@ -537,12 +603,15 @@ fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -
         if let Some(name) = named {
             let lines = client
                 .query_range(
-                    &format!(r#"{{device="{name}", ai_rca!="true"}}"#),
+                    &format!(r#"{{{label}="{name}", ai_rca!="true"}}"#),
                     window,
                     DEVICE_LOG_LIMIT,
                     now,
                 )
                 .map_err(|error| error.to_string());
+            if lines.is_ok() {
+                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+            }
             if out
                 .send(Update::DeviceLogs(name.to_string(), lines))
                 .is_err()
@@ -560,8 +629,16 @@ fn device_logs(client: &Loki, inbox: &Receiver<Command>, out: &Sender<Update>) -
         }
         if lab_wanted {
             let lines = client
-                .query_range_labelled(LAB_QUERY, window, DEVICE_LOG_LIMIT, now)
+                .query_range_labelled(
+                    &format!(r#"{{{label}=~".+", ai_rca!="true"}}"#),
+                    window,
+                    DEVICE_LOG_LIMIT,
+                    now,
+                )
                 .map_err(|error| error.to_string());
+            if lines.is_ok() {
+                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+            }
             if out.send(Update::LabLogs(lines)).is_err() {
                 return true;
             }
@@ -600,6 +677,150 @@ fn flows(client: &Prefect, inbox: &Receiver<Command>, out: &Sender<Update>) -> b
         }
         next = Some(Instant::now() + FLOWS_PERIOD);
     }
+}
+
+fn history(
+    prometheus: &Prometheus,
+    loki: &Loki,
+    names: &Names,
+    inbox: &Receiver<Command>,
+    out: &Sender<Update>,
+) -> bool {
+    let mut window = WINDOW_MINUTES;
+    let (mut metrics, mut logs) = (false, false);
+    let mut next = None;
+    loop {
+        match wait(inbox, next) {
+            Wake::Stop => return true,
+            Wake::Timeout | Wake::Command(Command::Refresh) => {}
+            Wake::Command(Command::Window(minutes)) => window = minutes,
+            Wake::Command(Command::Ask(Service::Metrics, on)) => metrics = on,
+            Wake::Command(Command::Ask(Service::Logs, on)) => logs = on,
+            Wake::Command(_) => continue,
+        }
+        if !(metrics || logs) {
+            next = None;
+            continue;
+        }
+        let now = since_1970(SystemTime::now());
+        let answers = ranges(
+            metrics.then_some(prometheus),
+            logs.then_some(loki),
+            names,
+            window,
+            now,
+        );
+        if out.send(Update::History(answers)).is_err() {
+            return true;
+        }
+        next = Some(Instant::now() + HISTORY_PERIOD);
+    }
+}
+
+fn ranges(
+    prometheus: Option<&Prometheus>,
+    loki: Option<&Loki>,
+    names: &Names,
+    window: u64,
+    now: i64,
+) -> Result<Vec<(Key, Points)>, String> {
+    let span = window.saturating_mul(60);
+    let start = window_start(now, window);
+    let step = (span / 60).max(15);
+    let rate = step.max(60);
+    let device = &names.device;
+    let up = |metric: &str, good: f64| format!("sum by ({device}) ({metric} == bool {good})");
+    let traffic = |metric: &str| format!("sum by ({device}) (rate({metric}[{rate}s])) * 8");
+    let mut asked: Vec<(Series, bool, String)> = vec![
+        (
+            Series::InterfacesUp,
+            true,
+            up(&names.interface_state, names.interface_up),
+        ),
+        (Series::TrafficIn, true, traffic(&names.traffic_in)),
+        (Series::TrafficOut, true, traffic(&names.traffic_out)),
+    ];
+    asked.extend(names.kinds().iter().map(|kind| {
+        (
+            Series::Good(*kind),
+            true,
+            up(names.metric(*kind), names.good(*kind)),
+        )
+    }));
+    asked.extend([
+        (
+            Series::Firing,
+            false,
+            format!(
+                r#"count({}{{alertstate="firing"}}) or vector(0)"#,
+                names.alerts
+            ),
+        ),
+        (
+            Series::TimeSeries,
+            false,
+            format!(r#"count({{{device}=~".+"}})"#),
+        ),
+    ]);
+    let mut answers: Vec<(Series, bool, Result<Vec<prometheus::Series>, String>)> = prometheus
+        .into_iter()
+        .flat_map(|client| {
+            asked.iter().map(move |(series, per_device, query)| {
+                let answer = client.range(query, start, now, step);
+                (
+                    *series,
+                    *per_device,
+                    answer.map_err(|error| error.to_string()),
+                )
+            })
+        })
+        .collect();
+    if let Some(client) = loki {
+        let query = format!(r#"sum(count_over_time({{{device}=~".+", ai_rca!="true"}}[{step}s]))"#);
+        let answer = client.metric_range(&query, start, now, step);
+        answers.push((
+            Series::LogLines,
+            false,
+            answer.map_err(|error| error.to_string()),
+        ));
+    }
+    let mut keyed = Vec::new();
+    let (mut answered, mut failed) = (false, None);
+    let steps: Vec<i64> = (start..=now).step_by(step as usize).collect();
+    for (series, per_device, answer) in answers {
+        answered |= answer.is_ok();
+        match answer {
+            Ok(found) if !per_device => {
+                let points = found.into_iter().flat_map(|found| found.points).collect();
+                let points = if series == Series::TimeSeries {
+                    points
+                } else {
+                    zero_filled(points, &steps)
+                };
+                keyed.push((Key::Environment(series), points));
+            }
+            Ok(found) => keyed.extend(found.into_iter().filter_map(|found| {
+                let key = Key::Device(found.labels.get(device)?.clone(), series);
+                Some((key, found.points))
+            })),
+            Err(error) => failed = failed.or(Some(error)),
+        }
+    }
+    match failed {
+        Some(error) if !answered => Err(error),
+        _ => Ok(keyed),
+    }
+}
+
+fn zero_filled(mut points: Points, steps: &[i64]) -> Points {
+    let missing: Vec<(i64, f64)> = steps
+        .iter()
+        .filter(|at| !points.iter().any(|(held, _)| held == *at))
+        .map(|at| (*at, 0.0))
+        .collect();
+    points.extend(missing);
+    points.sort_by_key(|(at, _)| *at);
+    points
 }
 
 fn forward_sonda(
@@ -701,6 +922,11 @@ fn defined(runner: &dyn Runner, stack: &Stack) -> Result<Vec<String>, String> {
     })
 }
 
+fn depends(runner: &dyn Runner, stack: &Stack) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let args = compose_of(stack).config_json_args();
+    answer(runner.output(Compose::PROGRAM, &args), lab::depends_on)
+}
+
 fn services(runner: &dyn Runner, stack: &Stack) -> Result<Vec<lab::Service>, String> {
     let mut args = compose_of(stack).ps_args(&[]);
     if stack.kind == StackKind::BookLab {
@@ -792,6 +1018,31 @@ fn stack_urls(stack: &Stack, server: Option<&str>, shell: &dyn Fn(&str) -> Optio
     }
 }
 
+fn external_rows(stack: &Stack, server: Option<&str>) -> Vec<lab::Service> {
+    let urls = stack_urls(stack, server, &|name| std::env::var(name).ok());
+    SERVICES
+        .iter()
+        .zip(status::targets(&urls))
+        .map(|(row, target)| lab::Service {
+            name: row.compose.to_string(),
+            state: EXTERNAL.to_string(),
+            health: String::new(),
+            port: address_port(&target.base),
+            age: None,
+            image: None,
+            exit_code: None,
+            status: None,
+            publishers: Vec::new(),
+        })
+        .collect()
+}
+
+fn address_port(address: &str) -> Option<String> {
+    let host = address.split("://").last()?.split('/').next()?;
+    let (_, port) = host.rsplit_once(':')?;
+    port.parse::<u16>().ok().map(|port| port.to_string())
+}
+
 fn probe(stack: &Stack, server: Option<&str>, asked: &[Service]) -> Vec<Health> {
     let urls = stack_urls(stack, server, &|name| std::env::var(name).ok());
     SERVICES
@@ -814,18 +1065,50 @@ mod tests {
     use nobs_core::locate::{Kind, Located};
 
     use super::*;
-    use crate::shell::tests::{stack, start, workshop_source};
+    use nobs_core::environment::Host;
+
+    use crate::shell::tests::{environment_located, environment_source, stack, start};
 
     fn lab_start(nodes: Option<Nodes>, topology: Option<PathBuf>) -> Start {
         Start {
             lab: Some(Located {
                 dir: PathBuf::from("/lab"),
-                kind: Kind::LabcliLab(None),
+                kind: Kind::LabcliLab,
             }),
             nodes,
             topology,
+            source_error: Some("refused".to_string()),
             ..start(Vec::new())
         }
+    }
+
+    #[test]
+    fn an_external_stack_lists_each_service_of_the_status_table_with_the_port_of_its_address() {
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let stack = Stack {
+            environment: Some(environment),
+            ..stack("ext", &[])
+        };
+
+        let rows = external_rows(&stack, Some("http://sonda.example:8085"));
+
+        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+        let compose: Vec<&str> = SERVICES.iter().map(|row| row.compose).collect();
+        assert_eq!(names, compose);
+        assert!(rows.iter().all(|row| row.state == EXTERNAL));
+        let sonda = rows.iter().find(|row| row.name == "sonda-server").unwrap();
+        assert_eq!(sonda.port.as_deref(), Some("8085"));
+    }
+
+    #[test]
+    fn the_port_of_an_address_is_the_number_after_the_host() {
+        assert_eq!(
+            address_port("http://localhost:9090/").as_deref(),
+            Some("9090")
+        );
+        assert_eq!(address_port("http://[::1]:3100").as_deref(), Some("3100"));
+        assert_eq!(address_port("https://grafana.example/"), None);
     }
 
     #[test]
@@ -849,23 +1132,24 @@ mod tests {
     }
 
     #[test]
-    fn lab_files_carry_the_lab_folder_and_the_one_source_of_the_start() {
+    fn lab_files_carry_the_lab_folder_and_the_one_source_of_the_start_or_its_open_error() {
         let topology = Some(PathBuf::from("/lab/containerlab/lab.clab.yml"));
-        let held = workshop_source();
-        let with = |source: Option<Arc<dyn SourceOfTruth>>| {
+        let held = environment_source();
+        let with = |source: Option<Arc<dyn SourceOfTruth>>, source_error: Option<&str>| {
             LabFiles::of(&Start {
                 source,
+                source_error: source_error.map(str::to_string),
                 ..lab_start(Some(Nodes::Topology), topology.clone())
             })
             .unwrap()
         };
 
-        let files = with(Some(Arc::clone(&held)));
+        let files = with(Some(Arc::clone(&held)), None);
         assert_eq!(files.dir, PathBuf::from("/lab"));
         assert!(Arc::ptr_eq(files.source.as_ref().unwrap(), &held));
         assert_eq!(
-            with(None).source.err(),
-            Some(sot::Error::NoSource.to_string())
+            with(None, Some("refused")).source.err(),
+            Some("refused".to_string())
         );
     }
 
@@ -884,7 +1168,7 @@ mod tests {
         let nodes = "name: nobs-t-kinds\ntopology:\n  nodes:\n    nobs-t-srl1:\n      kind: nokia_srlinux\n    nobs-t-srl2:\n      kind: ceos\n";
         fs::write(&topology, nodes).unwrap();
         let vars = fs::read_to_string(fixture.join("expected/lab_vars.yml")).unwrap();
-        let source: Arc<dyn SourceOfTruth> = Arc::new(sot::Fixed::from_lab_vars(
+        let source: Arc<dyn SourceOfTruth> = Arc::new(nobs_core::sot::Fixed::from_lab_vars(
             &nobs_core::lab_vars::read(&vars).unwrap(),
         ));
         let files = LabFiles {

@@ -1,2 +1,6 @@
-kind = "lab"
+[sot]
+backend = "file"
+path = "containerlab/lab.clab.yml"
+
+[services]
 project = "nobs-t-dev"

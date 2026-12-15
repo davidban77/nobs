@@ -1,0 +1,30 @@
+ nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
+ book-lab › devices › nobs-t-srl1 › interfaces  ·  file containerlab/lab_vars.yml …  ? help  q quit
+╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
+│   NAME        KIND HLTH   SYNC   ALRT  ││Overview   Interfaces   Config  Timeline  Logs  Terminal│
+│▌  nobs-t-srl1 —    —      —         — ›││                                                        │
+│   nobs-t-srl2 —    —      —         — ›││   INTERFACE     INTENT  ADMIN  OPER  PEER       BGP    │
+│                                        ││ ▌ ethernet-1/1  up      —      —     192.0.2.1  —      │
+│                                        ││                                                        │
+│                                        ││                                                        │
+│                                        ││                                                        │
+│                                        ││                                                        │
+│                             ╭ actions ──────────────────────────────────────────────────────────╮│
+│                             │                                                                   ││
+│                             │ F  flap                             write · asks first            ││
+│                             │    incident                         write · cannot run here       ││
+│                             │    type nobs incident                                             ││
+│                             │ m  maintenance: set on nobs-t-srl1  write · cannot run here       ││
+│                             │    needs an environment with a nobs.toml                          ││
+│                             │    type nobs maintenance                                          ││
+│                             │ g  fetch                            read · runs at once           ││
+├ alerts — ───────────────────│ s  run                              write · asks first            ││
+│no alerts in this environment│ G  check all                        read · runs at once           ││
+│                             │ P  push                             write · cannot run here       ││
+│                             │    needs intended config for this device from the source of truth ││
+│                             │    type nobs device push                                          ││
+│                             │ t  type in the terminal             write · runs at once          ││
+│                             ╰───────────────────────────────────────────────────────────────────╯│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ j/k select  Enter run  Esc close

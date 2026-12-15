@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use nobs_core::environment::Extras;
 use nobs_core::infrahub::annotation;
 
 #[path = "../../tests/support/stub.rs"]
@@ -28,15 +29,15 @@ const REWRITTEN: &str = "INFRAHUB_ADDRESS rewritten to host-reachable http://loc
 const TOKEN_REQUIRED: &str =
     "nobs: INFRAHUB_API_TOKEN is required (set it in .env or pass --token).\n";
 
-const FIRST: &str = "Resetting lab to known-good state.";
-const LAST: &str = "lab reset complete — both broken peers should be firing within ~60s";
+const FIRST: &str = "Resetting the environment to its known-good state.";
+const LAST: &str = "environment reset complete — both broken peers should be firing within ~60s";
 const LOADED: &str = "  sot (Infrahub) already loaded (2 devices)";
 const CLEARED: &str = "  cleared maintenance on: srl1, srl2";
 const REAPPLIED: &str = "  re-applied sonda-server baseline scenarios (idempotent)";
 const DETECTED: &str =
-    "detected 1 wedged baseline(s) after cascade delete; restarting sonda-server";
+    "detected 1 stuck baseline scenario(s) after deleting the flap scenarios; restarting sonda-server";
 const LOGS_WEDGED: &str =
-    "sonda-logs srl1 streams look wedged (no logs (Loki) activity in last 60s); restarting";
+    "sonda-logs srl1 streams look stuck (no logs (Loki) activity in last 60s); restarting";
 
 const TWO_DEVICES: &str = r#"{"data":{"WorkshopDevice":{"edges":[{"node":{"name":{"value":"srl1"}}},{"node":{"name":{"value":"srl2"}}}]}}}"#;
 const NO_KIND: &str = r#"{"data":null,"errors":[{"message":"Cannot query field WorkshopDevice"}]}"#;
@@ -124,8 +125,9 @@ impl Stubs {
 
 fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command
-        .args(["nobs-t-one", "reset"])
+        .args(["workshop", "reset"])
         .args(args)
         .current_dir(copy.dir());
     for name in [
@@ -138,7 +140,7 @@ fn run(copy: &Copy, args: &[&str], env: &[(&str, &str)]) -> Output {
         "SONDA_LOKI_SINK_URL",
         "LOKI_URL",
         "LOGS_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
         "FAKE_DOCKER_EXIT",
         "FAKE_DOCKER_RESTART_EXIT",
     ] {
@@ -280,8 +282,8 @@ fn a_clean_lab_prints_four_lines_calls_docker_once_and_exits_0() {
     assert_eq!(
         events,
         [
-            annotation("srl1", false, SINK),
-            annotation("srl2", false, SINK)
+            annotation("srl1", false, SINK, Extras::TRIGGER_SOURCE),
+            annotation("srl2", false, SINK, Extras::TRIGGER_SOURCE)
         ]
     );
     for request in stubs.sonda.requests() {
@@ -331,8 +333,8 @@ fn a_dirty_lab_is_loaded_cleared_expired_deleted_and_restarted_in_order() {
             "  re-loaded Infrahub schema + data (2 device(s) seeded)",
             CLEARED,
             REAPPLIED,
-            "  expired 1 workshop-related Alertmanager silence(s)",
-            "  deleted 4 lingering cascade scenario(s)",
+            "  expired 1 workshop silence(s)",
+            "  deleted 4 leftover flap scenario(s)",
             DETECTED,
             "  restarted sonda-server and re-applied baselines",
             LOGS_WEDGED,
@@ -432,8 +434,8 @@ fn only_the_silences_and_scenarios_that_were_really_removed_are_counted() {
             LOADED,
             CLEARED,
             REAPPLIED,
-            "  expired 2 workshop-related Alertmanager silence(s)",
-            "  deleted 2 lingering cascade scenario(s)",
+            "  expired 2 workshop silence(s)",
+            "  deleted 2 leftover flap scenario(s)",
             LAST,
         ])
     );
@@ -523,7 +525,7 @@ fn the_rewrite_line_follows_the_first_line_and_comes_before_the_token_check() {
         .replace(&format!("INFRAHUB_API_TOKEN={TOKEN}\n"), "");
     let copy = Copy::new("rewrite", &without_token);
 
-    let output = run(&copy, &[], &[]);
+    let output = run(&copy, &["--verbose"], &[]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), lines(&[FIRST, REWRITTEN]));
@@ -674,7 +676,7 @@ fn a_failed_load_warns_with_the_load_error_and_prints_no_reloaded_line() {
     assert_eq!(
         stderr(&output),
         format!(
-            "nobs: load-infrahub failed: lab_vars file not found: {}/lab_vars.yml\n",
+            "nobs: sot load failed: lab_vars file not found: {}/lab_vars.yml\n",
             copy.dir().display()
         )
     );
@@ -686,6 +688,53 @@ fn a_failed_load_warns_with_the_load_error_and_prints_no_reloaded_line() {
             CLEARED,
             REAPPLIED,
         ])
+    );
+}
+
+#[test]
+fn reset_refuses_to_reload_an_address_that_is_not_local_and_sends_no_load() {
+    let answers = [
+        vec![NO_KIND.to_string()],
+        maintenance_answers(),
+        maintenance_answers(),
+    ]
+    .concat();
+    let stubs = Stubs {
+        infrahub: infrahub(&answers),
+        ..Stubs::clean()
+    };
+    let address = stubs.infrahub.url().replace("127.0.0.1", "0.0.0.0");
+    let copy = Copy::new("not-local", &stubs.env_with(&address));
+
+    let output = run(&copy, &[], &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: sot load failed: refusing to load into {address}, which is not a local address; give --remote to load anyway\nnobs: maintenance not cleared: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert!(!requests(&stubs.infrahub).contains(&format!("POST {SCHEMA_LOAD}")));
+    assert!(!requests(&stubs.infrahub).contains(&format!("GET {SCHEMA}")));
+    assert_eq!(requests(&stubs.infrahub), [format!("POST {GRAPHQL}")]);
+    assert!(!stdout(&output).contains(CLEARED), "{}", stdout(&output));
+}
+
+#[test]
+fn reset_with_remote_reloads_an_address_that_is_not_local() {
+    let stubs = Stubs {
+        infrahub: infrahub(&dirty_answers()),
+        ..Stubs::clean()
+    };
+    let address = stubs.infrahub.url().replace("127.0.0.1", "0.0.0.0");
+    let copy = Copy::new("remote", &stubs.env_with(&address));
+
+    let output = run(&copy, &["--remote"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("  re-loaded Infrahub schema + data (2 device(s) seeded)\n"),
+        "{}",
+        stdout(&output)
     );
 }
 
@@ -792,7 +841,7 @@ fn a_scenario_list_nobs_cannot_read_warns_for_both_fetches_and_deletes_nothing()
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "nobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping cascade cleanup\nnobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping wedge check\n"
+        "nobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping the cleanup of the flap scenarios\nnobs: Sonda /scenarios fetch failed: sonda answered a list nobs cannot read: the reply has no \"scenarios\" list — skipping the check for stuck baseline scenarios\n"
     );
     assert_eq!(stdout(&output), lines(&[FIRST, LOADED, CLEARED, REAPPLIED]));
     assert_eq!(
@@ -844,16 +893,17 @@ fn a_missing_compose_file_warns_for_every_docker_step_and_the_http_steps_still_r
 #[test]
 fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
     let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
-        .args(["nobs-t-one", "reset", "--help"])
+        .arg("--yes")
+        .args(["workshop", "reset", "--help"])
         .current_dir(fixture())
-        .env_remove("NOBS_DIR")
+        .env_remove("NOBS_ENVIRONMENT")
         .output()
         .unwrap();
 
     assert_eq!(output.status.code(), Some(0));
     let help = stdout(&output);
     assert!(
-        help.starts_with("Return the lab to the workshop's known-good baseline\n"),
+        help.starts_with("Return the environment to the workshop's known good state\n"),
         "{help}"
     );
     let flags = [
@@ -875,11 +925,11 @@ fn the_help_names_the_command_and_the_six_flags_with_their_texts() {
         ),
         (
             "--skip-sonda-logs",
-            "Don't restart sonda-logs even if the loki sink looks wedged",
+            "Do not restart sonda-logs, even when its sending of log lines seems stuck",
         ),
         (
             "--token <TOKEN>",
-            "Token for Infrahub; nobs looks at --token, then INFRAHUB_API_TOKEN",
+            "Token for the source of truth; nobs looks at --token, then INFRAHUB_API_TOKEN",
         ),
     ];
     for (flag, text) in flags {

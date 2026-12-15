@@ -1,30 +1,30 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- 1 devices  [2 services]  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
+ autocon5 › services › grafana  ·  services · compose · 7 of 7 up                    ? help  q quit
 
 
 
 
-  ╭ keys  services workbench ────────────────────────────────────────────────────────────────────╮
-  │1 2 3    switch workbench                      ?       close                                  │
-  │Tab      focus list/tabs                       Esc     close/clear/back                       │
-  │j k ↑ ↓  move                                  u       up                                     │
-  │[ ]      other tab                             d       down                                   │
-  │Enter    open the row                          X       destroy                                │
-  │/        filter                                R       reset                                  │
-  │r        refresh now                           p       preflight                              │
-  │l        service logs                          s       status                                 │
-  │f        follow/pause logs                     q       quit; asks in a run                    │
-  │o        run pane                              Ctrl-C  stop a run, or quit                    │
-  │x        dismiss the error                                                                    │
-  │                                                                                              │
-  │PgUp PgDn  move a page where j and k move                                                     │
-  │sonda tab: Tab details  l load  d delete  r refresh                                           │
-  │run pane, after Tab: j/k scroll  f follow  Esc fold                                           │
-  │↑3 ↓13   3 rows hidden above, 13 below                                                        │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                                ╭ keys  services workbench ────────╮
+                                │                                  │
+                                │move                              │
+                                │  Tab next tab                    │
+                                │  j/k move                        │
+                                │  ← h Esc back                    │
+                                │open                              │
+                                │  → l Enter open                  │
+                                │act                               │
+                                │  e environments                  │
+                                │  r refresh                       │
+                                │  u up                            │
+                                │  d down                          │
+                                │  X destroy                       │
+                                │  R reset                         │
+                                │  p preflight                     │
+                                │  a all actions                   │
+                                ╰───────────────── 1 2 3 workbench ╯
 
 
 
 
 
- ? close  Esc close
+ ? all keys  Esc close

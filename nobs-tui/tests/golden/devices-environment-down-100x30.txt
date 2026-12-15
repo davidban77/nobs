@@ -1,8 +1,9 @@
- nobs  autocon5 workshop  sot none                                                         13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs                  m○— l○— a○— 13:42:07
+ autocon5 › devices  ·  Infrahub · 0 devices                                         ? help  q quit
 ╭ devices 0 ─────────────────────────────╮╭ devices ───────────────────────────────────────────────╮
-│no source of truth (sot = "none")       ││OVERVIEW  interfaces  timeline  logs                    │
-│                                        ││no source of truth (sot = "none")                       │
+│the environment is down                 ││ Overview   Interfaces 0  Timeline 0  Logs              │
+│                                        ││                                                        │
+│                                        ││ the environment is down                                │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -17,14 +18,13 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
+├ alerts — ──────────────────────────────┤│                                                        │
+│the environment is down                 ││                                                        │
 │                                        ││                                                        │
-├ alerts 2 ──────────────────────────────┤│                                                        │
-│BgpSessionNotUp  srl1  firing  21s      ││                                                        │
-│BgpSessionNotUp  srl1  silenced  1m32s  ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- Tab focus  j/k move  / filter  r refresh
+ run  no action has run yet · a actions
+ Tab next tab  / filter  r refresh  a actions  ? help

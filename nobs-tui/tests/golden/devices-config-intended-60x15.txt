@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME    HLTH  ALRT││overview  ifaces  CONFIG ›         │
-│>  nobs-…  —        —││intended 13:42:07  6 lines         │
-│   nobs-…  —        —││press g to compare with the device │
-│                     ││ set / system nam…-name nobs-t-srl1│
-│                     ││ set / interface …dmin-state enable│
-│                     ││ set / interface …dmin-state enable│
-├ alerts — ───────────┤│ set / interface …dmin-state enable│
-│no alerts in this lab││ set / interface …ress 192.0.2.0/31│
-│                     ││ set / network-in…ce ethernet-1/1.0│
-╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
- v running  / filter  j/k scroll  [ ] tab  Esc back to list
+│   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││ intended 13:42:07  6 lines        │
+│                     ││ press g to compare with the device│
+│                     ││  set / system nam…name nobs-t-srl1│
+│                     ││  set / interface …min-state enable│
+├ alerts — ───────────┤│  set / interface …min-state enable│
+│no alerts in this en…││  set / interface …min-state enable│
+│                     ││  set / interface …ess 192.0.2.0/31│
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  v running  a actions  ? help

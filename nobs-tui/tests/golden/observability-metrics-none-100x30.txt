@@ -1,9 +1,13 @@
- nobs  nobs-t-project lab  sot lab_vars                                                    13:42:07
- 1 devices  2 services  [3 observability]                                            ? keys  q quit
-╭ alerts —  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
-│no metrics in this lab                                                                            │
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
+ nobs-t-project › observability › metrics  ·  Prometheus · Loki · Alertmanager       ? help  q quit
+╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
+│ ○ no alerts in this … ││ ○ no alerts in this … ││ ○ no metrics in this… ││ ○ no logs in this en… │
+│                       ││                       ││                       ││                       │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
+╭ Alerts —  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
+│no metrics in this environment                                                                    │
 │                                                                                                  │
-│to add them, write the address in the lab's .env:                                                 │
+│to add them, write the address in the environment's .env:                                         │
 │  METRICS_URL=http://localhost:9090                                                               │
 │                                                                                                  │
 │                                                                                                  │
@@ -21,10 +25,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
 ╰ metrics —  logs —  alerts — ─────────────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- [ ] view  r refresh
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  - + time window  r refresh  a actions  ? help

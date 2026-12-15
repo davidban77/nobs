@@ -1,7 +1,7 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
-│‹ ifaces  config  timeline  logs  TERMINAL     connecting…│
+│‹ Ifaces  Config  Timeline  Logs   Terminal    connecting…│
 │                                                          │
 │                                                          │
 │                                                          │
@@ -11,5 +11,5 @@
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
- run  none                                           o open
+ run  no action has run yet · a actions
  Ctrl-] leave (session stays open)

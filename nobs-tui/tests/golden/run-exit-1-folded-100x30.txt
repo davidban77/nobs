@@ -1,30 +1,30 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- 1 devices  [2 services]  3 observability                                            ? keys  q quit
-╭ stacks 3 ────────────────────╮╭ autocon5  7 services  refreshed 43s ago ─────────────────────────╮
-│!autocon5  up 7/7             ││OVERVIEW  logs  sonda                                             │
-│ packt     down 0/2           ││ SERVICE       STATE    HEALTH    PORT  AGE                       │
-│ demo      down 0/3           ││ grafana       running  ok        3000  41 seconds                │
-│                              ││ prometheus    running  ok        9090  41 seconds                │
-│                              ││ loki          running  down      3001  40 seconds                │
-│                              ││ alertmanager  running  ok        9093  40 seconds                │
-│                              ││ infrahub      running  http 503  8000  38 seconds                │
-│                              ││ prefect       running  ok        4200  37 seconds                │
-│                              ││ sonda         running  ok        8085  36 seconds                │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
+ nobs   environment autocon5   1 devices   2 services   3 obs                   m○? l● a○? 13:42:07
+ autocon5 › services › grafana  ·  services · compose · 7 of 7 up                    ? help  q quit
+╭ services 7 of 7 up ────────────────────────────────╮╭ grafana ───────────────────────────────────╮
+│    SERVICE       STATE    HEALTH      PORT  AGE    ││ Overview   Logs                            │
+│▌ ● grafana       running  ● ok        3000  41s   ›││                                            │
+│  ● prometheus    running  ● ok        9090  41s   ›││ image    —                                 │
+│  ● loki          running  ● down      3001  40s   ›││ role     grafana                           │
+│  ● alertmanager  running  ● ok        9093  40s   ›││ state    running   since 41s               │
+│  ● infrahub      running  ● http 503  8000  38s   ›││ version  —                                 │
+│  ● prefect       running  ● ok        4200  37s   ›││ health   ● last result ok · /api/health    │
+│  ● sonda         running  ● ok        8085  36s   ›││                                            │
+│                                                    ││ Ports                                      │
+│                                                    ││ 3000/tcp   http://localhost:3000           │
+│                                                    ││                                            │
+│                                                    ││ Last lines                                 │
+│                                                    ││ no lines yet                               │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  autocon5 up  exit 1  41s                                                               o open
- Tab focus  j/k move  / filter  l logs  r refresh  u up  d down  X destroy  R reset  p preflight
+ Tab next tab  Enter open  j/k move  e environments  a actions  ? help

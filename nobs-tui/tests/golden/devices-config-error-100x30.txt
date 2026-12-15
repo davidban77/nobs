@@ -1,11 +1,11 @@
- nobs  book-lab book lab  sot lab_vars                                                     13:42:07
- [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
+ nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
+ book-lab › devices › nobs-t-srl1 › config  ·  file containerlab/lab_vars.yml …      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME         KIND  HLTH  SYNC  ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
-│>  nobs-t-srl1  —     —     —        —  ││intended: error                                         │
-│   nobs-t-srl2  —     —     —        —  ││templates/srl.j2: undefined value: nobs_t_missing (in   │
-│                                        ││srl.j2:7)                                               │
-│                                        ││                                                        │
+│   NAME        KIND HLTH   SYNC   ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
+│▌  nobs-t-srl1 —    —      —         — ›││                                                        │
+│   nobs-t-srl2 —    —      —         — ›││ intended: error                                        │
+│                                        ││ templates/srl.j2: undefined value: nobs_t_missing (in  │
+│                                        ││ srl.j2:7)                                              │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -19,12 +19,12 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
-│no alerts in this lab                   ││                                                        │
+│no alerts in this environment           ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- v running  / filter  [ ] tab  Esc back to list  g fetch  s run  G check all  t terminal
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  v running  / filter  a actions  ? help

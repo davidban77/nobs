@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME    HLTH  ALRT││overview  IFACES  config ›         │
-│>  nobs-…  —        —││ NAME          ADMIN  OPER  BGP    │
-│   nobs-…  —        —││>ethernet-1/1  —      —     —      │
-│                     ││                                   │
+│   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││   INTERFACE     ADMIN  OPER  BGP  │
+│                     ││ ▌ ethernet-1/1  —      —     —    │
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
-│                     ││1 interface  0 differs             │
+│no alerts in this en…││                                   │
+│                     ││ 1 interface  0 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
- Tab focus  [ ] tab  Esc back  g fetch  s run  G check all
+ run  no action has run yet · a actions
+ Tab next tab  Esc back  F flap  g fetch  a actions  ? help

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use clap::{CommandFactory, Parser};
 use common::fixture_path;
-use nobs_cli::{Cli, Command, WorkshopCli};
+use nobs_cli::{Cli, Command};
 use nobs_core::device::{PASSWORD, USER};
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::sot::Device;
@@ -27,6 +27,7 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
     Shell::new(Start {
         nodes: lab.nodes(),
         topology: Some(lab.topology()),
+        backend: Some(lab.environment().sot.backend),
         lab: Some(lab),
         stacks,
         sonda: SondaTarget {
@@ -48,14 +49,18 @@ fn model(lab: Located, stacks: Vec<Stack>) -> Shell {
     })
 }
 
-fn workshop_model() -> Shell {
-    let dir = fixture_path("workshop-one");
+fn environment_model() -> Shell {
+    let dir = fixture_path("env-one");
     let located = locate(&dir, Some(&dir)).unwrap();
-    let Kind::Workshop(workshop) = &located.kind else {
-        panic!("{} is not a workshop", dir.display());
+    let Kind::Environment(environment) = &located.kind else {
+        panic!("{} is not an environment", dir.display());
     };
-    let workshops = vec![(workshop.name.clone(), workshop.title.clone(), dir.clone())];
-    let stacks = stacks(Some(&located), workshops).unwrap();
+    let found = vec![(
+        environment.name.clone(),
+        environment.title.clone(),
+        dir.clone(),
+    )];
+    let stacks = stacks(Some(&located), found).unwrap();
     let mut model = model(located, stacks);
     model.apply(Update::Devices(Ok(vec![Device {
         name: DEVICE.to_string(),
@@ -107,14 +112,15 @@ fn nodes_model(nodes: &[Nodes]) -> Shell {
     model(located, stacks)
 }
 
-fn command_line(action: &Action, workshop: &Shell, book: &Shell) -> Vec<OsString> {
+fn command_line(action: &Action, environment: &Shell, book: &Shell) -> Vec<OsString> {
     let other;
     let (model, target) = match action.row {
         Row::Stack => (
-            workshop,
-            Target::Stack(stack_index(workshop, StackKind::Workshop, None)),
+            environment,
+            Target::Stack(stack_index(environment, StackKind::Environment, None)),
         ),
-        Row::Device => (workshop, Target::Device(DEVICE.to_string())),
+        Row::Service => (environment, Target::Service("grafana".to_string())),
+        Row::Device => (environment, Target::Device(DEVICE.to_string())),
         Row::Node => (book, Target::Device(DEVICE.to_string())),
         Row::EveryNode => (book, Target::Lab),
         Row::Interface => (
@@ -142,20 +148,17 @@ fn command_line(action: &Action, workshop: &Shell, book: &Shell) -> Vec<OsString
     args
 }
 
-fn workshop_row(row: Row) -> bool {
+fn environment_row(row: Row) -> bool {
     match row {
-        Row::Stack | Row::Device => true,
+        Row::Stack | Row::Service | Row::Device => true,
         Row::Node | Row::EveryNode | Row::Interface | Row::Chapter | Row::Lab(_) => false,
     }
 }
 
 fn takes_sudo_no_prompt(action: &Action) -> bool {
-    let root = if workshop_row(action.row) {
-        WorkshopCli::command()
-    } else {
-        Cli::command()
-    };
-    let subcommands = action.words.iter().filter(|word| !word.starts_with("--"));
+    let root = Cli::command();
+    let words = action.words();
+    let subcommands = words.iter().filter(|word| !word.starts_with("--"));
     let command = subcommands.fold(&root, |command, word| {
         command
             .find_subcommand(word)
@@ -169,27 +172,127 @@ fn takes_sudo_no_prompt(action: &Action) -> bool {
 
 #[test]
 fn every_action_builds_a_command_line_that_nobs_itself_accepts() {
-    let (workshop, book) = (workshop_model(), book_model());
+    let (environment, book) = (environment_model(), book_model());
     for action in &ACTIONS {
-        let args = command_line(action, &workshop, &book);
+        let args = command_line(action, &environment, &book);
         let cli = Cli::try_parse_from([OsString::from("nobs")].iter().chain(&args))
             .unwrap_or_else(|error| panic!("{} {args:?}: {error}", action.key));
-        if workshop_row(action.row) {
-            let Some(Command::External(words)) = cli.command else {
-                panic!("{} {args:?} is not a workshop command", action.key);
-            };
-            WorkshopCli::try_parse_from(&words[1..])
-                .unwrap_or_else(|error| panic!("{} {args:?}: {error}", action.key));
+        if environment_row(action.row) {
+            assert!(
+                matches!(
+                    cli.command,
+                    Some(Command::Plain(_) | Command::Workshop { .. })
+                ),
+                "{} {args:?} is not a plain command of nobs",
+                action.key
+            );
         }
     }
 }
 
+fn example(path: &[&str]) -> Vec<OsString> {
+    let root = Cli::command();
+    let command = path.iter().fold(&root, |command, word| {
+        command
+            .find_subcommand(word)
+            .unwrap_or_else(|| panic!("{path:?} names no subcommand {word}"))
+    });
+    let required = command
+        .get_arguments()
+        .filter(|argument| argument.is_required_set());
+    let values = required.flat_map(|argument| {
+        let value = match argument.get_id().as_str() {
+            "action" => "create",
+            _ => "x",
+        };
+        match argument.get_long() {
+            Some(long) => vec![format!("--{long}"), value.to_string()],
+            None => vec![value.to_string()],
+        }
+    });
+    ["nobs"]
+        .iter()
+        .chain(path)
+        .map(|word| word.to_string())
+        .chain(values)
+        .map(OsString::from)
+        .collect()
+}
+
+fn leaves(command: &clap::Command, path: Vec<String>, found: &mut Vec<Vec<String>>) {
+    let children: Vec<_> = command
+        .get_subcommands()
+        .filter(|child| child.get_name() != "help")
+        .collect();
+    if children.is_empty() {
+        found.push(path);
+        return;
+    }
+    for child in children {
+        let mut longer = path.clone();
+        longer.push(child.get_name().to_string());
+        leaves(child, longer, found);
+    }
+}
+
+#[test]
+fn every_command_path_of_the_table_parses_with_nobs() {
+    for entry in nobs_core::actions::ACTIONS {
+        for path in entry.commands {
+            let args = example(path);
+            Cli::try_parse_from(&args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+        }
+    }
+}
+
+const READ_ONLY: &[&[&str]] = &[
+    &["docker", "ps"],
+    &["device", "render"],
+    &["sonda", "health"],
+    &["sonda", "ready"],
+    &["sonda", "show"],
+    &["sonda", "stats"],
+    &["sonda", "metrics"],
+    &["sonda", "version"],
+    &["tui"],
+    &["ps"],
+    &["alerts"],
+    &["devices"],
+    &["workshop", "rca"],
+    &["workshop", "evidence"],
+    &["workshop", "page"],
+    &["environment", "list"],
+    &["environment", "show"],
+    &["preflight"],
+    &["action", "list"],
+];
+
+const TAKES_THE_KIND_OF_ITS_ACTION: &[&[&str]] = &[&["action", "run"]];
+
+#[test]
+fn every_subcommand_of_nobs_is_a_table_action_or_known_to_only_read() {
+    let mut found = Vec::new();
+    leaves(&Cli::command(), Vec::new(), &mut found);
+    let classified: Vec<&[&str]> = nobs_core::actions::ACTIONS
+        .iter()
+        .flat_map(|entry| entry.commands.iter().copied())
+        .chain(READ_ONLY.iter().copied())
+        .chain(TAKES_THE_KIND_OF_ITS_ACTION.iter().copied())
+        .collect();
+    let unclassified: Vec<String> = found
+        .iter()
+        .filter(|path| !classified.iter().any(|known| *known == path.as_slice()))
+        .map(|path| path.join(" "))
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
+}
+
 #[test]
 fn every_action_passes_sudo_no_prompt_exactly_when_its_command_takes_it() {
-    let (workshop, book) = (workshop_model(), book_model());
+    let (environment, book) = (environment_model(), book_model());
     let flag = OsString::from(format!("--{SUDO_NO_PROMPT}"));
     for action in &ACTIONS {
-        let args = command_line(action, &workshop, &book);
+        let args = command_line(action, &environment, &book);
         let given = args.iter().filter(|arg| **arg == flag).count();
         let expected = usize::from(takes_sudo_no_prompt(action));
         assert_eq!(

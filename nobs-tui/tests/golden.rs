@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -8,11 +9,13 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::alertmanager::Alert;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::device::{error_line, Error as DeviceError, PASSWORD, USER};
+use nobs_core::environment::{derived_environment, Backend};
 use nobs_core::intended::Failure;
 use nobs_core::lab::{services, Service};
 use nobs_core::lab_vars;
 use nobs_core::locate::{locate, Kind, Located, Nodes};
 use nobs_core::loki::Line as LokiLine;
+use nobs_core::names::Kind as NamesKind;
 use nobs_core::prefect::FlowRun;
 use nobs_core::project::Rendered;
 use nobs_core::prometheus::Sample;
@@ -20,26 +23,24 @@ use nobs_core::sot::{Device, Fixed, Interface, Session, SourceOfTruth};
 use nobs_core::status::{self, Urls};
 use nobs_tui::actions::{Action, Ask, Row, ACTIONS};
 use nobs_tui::book::NodeRow;
+use nobs_tui::history::{Key, Series};
 use nobs_tui::shell::{stacks, Health, Reach};
-use nobs_tui::theme::{Depth, Theme};
+use nobs_tui::theme::{Depth, Role, Theme};
 use nobs_tui::{
     data, draw, handle, measure, view, Command, End, Focus, Shell, SondaTarget, Stack, StackKind,
     Start, Update, Workbench,
 };
 use ratatui::backend::TestBackend;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 const CLOCK_SECONDS: u64 = 1_794_231_727;
-const WORKSHOP_DIR: &str = concat!(
+const ENV_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
+const ENV_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one"
-);
-const WORKSHOP_ONE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one/lab_vars.yml"
+    "/../tests/fixtures/env-one/lab_vars.yml"
 );
 const BOOK_LAB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/book-lab");
 const LAB_DIR: &str = "/home/me/book-lab";
@@ -51,7 +52,7 @@ const LONG_LAB_DIR: &str = "/home/me/labs/network-observability/book-lab";
 const ALREADY_EXIST: &str = "nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1, clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first";
 const LONG_DIR: &str = "/Users/netpanda/projects/nobs/target/slice-21-workshops/workshops/packt";
 const SIZES: [(u16, u16); 2] = [(60, 15), (100, 30)];
-const WORKSHOP: [(&str, &str, u16, &str); 7] = [
+const ENVIRONMENT: [(&str, &str, u16, &str); 7] = [
     ("grafana", "running", 3000, "41 seconds ago"),
     ("prometheus", "running", 9090, "41 seconds ago"),
     ("loki", "running", 3001, "40 seconds ago"),
@@ -77,9 +78,18 @@ const SCENARIOS: &str = r#"{"scenarios":[{"id":"a1b2c3d4e5","name":"cpu","state"
 
 fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
     let path = PathBuf::from("/home/me/ws").join(name);
+    let backend = match env.iter().any(|(key, _)| *key == "INFRAHUB_ADDRESS") {
+        true => Backend::Infrahub {
+            load_from: None,
+            schema: None,
+        },
+        false => Backend::File {
+            path: PathBuf::from("devices.yml"),
+        },
+    };
     Stack {
         name: name.to_string(),
-        kind: StackKind::Workshop,
+        kind: StackKind::Environment,
         compose: path.join("docker-compose.yml"),
         path,
         project: Some(name.to_string()),
@@ -88,6 +98,7 @@ fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect(),
         shows_sonda: false,
+        environment: Some(derived_environment(name, backend)),
     }
 }
 
@@ -115,7 +126,7 @@ fn listing(index: usize, rows: Vec<Service>) -> Update {
 }
 
 fn health() -> Vec<Health> {
-    WORKSHOP
+    ENVIRONMENT
         .iter()
         .map(|(name, ..)| Health {
             service: name.to_string(),
@@ -148,6 +159,7 @@ fn sonda_only() -> Stack {
         .into_iter()
         .collect(),
         shows_sonda: true,
+        environment: None,
     }
 }
 
@@ -159,6 +171,7 @@ fn begin(lab: Option<Located>, stacks: Vec<Stack>, home: Workbench) -> Start {
     Start {
         nodes: lab.as_ref().and_then(Located::nodes),
         topology: lab.as_ref().map(Located::topology),
+        backend: lab.as_ref().map(|lab| lab.environment().sot.backend),
         lab,
         stacks,
         sonda: SondaTarget {
@@ -244,7 +257,7 @@ fn model_with(
         ));
         model.tick(start + Duration::from_secs(10), clock(), (80, 24));
     }
-    model.apply(listing(0, ps(&WORKSHOP)));
+    model.apply(listing(0, ps(&ENVIRONMENT)));
     model.apply(Update::Health(0, health()));
     if !packt_failed {
         model.apply(Update::Services(1, defined(&PACKT), Ok(Vec::new())));
@@ -412,7 +425,7 @@ fn flow_runs() -> Vec<FlowRun> {
 
 fn devices_model() -> Shell {
     let source =
-        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap());
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
     source.set_maintenance("srl2", true).unwrap();
     let devices = source.devices().unwrap();
     let mut model = model_with(false, false, Some(Arc::new(source)), None);
@@ -435,23 +448,29 @@ fn on_tab(presses: usize) -> Shell {
     model
 }
 
-fn without_a_source() -> Shell {
-    let dir = PathBuf::from(WORKSHOP_DIR);
+fn without_a_device() -> Shell {
+    let dir = PathBuf::from(ENV_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
-    if let Kind::Workshop(workshop) = &mut lab.kind {
-        workshop.name = "autocon5".to_string();
-        workshop.sot = "none".to_string();
+    if let Kind::Environment(environment) = &mut lab.kind {
+        environment.name = "autocon5".to_string();
+        environment.sot.backend = Backend::File {
+            path: PathBuf::from("lab_vars.yml"),
+        };
     }
-    let mut model = model_with(false, false, None, Some(lab));
+    let empty = Fixed::from_lab_vars(&lab_vars::LabVars {
+        devices: Vec::new(),
+    });
+    let mut model = model_with(false, false, Some(Arc::new(empty)), Some(lab));
     press(&mut model, KeyCode::Char('1'));
     model.apply(Update::Alerts(Ok(alerts())));
+    model.apply(Update::Devices(Ok(Vec::new())));
     model
 }
 
 fn logs_model(paused: bool) -> Shell {
     let mut model = model(false, false);
-    press(&mut model, KeyCode::Tab);
+    press(&mut model, KeyCode::Enter);
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Enter);
@@ -465,7 +484,13 @@ fn logs_model(paused: bool) -> Shell {
 
 fn sonda_model() -> Shell {
     let mut model = model(false, false);
-    press(&mut model, KeyCode::Tab);
+    let mut rows = ps(&ENVIRONMENT);
+    rows[6].name = "sonda-server".to_string();
+    model.apply(listing(0, rows));
+    for _ in 0..6 {
+        press(&mut model, KeyCode::Char('j'));
+    }
+    press(&mut model, KeyCode::Enter);
     press(&mut model, KeyCode::Char('['));
     let at = model.now();
     model.apply(Update::Sonda(data::Update {
@@ -555,12 +580,14 @@ fn devices_model_finding(
     for chapter in &mut chapters {
         chapter.path = PathBuf::from(lab_dir);
     }
+    let backend = Some(lab.environment().sot.backend);
     lab.dir = PathBuf::from(lab_dir);
     let source = lab_vars_source(&dir.join(lab_vars));
     let devices = source.devices().unwrap();
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(source)),
+        backend,
         login: Arc::new(login),
         ..begin(Some(lab), chapters, Workbench::Devices)
     });
@@ -607,7 +634,7 @@ fn long_question() -> Shell {
     let mut model = Shell::new(begin(None, vec![packt], Workbench::Services));
     press(&mut model, KeyCode::Enter);
     model.tick(Instant::now(), clock(), (80, 24));
-    press(&mut model, KeyCode::Char('u'));
+    press(&mut model, KeyCode::Char('X'));
     model
 }
 
@@ -684,11 +711,8 @@ fn settled(model: &mut Shell, width: u16, height: u16) {
 
 fn focused(mut model: Shell, width: u16, height: u16) -> Shell {
     settled(&mut model, width, height);
-    for _ in 0..4 {
-        if model.focus() == Focus::Run {
-            break;
-        }
-        press(&mut model, KeyCode::Tab);
+    if model.run_pane() && model.focus() != Focus::Run {
+        press(&mut model, KeyCode::Char('o'));
         settled(&mut model, width, height);
     }
     model
@@ -764,8 +788,11 @@ fn render(mut model: Shell, width: u16, height: u16) -> Buffer {
     model.tick(now, clock(), (width, height));
     measure(&mut model, Rect::new(0, 0, width, height));
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    terminal.draw(|frame| draw(frame, &model)).unwrap();
-    terminal.backend().buffer().clone()
+    terminal
+        .draw(|frame| draw(frame, &model))
+        .unwrap()
+        .buffer
+        .clone()
 }
 
 fn lines(buffer: &Buffer) -> Vec<String> {
@@ -834,8 +861,444 @@ fn the_chooser_frame_is_pinned() {
 }
 
 #[test]
+fn the_chooser_is_a_centered_box_with_bold_names_dim_kinds_marked_states_and_dim_keys() {
+    let buffer = render(model(true, false), 100, 30);
+
+    let name = position(&buffer, "│  ", "packt");
+    assert!(buffer[name].modifier.contains(Modifier::BOLD));
+    let kind = position(&buffer, "packt", "environment");
+    assert!(buffer[kind].modifier.contains(dim()));
+    assert!(!buffer[kind].modifier.contains(Modifier::BOLD));
+    let up = position(&buffer, "autocon5", "●");
+    assert_eq!(buffer[up].fg, good());
+    let left = position(&buffer, "", "╭ environments found");
+    let right = position(&buffer, "environments found", "╮");
+    assert_eq!(left.0, 99 - right.0);
+    assert!(left.0 > 0);
+    let header = position(&buffer, "│  ", "NAME");
+    assert!(buffer[header].modifier.contains(dim()));
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    let screen = lines(&buffer);
+    assert!(screen[29].contains("Enter open"), "{}", screen[29]);
+    assert!(
+        !screen[..29].iter().any(|row| row.contains("Enter open")),
+        "{}",
+        screen.join("\n")
+    );
+}
+
+#[test]
+fn the_lab_overview_labels_are_dim_and_their_values_are_not() {
+    let mut model = deployed(End::Exited(0));
+    press(&mut model, KeyCode::Esc);
+    let buffer = render(model, 100, 30);
+
+    for (label, value) in [("topology", "containerlab"), ("project", "netobs")] {
+        let at = position(&buffer, &format!("││ {label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+        let at = position(&buffer, &format!("││ {label} "), value);
+        assert!(!buffer[at].modifier.contains(dim()), "{value}");
+    }
+    for (anchor, value) in [("││ Nodes", "1 of 2"), ("││ ", "lab deploy")] {
+        let at = position(&buffer, anchor, value);
+        assert!(!buffer[at].modifier.contains(dim()), "{value}");
+    }
+}
+
+#[test]
 fn the_services_frame_is_pinned() {
     golden("services", || model(false, false));
+}
+
+const COMPOSE_PS: [&str; 8] = [
+    r#"{"Service":"grafana","State":"running","Health":"","Publishers":[{"PublishedPort":3000}],"RunningFor":"41 seconds ago"}"#,
+    r#"{"Service":"prometheus","State":"running","Health":"","Publishers":[{"PublishedPort":9090}],"RunningFor":"41 seconds ago"}"#,
+    r#"{"Service":"loki","State":"running","Health":"","Publishers":[{"PublishedPort":3100}],"RunningFor":"40 seconds ago"}"#,
+    r#"{"Service":"alertmanager","State":"running","Health":"","Publishers":[{"PublishedPort":9093}],"RunningFor":"40 seconds ago"}"#,
+    r#"{"Service":"infrahub-server","State":"running","Health":"unhealthy","Publishers":[{"PublishedPort":8000}],"RunningFor":"About a minute ago"}"#,
+    r#"{"Service":"prefect-server","State":"running","Health":"healthy","Publishers":[{"PublishedPort":4200}],"RunningFor":"2 minutes ago"}"#,
+    r#"{"Service":"sonda-server","State":"running","Health":"","Publishers":[{"PublishedPort":8085}],"RunningFor":"2 hours ago"}"#,
+    r#"{"Service":"telegraf","State":"exited","Health":"","ExitCode":1,"Publishers":[],"RunningFor":"3 days ago"}"#,
+];
+
+fn services_list() -> Shell {
+    let mut model = model(false, false);
+    model.apply(listing(0, services(&COMPOSE_PS.join("\n")).unwrap()));
+    let probes = [
+        "grafana",
+        "prometheus",
+        "loki",
+        "alertmanager",
+        "infrahub-server",
+        "prefect-server",
+        "sonda-server",
+    ]
+    .map(|name| Health {
+        service: name.to_string(),
+        state: if name == "loki" { "down" } else { "ok" }.to_string(),
+    });
+    model.apply(Update::Health(0, probes.to_vec()));
+    model
+}
+
+#[test]
+fn the_services_list_frame_is_pinned() {
+    pinned(services_list(), "services-list", 120, 30);
+    pinned(services_list(), "services-list", 80, 24);
+}
+
+#[test]
+fn a_container_health_reads_the_device_words_in_their_roles() {
+    let buffer = render(services_list(), 120, 30);
+
+    for (service, word) in [("infrahub-server", "degraded"), ("prefect-server", "ok")] {
+        let at = position(&buffer, service, &format!("● {word} "));
+        let row = &lines(&buffer)[usize::from(at.1)];
+        assert!(!row.contains("healthy"), "{row}");
+    }
+}
+
+const PROMETHEUS_PS: &str = r#"{"Service":"prometheus","State":"running","Health":"","Image":"prom/prometheus:v2.52.0","Publishers":[{"URL":"0.0.0.0","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"},{"URL":"::","TargetPort":9090,"PublishedPort":9090,"Protocol":"tcp"}],"RunningFor":"41 seconds ago"}"#;
+
+const PROMETHEUS_LOG_LINES: [&str; 3] = [
+    r#"level=info ts=13:41:57 msg="Starting Prometheus Server""#,
+    r#"level=info ts=13:41:59 msg="TSDB started""#,
+    r#"level=info ts=13:42:00 msg="Server is ready to receive web requests.""#,
+];
+
+const CONFIG_JSON: &str = r#"{"name":"autocon5","services":{"prometheus":{"image":"prom/prometheus:v2.52.0","depends_on":{"loki":{"condition":"service_started"},"alertmanager":{"condition":"service_started"}}}}}"#;
+
+fn services_overview() -> Shell {
+    let mut rows = COMPOSE_PS;
+    rows[1] = PROMETHEUS_PS;
+    let mut model = services_list();
+    model.apply(listing(0, services(&rows.join("\n")).unwrap()));
+    press(&mut model, KeyCode::Char('j'));
+    model.apply(Update::Depends(0, nobs_core::lab::depends_on(CONFIG_JSON)));
+    model.apply(Update::Version(
+        status::Service::Metrics,
+        "2.52.0".to_string(),
+    ));
+    let lines = PROMETHEUS_LOG_LINES
+        .iter()
+        .map(|line| format!("13:42:02 {line}"));
+    model.apply(Update::Logs(
+        0,
+        "prometheus".to_string(),
+        Ok(lines.collect()),
+    ));
+    model
+}
+
+#[test]
+fn the_services_overview_frame_is_pinned() {
+    pinned(services_overview(), "services-overview", 120, 30);
+    pinned(services_overview(), "services-overview", 80, 24);
+    pinned(services_overview(), "services-overview", 150, 40);
+}
+
+#[test]
+fn the_services_logs_frame_is_pinned() {
+    let mut model = services_overview();
+    press(&mut model, KeyCode::Tab);
+    pinned(model, "services-logs", 120, 30);
+}
+
+#[test]
+fn the_service_overview_has_bold_headings_dim_labels_and_the_state_as_a_chip() {
+    let buffer = render(services_overview(), 120, 30);
+
+    for heading in ["Ports", "Depends on", "Last lines"] {
+        let at = position(&buffer, &format!("││ {heading}"), heading);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
+    }
+    for label in ["image", "role", "state", "version", "health"] {
+        let at = position(&buffer, &format!("││ {label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+    }
+    let chip = theme().chip(Role::Good);
+    let state = position(&buffer, "││ state", "running");
+    assert_eq!(Some(buffer[state].bg), chip.bg);
+    assert_eq!(Some(buffer[(state.0 - 1, state.1)].bg), chip.bg);
+    let image = position(&buffer, "││ image", "prom");
+    assert_eq!(state.0, image.0);
+}
+
+#[test]
+fn a_wide_service_overview_shows_the_last_lines_right_of_the_facts() {
+    let buffer = render(services_overview(), 230, 40);
+    let screen = lines(&buffer).join("\n");
+    let find = |needle: &str| {
+        (0..buffer.area.height)
+            .find_map(|y| cell_x(&buffer, y, needle).map(|x| (x, y)))
+            .unwrap_or_else(|| panic!("{needle} not in\n{screen}"))
+    };
+
+    let (image_x, image_y) = find("image ");
+    let (last_x, last_y) = find("Last lines");
+    let (ports_x, ports_y) = find("Ports");
+
+    assert!(last_x > image_x + 40, "{screen}");
+    assert!(last_y <= image_y, "{screen}");
+    assert_eq!(ports_x, image_x, "{screen}");
+    assert!(ports_y > last_y, "{screen}");
+}
+
+#[test]
+fn a_service_log_line_has_a_dim_time_and_its_level_word_in_its_role() {
+    let buffer = render(logs_model(false), 120, 30);
+
+    let time = position(&buffer, "││", "13:42:02");
+    assert!(buffer[time].modifier.contains(dim()));
+    let warn = position(&buffer, "13:42:02  level=", "warn");
+    assert_eq!(buffer[warn].fg, warning());
+    let info = position(&buffer, "msg=\"Loki started", "Loki");
+    assert_eq!(buffer[info].fg, Color::Reset);
+}
+
+#[test]
+fn the_scenario_details_show_plays_as_a_dim_label() {
+    let buffer = render(sonda_model(), 120, 30);
+
+    let label = position(&buffer, "plays a", "plays");
+    assert!(buffer[label].modifier.contains(dim()));
+    let value = position(&buffer, "plays a", "a scenario");
+    assert!(!buffer[value].modifier.contains(dim()));
+}
+
+#[test]
+fn the_services_shell_frame_is_pinned() {
+    let mut model = services_overview();
+    let id = opened(&mut model);
+    shell_output(&mut model, id, "/ # ls\r\nbin  etc  usr\r\n/ # ");
+    pinned(model, "services-shell", 120, 30);
+}
+
+#[test]
+fn the_services_scenarios_frame_is_pinned() {
+    pinned(sonda_model(), "services-scenarios", 120, 30);
+}
+
+#[test]
+fn the_address_of_a_port_is_accent_and_underlined_when_links_are_off() {
+    let model = services_overview();
+    let accent = model.theme().accent();
+    let buffer = render(model, 120, 30);
+    let (x, y) = position(&buffer, "9090 → 9090/tcp", "http://localhost:9090");
+
+    let cell = &buffer[(x, y)];
+    assert_eq!(cell.symbol(), "h");
+    assert_eq!(Some(cell.fg), accent.fg);
+    assert!(cell.modifier.contains(Modifier::UNDERLINED));
+    assert!(lines(&buffer).iter().all(|row| !row.contains('\x1b')));
+}
+
+#[test]
+fn the_address_of_a_port_is_one_link_cell_when_links_are_on() {
+    let url = "http://localhost:9090";
+    let (x, y) = position(
+        &render(services_overview(), 120, 30),
+        "9090 → 9090/tcp",
+        url,
+    );
+    let mut model = services_overview();
+    model.set_links(true);
+
+    let buffer = render(model, 120, 30);
+
+    let width = u16::try_from(url.len()).unwrap();
+    assert_eq!(
+        buffer[(x, y)].symbol(),
+        format!("\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\")
+    );
+    assert_eq!(
+        buffer[(x, y)].diff_option,
+        CellDiffOption::ForcedWidth(NonZeroU16::new(width).unwrap())
+    );
+    for covered in x + 1..x + width {
+        assert_eq!(buffer[(covered, y)].diff_option, CellDiffOption::Skip);
+    }
+}
+
+fn row_of(rows: &[String], name: &str) -> usize {
+    rows.iter()
+        .position(|row| {
+            ["●", "○"]
+                .iter()
+                .any(|mark| row.contains(&format!("{mark} {name} ")))
+        })
+        .unwrap_or_else(|| panic!("{name} not in\n{}", rows.join("\n")))
+}
+
+#[test]
+fn the_services_list_counts_the_running_services_in_its_title_and_names_each_role() {
+    let rows = lines(&render(services_list(), 150, 30));
+
+    assert!(rows[2].starts_with("╭ services 7 of 8 up ─"), "{}", rows[2]);
+    for (name, role) in [
+        ("prometheus", "metrics"),
+        ("loki", "logs"),
+        ("alertmanager", "alerts"),
+        ("infrahub-server", "sot"),
+        ("prefect-server", "flows"),
+        ("sonda-server", "simulator"),
+        ("grafana", "grafana"),
+    ] {
+        let row = &rows[row_of(&rows, name)];
+        let left = row.split('│').nth(1).unwrap();
+        assert!(
+            left.trim_end_matches('›').trim_end().ends_with(role),
+            "{row}"
+        );
+    }
+    let telegraf = &rows[row_of(&rows, "telegraf")];
+    assert!(telegraf.contains("exited (1)"), "{telegraf}");
+    assert!(!telegraf.split('│').nth(1).unwrap().contains("  ROLE"));
+}
+
+#[test]
+fn a_service_that_needs_attention_has_the_bad_background_and_every_row_its_open_mark() {
+    let buffer = render(services_list(), 120, 30);
+    let rows = lines(&buffer);
+    let bad = theme().chip(Role::Bad).bg;
+    let background = |name: &str| {
+        let y = u16::try_from(row_of(&rows, name)).unwrap();
+        buffer[(10, y)].bg
+    };
+
+    for name in ["loki", "telegraf"] {
+        assert_eq!(background(name), bad.unwrap(), "{name}");
+    }
+    assert_eq!(
+        background("infrahub-server"),
+        theme().chip(Role::Warning).bg.unwrap()
+    );
+    for name in [
+        "prometheus",
+        "alertmanager",
+        "prefect-server",
+        "sonda-server",
+    ] {
+        assert_eq!(background(name), Color::Reset, "{name}");
+    }
+    assert_eq!(background("grafana"), theme().selected_row().bg.unwrap());
+    for name in ["grafana", "loki", "telegraf"] {
+        let left = rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .to_string();
+        assert!(left.ends_with('›'), "{left}");
+    }
+}
+
+#[test]
+fn a_narrower_services_list_drops_the_role_then_the_age_then_the_port() {
+    let header = |width: u16| {
+        let rows = lines(&render(services_list(), width, 30));
+        let y = rows.iter().position(|row| row.contains("SERVICE")).unwrap();
+        rows[y]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    assert_eq!(header(150), "SERVICE STATE HEALTH PORT AGE ROLE");
+    assert_eq!(header(120), "SERVICE STATE HEALTH PORT AGE ROLE");
+    assert_eq!(header(100), "SERVICE STATE HEALTH PORT AGE");
+    assert_eq!(header(80), "SERVICE STATE HEALTH");
+    assert_eq!(header(60), "SERVICE");
+}
+
+#[test]
+fn every_services_row_shows_its_full_name_and_its_role_word_at_120_columns() {
+    let rows = lines(&render(services_list(), 120, 30));
+    let left = |name: &str| {
+        rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+
+    for (name, role) in [
+        ("grafana", "grafana"),
+        ("prometheus", "metrics"),
+        ("loki", "logs"),
+        ("alertmanager", "alerts"),
+        ("infrahub-server", "sot"),
+        ("prefect-server", "flows"),
+        ("sonda-server", "simulator"),
+    ] {
+        let cells = left(name);
+        assert!(cells.contains(&name.to_string()), "{cells:?}");
+        assert!(cells.contains(&role.to_string()), "{cells:?}");
+    }
+}
+
+#[test]
+fn the_service_overview_shows_an_address_without_its_login() {
+    let mut model = Shell::new(Start {
+        urls: Urls {
+            grafana: "http://nobs-t-x:nobs-t-not-a-secret@nobs-t-host:3000".to_string(),
+            set: vec![status::Service::Grafana],
+            ..Urls::defaults()
+        },
+        ..begin(None, vec![stack("autocon5", &[])], Workbench::Services)
+    });
+    press(&mut model, KeyCode::Enter);
+    let listed = r#"{"Service":"grafana","State":"external"}"#;
+    model.apply(listing(0, services(listed).unwrap()));
+
+    let screen = lines(&render(model, 120, 30)).join("\n");
+
+    assert!(
+        screen.contains("address   http://nobs-t-host:3000"),
+        "{screen}"
+    );
+    assert!(!screen.contains("nobs-t-not-a-secret"), "{screen}");
+    assert!(!screen.contains("nobs-t-x"), "{screen}");
+}
+
+#[test]
+fn an_external_service_shows_external_and_the_probe_health_and_counts_as_up_when_it_answers() {
+    let mut model = model(false, false);
+    let listed = [
+        r#"{"Service":"grafana","State":"external","Publishers":[{"PublishedPort":3000}]}"#,
+        r#"{"Service":"loki","State":"external","Publishers":[{"PublishedPort":3100}]}"#,
+    ];
+    model.apply(listing(0, services(&listed.join("\n")).unwrap()));
+    let probes = [("grafana", "ok"), ("loki", "down")].map(|(name, state)| Health {
+        service: name.to_string(),
+        state: state.to_string(),
+    });
+    model.apply(Update::Health(0, probes.to_vec()));
+    let rows = lines(&render(model, 120, 30));
+
+    assert!(rows[2].starts_with("╭ services 1 of 2 up ─"), "{}", rows[2]);
+    let left = |name: &str| {
+        rows[row_of(&rows, name)]
+            .split('│')
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let words = |name: &str| {
+        left(name)
+            .split_whitespace()
+            .skip_while(|cell| *cell == "▌")
+            .skip(2)
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(words("grafana"), "external ● ok 3000");
+    assert_eq!(words("loki"), "external ● down 3100");
 }
 
 #[test]
@@ -871,7 +1334,7 @@ fn the_sonda_frame_is_pinned() {
 fn the_sonda_details_with_the_focus_frame_is_pinned() {
     golden("sonda-lines", || {
         let mut model = sonda_model();
-        press(&mut model, KeyCode::Tab);
+        press(&mut model, KeyCode::Enter);
         model
     });
 }
@@ -881,12 +1344,12 @@ fn the_sonda_top_line_ends_at_a_whole_word_and_its_key_row_at_a_whole_hint_at_60
     let rows = lines(&render(sonda_model(), 60, 15));
 
     assert!(
-        rows[4].ends_with("││http://localhost:8085              │"),
+        rows[5].ends_with("││ http://localhost:8085             │"),
         "{}",
-        rows[4]
+        rows[5]
     );
     assert!(
-        rows[11].ends_with("││q quit  r refresh  l load          │"),
+        rows[11].ends_with("││ q quit  r refresh  n load         │"),
         "{}",
         rows[11]
     );
@@ -912,7 +1375,7 @@ fn inside_a_stack_at_60_columns_a_sonda_error_stands_alone_with_its_end_and_its_
     let rows = lines(&render(model, 60, 15));
 
     assert!(
-        rows[4].ends_with("││… refused (os error 61) (2s ago)   │"),
+        rows[5].ends_with("││ … refused (os error 61) (2s ago)  │"),
         "{}",
         rows.join("\n")
     );
@@ -920,11 +1383,11 @@ fn inside_a_stack_at_60_columns_a_sonda_error_stands_alone_with_its_end_and_its_
 
 #[test]
 fn a_wide_sonda_top_line_keeps_the_server_the_age_and_a_short_error() {
-    let rows = lines(&render(sonda_failed("refused"), 100, 30));
+    let rows = lines(&render(sonda_failed("refused"), 140, 30));
 
     assert!(
         rows.iter()
-            .any(|row| row.contains("││http://localhost:8085  refreshed 2s ago  refused (2s ago)")),
+            .any(|row| row.contains("││ http://localhost:8085  refreshed 2s ago  refused (2s ago)")),
         "{}",
         rows.join("\n")
     );
@@ -948,7 +1411,7 @@ fn sonda_table_at_60(names: &[&str]) -> Vec<String> {
         selected: None,
     }));
     let rows = lines(&render(model, 60, 15));
-    rows[6..7 + names.len()]
+    rows[7..8 + names.len()]
         .iter()
         .map(|row| row.split('│').nth(4).unwrap_or_default().to_string())
         .collect()
@@ -966,18 +1429,18 @@ fn inside_a_stack_at_60_columns_the_sonda_table_lets_state_go_before_it_cuts_a_n
         "{short:?}"
     );
 
-    let middle = sonda_table_at_60(&["interface-flap", "cpu"]);
+    let middle = sonda_table_at_60(&["interface-flapping", "cpu"]);
     assert!(
         middle[0].contains("NAME") && !middle[0].contains("STATE"),
         "{middle:?}"
     );
     assert!(
-        middle[1].contains("interface-flap") && !middle[1].contains("running"),
+        middle[1].contains("interface-flap…") && !middle[1].contains("running"),
         "{middle:?}"
     );
 
     let long = sonda_table_at_60(&["a-scenario-name-longer-than-the-table"]);
-    assert_eq!(long[1].trim_end(), "> a-scenario-nam…", "{long:?}");
+    assert_eq!(long[1].trim_end(), "▌a-scenario-nam… ›", "{long:?}");
 }
 
 #[test]
@@ -989,13 +1452,20 @@ fn the_sonda_key_line_shows_only_with_the_focus_on_the_tabs() {
     let on_list = lines(&render(off_the_tabs, 100, 30)).join("\n");
 
     assert!(on_tabs.contains("q quit  r refresh"), "{on_tabs}");
-    assert!(on_list.contains("SONDA"), "{on_list}");
+    assert!(on_list.contains("Logs   Scenarios "), "{on_list}");
     assert!(!on_list.contains("q quit  r refresh"), "{on_list}");
 }
 
 #[test]
 fn the_help_frame_is_pinned() {
     golden("help", || pressed('?'));
+}
+
+#[test]
+fn the_short_help_at_60x15_still_shows_the_up_key() {
+    let screen = lines(&render(pressed('?'), 60, 15)).join("\n");
+    assert!(screen.contains("  u up "), "{screen}");
+    assert!(screen.contains("  a all actions "), "{screen}");
 }
 
 #[test]
@@ -1021,7 +1491,7 @@ fn the_error_frame_is_pinned() {
     golden("error", || model(false, true));
 
     let mut last = model(false, true);
-    press(&mut last, KeyCode::Tab);
+    press(&mut last, KeyCode::Enter);
     for _ in 0..6 {
         press(&mut last, KeyCode::Char('j'));
     }
@@ -1030,7 +1500,7 @@ fn the_error_frame_is_pinned() {
     assert!(
         screen
             .iter()
-            .any(|line| line.contains(">sonda") && line.contains("running")),
+            .any(|line| line.contains("▌● sonda") && line.contains("running")),
         "{}",
         screen.join("\n")
     );
@@ -1039,6 +1509,77 @@ fn the_error_frame_is_pinned() {
 #[test]
 fn the_devices_frame_is_pinned() {
     golden("devices", devices_model);
+}
+
+#[test]
+fn the_devices_action_menu_frame_is_pinned() {
+    golden("action-menu", || {
+        let mut model = devices_model();
+        press(&mut model, KeyCode::Char('a'));
+        model
+    });
+}
+
+fn is_key(buffer: &Buffer, at: (u16, u16)) -> bool {
+    let key = theme().key();
+    Some(buffer[at].fg) == key.fg && buffer[at].modifier.contains(Modifier::BOLD)
+}
+
+#[test]
+fn the_action_menu_has_a_padding_row_accent_keys_and_the_kind_as_a_chip() {
+    let mut model = devices_model();
+    press(&mut model, KeyCode::Char('a'));
+    let buffer = render(model, 100, 30);
+
+    let title = position(&buffer, "", "╭ actions");
+    let padding: String = (title.0 + 1..title.0 + 50)
+        .map(|x| buffer[(x, title.1 + 1)].symbol())
+        .collect();
+    assert!(padding.trim().is_empty(), "{padding}");
+    let key = position(&buffer, "││ ", "m  maintenance");
+    assert!(is_key(&buffer, key));
+    let kind = position(&buffer, "maintenance", "write");
+    let chip = theme().chip(Role::Warning);
+    assert_eq!(Some(buffer[kind].bg), chip.bg);
+    assert_eq!(Some(buffer[(kind.0 - 1, kind.1)].bg), chip.bg);
+    let rest = position(&buffer, "maintenance", "· cannot run here");
+    assert_ne!(Some(buffer[rest].bg), chip.bg);
+}
+
+#[test]
+fn the_help_shows_bold_groups_and_accent_keys_in_both_sizes() {
+    let buffer = render(pressed('?'), 100, 30);
+    let group = position(&buffer, "│", "move");
+    assert!(buffer[group].modifier.contains(Modifier::BOLD));
+    assert!(is_key(&buffer, position(&buffer, "│  ", "j/k")));
+    let title = position(&buffer, "", "╭ keys");
+    assert_eq!(buffer[(title.0 + 2, title.1 + 1)].symbol(), " ");
+    assert_eq!(group.1, title.1 + 2);
+
+    let mut model = pressed('?');
+    press(&mut model, KeyCode::Char('?'));
+    let buffer = render(model, 100, 30);
+    let key = position(&buffer, "│", "Tab");
+    assert!(is_key(&buffer, key));
+}
+
+#[test]
+fn the_question_shows_its_yes_and_no_keys_in_the_accent() {
+    let mut model = model(false, false);
+    press(&mut model, KeyCode::Char('j'));
+    press(&mut model, KeyCode::Char('X'));
+    let buffer = render(model, 100, 30);
+    let keys = position(&buffer, "volumes?", "y/n");
+    assert!(is_key(&buffer, keys));
+}
+
+#[test]
+fn the_run_title_is_dim_and_a_running_state_is_in_the_accent() {
+    let buffer = render(ran(None, false), 100, 30);
+    let title = position(&buffer, "", " run  ");
+    assert!(buffer[(title.0 + 1, title.1)].modifier.contains(dim()));
+    let running = position(&buffer, " run  ", "running");
+    assert_eq!(Some(buffer[running].fg), theme().accent().fg);
 }
 
 #[test]
@@ -1182,21 +1723,21 @@ fn a_plus_line_is_green_and_its_hint_line_is_red() {
         let y = screen.iter().position(|row| row.contains(mark)).unwrap();
         let x = screen[y][..screen[y].find(mark).unwrap()].chars().count();
         let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-        (buffer[(x + 1, y)].fg, buffer[(x + 20, y)].fg)
+        (buffer[(x + 2, y)].fg, buffer[(x + 21, y)].fg)
     };
     let mut unmarked = on_lab_tab(2);
     unmarked.apply(intended(Ok(SRL1_INTENDED)));
 
     assert_eq!(
-        colour_of(intended_differs(), "│+set / interface"),
+        colour_of(intended_differs(), "│ +set / interface"),
         (good(), good())
     );
     assert_eq!(
-        colour_of(intended_differs(), "│-set / interface"),
+        colour_of(intended_differs(), "│ -set / interface"),
         (bad(), bad())
     );
     assert_eq!(
-        colour_of(unmarked, "│ set / system"),
+        colour_of(unmarked, "│  set / system"),
         (Color::Reset, Color::Reset)
     );
 }
@@ -1255,8 +1796,102 @@ fn the_flap_question_frame_is_pinned() {
     golden("devices-flap-question", || {
         let mut model = on_lab_interfaces();
         press(&mut model, KeyCode::Char('F'));
+        press(&mut model, KeyCode::Enter);
         model
     });
+}
+
+#[test]
+fn the_flap_form_frame_is_pinned() {
+    golden("devices-flap-form", || {
+        let mut model = on_lab_interfaces();
+        press(&mut model, KeyCode::Char('F'));
+        model
+    });
+}
+
+#[test]
+fn the_action_menu_leaves_the_rows_it_acts_on_shown_and_bars_its_chosen_row_across_its_width() {
+    for (tab, row) in [(false, "▌  nobs-t-srl1"), (true, "▌ ethernet-1/1")] {
+        let mut model = if tab {
+            on_lab_interfaces()
+        } else {
+            let mut model = on_lab_interfaces();
+            press(&mut model, KeyCode::Esc);
+            model
+        };
+        press(&mut model, KeyCode::Char('a'));
+        let buffer = render(model, 100, 30);
+        let screen = lines(&buffer).join("\n");
+
+        let device = position(&buffer, "", "▌  nobs-t-srl1");
+        assert_eq!(buffer[device].symbol(), "▌", "{screen}");
+        let selected = position(&buffer, "", row);
+        let (left, top) = position(&buffer, "", "╭ actions");
+        assert!(left > device.0 + 14, "{screen}");
+        assert!(top > selected.1, "{row}\n{screen}");
+
+        let chosen = top + 2;
+        let bar = theme().selected_row();
+        let right = (left + 1..100)
+            .find(|x| buffer[(*x, chosen)].symbol() == "│")
+            .unwrap();
+        for x in [left + 1, right - 2, right - 1] {
+            let cell = &buffer[(x, chosen)];
+            assert_eq!(cell.symbol(), " ", "{x}\n{screen}");
+            assert!(cell.modifier.contains(bar.add_modifier), "{x}\n{screen}");
+            assert!(bar.bg.is_none_or(|bg| cell.bg == bg), "{x}\n{screen}");
+        }
+    }
+}
+
+#[test]
+fn an_interface_row_names_its_flap_key_in_the_bottom_line() {
+    let frame = lines(&render(on_lab_interfaces(), 100, 30));
+
+    let bottom = frame.last().unwrap();
+    assert!(bottom.contains("F flap"), "{bottom}");
+}
+
+#[test]
+fn the_action_menu_of_an_interface_row_frame_is_pinned() {
+    golden("action-menu-interface", || {
+        let mut model = on_lab_interfaces();
+        press(&mut model, KeyCode::Char('a'));
+        model
+    });
+}
+
+#[test]
+fn the_action_menu_leaves_a_selected_interface_in_the_lower_half_visible() {
+    let mut model = on_lab_interfaces();
+    let mut devices = lab_vars_source(&PathBuf::from(BOOK_LAB).join("containerlab/lab_vars.yml"))
+        .devices()
+        .unwrap();
+    let first = devices[0].interfaces[0].clone();
+    devices[0].interfaces = (1..=16)
+        .map(|number| {
+            let mut interface = first.clone();
+            interface.name = format!("ethernet-1/{number}");
+            interface
+        })
+        .collect();
+    model.apply(Update::Devices(Ok(devices)));
+    for _ in 1..16 {
+        press(&mut model, KeyCode::Char('j'));
+    }
+    press(&mut model, KeyCode::Char('a'));
+    let shown = lines(&render(model, 100, 30));
+    let row = shown
+        .iter()
+        .position(|line| line.contains("▌ ethernet-1/16"))
+        .unwrap_or_else(|| panic!("the selected interface is covered\n{}", shown.join("\n")));
+    assert!(row >= 15, "{}", shown.join("\n"));
+    assert!(
+        shown.iter().any(|line| line.contains("╭ actions")),
+        "{}",
+        shown.join("\n")
+    );
 }
 
 #[test]
@@ -1411,11 +2046,11 @@ fn the_pushed_frame_is_pinned() {
 }
 
 #[test]
-fn p_changes_no_frame_of_a_workshop() {
+fn p_changes_no_frame_of_an_environment() {
     let located = || {
-        let dir = PathBuf::from(WORKSHOP_DIR);
+        let dir = PathBuf::from(ENV_DIR);
         let lab = locate(&dir, Some(&dir)).unwrap();
-        let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+        let source = lab_vars_source(Path::new(ENV_ONE));
         let devices = source.devices().unwrap();
         let mut model = model_with(false, false, Some(Arc::new(source)), Some(lab));
         press(&mut model, KeyCode::Char('1'));
@@ -1423,7 +2058,7 @@ fn p_changes_no_frame_of_a_workshop() {
         model
     };
     for build in [located as fn() -> Shell, devices_model] {
-        let workshop = || {
+        let environment = || {
             let mut model = build();
             model.apply(Update::Intended(vec![(
                 "srl1".to_string(),
@@ -1433,13 +2068,17 @@ fn p_changes_no_frame_of_a_workshop() {
             model
         };
         for (width, height) in SIZES {
-            let mut pressed = workshop();
+            let mut pressed = environment();
             press(&mut pressed, KeyCode::Char('P'));
+            let mut after = lines(&render(pressed, width, height));
+            let mut before = lines(&render(environment(), width, height));
             assert_eq!(
-                lines(&render(pressed, width, height)),
-                lines(&render(workshop(), width, height)),
+                after.pop().unwrap().trim_end(),
+                " needs a lab with nodes that nobs reaches over SSH",
                 "{width}x{height}"
             );
+            before.pop();
+            assert_eq!(after, before, "{width}x{height}");
         }
     }
 }
@@ -1455,7 +2094,7 @@ fn the_config_after_a_failed_g_frame_is_pinned() {
 }
 
 #[test]
-fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_a_workshop() {
+fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_an_environment() {
     let lab = || {
         let mut model = lab_devices_model();
         model.apply(intended(Ok(SRL1_INTENDED)));
@@ -1472,13 +2111,13 @@ fn a_check_changes_no_frame_at_60_columns_and_no_frame_of_a_workshop() {
     );
 
     for (width, height) in SIZES {
-        let mut workshop = devices_model();
-        workshop.apply(checked_update(&[
+        let mut environment = devices_model();
+        environment.apply(checked_update(&[
             ("srl1", Ok(&SRL1_ON_DEVICE)),
             ("srl2", Ok(&[])),
         ]));
         assert_eq!(
-            lines(&render(workshop, width, height)),
+            lines(&render(environment, width, height)),
             lines(&render(devices_model(), width, height)),
             "{width}x{height}"
         );
@@ -1501,10 +2140,10 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let screen = lines(&render(refused_g(unfetched), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("│intended "))
+        .position(|row| row.contains("│ intended "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("│{said} ")),
+        screen[y + 1].contains(&format!("│ {said} ")),
         "{}",
         screen.join("\n")
     );
@@ -1515,7 +2154,7 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     );
 
     let screen = lines(&render(refused_g(on_lab_tab(2)), 100, 30));
-    assert!(screen.iter().any(|row| row.contains(&format!("│{said} "))));
+    assert!(screen.iter().any(|row| row.contains(&format!("│ {said} "))));
     assert!(
         !screen.concat().contains("press g"),
         "{}",
@@ -1529,10 +2168,10 @@ fn the_fetch_failed_line_is_red_stands_for_the_hint_before_a_good_fetch_and_show
     let screen = lines(&render(refused_g(bare), 100, 30));
     let y = screen
         .iter()
-        .position(|row| row.contains("│fetched "))
+        .position(|row| row.contains("│ fetched "))
         .unwrap();
     assert!(
-        screen[y + 1].contains(&format!("│{said} ")),
+        screen[y + 1].contains(&format!("│ {said} ")),
         "{}",
         screen.join("\n")
     );
@@ -1727,13 +2366,8 @@ fn the_mark_frame_is_pinned() {
     });
 }
 
-#[test]
-fn the_devices_without_a_source_frame_is_pinned() {
-    golden("devices-none", without_a_source);
-}
-
-fn workshop_down() -> Shell {
-    stack_down(workshop_unpolled())
+fn environment_down() -> Shell {
+    stack_down(environment_unpolled())
 }
 
 fn stack_down(mut model: Shell) -> Shell {
@@ -1742,15 +2376,14 @@ fn stack_down(mut model: Shell) -> Shell {
     model
 }
 
-fn workshop_unpolled() -> Shell {
-    let dir = PathBuf::from(WORKSHOP_DIR);
+fn environment_unpolled() -> Shell {
+    let dir = PathBuf::from(ENV_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
-    if let Kind::Workshop(workshop) = &mut lab.kind {
-        workshop.name = "autocon5".to_string();
-        workshop.sot = "infrahub".to_string();
+    if let Kind::Environment(environment) = &mut lab.kind {
+        environment.name = "autocon5".to_string();
     }
-    let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+    let source = lab_vars_source(Path::new(ENV_ONE));
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(source)),
@@ -1762,8 +2395,8 @@ fn workshop_unpolled() -> Shell {
 }
 
 #[test]
-fn the_workshop_with_its_stack_down_frame_is_pinned() {
-    golden("devices-workshop-down", workshop_down);
+fn the_environment_with_its_stack_down_frame_is_pinned() {
+    golden("devices-environment-down", environment_down);
 }
 
 fn without_a_compose_file() -> Shell {
@@ -1773,9 +2406,11 @@ fn without_a_compose_file() -> Shell {
     for chapter in &mut chapters {
         chapter.path = PathBuf::from("/home/me/nobs-t-project");
     }
+    let backend = Some(lab.environment().sot.backend);
     lab.dir = PathBuf::from("/home/me/nobs-t-project");
     let mut model = Shell::new(Start {
         chooser: false,
+        backend,
         ..begin(Some(lab), chapters, Workbench::Services)
     });
     model.tick(Instant::now(), clock(), (80, 24));
@@ -1804,7 +2439,7 @@ fn a_lab_without_a_compose_file_says_it_has_no_services_and_shows_no_ps_red_line
     assert!(
         screen
             .iter()
-            .any(|line| line.contains("no services in this lab")),
+            .any(|line| line.contains("no services in this environment")),
         "{}",
         screen.join("\n")
     );
@@ -1820,20 +2455,34 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
     let after = |keys: &[KeyCode]| {
         let mut model = without_a_compose_file();
         for key in keys {
+            let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            let drawn = terminal.draw(|frame| draw(frame, &model)).unwrap();
+            model.keep_frame(drawn.buffer.clone());
             press(&mut model, *key);
         }
         assert_eq!(model.focus(), Focus::Tabs);
         lines(&render(model, 100, 30))
     };
-    let focused = after(&[KeyCode::Tab]);
-    let stepped = after(&[KeyCode::Tab, KeyCode::Char(']')]);
-    let back = after(&[KeyCode::Tab, KeyCode::Char('[')]);
+    let focused = after(&[KeyCode::Enter]);
+    let stepped = after(&[KeyCode::Enter, KeyCode::Char(']')]);
+    let back = after(&[KeyCode::Enter, KeyCode::Char('[')]);
 
     let shown = focused.join("\n");
-    assert!(shown.contains("no services in this lab"), "{shown}");
-    assert!(!shown.contains("OVERVIEW"), "{shown}");
+    assert!(shown.contains("no services in this environment"), "{shown}");
+    assert!(!shown.contains(" Overview "), "{shown}");
     assert!(!shown.contains("[ ] tab"), "{shown}");
-    assert_eq!([&stepped, &back], [&focused, &focused]);
+    let above = |screen: &[String]| screen[..screen.len() - 1].to_vec();
+    assert_eq!(
+        [above(&stepped), above(&back)],
+        [above(&focused), above(&focused)]
+    );
+    for screen in [&stepped, &back] {
+        let bottom = screen.last().unwrap();
+        assert!(
+            bottom.contains("[ ] change the tab where there are tabs"),
+            "{bottom}"
+        );
+    }
 }
 
 const STATES: [Reach; 5] = [
@@ -1891,7 +2540,7 @@ fn failure_of(service: status::Service, at: Instant) -> Update {
 }
 
 fn lab_where(row: &status::Row, reach: Reach) -> Shell {
-    let source = lab_vars_source(Path::new(WORKSHOP_ONE));
+    let source = lab_vars_source(Path::new(ENV_ONE));
     let devices = source.devices().unwrap();
     let sot = row.service == status::Service::Sot;
     let mut model = Shell::new(Start {
@@ -1953,7 +2602,7 @@ fn places(row: &status::Row, reach: Reach) -> Vec<String> {
     }
     for presses in 0..3 {
         let mut model = lab_where(row, reach);
-        press(&mut model, KeyCode::Tab);
+        press(&mut model, KeyCode::Enter);
         for _ in 0..presses {
             press(&mut model, KeyCode::Char(']'));
         }
@@ -1970,13 +2619,28 @@ fn cells_after<'a>(screen: &'a str, pane: usize, first: &str) -> Vec<&'a str> {
     screen
         .lines()
         .filter_map(|line| panes_of(line).get(pane).copied())
-        .map(|text| text.split_whitespace().collect::<Vec<_>>())
+        .map(|text| {
+            text.split_whitespace()
+                .filter(|cell| *cell != "▌")
+                .collect::<Vec<_>>()
+        })
         .find(|cells| {
-            cells
-                .iter()
-                .any(|cell| cell.trim_start_matches('>') == first)
+            cells.iter().any(|cell| {
+                let cell = cell.trim_start_matches('>');
+                cell == first
+                    || cell
+                        .strip_suffix('…')
+                        .is_some_and(|kept| first.starts_with(kept))
+            })
         })
         .unwrap_or_default()
+}
+
+fn unmarked(cells: Vec<&str>) -> Vec<&str> {
+    cells
+        .into_iter()
+        .filter(|cell| !["●", "○", "▲"].contains(cell))
+        .collect()
 }
 
 fn value(reach: Reach, answered: &'static str) -> &'static str {
@@ -1994,13 +2658,14 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             let screens = places(row, reach);
             let all = screens.join("\n");
             let label = format!("{} {reach:?}\n{all}", row.word);
-            let no_word = format!("no {} in this lab", row.word);
+            let no_word = format!("no {} in this environment", row.word);
             match reach {
+                Reach::NotInLab if row.service == status::Service::Sonda => {}
                 Reach::NotInLab => assert!(all.contains(&no_word), "{label}"),
-                Reach::StackDown => assert!(all.contains("the stack is down"), "{label}"),
+                Reach::StackDown => assert!(all.contains("the environment is down"), "{label}"),
                 Reach::Unknown | Reach::Answers | Reach::NoAnswer => {
                     assert!(!all.contains(&no_word), "{label}");
-                    assert!(!all.contains("the stack is down"), "{label}");
+                    assert!(!all.contains("the environment is down"), "{label}");
                 }
             }
             let red = format!(" {}: ", row.word);
@@ -2009,7 +2674,7 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
             assert_eq!(red_line, failed, "{label}");
             let services = screens[screens.len() - 3..]
                 .iter()
-                .find(|screen| screen.contains(" SERVICE "))
+                .find(|screen| screen.contains(" SERVICE ") || screen.contains(" Overview   Logs"))
                 .map_or("", String::as_str);
             assert_eq!(services.is_empty(), reach == Reach::NotInLab, "{label}");
             let checked = match reach {
@@ -2017,30 +2682,53 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 Reach::StackDown => Some("—"),
                 Reach::Unknown | Reach::NotInLab => None,
             };
-            let health_cell = cells_after(services, 3, row.compose).get(2).copied();
+            let health_cell = cells_after(services, 1, row.compose).get(4).copied();
             assert_eq!(health_cell, checked, "{} {reach:?}\n{services}", row.word);
             let answered = reach == Reach::Answers;
             let list = &screens[0];
             match row.service {
                 status::Service::Metrics => {
-                    let health = cells_after(list, 1, "srl1").get(3).copied();
-                    assert_eq!(health, Some(value(reach, "warn")), "{label}");
-                    let bgp = cells_after(list, 3, "10.1.2.2").get(2).copied();
-                    assert_eq!(bgp, Some(value(reach, "up")), "{label}");
-                    let interface = cells_after(&all, 3, "ethernet-1/1");
+                    let health = unmarked(cells_after(list, 1, "srl1")).get(2).copied();
+                    let word = match reach {
+                        Reach::NoAnswer => "unknown",
+                        reach => value(reach, "degraded"),
+                    };
+                    assert_eq!(health, Some(word), "{label}");
+                    let bgp = cells_after(list, 3, "10.1.2.2").get(3).copied();
+                    let found = matches!(reach, Reach::Answers | Reach::NoAnswer);
+                    assert_eq!(bgp, found.then(|| value(reach, "up")), "{label}");
+                    let interface = unmarked(cells_after(&all, 3, "ethernet-1/1"));
                     let states = (interface.get(2).copied(), interface.get(5).copied());
                     let up = Some(value(reach, "up"));
                     assert_eq!(states, (up, up), "{label}");
                 }
                 status::Service::Alerts => {
-                    let cells = cells_after(list, 1, "srl1");
-                    assert_eq!(cells.get(5).copied(), Some(value(reach, "1")), "{label}");
+                    let cells = unmarked(cells_after(list, 1, "srl1"));
+                    assert_eq!(cells.get(4).copied(), Some(value(reach, "1")), "{label}");
                     let title = format!(" alerts {} ", value(reach, "2"));
                     assert!(list.contains(&title), "{label}");
-                    let line = format!("alerts   {}", value(reach, "BgpSessionNotUp"));
-                    assert!(list.contains(&line), "{label}");
-                    assert_eq!(list.contains("BgpSessionNotUp  srl1"), answered, "{label}");
-                    assert_eq!(all.contains("alert  BgpSessionNotUp"), answered, "{label}");
+                    let rows: Vec<&str> = list
+                        .lines()
+                        .filter_map(|line| panes_of(line).get(3).copied())
+                        .collect();
+                    let shown = rows
+                        .iter()
+                        .position(|row| row.trim() == "Alerts")
+                        .and_then(|at| rows[at + 1].split_whitespace().find(|cell| *cell != "▲"));
+                    assert_eq!(shown, Some(value(reach, "BgpSessionNotUp")), "{label}");
+                    let alert_row = list.lines().any(|line| {
+                        panes_of(line).get(1).is_some_and(|pane| {
+                            pane.contains("BgpSessionNotUp ") && pane.contains(" srl1 ")
+                        })
+                    });
+                    assert_eq!(alert_row, answered, "{label}");
+                    let timeline_row = all.lines().any(|line| {
+                        line.split_whitespace()
+                            .collect::<Vec<_>>()
+                            .windows(2)
+                            .any(|pair| pair == ["alert", "BgpSessionNotUp"])
+                    });
+                    assert_eq!(timeline_row, answered, "{label}");
                 }
                 status::Service::Logs => {
                     assert_eq!(all.contains("state changed to idle"), answered, "{label}");
@@ -2061,7 +2749,8 @@ fn one_state_drives_every_place_that_shows_the_data_of_a_service() {
                 status::Service::Sonda => {
                     let sonda = &screens[screens.len() - 3..].join("\n");
                     let kept = matches!(reach, Reach::Answers | Reach::NoAnswer);
-                    assert_eq!(sonda.contains("running 12"), kept, "{label}");
+                    let marked = sonda.contains("▌ cpu") || sonda.contains("▌cpu");
+                    assert_eq!(marked, kept, "{label}");
                     let refused = sonda.contains("connection refused");
                     assert_eq!(refused, reach == Reach::NoAnswer, "{label}");
                 }
@@ -2081,13 +2770,31 @@ fn tools_not_named_as_real_things(line: &str) -> Vec<&'static str> {
         .filter(|(at, tool)| {
             let (before, after) = (&lower[..*at], &lower[at + tool.len()..]);
             let after = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
-            let service_row =
-                before.trim_end_matches([' ', '>']).ends_with('│') && after.starts_with("  ");
+            let cut = after.starts_with('…');
+            let after = after.trim_start_matches('…');
+            let service_row = before.trim_end_matches([' ', '>', '●', '○']).ends_with('│')
+                && (after.starts_with("  ") || (cut && after.starts_with(' ')));
             let followed = after.starts_with("  following") || after.starts_with("  paused");
             let log_line = before.contains("msg=\"");
-            !(service_row || followed || log_line)
+            let title = before.ends_with("╭ ") && after.starts_with(" ─");
+            let image = before.ends_with('/');
+            let dependency = before.ends_with("● ") || before.ends_with("○ ");
+            !(service_row || followed || log_line || title || image || dependency)
         })
         .map(|(_, tool)| tool)
+        .collect()
+}
+
+fn tools_named_off_the_dim_line(frame: &str) -> Vec<String> {
+    frame
+        .lines()
+        .enumerate()
+        .filter(|(row, _)| *row != 1)
+        .flat_map(|(_, line)| {
+            tools_not_named_as_real_things(line)
+                .into_iter()
+                .map(move |tool| format!("{tool}: {line}"))
+        })
         .collect()
 }
 
@@ -2097,19 +2804,15 @@ fn no_frame_and_no_red_line_names_a_tool_except_as_the_name_of_a_real_thing() {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
-        for line in fs::read_to_string(&path).unwrap().lines() {
-            for tool in tools_not_named_as_real_things(line) {
-                found.push(format!("{} {tool}: {line}", path.display()));
-            }
+        for named in tools_named_off_the_dim_line(&fs::read_to_string(&path).unwrap()) {
+            found.push(format!("{} {named}", path.display()));
         }
     }
     for row in shown_rows() {
         for reach in STATES {
             for screen in places(row, reach) {
-                for line in screen.lines() {
-                    for tool in tools_not_named_as_real_things(line) {
-                        found.push(format!("{} {reach:?} {tool}: {line}", row.word));
-                    }
+                for named in tools_named_off_the_dim_line(&screen) {
+                    found.push(format!("{} {reach:?} {named}", row.word));
                 }
             }
         }
@@ -2119,12 +2822,64 @@ fn no_frame_and_no_red_line_names_a_tool_except_as_the_name_of_a_real_thing() {
 }
 
 #[test]
+fn a_tool_name_may_stand_on_the_dim_line_and_nowhere_else_in_a_frame() {
+    let named = " metrics Prometheus · logs Loki · alerts Alertmanager";
+    let header = " nobs   environment autocon5   3 obs";
+    let body = "│ BgpSessionNotUp  srl1    warning   ▲ firing │";
+
+    assert_eq!(
+        tools_named_off_the_dim_line(&[header, named, body].join("\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        tools_named_off_the_dim_line(&[header, body, named].join("\n")),
+        [
+            format!("prometheus: {named}"),
+            format!("loki: {named}"),
+            format!("alertmanager: {named}"),
+        ]
+    );
+    assert_eq!(
+        tools_named_off_the_dim_line(&[named, header, body].join("\n")).len(),
+        3
+    );
+}
+
+#[test]
 fn the_lab_frame_is_pinned() {
     golden("lab", || {
         let mut model = deployed(End::Exited(0));
         press(&mut model, KeyCode::Esc);
         model
     });
+}
+
+#[test]
+fn the_lab_overview_has_headed_sections_node_state_words_and_a_bold_node_count() {
+    let mut model = deployed(End::Exited(0));
+    press(&mut model, KeyCode::Esc);
+    let buffer = render(model, 100, 30);
+    let screen = lines(&buffer).join("\n");
+    for heading in ["Chapter", "Nodes", "Services", "Last run"] {
+        let (x, y) = position(&buffer, "││", &format!(" {heading} "));
+        assert!(
+            buffer[(x + 1, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD),
+            "{heading}\n{screen}"
+        );
+    }
+    assert!(
+        screen.contains("○ nobs-t-srl2  nokia_srlinux  absent"),
+        "{screen}"
+    );
+    let (x, y) = position(&buffer, " Nodes ", "1 of 2 running");
+    assert!(
+        buffer[(x, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD),
+        "{screen}"
+    );
 }
 
 #[test]
@@ -2163,13 +2918,17 @@ fn topology_bench() -> Shell {
         project: None,
         env: Default::default(),
         shows_sonda: false,
+        environment: None,
     };
     let lab = Located {
         dir,
-        kind: Kind::LabcliLab(None),
+        kind: Kind::LabcliLab,
     };
     let mut model = Shell::new(Start {
         chooser: false,
+        backend: Some(Backend::File {
+            path: PathBuf::from("containerlab/lab.clab.yml"),
+        }),
         nodes: Some(Nodes::Topology),
         topology: Some(topology),
         ..begin(Some(lab), vec![stack], Workbench::Lab)
@@ -2218,7 +2977,7 @@ fn the_lab_frames_of_a_project_folder_are_pinned() {
     golden("lab-project-new", project_new);
     golden("lab-project", || {
         let rendered = [two_nodes(None), Update::Files(Rendered::AsRendered)];
-        acted(project_new(), &[Char('R')], 2, rendered)
+        acted(project_new(), &[Char('R'), Char('y')], 2, rendered)
     });
     golden("lab-project-differ", || {
         project_with(Rendered::Differ { count: 1, of: 4 }, None)
@@ -2254,17 +3013,29 @@ fn a_folder_with_only_a_topology_has_services_without_a_compose_file_and_its_dev
 
     let services = lines(&render(services, 100, 30));
     let devices = lines(&render(devices, 100, 30));
+    let mut wide = topology_bench();
+    press(&mut wide, KeyCode::Char('1'));
+    let wide = lines(&render(wide, 120, 30));
 
     let shown = services.join("\n");
     assert!(
-        services[1].starts_with(" 1 devices  [2 services]  3 lab  4 observability"),
+        services[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
     );
-    assert!(shown.contains("no services in this lab"), "{shown}");
+    assert!(
+        services[1].starts_with(" hand-written › services › overview  ·  services · "),
+        "{shown}"
+    );
+    assert!(shown.contains("no services in this environment"), "{shown}");
     let shown = devices.join("\n");
     assert!(
-        devices[1].starts_with(" [1 devices]  2 services  3 lab  4 observability"),
+        devices[0].contains("   1 devices   2 services   3 lab   4 obs "),
         "{shown}"
+    );
+    assert!(
+        wide[1].starts_with(" hand-written › devices › overview  ·  file "),
+        "{}",
+        wide[1]
     );
     assert!(shown.contains(" devices 0 "), "{shown}");
 }
@@ -2288,8 +3059,8 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-srl1  running│"), "{screen}");
-    assert!(screen.contains("│ nodes     2 of 2 running"), "{screen}");
+    assert!(screen.contains("nobs-t-sr… ● running│"), "{screen}");
+    assert!(screen.contains("│ Nodes   2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
 
@@ -2379,7 +3150,14 @@ fn an_action_that_did_not_stop_is_red_on_its_title_and_last_line_and_marks_its_r
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: the action did not stop", "nobs:");
     assert_eq!(buffer[(x, y)].fg, bad());
-    assert!(lines(&buffer).iter().any(|line| line.contains("!autocon5")));
+    let mut chooser = not_stopped();
+    press(&mut chooser, KeyCode::Char('e'));
+    let rows = lines(&render(chooser, 100, 30));
+    assert!(
+        rows.iter().any(|line| line.contains("! autocon5")),
+        "{}",
+        rows.join("\n")
+    );
 }
 
 #[test]
@@ -2395,7 +3173,7 @@ fn a_failed_deploy_is_red_on_its_title_and_its_nobs_line_and_marks_its_chapter()
     assert!(row_has_no_green(&buffer, y));
     let (x, y) = position(&buffer, "nobs: lab deploy: node containers", "nobs:");
     assert_eq!(buffer[(x, y)].fg, bad());
-    assert!(lines(&buffer).iter().any(|line| line.contains("!ch1")));
+    assert!(lines(&buffer).iter().any(|line| line.contains("! ch1")));
 }
 
 #[test]
@@ -2404,15 +3182,19 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
         (
             'D',
             "deploy",
-            " It takes the other chapters' services down.",
+            "Deploy chapter ch1, which takes the other chapters' services down?",
         ),
         (
             'X',
             "destroy",
-            " It removes the chapter's volumes, every node and the other chapters' services.",
+            "Destroy chapter ch1, which removes the chapter's volumes, every node and the other chapters' services?",
         ),
     ] {
-        let command = format!("nobs --dir {LAB_DIR} lab {word} --sudo-no-prompt -s ch1");
+        let command =
+            format!("nobs --environment {LAB_DIR} lab {word} --yes --sudo-no-prompt -s ch1");
+        let folder = PathBuf::from(LAB_DIR);
+        let folder = folder.file_name().unwrap().to_string_lossy();
+        let shown = format!("nobs --environment {folder} lab {word} --yes --sudo-no-prompt -s ch1");
         let asking = || {
             let mut model = lab_model();
             press(&mut model, KeyCode::Char(key));
@@ -2424,25 +3206,26 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
         let asked = lines(&render(asking(), 100, 30));
         let start = asked
             .iter()
-            .position(|line| line.starts_with(" run nobs"))
+            .position(|line| line.starts_with(&format!(" {}", &clause[..6])))
             .unwrap();
         let rows: Vec<&str> = asked[start..].iter().map(|line| line.trim()).collect();
         let question = rows.join(" ");
         let pane = lines(&render(running, 100, 30)).join("\n");
 
         assert!(
-            question.contains(&format!("run {command}?{clause} y/n")),
+            question.contains(&format!("{clause} y/n {shown}")),
             "{question}"
         );
+        assert!(!question.contains(LAB_DIR), "{question}");
         assert!(pane.contains(&format!("$ {command}")), "{pane}");
     }
 }
 
 fn maintenance_model(packt_failed: bool) -> Shell {
     let source =
-        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap());
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
     let devices = source.devices().unwrap();
-    let dir = PathBuf::from(WORKSHOP_DIR);
+    let dir = PathBuf::from(ENV_DIR);
     let lab = locate(&dir, Some(&dir)).unwrap();
     let mut model = model_with(false, packt_failed, Some(Arc::new(source)), Some(lab));
     press(&mut model, KeyCode::Char('1'));
@@ -2479,14 +3262,14 @@ fn nodes_show_question_marks_until_a_good_answer_whatever_the_error_row_does() {
     };
     let unknown = |screen: &[String]| {
         let text = screen.join("\n");
-        assert!(text.contains("│ nodes     ?"), "{text}");
+        assert!(text.contains("│ Nodes   ?"), "{text}");
         for name in ["nobs-t-srl1", "nobs-t-srl2"] {
             let row = left_of(screen, name);
             assert!(row.contains('?') && !row.contains("running"), "{row}");
         }
     };
     let waiting = lines(&render(unpolled_lab_model(LAB_DIR), 100, 30)).join("\n");
-    assert!(waiting.contains("│ nodes     ?"), "{waiting}");
+    assert!(waiting.contains("│ Nodes   ?"), "{waiting}");
 
     let mut model = lab_model();
     model.apply(Update::Nodes(Err("docker is gone".to_string())));
@@ -2517,7 +3300,7 @@ fn nodes_show_question_marks_until_a_good_answer_whatever_the_error_row_does() {
     )])));
     let answered = lines(&render(model, 100, 30));
     assert!(left_of(&answered, "nobs-t-srl1").contains("running"));
-    assert!(answered.join("\n").contains("│ nodes     1 of 1 running"));
+    assert!(answered.join("\n").contains("│ Nodes   1 of 1 running"));
 }
 
 #[test]
@@ -2534,10 +3317,10 @@ fn a_long_node_name_never_cuts_the_state_title() {
             .position(|line| line.contains("╭ nodes"))
             .unwrap();
         let pane = |row: usize| screen[row].split("││").next().unwrap().to_string();
-        assert!(pane(top + 1).contains("  STATE"), "{}", screen.join("\n"));
+        assert!(pane(top + 1).contains(" STATE"), "{}", screen.join("\n"));
         let row = pane(top + 2);
         assert!(
-            row.contains("…  ") && row.contains("  running"),
+            row.contains("… ") && row.contains(" ● running"),
             "{}",
             screen.join("\n")
         );
@@ -2587,10 +3370,14 @@ fn a_sudo_without_a_password_shows_not_run_in_yellow_with_no_time() {
 
     let buffer = render(not_run(), 100, 30);
 
-    for anchor in [" run  lab destroy --sudo-no-prompt -s ch1", " last "] {
-        let (x, y) = position(&buffer, anchor, "not run");
-        assert_eq!(buffer[(x, y)].fg, warning(), "{anchor}");
-    }
+    let (x, y) = position(
+        &buffer,
+        " run  lab destroy --sudo-no-prompt -s ch1",
+        "not run",
+    );
+    assert_eq!(buffer[(x, y)].fg, warning());
+    let (x, y) = position(&buffer, "│ Last run", "not run");
+    assert_eq!(buffer[(x, y)].bg, warning());
 }
 
 #[test]
@@ -2697,7 +3484,7 @@ fn a_long_command_wraps_whole_onto_the_first_rows_of_the_run_pane() {
 fn the_question_frame_is_pinned() {
     let mut model = model(false, false);
     press(&mut model, KeyCode::Char('j'));
-    press(&mut model, KeyCode::Char('u'));
+    press(&mut model, KeyCode::Char('X'));
 
     pinned(model, "question", 100, 30);
 }
@@ -2713,11 +3500,15 @@ fn a_narrow_key_line_ends_in_a_whole_hint() {
         let narrow = lines(&render(build(), 60, 15)).pop().unwrap();
 
         assert!(!narrow.contains('…'), "{narrow}");
+        let mut wide_hints = wide.trim().split("  ");
         assert!(
-            wide.strip_prefix(narrow.as_str())
-                .is_some_and(|rest| rest.starts_with("  ")),
+            narrow
+                .trim()
+                .split("  ")
+                .all(|hint| wide_hints.any(|whole| whole == hint)),
             "{narrow}\n{wide}"
         );
+        assert!(narrow.trim_end().ends_with("? help"), "{narrow}");
     }
 }
 
@@ -2726,7 +3517,7 @@ fn asked(action: &Action) -> Shell {
         return push_asked();
     }
     let mut model = match action.row {
-        Row::Stack => services_model(),
+        Row::Stack | Row::Service => services_model(),
         Row::Device | Row::Node | Row::EveryNode => maintenance_model(false),
         Row::Interface => on_lab_interfaces(),
         Row::Chapter | Row::Lab([Nodes::Chapters, ..]) => lab_model(),
@@ -2741,7 +3532,8 @@ fn asked(action: &Action) -> Shell {
 fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
     let length = |model: &Shell| model.question().map_or(0, |question| question.text().len());
     let longest = ACTIONS.iter().map(asked).max_by_key(length).unwrap();
-    let text = longest.question().unwrap().text();
+    let question = longest.question().unwrap();
+    let text = format!("{} {}", question.text(), question.command().unwrap());
     let first = text.split_whitespace().next();
 
     let screen = lines(&render(longest, 60, 15));
@@ -2752,7 +3544,7 @@ fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
         .unwrap();
     let shown = &screen[start..];
     let squeezed = |text: &str| text.split_whitespace().collect::<String>();
-    assert!(text.contains(". y/n"), "{text}");
+    assert!(text.contains("? y/n"), "{text}");
     assert_eq!(
         squeezed(&shown.concat()),
         squeezed(&text),
@@ -2764,8 +3556,11 @@ fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
 
 #[test]
 fn a_help_that_does_not_fit_says_j_k_more_and_a_help_that_fits_does_not() {
-    let opened = lines(&render(pressed('?'), 60, 15)).join("\n");
+    let mut opened = pressed('?');
+    press(&mut opened, KeyCode::Char('?'));
+    let opened = lines(&render(opened, 60, 15)).join("\n");
     let mut lab = lab_model();
+    press(&mut lab, KeyCode::Char('?'));
     press(&mut lab, KeyCode::Char('?'));
     let fitting = lines(&render(lab, 100, 30)).join("\n");
 
@@ -2775,11 +3570,11 @@ fn a_help_that_does_not_fit_says_j_k_more_and_a_help_that_fits_does_not() {
 
 #[test]
 fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
-    let workshop = pressed('3');
+    let environment = pressed('3');
     let book = || {
         let mut model = lab_model();
         model.apply(Update::Devices(Ok(Fixed::from_lab_vars(
-            &lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap(),
+            &lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap(),
         )
         .devices()
         .unwrap())));
@@ -2787,18 +3582,18 @@ fn three_and_the_lab_switcher_entry_exist_only_in_a_book_lab() {
         model
     };
 
-    assert_eq!(workshop.workbench(), Workbench::Observability);
-    let screen = lines(&render(workshop, 100, 30));
-    assert!(!screen[1].contains("3 lab"), "{}", screen[1]);
+    assert_eq!(environment.workbench(), Workbench::Observability);
+    let screen = lines(&render(environment, 100, 30));
+    assert!(!screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
-        screen[1].starts_with(" 1 devices  2 services  [3 observability]"),
+        screen[0].contains("   1 devices   2 services   3 obs "),
         "{}",
-        screen[1]
+        screen[0]
     );
     let screen = lines(&render(book(), 100, 30));
-    assert!(screen[1].contains("3 lab"), "{}", screen[1]);
+    assert!(screen[0].contains("3 lab"), "{}", screen[0]);
     assert!(
-        screen[29].starts_with(" Tab focus  j/k move"),
+        screen[29].starts_with(" Tab next tab  Enter open  j/k move"),
         "{}",
         screen[29]
     );
@@ -2837,11 +3632,11 @@ fn project_lab() -> Shell {
 }
 
 fn observability_down() -> Shell {
-    after(workshop_down(), &[KeyCode::Char('3')])
+    after(environment_down(), &[KeyCode::Char('3')])
 }
 
 fn observability_unknown() -> Shell {
-    after(workshop_unpolled(), &[KeyCode::Char('3')])
+    after(environment_unpolled(), &[KeyCode::Char('3')])
 }
 
 fn observability_no_answer() -> Shell {
@@ -2906,13 +3701,16 @@ fn logs_no_answer() -> Shell {
 
 fn logs_unknown() -> Shell {
     after(
-        workshop_unpolled(),
+        environment_unpolled(),
         &[KeyCode::Char('3'), KeyCode::Char(']')],
     )
 }
 
 fn logs_down() -> Shell {
-    after(workshop_down(), &[KeyCode::Char('3'), KeyCode::Char(']')])
+    after(
+        environment_down(),
+        &[KeyCode::Char('3'), KeyCode::Char(']')],
+    )
 }
 
 fn logs_none() -> Shell {
@@ -2924,7 +3722,7 @@ fn paused(model: Shell) -> Shell {
 }
 
 fn logs_answering(mut model: Shell) -> Shell {
-    model.apply(listing(0, ps(&WORKSHOP[2..3])));
+    model.apply(listing(0, ps(&ENVIRONMENT[2..3])));
     model.apply(Update::LabLogs(Ok(lab_lines())));
     after(model, &[KeyCode::Char('3'), KeyCode::Char(']')])
 }
@@ -2962,10 +3760,12 @@ fn the_logs_view_frames_are_pinned() {
         paused(logs_no_answer())
     });
     golden("observability-logs-paused-unknown", || {
-        still_paused(unpolled_again(paused(logs_answering(workshop_unpolled()))))
+        still_paused(unpolled_again(paused(logs_answering(
+            environment_unpolled(),
+        ))))
     });
     golden("observability-logs-paused-down", || {
-        still_paused(stack_down(paused(logs_answering(workshop_unpolled()))))
+        still_paused(stack_down(paused(logs_answering(environment_unpolled()))))
     });
     golden("observability-logs-paused-none", || {
         still_paused(without_logs(paused(logs_answering(project_lab()))))
@@ -2986,14 +3786,14 @@ fn the_newest_line_is_at_the_top_with_its_device_in_front() {
     let screen = logs_screen(oldest_first);
 
     assert!(
-        screen[4].starts_with("│  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
+        screen[8].starts_with("│  13:42:05  srl2  interface ethernet-1/1: oper-state up "),
         "{}",
-        screen[4]
+        screen[8]
     );
     assert!(
-        screen[9].starts_with("│  13:41:45  srl1  system: ntp server"),
+        screen[13].starts_with("│  13:41:45  srl1  system: ntp server"),
         "{}",
-        screen[9]
+        screen[13]
     );
 }
 
@@ -3006,7 +3806,7 @@ fn logs_header(filter: Option<&str>) -> String {
         }
         press(&mut model, KeyCode::Enter);
     }
-    lines(&render(model, 100, 30))[3].clone()
+    lines(&render(model, 100, 30))[7].clone()
 }
 
 #[test]
@@ -3065,10 +3865,134 @@ fn the_alerts_table_keeps_one_space_before_the_border() {
             assert_eq!(rows.len(), 2, "{width}\n{}", screen.join("\n"));
             for row in rows {
                 let cells: Vec<char> = row.chars().collect();
-                assert_eq!(cells[cells.len() - 2], ' ', "{width}\n{row}");
+                assert_eq!(cells[cells.len() - 3], ' ', "{width}\n{row}");
             }
         }
     }
+}
+
+fn cell_x(buffer: &Buffer, y: u16, needle: &str) -> Option<u16> {
+    let signs: Vec<String> = needle.chars().map(String::from).collect();
+    (0..buffer.area.width).find(|&x| {
+        signs.iter().enumerate().all(|(offset, sign)| {
+            let at = x + u16::try_from(offset).unwrap();
+            at < buffer.area.width && buffer[(at, y)].symbol() == sign
+        })
+    })
+}
+
+fn style_of(buffer: &Buffer, needle: &str) -> ratatui::style::Style {
+    let screen = lines(buffer).join("\n");
+    let (x, y) = (0..buffer.area.height)
+        .find_map(|y| cell_x(buffer, y, needle).map(|x| (x, y)))
+        .unwrap_or_else(|| panic!("{needle} not in\n{screen}"));
+    buffer[(x, y)].style()
+}
+
+#[test]
+fn the_focused_box_has_a_bold_accent_border_and_the_others_a_plain_border_colour() {
+    for depth in [Depth::TrueColor, Depth::Ansi256] {
+        let theme = Theme::new(depth);
+        let check = |model: Shell, focused: &str, others: &[&str]| {
+            let mut model = model;
+            model.set_theme(theme);
+            let buffer = render(model, 100, 30);
+            let on = style_of(&buffer, &format!("╭ {focused}"));
+            assert_eq!(on.fg, theme.accent().fg, "{depth:?} {focused}");
+            assert!(
+                on.add_modifier.contains(Modifier::BOLD),
+                "{depth:?} {focused}"
+            );
+            for other in others {
+                let off = style_of(&buffer, &format!("╭ {other}"));
+                assert_eq!(off.fg, theme.border().fg, "{depth:?} {other}");
+                assert_ne!(off.fg, on.fg, "{depth:?} {other}");
+                assert!(
+                    !off.add_modifier.contains(Modifier::BOLD),
+                    "{depth:?} {other}"
+                );
+            }
+        };
+        check(devices_model(), "devices 2", &["srl1"]);
+        let mut detail = devices_model();
+        press(&mut detail, KeyCode::Enter);
+        check(detail, "srl1", &["devices 2"]);
+        let mut menu = devices_model();
+        press(&mut menu, KeyCode::Char('a'));
+        check(menu, "actions", &["devices 2", "srl1"]);
+    }
+}
+
+#[test]
+fn a_silenced_alert_row_has_the_dim_colour_without_the_dim_modifier() {
+    for depth in [Depth::TrueColor, Depth::Ansi256] {
+        let theme = Theme::new(depth);
+        let mut model = devices_model();
+        model.set_theme(theme);
+        let buffer = render(model, 100, 30);
+
+        let silenced = style_of(&buffer, "silenced");
+
+        assert!(theme.dim().fg.is_some(), "{depth:?}");
+        assert_eq!(silenced.fg, theme.dim().fg, "{depth:?}");
+        assert!(!silenced.add_modifier.contains(Modifier::DIM), "{depth:?}");
+    }
+}
+
+fn alerts_with(theme: Theme) -> Buffer {
+    let mut model = observability();
+    model.set_theme(theme);
+    render(model, 100, 30)
+}
+
+fn shows(buffer: &Buffer, sign: &str) -> bool {
+    lines(buffer).iter().any(|row| row.contains(sign))
+}
+
+#[test]
+fn a_firing_alert_carries_its_emoji_only_while_emoji_are_on() {
+    assert!(shows(&alerts_with(theme().with_emoji(true)), "🔥"));
+    assert!(!shows(&alerts_with(theme().with_emoji(false)), "🔥"));
+    assert!(!shows(&alerts_with(theme()), "🔥"));
+}
+
+#[test]
+fn a_row_with_an_emoji_keeps_the_alert_table_aligned() {
+    let buffer = alerts_with(theme().with_emoji(true));
+    let rows: Vec<u16> = (0..buffer.area.height)
+        .filter(|&y| cell_x(&buffer, y, "BgpSessionNotUp").is_some())
+        .filter(|&y| cell_x(&buffer, y, "warning").is_some())
+        .collect();
+    assert_eq!(rows.len(), 2, "{}", lines(&buffer).join("\n"));
+    let fire = cell_x(&buffer, rows[0], "🔥").unwrap();
+    let name = cell_x(&buffer, rows[0], "BgpSessionNotUp").unwrap();
+    assert_eq!(name, fire + 3);
+    let column = |needle: &str| [rows[0], rows[1]].map(|y| cell_x(&buffer, y, needle).unwrap());
+    let devices = column("srl1");
+    assert_eq!(devices[0], devices[1]);
+    let severities = column("warning");
+    assert_eq!(severities[0], severities[1]);
+}
+
+#[test]
+fn a_maintenance_emoji_keeps_a_space_before_the_device_name() {
+    let mut model = devices_model();
+    model.set_theme(theme().with_emoji(true));
+    let buffer = render(model, 100, 30);
+    let screen = lines(&buffer).join("\n");
+    let y = (0..buffer.area.height)
+        .find(|&y| cell_x(&buffer, y, "🔧").is_some())
+        .unwrap_or_else(|| panic!("{screen}"));
+    let mark = cell_x(&buffer, y, "🔧").unwrap();
+    assert_eq!(cell_x(&buffer, y, "srl2"), Some(mark + 3), "{screen}");
+}
+
+#[test]
+fn the_ascii_theme_has_no_emoji() {
+    let buffer = alerts_with(theme().with_emoji(true).with_ascii(true));
+    let screen = lines(&buffer).join("\n");
+    assert!(screen.chars().all(|sign| sign < '\u{1F000}'), "{screen}");
+    assert!(shows(&buffer, "firing"), "{screen}");
 }
 
 #[test]
@@ -3086,6 +4010,89 @@ fn the_observability_frames_are_pinned() {
         60,
         15,
     );
+}
+
+#[test]
+fn the_alerts_table_has_a_bold_dim_header_chips_and_a_full_width_selected_bar() {
+    let buffer = render(observability(), 100, 30);
+
+    let header = position(&buffer, "│  NAME", "NAME");
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    assert!(buffer[header].modifier.contains(dim()));
+    for (anchor, word, role) in [
+        ("srl1", "warning", Role::Warning),
+        ("warning", "firing", Role::Bad),
+        ("warning", "silenced", Role::Dim),
+    ] {
+        let at = position(&buffer, anchor, word);
+        let chip = theme().chip(role);
+        for cell in [&buffer[at], &buffer[(at.0 - 1, at.1)]] {
+            match chip.bg {
+                Some(bg) => assert_eq!(cell.bg, bg, "{word}"),
+                None => assert!(cell.modifier.contains(Modifier::REVERSED), "{word}"),
+            }
+        }
+    }
+    let since = position(&buffer, "firing", "21s");
+    assert!(buffer[since].modifier.contains(dim()));
+    let selected = theme().selected_row().bg.unwrap();
+    let (_, y) = position(&buffer, "▌", "▌");
+    for x in [1, 60, 97] {
+        assert_eq!(buffer[(x, y)].bg, selected, "{x}");
+    }
+}
+
+#[test]
+fn the_selected_alert_detail_is_dim_labels_and_plain_values() {
+    let buffer = render(observability(), 100, 30);
+
+    for label in ["summary", "started", "severity"] {
+        let at = position(&buffer, &format!("│{label} "), label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+    }
+    let value = position(&buffer, "│summary", "peer");
+    assert!(!buffer[value].modifier.contains(dim()));
+    let started = position(&buffer, "│started", "13:41:46");
+    assert!(!buffer[started].modifier.contains(dim()));
+}
+
+#[test]
+fn every_panel_number_is_bold_and_its_words_dim() {
+    let (buffer, _) = panel_rows(graphs());
+
+    for (anchor, number, words) in [
+        ("│ 0 active", "0", "active"),
+        ("│ 41 series", "41", "series"),
+        ("│ 200 lines", "200", "lines"),
+    ] {
+        let at = position(&buffer, anchor, number);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{number}");
+        assert_ne!(buffer[at].fg, bad(), "{number}");
+        let at = position(&buffer, anchor, words);
+        assert!(buffer[at].modifier.contains(dim()), "{words}");
+        assert!(!buffer[at].modifier.contains(Modifier::BOLD), "{words}");
+    }
+}
+
+#[test]
+fn a_line_in_the_logs_view_has_a_dim_time_and_device_and_its_level_in_its_role() {
+    let mut held = lab_lines();
+    held.push((
+        labels(&[("device", "srl1")]),
+        loki_line(1, 0, "level=error msg=down"),
+    ));
+    let mut model = observability();
+    model.apply(Update::LabLogs(Ok(held)));
+    let buffer = render(after(model, &[KeyCode::Char(']')]), 100, 30);
+
+    let level = position(&buffer, "level=", "error");
+    assert_eq!(buffer[level].fg, bad());
+    let (_, y) = level;
+    for x in [3, 13] {
+        assert!(buffer[(x, y)].modifier.contains(dim()), "{x}");
+    }
+    let text = position(&buffer, "level=error", "msg");
+    assert!(!buffer[text].modifier.contains(dim()));
 }
 
 const ETHERNET: [&str; 2] = ["ethernet-1/1", "ethernet-1/2"];
@@ -3212,6 +4219,351 @@ fn the_metrics_view_frames_are_pinned() {
     pinned(metrics_book(), "observability-metrics-book", 60, 15);
 }
 
+fn without_bgp(samples: Vec<Sample>) -> Vec<Sample> {
+    samples
+        .into_iter()
+        .filter(|sample| sample.labels["__name__"] != "bgp_oper_state")
+        .collect()
+}
+
+#[test]
+fn the_metrics_view_draws_the_bgp_column_only_when_the_metrics_have_bgp() {
+    let mut without = observability_metrics();
+    without.apply(Update::Metrics(Ok(without_bgp(four_metrics()))));
+    let column = |screen: &[String]| screen.iter().any(|line| line.contains("BGP SESSIONS"));
+
+    let with = lines(&render(observability_metrics(), 100, 30));
+    let without = lines(&render(without, 100, 30));
+
+    assert!(column(&with), "{}", with.join("\n"));
+    assert!(!column(&without), "{}", without.join("\n"));
+    assert!(
+        without.iter().any(|line| line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(3)
+            .any(|words| words == ["DEVICE", "INTERFACES", "UP"])),
+        "{}",
+        without.join("\n")
+    );
+}
+
+fn wave(base: f64, swing: f64) -> Vec<(i64, f64)> {
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    (0..60)
+        .map(|step| {
+            (
+                now - 30 * (59 - step),
+                base + swing * ((step / 2) % 7) as f64,
+            )
+        })
+        .collect()
+}
+
+fn graphs() -> Shell {
+    let mut model = observability_metrics();
+    let device = |name: &str| Key::Device(name.to_string(), Series::TrafficIn);
+    model.apply(Update::History(Ok(vec![
+        (device("srl1"), wave(600_000.0, 200_000.0)),
+        (device("srl2"), wave(300_000.0, 100_000.0)),
+        (Key::Environment(Series::Firing), wave(0.0, 1.0)),
+        (Key::Environment(Series::TimeSeries), wave(40.0, 1.0)),
+        (Key::Environment(Series::LogLines), wave(0.5, 1.0)),
+    ])));
+    for seconds in [120, 60, 0] {
+        let at = clock() - Duration::from_secs(seconds);
+        model.tick(model.now(), at, (120, 30));
+        model.apply(Update::Silences(Ok(Vec::new())));
+    }
+    model
+}
+
+#[test]
+fn the_time_window_hint_follows_the_view_hint_with_data() {
+    for (width, model) in [(120, graphs()), (120, observability()), (100, graphs())] {
+        let screen = lines(&render(model, width, 30));
+
+        let hints = screen.last().unwrap();
+        assert!(hints.contains("[ ] view  "), "{hints}");
+        assert!(hints.contains("- + time window"), "{hints}");
+    }
+}
+
+#[test]
+fn a_loki_answer_without_lines_in_the_window_says_zero_lines() {
+    let mut model = observability();
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    model.apply(Update::History(Ok(vec![(
+        Key::Environment(Series::LogLines),
+        (0..60)
+            .map(|step| (now - 30 * 60 + 30 * step, 0.0))
+            .collect(),
+    )])));
+
+    let (_, [first, second]) = panel_rows(model);
+
+    assert!(first.contains("│ 0 lines in 30m "), "{first}");
+    assert!(second.contains("▁▁▁▁"), "{second}");
+}
+
+fn panel_rows(model: Shell) -> (Buffer, [String; 2]) {
+    let buffer = render(model, 120, 30);
+    let screen = lines(&buffer);
+    let top = screen
+        .iter()
+        .position(|line| line.starts_with("╭ alerts "))
+        .unwrap();
+    let rows = [screen[top + 1].clone(), screen[top + 2].clone()];
+    (buffer, rows)
+}
+
+#[test]
+fn the_metrics_view_with_graphs_frames_are_pinned() {
+    pinned(graphs(), "observability-metrics-graphs", 120, 30);
+    pinned(graphs(), "observability-metrics-graphs", 80, 24);
+    pinned(graphs(), "observability-metrics-graphs", 150, 40);
+}
+
+#[test]
+fn the_traffic_chart_is_at_most_eight_rows_with_four_heights_and_its_times() {
+    let screen = lines(&render(graphs(), 150, 40));
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s"))
+        .unwrap();
+    let times = screen
+        .iter()
+        .position(|line| line.contains("13:12") && line.contains("13:42"))
+        .unwrap();
+
+    assert!(times - heading <= 8, "{}", screen.join("\n"));
+    for height in ["1.8M", "1.2M", "600k", "0"] {
+        assert!(
+            screen[heading + 1..times]
+                .iter()
+                .any(|line| line.starts_with(&format!("│{height}"))),
+            "{height}\n{}",
+            screen.join("\n")
+        );
+    }
+    assert!(screen[times].contains("13:27"), "{}", screen[times]);
+}
+
+#[test]
+fn a_device_with_one_traffic_point_says_collecting_data_in_place_of_the_chart() {
+    let mut model = observability_metrics();
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    model.apply(Update::History(Ok(vec![(
+        Key::Device("srl1".to_string(), Series::TrafficIn),
+        vec![(now - 30, 500_000.0)],
+    )])));
+
+    let screen = lines(&render(model, 120, 30));
+
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s"))
+        .unwrap();
+    assert!(
+        screen[heading + 1].starts_with("│collecting data "),
+        "{}",
+        screen.join("\n")
+    );
+}
+
+#[test]
+fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
+    let (buffer, [first, second]) = panel_rows(graphs());
+
+    for shown in [
+        "│ 2 firing  1 silenced ",
+        "│ 0 active ",
+        "│ 41 series  3 of 4 devices ",
+        "│ 200 lines in 30m ",
+    ] {
+        assert!(first.contains(shown), "{shown}\n{first}");
+    }
+    assert!(!second.contains("no data yet"), "{second}");
+    assert!(second.contains('▁') && second.contains('█'), "{second}");
+    let at = position(&buffer, "2 firing", "2");
+    assert_eq!(buffer[at].fg, bad());
+    assert!(buffer[at].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_panel_graph_with_short_history_fills_its_cell_with_a_dim_baseline() {
+    let (buffer, [_, second]) = panel_rows(graphs());
+
+    let silences = second.split("││").nth(1).unwrap();
+    let graph = silences.trim();
+    assert_eq!(graph, "▁".repeat(graph.chars().count()), "{second}");
+    assert_eq!(
+        silences.chars().count(),
+        graph.chars().count() + 2,
+        "{second}"
+    );
+    let start = position(&buffer, "││ ▁", "▁");
+    assert!(buffer[start].modifier.contains(dim()), "{second}");
+}
+
+#[test]
+fn a_panel_without_data_says_so_in_words() {
+    let (_, [first, second]) = panel_rows(observability());
+
+    assert!(first.contains("│ 2 firing "), "{first}");
+    assert_eq!(first.matches("│ no data yet ").count(), 2, "{first}");
+    assert_eq!(second.matches("│ no data yet ").count(), 2, "{second}");
+}
+
+#[test]
+fn a_panel_of_a_back_end_not_reached_says_its_state_and_draws_no_graph() {
+    let (_, [down, empty]) = panel_rows(observability_down());
+    let (_, [refused, _]) = panel_rows(observability_no_answer());
+
+    assert_eq!(
+        down.matches("│ ○ the environment is down ").count(),
+        4,
+        "{down}"
+    );
+    assert!(
+        empty.chars().all(|cell| cell == '│' || cell == ' '),
+        "{empty}"
+    );
+    assert_eq!(refused.matches("│ ○ no answer ").count(), 2, "{refused}");
+}
+
+#[test]
+fn the_metrics_rows_draw_a_bar_per_count_and_a_small_graph_of_the_traffic() {
+    let screen = lines(&render(graphs(), 120, 30));
+    let row = |name: &str| {
+        screen
+            .iter()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .unwrap()
+            .clone()
+    };
+
+    assert!(
+        screen
+            .iter()
+            .any(|line| line
+                .contains("DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m")),
+        "{}",
+        screen.join("\n")
+    );
+    assert!(
+        row("srl1").starts_with("│▌ ● srl1    █████████ 2/2"),
+        "{}",
+        row("srl1")
+    );
+    assert!(row("srl1")
+        .trim_end_matches(['›', '│', ' '])
+        .ends_with(" 800k"));
+    assert!(
+        row("srl3").contains("2/2  —") && !row("srl3").contains("0/0"),
+        "{}",
+        row("srl3")
+    );
+    assert!(row("srl4").contains("srl4    no data"), "{}", row("srl4"));
+}
+
+#[test]
+fn the_selected_device_has_a_chart_of_its_traffic_drawn_in_braille() {
+    let screen = lines(&render(graphs(), 120, 30));
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s   last 30 minutes"))
+        .unwrap();
+
+    assert!(
+        screen[heading].contains("max 1.8M  now 800k"),
+        "{}",
+        screen[heading]
+    );
+    let braille = screen[heading + 1..]
+        .iter()
+        .flat_map(|line| line.chars())
+        .filter(|cell| ('\u{2801}'..='\u{28ff}').contains(cell))
+        .count();
+    assert!(braille > 10, "{}", screen.join("\n"));
+}
+
+#[test]
+fn without_colour_and_with_ascii_marks_the_panels_and_rows_still_read() {
+    let mut model = graphs();
+    model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+    let screen = lines(&render(model, 120, 30));
+    let bottom = screen
+        .iter()
+        .rposition(|line| line.starts_with('╰'))
+        .unwrap();
+    let drawn: Vec<String> = screen[2..=bottom]
+        .iter()
+        .map(|line| {
+            line.chars()
+                .filter(|cell| !('\u{2500}'..='\u{257f}').contains(cell))
+                .collect()
+        })
+        .collect();
+
+    for line in &drawn {
+        assert!(line.is_ascii(), "{line}");
+    }
+    let all = drawn.join("\n");
+    for shown in [
+        "2 firing",
+        "41 series",
+        "200 lines",
+        "> * srl1",
+        "##### 2/2",
+        "800k",
+        "1.8M",
+    ] {
+        assert!(all.contains(shown), "{shown}\n{all}");
+    }
+}
+
+#[test]
+fn a_narrow_screen_folds_the_panels_into_one_line_with_bold_numbers() {
+    let buffer = render(graphs(), 60, 15);
+    let screen = lines(&buffer);
+
+    assert_eq!(
+        screen[2],
+        " alerts 2 firing · silences 0 · 41 series · logs 200 in 30m"
+    );
+    let at = position(&buffer, "logs", "200");
+    assert!(buffer[at].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(1, 2)].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn the_overview_draws_the_bgp_sessions_only_when_found_and_in_the_source_of_truth() {
+    let overview = |sessions: bool, samples: Vec<Sample>| {
+        let source =
+            Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
+        let mut devices = source.devices().unwrap();
+        if !sessions {
+            devices[0].sessions.clear();
+        }
+        let mut model = model_with(false, false, Some(Arc::new(source)), None);
+        press(&mut model, KeyCode::Char('1'));
+        model.apply(Update::Devices(Ok(devices)));
+        model.apply(Update::Metrics(Ok(samples)));
+        lines(&render(model, 100, 30)).join("\n")
+    };
+    let section =
+        |screen: &str| screen.contains("││ BGP sessions   ") || screen.contains("10.1.99.2 ");
+
+    let found = overview(true, metrics());
+    let not_found = overview(true, without_bgp(metrics()));
+    let no_sessions = overview(false, metrics());
+
+    assert!(section(&found), "{found}");
+    assert!(!section(&not_found), "{not_found}");
+    assert!(!section(&no_sessions), "{no_sessions}");
+}
+
 #[test]
 fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
     let overview = lines(&render(devices_model(), 100, 30));
@@ -3223,13 +4575,257 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
 
     let counted = overview
         .iter()
-        .any(|line| line.contains("│bgp sessions  3 intended  2 established "));
+        .any(|line| line.contains("││ BGP sessions   3 intended   2 established "));
     assert!(counted, "{}", overview.join("\n"));
     let row = view
         .iter()
-        .find(|line| line.starts_with("│> srl1 "))
+        .find(|line| line.starts_with("│▌ ● srl1 "))
         .unwrap();
-    assert!(row.contains("  2 of 3 up "), "{row}");
+    assert!(row.contains("░░░░ 2/3 "), "{row}");
+}
+
+fn steps(first: f64, then: f64) -> Vec<(i64, f64)> {
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    (0..60)
+        .map(|step| {
+            let value = if step < 40 { first } else { then };
+            (now - 30 * (59 - step), value)
+        })
+        .collect()
+}
+
+fn with_graphs(mut model: Shell) -> Shell {
+    let device = |series| Key::Device("srl1".to_string(), series);
+    model.apply(Update::History(Ok(vec![
+        (device(Series::InterfacesUp), steps(2.0, 1.0)),
+        (device(Series::TrafficIn), wave(600_000.0, 200_000.0)),
+        (device(Series::TrafficOut), wave(200_000.0, 50_000.0)),
+        (device(Series::Good(NamesKind::Bgp)), steps(3.0, 2.0)),
+    ])));
+    model
+}
+
+fn graph_rows(model: Shell) -> (Buffer, String) {
+    let buffer = render(model, 120, 30);
+    let screen = lines(&buffer).join("\n");
+    (buffer, screen)
+}
+
+fn graph_row<'a>(screen: &'a str, label: &str) -> Option<&'a str> {
+    screen
+        .lines()
+        .find(|line| line.contains(&format!("│ {label} ")))
+}
+
+#[test]
+fn the_device_overview_with_graphs_frame_is_pinned() {
+    pinned(
+        with_graphs(devices_model()),
+        "devices-overview-graphs",
+        120,
+        30,
+    );
+    pinned(
+        with_graphs(devices_model()),
+        "devices-overview-graphs",
+        150,
+        40,
+    );
+}
+
+#[test]
+fn a_wide_device_overview_draws_its_graphs_right_of_the_facts_on_the_same_rows() {
+    let buffer = render(with_graphs(devices_model()), 150, 40);
+
+    let kind = position(&buffer, "││ kind", "kind");
+    let role = position(&buffer, "││ kind", "role");
+    let graphs = position(&buffer, "││ kind", "Graphs");
+    let traffic = position(&buffer, "││ ", "traffic in ");
+    assert_eq!(graphs.1, kind.1);
+    assert!(graphs.0 > role.0 + 4, "{graphs:?} {role:?}");
+    assert_eq!(traffic.0, graphs.0);
+    assert!(traffic.1 < position(&buffer, "││ ", "BGP sessions  ").1);
+}
+
+#[test]
+fn a_wide_device_overview_gives_the_left_side_room_for_the_whole_alert_line() {
+    let screen = lines(&render(with_graphs(devices_model()), 150, 40));
+
+    let alert = screen
+        .iter()
+        .find(|line| line.contains("▲ BgpSessionNotUp"))
+        .unwrap();
+    assert!(alert.contains(" warning    firing for 21s"), "{alert}");
+    assert!(!alert.contains('…'), "{alert}");
+}
+
+#[test]
+fn a_device_overview_at_100_columns_stays_one_column() {
+    let buffer = render(with_graphs(devices_model()), 100, 30);
+
+    let kind = position(&buffer, "││ kind", "kind");
+    let graphs = position(&buffer, "││ Graphs", "Graphs");
+    assert_eq!(graphs.0, kind.0);
+    assert!(graphs.1 > kind.1);
+}
+
+#[test]
+fn the_device_overview_draws_a_small_graph_per_series_under_a_bold_heading() {
+    let (buffer, screen) = graph_rows(with_graphs(devices_model()));
+
+    let heading = position(&buffer, "││ Graphs", "Graphs");
+    assert!(buffer[heading].modifier.contains(Modifier::BOLD));
+    for label in [
+        "interfaces up",
+        "traffic in",
+        "traffic out",
+        "BGP sessions up",
+    ] {
+        let row = graph_row(&screen, label).unwrap_or_else(|| panic!("{label}\n{screen}"));
+        assert!(
+            row.contains(['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']),
+            "{row}"
+        );
+    }
+    let value = position(&buffer, "││ interfaces up", "2 of 2");
+    assert!(buffer[value].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_small_graph_reaches_the_right_padding_of_its_box() {
+    let (_, screen) = graph_rows(with_graphs(devices_model()));
+    let heading = graph_row(&screen, "Graphs").unwrap();
+    let edge = heading.chars().count();
+    assert!(heading.ends_with("last 30m│"), "{heading}");
+
+    for label in [
+        "interfaces up",
+        "traffic in",
+        "traffic out",
+        "BGP sessions up",
+    ] {
+        let row = graph_row(&screen, label).unwrap();
+        let end: Vec<char> = row.chars().rev().take(2).collect();
+        assert_eq!(row.chars().count(), edge, "{row}");
+        assert!(
+            ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'].contains(&end[1]),
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn the_device_overview_draws_traffic_only_with_data_and_a_kind_only_when_found() {
+    let (_, without_history) = graph_rows(devices_model());
+    let mut not_found = with_graphs(devices_model());
+    not_found.apply(Update::Metrics(Ok(without_bgp(metrics()))));
+    let (_, not_found) = graph_rows(not_found);
+
+    assert!(graph_row(&without_history, "traffic in").is_none());
+    assert!(graph_row(&without_history, "traffic out").is_none());
+    let up = graph_row(&without_history, "interfaces up").unwrap();
+    assert!(up.contains("no data yet"), "{up}");
+    assert!(graph_row(&not_found, "BGP sessions up").is_none());
+    assert!(graph_row(&not_found, "traffic in").is_some());
+}
+
+#[test]
+fn without_colour_and_with_ascii_marks_the_device_overview_still_reads() {
+    let mut model = with_graphs(devices_model());
+    model.set_theme(Theme::new(Depth::NoColor).with_ascii(true));
+    let (buffer, screen) = graph_rows(model);
+    let pane: Vec<String> = screen
+        .lines()
+        .filter_map(|line| line.split("││").nth(1))
+        .map(|pane| pane.trim_end_matches('│').to_string())
+        .collect();
+
+    for line in &pane {
+        let unicode = |cell: char| ['●', '○', '▲'].contains(&cell) || ('▁'..='█').contains(&cell);
+        assert!(!line.chars().any(unicode), "{line}");
+    }
+    let all = pane.join("\n");
+    for shown in [
+        "Graphs",
+        "interfaces up     2 of 2   #",
+        "* 10.1.99.2",
+        "active  expected established",
+        "^ BgpSessionNotUp 10.1.99.2    warning ",
+    ] {
+        assert!(all.contains(shown), "{shown}\n{all}");
+    }
+    let chip = position(&buffer, "BgpSessionNotUp 10.1.99.2   ", "warning");
+    assert!(buffer[chip].modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn the_unmet_session_row_has_the_bad_background_and_the_severity_is_a_chip() {
+    let (buffer, screen) = graph_rows(with_graphs(devices_model()));
+
+    let row = screen
+        .lines()
+        .find(|line| line.contains("10.1.99.2  ipv4"))
+        .unwrap();
+    assert!(row.contains("active  expected established"), "{row}");
+    let bad = theme().attention(Role::Bad).bg;
+    let (x, y) = position(&buffer, "10.1.99.2  ipv4", "10.1.99.2");
+    assert_eq!(buffer[(x, y)].bg, bad.unwrap());
+    assert_eq!(buffer[(x + 40, y)].bg, bad.unwrap());
+    let (x, y) = position(&buffer, "10.1.2.2", "10.1.2.2");
+    assert_ne!(Some(buffer[(x, y)].bg), bad);
+    let chip = position(&buffer, "BgpSessionNotUp 10.1.99.2   ", "warning");
+    assert_eq!(Some(buffer[chip].bg), theme().chip(Role::Warning).bg);
+}
+
+#[test]
+fn the_overview_headings_are_bold_and_its_labels_dim() {
+    let (buffer, _) = graph_rows(with_graphs(devices_model()));
+
+    for heading in ["Alerts", "BGP sessions", "Graphs"] {
+        let at = position(&buffer, &format!("││ {heading}"), heading);
+        assert!(buffer[at].modifier.contains(Modifier::BOLD), "{heading}");
+    }
+    for label in ["kind", "site", "maintenance", "seen"] {
+        let at = position(&buffer, "││", label);
+        assert!(buffer[at].modifier.contains(dim()), "{label}");
+        assert!(!buffer[at].modifier.contains(Modifier::BOLD), "{label}");
+    }
+}
+
+#[test]
+fn the_timeline_has_a_header_a_dim_time_and_the_kind_as_a_chip() {
+    let buffer = render(on_tab(2), 100, 30);
+
+    let header = position(&buffer, "││", "TIME");
+    assert!(buffer[header].modifier.contains(Modifier::BOLD));
+    let time = position(&buffer, "▌ ", "13:41:46");
+    assert!(buffer[time].modifier.contains(dim()));
+    let kind = position(&buffer, "13:41:46", "alert");
+    assert_eq!(Some(buffer[kind].bg), theme().chip(Role::Bad).bg);
+    assert_eq!(
+        Some(buffer[(kind.0 - 1, kind.1)].bg),
+        theme().chip(Role::Bad).bg
+    );
+}
+
+#[test]
+fn a_device_log_line_has_a_dim_time_and_its_level_word_in_its_role() {
+    let mut model = on_tab(3);
+    model.apply(Update::DeviceLogs(
+        "srl1".to_string(),
+        Ok(vec![LokiLine {
+            nanoseconds: 1_794_231_723_000_000_000,
+            text: "level=error msg=\"peer down\"".to_string(),
+        }]),
+    ));
+    let buffer = render(model, 100, 30);
+
+    let time = position(&buffer, "││", "13:42:03");
+    assert!(buffer[time].modifier.contains(dim()));
+    let word = position(&buffer, "level=", "error");
+    assert_eq!(buffer[word].fg, bad());
+    let key = position(&buffer, "13:42:03", "level=");
+    assert_eq!(buffer[key].fg, Color::Reset);
 }
 
 #[test]
@@ -3237,21 +4833,33 @@ fn a_short_row_is_yellow_and_a_full_row_is_not() {
     let buffer = render(observability_metrics(), 100, 30);
 
     for (device, yellow) in [("srl1", false), ("srl2", true), ("srl3", false)] {
-        for needle in [device, "of"] {
-            let at = position(&buffer, device, needle);
-            assert_eq!(buffer[at].fg == warning(), yellow, "{device} {needle}");
-        }
+        let at = position(&buffer, device, "█");
+        assert_eq!(buffer[at].fg == warning(), yellow, "{device}");
+        assert_eq!(buffer[at].fg == good(), !yellow, "{device}");
     }
 }
 
 #[test]
-fn the_metrics_view_of_a_lab_without_a_device_list_says_what_is_missing_in_grey() {
+fn the_metrics_view_of_a_lab_without_a_device_says_what_is_missing_in_grey() {
     let model = after(
-        without_a_source(),
+        without_a_device(),
         &[KeyCode::Char('3'), KeyCode::Char('[')],
     );
     let buffer = render(model, 100, 30);
-    let note = "no source of truth (sot = \"none\")";
+    let note = "no devices";
+
+    let at = position(&buffer, note, note);
+    assert!(buffer[at].modifier.contains(dim()));
+}
+
+#[test]
+fn the_devices_of_the_chooser_say_there_is_no_source_of_truth_in_grey() {
+    let model = after(
+        model_with(true, false, None, None),
+        &[KeyCode::Enter, KeyCode::Char('1')],
+    );
+    let buffer = render(model, 100, 30);
+    let note = "no source of truth";
 
     let at = position(&buffer, note, note);
     assert!(buffer[at].modifier.contains(dim()));
@@ -3272,7 +4880,7 @@ fn a_no_data_row_is_grey() {
 fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
     let first = after(model_with(false, false, None, None), &[KeyCode::Char('3')]);
     let dismissed = after(observability_no_answer(), &[KeyCode::Char('x')]);
-    for (model, metrics) in [(first, "?"), (dismissed, "ok")] {
+    for (model, metrics) in [(first, "○ ?"), (dismissed, "● ok")] {
         let screen = lines(&render(model, 60, 15));
         let border = |corner: char| {
             let line = screen.iter().find(|line| line.starts_with(corner)).unwrap();
@@ -3281,10 +4889,10 @@ fn both_alert_borders_say_unknown_before_the_first_answer_and_after_x() {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        assert_eq!(border('╭'), "╭ ALERTS ?");
+        assert_eq!(border('╭'), "╭ Alerts ?");
         let bottom = screen.iter().find(|line| line.starts_with('╰')).unwrap();
         assert!(
-            bottom.starts_with(&format!("╰ metrics {metrics}  logs ok  alerts ? ─")),
+            bottom.starts_with(&format!("╰ metrics {metrics}  logs ● ok  alerts ○ ? ─")),
             "{bottom}"
         );
     }
@@ -3327,26 +4935,37 @@ fn paused_logs_scroll_back_by_the_offset() {
     let mut model = logs_model(true);
     press(&mut model, KeyCode::Char('k'));
 
-    let screen = lines(&render(model, 100, 30)).join("\n");
+    let screen = lines(&render(model, 120, 30)).join("\n");
 
-    assert!(screen.contains("ring state ACTIVE"), "{screen}");
-    assert!(!screen.contains("Loki started"), "{screen}");
+    assert!(screen.contains("ts=13:42:01 msg=\"ring"), "{screen}");
+    assert!(!screen.contains("msg=\"Loki"), "{screen}");
 }
 
 #[test]
 fn the_state_colours_are_fixed() {
-    let buffer = render(model(false, false), 100, 30);
+    let buffer = render(model(false, false), 120, 30);
     let cell = |anchor: &str, needle: &str| {
         let (x, y) = position(&buffer, anchor, needle);
         buffer[(x, y)].clone()
     };
+    let mut chooser = model(false, false);
+    press(&mut chooser, KeyCode::Char('e'));
+    let chooser = render(chooser, 100, 30);
 
     assert_eq!(cell("grafana", "running").fg, good());
-    assert_eq!(cell("loki", "down").fg, bad());
-    assert_eq!(cell("infrahub", "http 503").fg, warning());
-    assert!(cell("grafana", "41 seconds").modifier.contains(dim()));
-    assert_eq!(cell("autocon5", "up 7/7").fg, good());
-    assert!(cell("demo", "down 0/3").modifier.contains(dim()));
+    assert_eq!(buffer_cell(&chooser, "autocon5", "up 7/7").fg, good());
+    assert_eq!(buffer_cell(&chooser, "demo", "down 0/3").fg, bad());
+}
+
+#[test]
+fn the_bar_takes_only_the_gutter_and_the_row_keeps_its_own_mark() {
+    let before = lines(&render(devices_model(), 100, 30)).join("\n");
+    let mut moved = devices_model();
+    press(&mut moved, KeyCode::Char('j'));
+    let after = lines(&render(moved, 100, 30)).join("\n");
+
+    assert!(before.contains("│ ● srl2 "), "{before}");
+    assert!(after.contains("│▌● srl2 "), "{after}");
 }
 
 #[test]
@@ -3357,25 +4976,171 @@ fn the_device_colours_are_fixed() {
         buffer[(x, y)].clone()
     };
 
-    assert_eq!(cell("srl1", "warn").fg, warning());
+    assert_eq!(cell("srl1", "degraded").fg, warning());
     assert_eq!(cell("srl2", "ok").fg, good());
-    assert_eq!(cell("M srl2", "M").fg, warning());
-    assert!(cell("srl2", "—").modifier.contains(dim()));
+    assert_eq!(cell("● srl2", "●").fg, warning());
+    assert!(cell("● ok", "—").modifier.contains(dim()));
     assert_eq!(cell("BgpSessionNotUp  srl1", "firing").fg, bad());
     assert!(cell("BgpSessionNotUp  srl1", "silenced")
         .modifier
         .contains(dim()));
     assert_eq!(cell("10.1.99.2", "active").fg, warning());
-    assert_eq!(cell("10.1.99.2", "! expected").fg, warning());
+    assert!(cell("10.1.99.2", "expected").modifier.contains(dim()));
     assert_eq!(cell("10.1.2.2", "up").fg, good());
+}
+
+fn mark_and_word(buffer: &Buffer, anchor: &str, marked: &str) -> [ratatui::buffer::Cell; 2] {
+    let (x, y) = position(buffer, anchor, marked);
+    [buffer[(x, y)].clone(), buffer[(x + 2, y)].clone()]
+}
+
+#[test]
+fn a_state_is_a_coloured_mark_and_its_word() {
+    let devices = render(devices_model(), 100, 30);
+    let mut chooser = model(false, false);
+    press(&mut chooser, KeyCode::Char('e'));
+    let chooser = render(chooser, 100, 30);
+
+    for (buffer, anchor, marked, colour) in [
+        (&devices, "srl2", "● ok", good()),
+        (&devices, "srl1", "● degraded", warning()),
+        (&devices, "srl1 ", "▲ 1", warning()),
+        (&chooser, "demo", "● down 0/3", bad()),
+        (&chooser, "autocon5", "● up 7/7", good()),
+    ] {
+        for cell in mark_and_word(buffer, anchor, marked) {
+            assert_eq!(cell.fg, colour, "{anchor} {marked}");
+        }
+    }
+    assert!(buffer_cell(&devices, "● degraded", "—")
+        .modifier
+        .contains(dim()));
+    assert_eq!(buffer_cell(&devices, "│ ● srl2", "●").fg, warning());
+}
+
+#[test]
+fn a_device_alert_count_is_a_red_triangle_only_when_an_alert_is_critical() {
+    let count_colour = |model: Shell| {
+        let buffer = render(model, 100, 30);
+        mark_and_word(&buffer, "srl1 ", "▲ 1").map(|cell| cell.fg)
+    };
+    let mut critical = devices_model();
+    let mut raised = alerts();
+    raised[0]
+        .labels
+        .insert("severity".to_string(), "critical".to_string());
+    critical.apply(Update::Alerts(Ok(raised)));
+
+    assert_eq!(count_colour(devices_model()), [warning(); 2]);
+    assert_eq!(count_colour(critical), [bad(); 2]);
+}
+
+#[test]
+fn a_differing_interface_keeps_the_state_colours_and_draws_the_rest_yellow() {
+    let buffer = render(on_tab(1), 100, 30);
+    let row = "ethernet-1/11";
+
+    assert_eq!(buffer_cell(&buffer, row, row).fg, warning());
+    assert_eq!(buffer_cell(&buffer, row, "down").fg, warning());
+    for cell in mark_and_word(&buffer, row, "● up") {
+        assert_eq!(cell.fg, good());
+    }
+    for cell in mark_and_word(&buffer, row, "● down") {
+        assert_eq!(cell.fg, bad());
+    }
+}
+
+fn buffer_cell(buffer: &Buffer, anchor: &str, needle: &str) -> ratatui::buffer::Cell {
+    buffer[position(buffer, anchor, needle)].clone()
+}
+
+#[test]
+fn an_unknown_health_is_a_hollow_dim_mark_and_a_question_mark() {
+    let source =
+        Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
+    let devices = source.devices().unwrap();
+    let mut model = model_with(false, false, Some(Arc::new(source)), None);
+    press(&mut model, KeyCode::Char('1'));
+    model.apply(Update::Devices(Ok(devices)));
+    model.apply(Update::Metrics(Err("cannot reach http://x".to_string())));
+    press(&mut model, KeyCode::Char('x'));
+
+    let buffer = render(model, 100, 30);
+
+    for cell in mark_and_word(&buffer, "srl1", "○ unknown") {
+        assert!(cell.modifier.contains(dim()));
+    }
+}
+
+#[test]
+fn every_alert_row_starts_with_the_triangle_of_its_state() {
+    for (width, height, firing, silenced) in [
+        (
+            100,
+            30,
+            "│  ▲ BgpSessionNotUp  srl1  firing      ›",
+            "│  ▲ BgpSessionNotUp  srl1  silenced    ›",
+        ),
+        (60, 15, "│ ▲ srl1  BgpSessio", "│ ▲ srl1  BgpSessio"),
+    ] {
+        let screen = lines(&render(devices_model(), width, height));
+        let alerts = screen
+            .iter()
+            .skip_while(|line| !line.starts_with("├ alerts"))
+            .skip(1)
+            .take(2)
+            .collect::<Vec<_>>();
+        assert!(alerts[0].starts_with(firing), "{}", screen.join("\n"));
+        assert!(alerts[1].starts_with(silenced), "{}", screen.join("\n"));
+    }
+}
+
+#[test]
+fn the_device_overview_says_maintenance_with_its_mark() {
+    let model = after(devices_model(), &[KeyCode::Char('j')]);
+
+    let buffer = render(model, 100, 30);
+
+    for cell in mark_and_word(&buffer, "││", "● maintenance") {
+        assert_eq!(cell.fg, warning());
+    }
+}
+
+#[test]
+fn an_ascii_locale_draws_ascii_marks_and_no_unicode_mark() {
+    let ascii = |mut model: Shell| {
+        model.set_theme(theme().with_ascii(true));
+        lines(&render(model, 100, 30)).join("\n")
+    };
+    let screens = [
+        ascii(devices_model()),
+        ascii(model(false, false)),
+        ascii(observability()),
+        ascii(lab_model()),
+    ];
+
+    for screen in &screens {
+        assert!(!screen.contains(['●', '○', '▲']), "{screen}");
+    }
+    let all = screens.join("\n");
+    for mark in ["* ok", "* degraded", "* running"] {
+        assert!(all.contains(mark), "{mark}\n{all}");
+    }
+    assert!(screens[2].contains(" firing "), "{}", screens[2]);
+}
+
+#[test]
+fn the_tabs_of_a_device_carry_their_counts() {
+    let screen = lines(&render(on_tab(1), 100, 30)).join("\n");
+
+    assert!(screen.contains(" Interfaces 4   Timeline "), "{screen}");
 }
 
 #[test]
 fn the_overview_draws_no_judgement_from_unknown_data() {
     let overview = |metrics: Result<Vec<Sample>, String>, alerts: Option<Vec<Alert>>| {
-        let source = Fixed::from_lab_vars(
-            &lab_vars::read(&fs::read_to_string(WORKSHOP_ONE).unwrap()).unwrap(),
-        );
+        let source =
+            Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
         let devices = source.devices().unwrap();
         let mut model = model_with(false, false, Some(Arc::new(source)), None);
         press(&mut model, KeyCode::Char('1'));
@@ -3392,11 +5157,11 @@ fn the_overview_draws_no_judgement_from_unknown_data() {
     let answered = overview(Ok(metrics()), Some(Vec::new()));
 
     for screen in [&failed, &empty] {
-        assert!(!screen.contains("! expected"), "{screen}");
-        assert!(screen.contains("alerts   ?"), "{screen}");
+        assert!(!screen.contains("expected established"), "{screen}");
+        assert!(screen.contains("││ ? "), "{screen}");
     }
-    assert!(answered.contains("! expected"), "{answered}");
-    assert!(answered.contains("alerts   none"), "{answered}");
+    assert!(answered.contains("expected established"), "{answered}");
+    assert!(answered.contains("││ none "), "{answered}");
 }
 
 #[test]
@@ -3488,53 +5253,53 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
     use Corner::{At, Title};
     use KeyCode::{Char, Enter, Esc, Tab};
     let states: [State; 34] = [
-        ("chooser", || model(true, false), Title(" labs found ")),
+        (
+            "chooser",
+            || model(true, false),
+            Title(" environments found "),
+        ),
         (
             "services overview list",
             || model(false, false),
-            Title(" stacks "),
+            Title(" services "),
         ),
         (
             "services overview tabs",
-            || after(model(false, false), &[Tab]),
-            Title(" autocon5 "),
+            || after(model(false, false), &[Enter]),
+            Title(" grafana "),
         ),
-        (
-            "services logs tabs",
-            || logs_model(false),
-            Title(" autocon5 "),
-        ),
+        ("services logs tabs", || logs_model(false), Title(" loki ")),
         (
             "services logs list",
-            || after(logs_model(false), &[Tab]),
-            Title(" stacks "),
+            || after(logs_model(false), &[Char('o'), Char('o')]),
+            Title(" services "),
         ),
         (
             "sonda list",
             || after(sonda_model(), &[Esc]),
-            Title(" stacks "),
+            Title(" services "),
         ),
-        ("sonda tabs", sonda_model, At([(24, 5), (33, 5)])),
+        ("sonda tabs", sonda_model, At([(25, 6), (56, 6)])),
         (
             "sonda lines",
-            || after(sonda_model(), &[Tab]),
-            At([(43, 5), (69, 5)]),
+            || after(sonda_model(), &[Enter]),
+            At([(45, 6), (80, 6)]),
         ),
         (
             "sonda without rows",
             || sonda_failed("refused"),
-            At([(24, 5), (33, 5)]),
+            At([(25, 6), (56, 6)]),
         ),
         (
             "sonda prompt",
-            || after(sonda_model(), &[Char('l')]),
-            At([(24, 5), (33, 5)]),
+            || after(sonda_model(), &[Char('n')]),
+            At([(25, 6), (56, 6)]),
         ),
-        ("sonda only stack", sonda_only_stack, At([(24, 5), (33, 5)])),
+        ("sonda only stack", sonda_only_stack, At([(25, 6), (56, 6)])),
         ("devices list", devices_model, Title(" devices 2 ")),
         (
-            "devices without a source",
-            without_a_source,
+            "devices without a device",
+            without_a_device,
             Title(" devices 0 "),
         ),
         ("devices overview tabs", || on_tab(0), Title(" srl1 ")),
@@ -3543,8 +5308,8 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
         ("devices logs tabs", || on_tab(3), Title(" srl1 ")),
         ("entry box", || after(on_tab(2), &[Enter]), Title(" alert ")),
         (
-            "entry box, then tab",
-            || after(on_tab(2), &[Enter, Tab]),
+            "entry box, then back out twice",
+            || after(on_tab(2), &[Enter, Esc, Esc]),
             Title(" devices 2 "),
         ),
         ("lab list", lab_model, Title(" chapters ")),
@@ -3570,12 +5335,12 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             || after(devices_model(), &[Char('?')]),
             Title(" keys "),
         ),
-        ("error row", || model(false, true), Title(" stacks ")),
-        ("run pane open", || pressed('o'), Title(" stacks ")),
+        ("error row", || model(false, true), Title(" services ")),
+        ("run pane opened by o", || pressed('o'), Title(" run ")),
         (
             "run pane folded",
             || ran(Some(End::Exited(0)), true),
-            Title(" stacks "),
+            Title(" services "),
         ),
         (
             "run pane with the focus",
@@ -3588,11 +5353,11 @@ fn the_box_with_the_focus_draws_the_only_double_border_in_every_state() {
             || after(refused(), &[Esc]),
             Title(" chapters "),
         ),
-        ("question", || pressed('u'), Title(" stacks ")),
+        ("question", || pressed('u'), Title(" services ")),
         (
             "filter",
-            || after(model(false, false), &[Char('/'), Char('a')]),
-            Title(" stacks "),
+            || after(devices_model(), &[Char('/'), Char('s')]),
+            Title(" devices 2 "),
         ),
     ];
     for (state, build, corner) in states {

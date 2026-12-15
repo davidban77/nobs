@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- 1 devices  2 services  [3 lab]  4 obs       ? keys  q quit
+ nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
+ book-lab › lab › ch1  ·  topology …         ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
-│ NAME         STATE  ││OVERVIEW                           │
-│ nobs-t-srl1  running││ topology  containerlab/lab.yml    │
-│ nobs-t-srl2  —      ││ project   netobs                  │
-│                     ││ nodes     1 of 2 running          │
-│                     ││ services  1 of 1 running          │
-╰─────────────────────╯│ last      lab deploy …  exit 0    │
-╭ chapters 2 ─────────╮│                                   │
-│>ch1  up 1/1         ││                                   │
-│ ch2  down 0/1       ││                                   │
-╰─────────────────────╯╰───────────────────────────────────╯
+│ NAME       STATE    ││ Overview                          │
+│ nobs-t-sr… ● running││                                   │
+│ nobs-t-sr… ○ absent ││ Chapter                           │
+│                     ││ topology  containerlab/lab.yml    │
+│                     ││ project   netobs                  │
+╰─────────────────────╯│ Nodes   1 of 2 running            │
+╭ chapters 2 ─────────╮│ ● nobs-t-srl1  nokia_srlinux  run…│
+│▌ ch1  ● up 1/1     ›││ ○ nobs-t-srl2  nokia_srlinux  abs…│
+│  ch2  ● down 0/1   ›││ Services   1 of 1 running         │
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  lab deploy --sudo-no-prompt …  exit 0  41s     o open
- Tab focus  j/k move  D deploy  X destroy  P purge
+ Tab focus  j/k move  D deploy  X destroy  a actions  ? help

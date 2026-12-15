@@ -160,7 +160,7 @@ fn the_flags_and_services_typed_on_the_command_line_reach_the_list() {
     ];
 
     for (typed, expected) in rows {
-        let mut args = vec!["nobs", "docker"];
+        let mut args = vec!["nobs", "--yes", "docker"];
         args.extend(typed);
         let parsed = Cli::try_parse_from(&args);
         let Some((calls, tail)) = expected else {

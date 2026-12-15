@@ -30,19 +30,26 @@ impl Drop for Bare {
 
 fn nobs(args: &[&str]) -> (i32, FakeRunner) {
     let runner = FakeRunner::returning(0);
-    let mut line = vec!["nobs"];
+    let mut line = vec!["nobs", "--yes"];
     line.extend(args);
     let code = run(Cli::try_parse_from(line).unwrap(), &runner);
     (code, runner)
 }
 
 fn binary(args: &[&str]) -> Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_nobs"))
+    binary_with(args, &[])
+}
+
+fn binary_with(args: &[&str], vars: &[(&str, &Path)]) -> Output {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command
         .args(args)
-        .env_remove("NOBS_DIR")
-        .env("PATH", "")
-        .output()
-        .unwrap()
+        .env_remove("NOBS_ENVIRONMENT")
+        .env("PATH", "");
+    for (name, value) in vars {
+        command.env(name, value);
+    }
+    command.output().unwrap()
 }
 
 fn compose_ps(project: Option<&str>, file: &Path, services: &[&str]) -> Vec<OsString> {
@@ -60,11 +67,11 @@ fn inspect(file: &Path) -> Vec<OsString> {
 }
 
 #[test]
-fn a_workshop_name_from_below_its_folder_runs_ps_with_its_project() {
-    let here = enter(&fixture_path("workshop-one/sub"));
+fn ps_from_below_an_environment_folder_runs_with_its_project() {
+    let here = enter(&fixture_path("env-one/sub"));
     let file = here.parent().unwrap().join("docker-compose.yml");
 
-    let (code, runner) = nobs(&["nobs-t-one", "ps"]);
+    let (code, runner) = nobs(&["ps"]);
 
     assert_eq!(code, 0);
     let calls = runner.calls();
@@ -72,7 +79,7 @@ fn a_workshop_name_from_below_its_folder_runs_ps_with_its_project() {
     assert_eq!(calls[0].program, "docker");
     assert_eq!(calls[0].args, compose_ps(Some("nobs-t-one"), &file, &[]));
 
-    let (code, runner) = nobs(&["nobs-t-one", "ps", "sleeper"]);
+    let (code, runner) = nobs(&["ps", "sleeper"]);
 
     assert_eq!(code, 0);
     assert_eq!(
@@ -82,15 +89,17 @@ fn a_workshop_name_from_below_its_folder_runs_ps_with_its_project() {
 }
 
 #[test]
-fn a_workshop_below_the_current_folder_is_found_and_its_missing_compose_file_named() {
-    let here = enter(&fixture_path("workshops-repo"));
-    let file = here.join("workshops/nobs-t-two/docker-compose.yml");
+fn an_environment_named_below_the_current_folder_has_its_missing_compose_file_named() {
+    let here = enter(&fixture_path("environments-repo"));
+    let two = here.join("environments/nobs-t-two");
+    let file = two.join("docker-compose.yml");
+    let named = ["-e", two.to_str().unwrap(), "ps"];
 
-    let (code, runner) = nobs(&["nobs-t-two", "ps"]);
+    let (code, runner) = nobs(&named);
 
     assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
-    let output = binary(&["nobs-t-two", "ps"]);
+    let output = binary(&named);
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
@@ -100,41 +109,73 @@ fn a_workshop_below_the_current_folder_is_found_and_its_missing_compose_file_nam
 }
 
 #[test]
-fn an_unknown_workshop_name_exits_2_and_names_the_known_ones() {
-    enter(&fixture_path("workshops-repo"));
+fn a_workshop_name_as_the_first_word_is_a_usage_error_with_exit_2() {
+    enter(&fixture_path("environments-repo"));
 
-    let (code, runner) = nobs(&["nobs-t-none", "ps"]);
-
-    assert_eq!(code, 2);
-    assert!(runner.calls().is_empty());
-    let output = binary(&["nobs-t-none", "ps"]);
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = stderr(&output);
-    assert!(stderr.contains("no workshop named nobs-t-none"), "{stderr}");
-    assert!(stderr.contains("known: nobs-t-two"), "{stderr}");
+    for name in ["nobs-t-none", "nobs-t-two"] {
+        assert!(Cli::try_parse_from(["nobs", name, "ps"]).is_err(), "{name}");
+        let output = binary(&[name, "ps"]);
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        let stderr = stderr(&output);
+        assert!(
+            stderr.contains(&format!("unrecognized subcommand '{name}'")),
+            "{stderr}"
+        );
+        assert!(output.stdout.is_empty(), "{name}");
+    }
 }
 
 #[test]
-fn a_bad_nobs_toml_met_by_the_walk_stops_a_workshop_name_with_exit_1() {
+fn a_bad_nobs_toml_met_by_the_walk_stops_an_environment_command_with_exit_1() {
     let bare = Bare::new("bad-toml");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     enter(&bare.0);
 
-    let (code, runner) = nobs(&["nobs-t-one", "ps"]);
+    let (code, runner) = nobs(&["ps"]);
 
     assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
-    let output = binary(&["nobs-t-one", "ps"]);
+    let output = binary(&["ps"]);
     let stderr = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(
         stderr.contains("nobs.toml: colour: unknown key"),
         "{stderr}"
     );
+}
+
+#[test]
+fn an_old_nobs_toml_with_kind_is_refused_with_exit_1() {
+    let bare = Bare::new("old-toml");
+    fs::write(
+        bare.0.join("nobs.toml"),
+        "kind = \"workshop\"\nname = \"x\"\n",
+    )
+    .unwrap();
+    let here = enter(&bare.0);
+
+    for args in [
+        &["ps"][..],
+        &["environment", "list"][..],
+        &["docker", "ps"][..],
+    ] {
+        let output = binary(args);
+        let stderr = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        assert_eq!(
+            stderr,
+            format!(
+                "nobs: {}: kind: no longer used; nobs.toml now describes an environment\n",
+                here.join("nobs.toml").display()
+            ),
+            "{args:?}"
+        );
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
 }
 
 #[test]
@@ -160,7 +201,7 @@ fn a_nobs_toml_project_beside_the_book_layout_reaches_docker() {
     }
     fs::write(
         copy.0.join("nobs.toml"),
-        "kind = \"lab\"\nproject = \"p\"\n",
+        "[sot]\nbackend = \"file\"\npath = \"containerlab/lab.yml\"\n[services]\nproject = \"p\"\n",
     )
     .unwrap();
     let here = enter(&copy.0);
@@ -231,8 +272,8 @@ fn docker_in_a_lab_with_a_project_override_passes_the_project_name() {
 }
 
 #[test]
-fn docker_in_a_workshop_folder_passes_the_workshop_project_name() {
-    let here = enter(&fixture_path("workshop-one"));
+fn docker_in_an_environment_folder_passes_the_environment_project_name() {
+    let here = enter(&fixture_path("env-one"));
 
     let (code, runner) = nobs(&["docker", "ps"]);
 
@@ -260,7 +301,7 @@ fn docker_and_containerlab_from_a_bare_folder_exit_1_without_a_call() {
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         let stderr = stderr(&output);
         assert!(
-            stderr.contains("nobs: no lab or workshop found from here"),
+            stderr.contains("nobs: no environment found from here"),
             "{args:?}: {stderr}"
         );
     }
@@ -299,56 +340,115 @@ fn sonda_needs_no_lab_folder() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(stderr.contains("cannot reach"), "{stderr}");
-    assert!(!stderr.contains("no lab or workshop"), "{stderr}");
+    assert!(!stderr.contains("no environment"), "{stderr}");
 }
 
 #[test]
-fn workshops_from_a_bare_folder_prints_nothing() {
-    let bare = Bare::new("workshops");
+fn environment_list_from_a_bare_folder_prints_nothing() {
+    let bare = Bare::new("environment-list");
     enter(&bare.0);
 
-    let output = binary(&["workshops"]);
+    let output = binary(&["environment", "list"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(output.stdout.is_empty());
 }
 
 #[test]
-fn dir_names_the_workshop_folder_from_a_bare_folder() {
-    let bare = Bare::new("dir-workshop");
+fn environment_names_the_environment_folder_from_a_bare_folder() {
+    let bare = Bare::new("dir-environment");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let (code, runner) = nobs(&["--dir", workshop.to_str().unwrap(), "nobs-t-one", "ps"]);
+    let (code, runner) = nobs(&["--environment", env_one.to_str().unwrap(), "ps"]);
 
     assert_eq!(code, 0);
     assert_eq!(
         runner.calls()[0].args,
-        compose_ps(
-            Some("nobs-t-one"),
-            &workshop.join("docker-compose.yml"),
-            &[]
+        compose_ps(Some("nobs-t-one"), &env_one.join("docker-compose.yml"), &[])
+    );
+}
+
+#[test]
+fn environment_naming_a_bare_folder_exits_1_and_names_it() {
+    let bare = Bare::new("dir-bare");
+    let here = enter(&bare.0);
+    let named = here.to_str().unwrap();
+
+    let (code, runner) = nobs(&["--environment", named, "docker", "ps"]);
+
+    assert_eq!(code, 1);
+    assert!(runner.calls().is_empty());
+    let output = binary(&["--environment", named, "docker", "ps"]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = stderr(&output);
+    assert!(
+        stderr.contains(&format!("nobs: no environment at {named}")),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn short_e_names_the_environment_folder_like_environment() {
+    let bare = Bare::new("short-e");
+    enter(&bare.0);
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
+    let named = env_one.to_str().unwrap();
+
+    let (code, runner) = nobs(&["-e", named, "docker", "ps"]);
+    let (long_code, long_runner) = nobs(&["--environment", named, "docker", "ps"]);
+
+    assert_eq!(code, 0);
+    assert_eq!(long_code, 0);
+    assert_eq!(
+        runner.calls()[0].args,
+        compose_ps(Some("nobs-t-one"), &env_one.join("docker-compose.yml"), &[])
+    );
+    assert_eq!(runner.calls()[0].args, long_runner.calls()[0].args);
+}
+
+#[test]
+fn the_old_dir_flag_is_refused_with_exit_2() {
+    let bare = Bare::new("old-dir");
+    enter(&bare.0);
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
+
+    let output = binary(&["--dir", env_one.to_str().unwrap(), "docker", "ps"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = stderr(&output);
+    assert!(stderr.contains("unexpected argument '--dir'"), "{stderr}");
+}
+
+#[test]
+fn an_empty_nobs_environment_counts_as_not_set() {
+    let here = enter(&fixture_path("env-one/sub"));
+
+    let output = binary_with(
+        &["environment", "list"],
+        &[("NOBS_ENVIRONMENT", Path::new(""))],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!(
+            "nobs-t-one  Environment one  {}\n",
+            here.parent().unwrap().display()
         )
     );
 }
 
 #[test]
-fn dir_naming_a_bare_folder_exits_1_and_names_it() {
-    let bare = Bare::new("dir-bare");
-    let here = enter(&bare.0);
-    let named = here.to_str().unwrap();
+fn the_old_nobs_dir_variable_is_ignored() {
+    let bare = Bare::new("old-nobs-dir");
+    enter(&bare.0);
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let (code, runner) = nobs(&["--dir", named, "docker", "ps"]);
+    let output = binary_with(&["environment", "list"], &[("NOBS_DIR", &env_one)]);
 
-    assert_eq!(code, 1);
-    assert!(runner.calls().is_empty());
-    let output = binary(&["--dir", named, "docker", "ps"]);
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = stderr(&output);
-    assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
-        "{stderr}"
-    );
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
 }
 
 #[test]
@@ -370,65 +470,90 @@ fn a_missing_scenario_compose_file_in_a_book_lab_exits_1_and_names_it() {
 }
 
 #[test]
-fn workshops_with_dir_lists_the_named_workshop_from_a_bare_folder() {
-    let bare = Bare::new("workshops-dir");
+fn environment_list_with_environment_lists_the_named_environment_from_a_bare_folder() {
+    let bare = Bare::new("environment-list-dir");
     enter(&bare.0);
-    let workshop = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let env_one = fs::canonicalize(fixture_path("env-one")).unwrap();
 
-    let output = binary(&["--dir", workshop.to_str().unwrap(), "workshops"]);
+    let output = binary(&[
+        "--environment",
+        env_one.to_str().unwrap(),
+        "environment",
+        "list",
+    ]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("nobs-t-one  Workshop one  {}\n", workshop.display())
+        format!("nobs-t-one  Environment one  {}\n", env_one.display())
     );
 }
 
 #[test]
-fn workshops_from_inside_a_workshop_lists_it_once() {
-    let here = enter(&fixture_path("workshop-one/sub"));
+fn environment_list_finds_a_folder_with_a_new_nobs_toml_and_names_it_after_the_folder() {
+    let bare = Bare::new("environment-list-new");
+    fs::create_dir_all(bare.0.join("packt")).unwrap();
+    fs::write(
+        bare.0.join("packt/nobs.toml"),
+        "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+    )
+    .unwrap();
+    let here = enter(&bare.0);
 
-    let output = binary(&["workshops"]);
+    let output = binary(&["environment", "list"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("packt  packt  {}\n", here.join("packt").display())
+    );
+}
+
+#[test]
+fn environment_list_from_inside_an_environment_lists_it_once() {
+    let here = enter(&fixture_path("env-one/sub"));
+
+    let output = binary(&["environment", "list"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         format!(
-            "nobs-t-one  Workshop one  {}\n",
+            "nobs-t-one  Environment one  {}\n",
             here.parent().unwrap().display()
         )
     );
 }
 
 #[test]
-fn workshops_with_dir_naming_a_bare_folder_exits_1_and_names_it() {
-    let bare = Bare::new("workshops-dir-bare");
+fn environment_list_with_environment_naming_a_bare_folder_exits_1_and_names_it() {
+    let bare = Bare::new("environment-list-dir-bare");
     let here = enter(&bare.0);
     let named = here.to_str().unwrap();
 
-    let output = binary(&["--dir", named, "workshops"]);
+    let output = binary(&["--environment", named, "environment", "list"]);
 
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
+        stderr.contains(&format!("nobs: no environment at {named}")),
         "{stderr}"
     );
 }
 
 #[test]
-fn workshops_stops_with_exit_1_on_a_bad_nobs_toml_found_upward() {
-    let bare = Bare::new("workshops-bad-toml");
+fn environment_list_stops_with_exit_1_on_a_bad_nobs_toml_found_upward() {
+    let bare = Bare::new("environment-list-bad-toml");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     fs::create_dir_all(bare.0.join("sub")).unwrap();
     let here = enter(&bare.0.join("sub"));
     let file = here.parent().unwrap().join("nobs.toml");
 
-    let output = binary(&["workshops"]);
+    let output = binary(&["environment", "list"]);
 
     let stderr = stderr(&output);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
@@ -440,41 +565,41 @@ fn workshops_stops_with_exit_1_on_a_bad_nobs_toml_found_upward() {
 }
 
 #[test]
-fn a_workshop_name_with_dir_naming_a_bare_folder_exits_1_and_names_it() {
+fn an_environment_command_with_environment_naming_a_bare_folder_exits_1_and_names_it() {
     let bare = Bare::new("dispatch-dir-bare");
     let here = enter(&bare.0);
     let named = here.to_str().unwrap();
 
-    let (code, runner) = nobs(&["--dir", named, "nobs-t-one", "ps"]);
+    let (code, runner) = nobs(&["--environment", named, "ps"]);
 
     assert_eq!(code, 1);
     assert!(runner.calls().is_empty());
-    let output = binary(&["--dir", named, "nobs-t-one", "ps"]);
+    let output = binary(&["--environment", named, "ps"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = stderr(&output);
     assert!(
-        stderr.contains(&format!("nobs: no lab or workshop at {named}")),
+        stderr.contains(&format!("nobs: no environment at {named}")),
         "{stderr}"
     );
 }
 
 #[test]
-fn a_bad_nobs_toml_found_upward_stops_workshop_commands_even_with_dir() {
+fn a_bad_nobs_toml_found_upward_stops_environment_commands_even_with_environment() {
     let bare = Bare::new("bad-toml-with-dir");
     fs::write(
         bare.0.join("nobs.toml"),
-        "kind = \"lab\"\ncolour = \"red\"\n",
+        "colour = \"red\"\n[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
     )
     .unwrap();
     fs::create_dir_all(bare.0.join("sub")).unwrap();
     let here = enter(&bare.0.join("sub"));
     let file = here.parent().unwrap().join("nobs.toml");
-    let good = fs::canonicalize(fixture_path("workshop-one")).unwrap();
+    let good = fs::canonicalize(fixture_path("env-one")).unwrap();
     let good = good.to_str().unwrap();
 
     for args in [
-        &["--dir", good, "workshops"][..],
-        &["--dir", good, "nobs-t-one", "ps"][..],
+        &["--environment", good, "environment", "list"][..],
+        &["--environment", good, "ps"][..],
     ] {
         let (code, runner) = nobs(args);
 

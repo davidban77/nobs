@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- 1 devices  2 services  3 lab  [4 obs]       ? keys  q quit
-╭ alerts 2  logs  METRICS ─────────────────────────────────╮
-│  DEVICE       INTERFACES   BGP SESSIONS                  │
-│> nobs-t-srl1  1 of 1 up    1 of 1 up                     │
-│  nobs-t-srl2  0 of 1 up    0 of 1 up                     │
-│  nobs-t-srl3  no data                                    │
+ nobs   book-lab   1   2   3   4 obs ▲1           m● l○— a●
+ book-lab › observability › metrics          ? help  q quit
+ alerts 2 firing · silences 0 · metrics — · logs —
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────╮
+│   DEVICE      INTERFACES UP BGP SESSIONS UP TRAFFIC IN…  │
+│▌● nobs-t-srl1 █████████ 1/1 ███████████ 1/1 —           ›│
+│ ● nobs-t-srl2 ░░░░░░░░░ 0/1 ░░░░░░░░░░░ 0/1 —           ›│
+│ ● nobs-t-srl3 no data                                   ›│
 │                                                          │
 │                                                          │
 │                                                          │
 │                                                          │
-│                                                          │
-╰ metrics ok  logs —  alerts ok ───────────────────────────╯
- run  none                                           o open
- j/k move  / filter  [ ] view  Enter open the device
+╰ metrics ● ok  logs —  alerts ● ok ───────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  a actions  ? help

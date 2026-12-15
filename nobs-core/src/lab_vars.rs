@@ -218,7 +218,7 @@ fn interface(raw: RawInterface) -> Interface {
 mod tests {
     use super::*;
 
-    const FIXTURE: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
+    const FIXTURE: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
 
     fn fixture() -> LabVars {
         read(FIXTURE).unwrap()

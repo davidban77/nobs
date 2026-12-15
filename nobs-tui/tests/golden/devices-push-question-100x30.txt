@@ -1,30 +1,30 @@
- nobs  nobs-t-project lab  sot lab_vars                                                    13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
+ nobs-t-project › devices › nobs-t-srl2  ·  file nobs_project.yml · 2 devices        ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl2 ───────────────────────────────────────────╮
-│   NAME         KIND  HLTH  SYNC  ALRT  ││OVERVIEW  interfaces  config  timeline  logs  terminal  │
-│   nobs-t-srl1  —     —     +2       —  ││kind —   site lab   role edge                           │
-│>  nobs-t-srl2  —     —     +2       —  ││maintenance no   sot lab_vars   seen 2s ago             │
-│                                        ││bgp sessions  1 intended  0 established  1 other        │
-│                                        ││ 192.0.2.0  ipv4-unicast  —                             │
-│                                        ││no metrics in this lab                                  │
-│                                        ││alerts   —                                              │
+│   NAME       KIND HLTH   SYNC    ALRT  ││ Overview   Interfaces  Config  Timeline  Logs  Terminal│
+│   nobs-t-sr… —    —      ● drift    — ›││                                                        │
+│▌  nobs-t-sr… —    —      ● drift    — ›││ kind         —    site  lab    role  edge              │
+│                                        ││ maintenance  no   sot   file   seen  2s ago            │
+│                                        ││ reach        ssh                                       │
 │                                        ││                                                        │
+│                                        ││ Graphs                                         last 30m│
+│                                        ││ no metrics in this environment                         │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Alerts                                                 │
+│                                        ││ —                                                      │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
-│no alerts in this lab                   ││                                                        │
+│no alerts in this environment           ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- push the intended configuration to nobs-t-srl2? 6 lines, 2 missing; it changes the running
-configuration of the device. y/n
+ run  no action has run yet · a actions
+ Push the intended configuration (6 lines, 2 missing) to nobs-t-srl2, which changes its running
+configuration? y/n
+ nobs --environment nobs-t-project device push --yes nobs-t-srl2

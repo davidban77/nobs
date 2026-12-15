@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use nobs_core::environment::Extras;
 use nobs_core::infrahub::{annotation, read_schema};
 
 #[path = "../../tests/support/stub.rs"]
@@ -84,14 +85,15 @@ impl Drop for Copy {
 
 fn run(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(cwd);
+    command.arg("--yes");
+    command.args(args).current_dir(cwd);
     for name in [
         "INFRAHUB_ADDRESS",
         "INFRAHUB_API_TOKEN",
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }
@@ -196,7 +198,7 @@ fn load_infrahub_applies_the_schema_then_seeds_and_prints_each_step() {
     let copy = Copy::new("load", stub.url());
     let (dir, url) = (copy.shown(), stub.url());
 
-    let output = nobs(&copy, &["load-infrahub"]);
+    let output = nobs(&copy, &["sot", "load"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");
@@ -219,7 +221,7 @@ fn a_second_load_shows_the_nodes_under_updated_and_warns_of_nothing() {
     let stub = infrahub(&seed_answers(true));
     let copy = Copy::new("reload", stub.url());
 
-    let output = nobs(&copy, &["load-infrahub"]);
+    let output = nobs(&copy, &["sot", "load"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");
@@ -238,7 +240,7 @@ fn skip_schema_neither_reads_nor_posts_the_schema_file() {
     let copy = Copy::new("skip", stub.url());
     fs::remove_file(copy.dir().join("infrahub/schema.yml")).unwrap();
 
-    let output = nobs(&copy, &["load-infrahub", "--skip-schema"]);
+    let output = nobs(&copy, &["sot", "load", "--skip-schema"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(requests(&stub), seed_requests(false));
@@ -249,7 +251,7 @@ fn skip_schema_neither_reads_nor_posts_the_schema_file() {
 }
 
 #[test]
-fn a_relative_schema_and_lab_vars_path_is_taken_from_the_workshop_folder() {
+fn a_relative_schema_and_lab_vars_path_is_taken_from_the_environment_folder() {
     let stub = infrahub(&[
         filter_answer("WorkshopDevice", None, false),
         mutation_answer("WorkshopDeviceCreate", "dev-1"),
@@ -262,7 +264,8 @@ fn a_relative_schema_and_lab_vars_path_is_taken_from_the_workshop_folder() {
     let output = run(
         &copy.dir().join("sub"),
         &[
-            "load-infrahub",
+            "sot",
+            "load",
             "--schema",
             "other_schema.yml",
             "--lab-vars",
@@ -286,6 +289,124 @@ fn a_relative_schema_and_lab_vars_path_is_taken_from_the_workshop_folder() {
     );
 }
 
+fn load_from_other_vars(name: &str, address: &str) -> Copy {
+    let copy = Copy::new(name, address);
+    let settings = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &settings.replace(
+            "schema = \"infrahub/schema.yml\"\n",
+            "schema = \"infrahub/schema.yml\"\nload_from = \"other_vars.yml\"\n",
+        ),
+    );
+    copy.write("other_vars.yml", "nodes:\n  leaf1:\n    asn: 65000\n");
+    copy
+}
+
+fn not_local(stub: &Stub) -> String {
+    stub.url().replace("127.0.0.1", "0.0.0.0")
+}
+
+#[test]
+fn sot_load_takes_the_lab_vars_file_from_load_from_when_no_flag_is_given() {
+    let stub = infrahub(&[
+        filter_answer("WorkshopDevice", None, false),
+        mutation_answer("WorkshopDeviceCreate", "dev-1"),
+    ]);
+    let copy = load_from_other_vars("load-from", stub.url());
+
+    let output = nobs(&copy, &["sot", "load", "--skip-schema"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(
+        out.starts_with(&format!(
+            "Loading {}/other_vars.yml into Infrahub at ",
+            copy.shown()
+        )),
+        "{out}"
+    );
+    assert!(out.contains("device leaf1 created\n"), "{out}");
+}
+
+#[test]
+fn the_lab_vars_flag_wins_over_load_from() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = load_from_other_vars("lab-vars-wins", stub.url());
+
+    let output = nobs(
+        &copy,
+        &["sot", "load", "--skip-schema", "--lab-vars", "lab_vars.yml"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(
+        out.starts_with(&format!(
+            "Loading {}/lab_vars.yml into Infrahub at ",
+            copy.shown()
+        )),
+        "{out}"
+    );
+    assert!(out.contains("device srl1 created\n"), "{out}");
+}
+
+#[test]
+fn sot_load_refuses_an_address_that_is_not_local_and_sends_nothing() {
+    let stub = infrahub(&seed_answers(false));
+    let address = not_local(&stub);
+    let copy = Copy::new("not-local", &address);
+
+    let output = nobs(&copy, &["sot", "load"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert_eq!(stdout(&output), "");
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn sot_load_with_remote_loads_into_an_address_that_is_not_local() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = Copy::new("remote", &not_local(&stub));
+
+    let output = nobs(&copy, &["sot", "load", "--remote"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(requests(&stub), seed_requests(true));
+}
+
+#[test]
+fn sot_schema_refuses_an_address_that_is_not_local_and_sends_nothing() {
+    let stub = infrahub(&[]);
+    let address = not_local(&stub);
+    let copy = Copy::new("schema-not-local", &address);
+
+    let output = nobs(&copy, &["sot", "schema", "infrahub/schema.yml"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        format!("nobs: refusing to load into {address}, which is not a local address; give --remote to load anyway\n")
+    );
+    assert_eq!(stdout(&output), "");
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn sot_schema_with_remote_applies_to_an_address_that_is_not_local() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("schema-remote", &not_local(&stub));
+
+    let output = nobs(&copy, &["sot", "schema", "--remote", "infrahub/schema.yml"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(requests(&stub), [format!("POST {SCHEMA_LOAD}")]);
+}
+
 #[test]
 fn an_absolute_schema_path_stays_as_it_is() {
     let stub = infrahub(&seed_answers(false));
@@ -296,7 +417,7 @@ fn an_absolute_schema_path_stays_as_it_is() {
 
     let output = run(
         &copy.dir().join("sub"),
-        &["load-infrahub", "--schema", &schema],
+        &["sot", "load", "--schema", &schema],
         &[],
     );
 
@@ -309,7 +430,73 @@ fn an_absolute_schema_path_stays_as_it_is() {
 }
 
 #[test]
-fn the_schema_defaults_to_the_schema_file_setting_of_the_workshop() {
+fn sot_schema_without_a_path_applies_the_schema_key_of_the_sot_block() {
+    let stub = infrahub(&seed_answers(false));
+    let copy = Copy::new("schema-setting", stub.url());
+    let dir = copy.shown();
+
+    let output = nobs(&copy, &["sot", "schema"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).starts_with(&format!("Applying schema {dir}/infrahub/schema.yml\n")),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn without_a_schema_key_sot_load_and_sot_schema_exit_1_and_send_nothing() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("no-schema-key", stub.url());
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &toml.replace("schema = \"infrahub/schema.yml\"\n", ""),
+    );
+    let commands: [&[&str]; 2] = [&["sot", "load"], &["sot", "schema"]];
+
+    for args in commands {
+        let output = nobs(&copy, args);
+
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            "nobs: sot.schema: missing in nobs.toml\n",
+            "{args:?}"
+        );
+    }
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn with_a_file_backend_sot_load_and_sot_schema_say_they_need_infrahub_or_a_schema_file() {
+    let stub = infrahub(&[]);
+    let copy = Copy::new("file-backend-schema", stub.url());
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    copy.write(
+        "nobs.toml",
+        &toml.replace(
+            "backend = \"infrahub\"\nschema = \"infrahub/schema.yml\"\n",
+            "backend = \"file\"\npath = \"lab_vars.yml\"\n",
+        ),
+    );
+
+    for word in ["load", "schema"] {
+        let output = nobs(&copy, &["sot", word]);
+
+        assert_eq!(output.status.code(), Some(1), "{word}");
+        assert_eq!(
+            stderr(&output),
+            format!("nobs: sot {word} needs [sot] backend = \"infrahub\", or a schema file on the command line\n"),
+            "{word}"
+        );
+    }
+    assert_eq!(requests(&stub), Vec::<String>::new());
+}
+
+#[test]
+fn the_schema_defaults_to_the_schema_key_of_the_sot_block() {
     let stub = infrahub(&seed_answers(false));
     let copy = Copy::new("setting", stub.url());
     let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
@@ -320,7 +507,7 @@ fn the_schema_defaults_to_the_schema_file_setting_of_the_workshop() {
     copy.write("custom/schema.yml", "version: \"1.0\"\n");
     let dir = copy.shown();
 
-    let output = nobs(&copy, &["load-infrahub"]);
+    let output = nobs(&copy, &["sot", "load"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
@@ -336,7 +523,7 @@ fn without_a_token_load_infrahub_and_maintenance_say_so_before_they_read_a_file_
     let copy = Copy::new("no-token", stub.url());
     copy.write_env(&format!("INFRAHUB_ADDRESS={}\n", stub.url()));
     let commands: [&[&str]; 2] = [
-        &["load-infrahub", "--schema", "missing.yml"],
+        &["sot", "load", "--schema", "missing.yml"],
         &["maintenance", "-d", "srl1"],
     ];
 
@@ -356,7 +543,7 @@ fn schema_load_checks_the_file_before_the_token() {
     let copy = Copy::new("file-first", stub.url());
     copy.write_env(&format!("INFRAHUB_ADDRESS={}\n", stub.url()));
 
-    let output = nobs(&copy, &["schema", "load", "missing.yml"]);
+    let output = nobs(&copy, &["sot", "schema", "missing.yml"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -379,7 +566,7 @@ fn a_blank_token_in_the_dot_env_file_is_no_token() {
         stub.url()
     ));
 
-    let output = nobs(&copy, &["schema", "load", "infrahub/schema.yml"]);
+    let output = nobs(&copy, &["sot", "schema", "infrahub/schema.yml"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr(&output), TOKEN_REQUIRED);
@@ -391,8 +578,8 @@ fn a_missing_schema_file_exits_1_and_sends_nothing() {
     let stub = infrahub(&[]);
     let copy = Copy::new("missing-schema", stub.url());
     let commands: [&[&str]; 2] = [
-        &["load-infrahub", "--schema", "missing.yml"],
-        &["schema", "load", "missing.yml"],
+        &["sot", "load", "--schema", "missing.yml"],
+        &["sot", "schema", "missing.yml"],
     ];
 
     for args in commands {
@@ -417,7 +604,7 @@ fn a_missing_lab_vars_file_exits_1_and_sends_nothing_not_even_the_schema() {
     let stub = infrahub(&[]);
     let copy = Copy::new("missing-vars", stub.url());
 
-    let output = nobs(&copy, &["load-infrahub", "--lab-vars", "missing.yml"]);
+    let output = nobs(&copy, &["sot", "load", "--lab-vars", "missing.yml"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -437,7 +624,7 @@ fn a_lab_vars_file_that_does_not_parse_exits_1_and_sends_nothing_not_even_the_sc
     let copy = Copy::new("bad-vars", stub.url());
     copy.write("bad_vars.yml", "nodes: [\n");
 
-    let output = nobs(&copy, &["load-infrahub", "--lab-vars", "bad_vars.yml"]);
+    let output = nobs(&copy, &["sot", "load", "--lab-vars", "bad_vars.yml"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
@@ -458,8 +645,8 @@ fn a_schema_file_that_does_not_parse_exits_1_and_sends_nothing() {
     let copy = Copy::new("bad-schema", stub.url());
     copy.write("bad_schema.yml", "nodes: [\n");
     let commands: [&[&str]; 2] = [
-        &["load-infrahub", "--schema", "bad_schema.yml"],
-        &["schema", "load", "bad_schema.yml"],
+        &["sot", "load", "--schema", "bad_schema.yml"],
+        &["sot", "schema", "bad_schema.yml"],
     ];
 
     for args in commands {
@@ -488,7 +675,8 @@ fn a_lab_vars_file_with_no_nodes_is_a_warning_on_standard_error_and_exit_0() {
     let output = nobs(
         &copy,
         &[
-            "load-infrahub",
+            "sot",
+            "load",
             "--skip-schema",
             "--lab-vars",
             "empty_vars.yml",
@@ -516,7 +704,7 @@ fn schema_load_applies_the_file_and_prints_the_two_lines() {
     let copy = Copy::new("schema-load", stub.url());
     let dir = copy.shown();
 
-    let output = nobs(&copy, &["schema", "load", "infrahub/schema.yml"]);
+    let output = nobs(&copy, &["sot", "schema", "infrahub/schema.yml"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");
@@ -532,10 +720,7 @@ fn schema_load_applies_the_file_and_prints_the_two_lines() {
 fn an_answer_that_is_not_200_to_the_schema_exits_1_without_saying_it_was_applied() {
     let stub = Stub::start(&[("POST", SCHEMA_LOAD, 401, "bad token")]);
     let copy = Copy::new("schema-401", stub.url());
-    let commands: [&[&str]; 2] = [
-        &["load-infrahub"],
-        &["schema", "load", "infrahub/schema.yml"],
-    ];
+    let commands: [&[&str]; 2] = [&["sot", "load"], &["sot", "schema", "infrahub/schema.yml"]];
 
     for args in commands {
         let output = nobs(&copy, args);
@@ -560,7 +745,7 @@ fn an_answer_that_is_not_200_to_the_kind_wait_exits_1_before_the_seed() {
     let stub = Stub::start(&[("GET", SCHEMA, 401, "no")]);
     let copy = Copy::new("wait-401", stub.url());
 
-    let output = nobs(&copy, &["load-infrahub", "--skip-schema"]);
+    let output = nobs(&copy, &["sot", "load", "--skip-schema"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -583,7 +768,7 @@ fn a_graphql_error_exits_1_with_its_message_and_prints_no_table() {
     let stub = infrahub(&[r#"{"errors":[{"message":"boom"}]}"#.to_string()]);
     let copy = Copy::new("graphql-error", stub.url());
 
-    let output = nobs(&copy, &["load-infrahub", "--skip-schema"]);
+    let output = nobs(&copy, &["sot", "load", "--skip-schema"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr(&output), "nobs: the source of truth: boom\n");
@@ -598,7 +783,7 @@ fn an_infrahub_that_cannot_be_reached_exits_1_with_the_address_and_the_reason() 
     let closed = closed_port_url();
     let copy = Copy::new("unreachable", &closed);
 
-    let output = nobs(&copy, &["schema", "load", "infrahub/schema.yml"]);
+    let output = nobs(&copy, &["sot", "schema", "infrahub/schema.yml"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
@@ -617,8 +802,8 @@ fn the_address_and_token_flags_beat_the_dot_env_file_and_a_trailing_slash_is_dro
     let output = nobs(
         &copy,
         &[
+            "sot",
             "schema",
-            "load",
             "infrahub/schema.yml",
             "--address",
             &format!("{}/", stub.url()),
@@ -645,8 +830,8 @@ fn a_blank_flag_counts_as_not_given() {
     let output = nobs(
         &copy,
         &[
+            "sot",
             "schema",
-            "load",
             "infrahub/schema.yml",
             "--address",
             " ",
@@ -665,15 +850,15 @@ fn an_address_that_names_the_container_is_rewritten_to_localhost_and_the_line_co
     let copy = Copy::new("rewrite", "http://infrahub-server:8000");
     copy.write("bad_schema.yml", "nodes: [\n");
     let commands: [(&[&str], &str); 2] = [
-        (&["schema", "load", "bad_schema.yml"], "nobs: cannot read "),
+        (&["sot", "schema", "bad_schema.yml"], "nobs: cannot read "),
         (
-            &["load-infrahub", "--lab-vars", "missing.yml"],
+            &["sot", "load", "--lab-vars", "missing.yml"],
             "nobs: lab_vars file not found: ",
         ),
     ];
 
     for (args, error) in commands {
-        let output = nobs(&copy, args);
+        let output = nobs(&copy, &[&["--verbose"], args].concat());
 
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert_eq!(stdout(&output), REWRITTEN, "{args:?}");
@@ -690,19 +875,40 @@ fn the_rewrite_line_comes_before_the_token_and_file_checks_of_all_three_commands
         copy.shown()
     );
     let commands: [(&[&str], &str); 4] = [
-        (&["load-infrahub"], TOKEN_REQUIRED),
-        (&["schema", "load", "infrahub/schema.yml"], TOKEN_REQUIRED),
+        (&["sot", "load"], TOKEN_REQUIRED),
+        (&["sot", "schema", "infrahub/schema.yml"], TOKEN_REQUIRED),
         (&["maintenance", "-d", "srl1"], TOKEN_REQUIRED),
-        (&["schema", "load", "missing.yml"], &missing),
+        (&["sot", "schema", "missing.yml"], &missing),
     ];
 
     for (args, error) in commands {
-        let output = nobs(&copy, args);
+        let output = nobs(&copy, &[&["--verbose"], args].concat());
 
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert_eq!(stdout(&output), REWRITTEN, "{args:?}");
         assert_eq!(stderr(&output), error, "{args:?}");
     }
+}
+
+#[test]
+fn the_rewrite_line_is_printed_only_with_verbose() {
+    let copy = Copy::new("rewrite-verbose", "http://infrahub-server:8000");
+    copy.write_env("INFRAHUB_ADDRESS=http://infrahub-server:8000\n");
+
+    for verbose in [&[][..], &["--no-verbose"], &["--verbose", "--no-verbose"]] {
+        let output = nobs(&copy, &[verbose, &["sot", "load"]].concat());
+
+        assert_eq!(output.status.code(), Some(1), "{verbose:?}");
+        assert_eq!(stdout(&output), "", "{verbose:?}");
+        assert_eq!(stderr(&output), TOKEN_REQUIRED, "{verbose:?}");
+    }
+    for verbose in [&["--verbose"][..], &["--no-verbose", "--verbose"]] {
+        let output = nobs(&copy, &[verbose, &["sot", "load"]].concat());
+
+        assert_eq!(stdout(&output), REWRITTEN, "{verbose:?}");
+    }
+    let output = nobs(&copy, &["sot", "load", "--verbose"]);
+    assert_eq!(stdout(&output), REWRITTEN);
 }
 
 #[test]
@@ -712,7 +918,7 @@ fn a_blank_infrahub_token_in_the_shell_lets_the_dot_env_token_through() {
 
     let output = nobs_env(
         &copy,
-        &["schema", "load", "infrahub/schema.yml"],
+        &["sot", "schema", "infrahub/schema.yml"],
         &[("INFRAHUB_API_TOKEN", "  ")],
     );
 
@@ -772,7 +978,7 @@ fn a_blank_sonda_sink_in_the_shell_lets_the_dot_env_sink_through() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", true, "http://sink:3100").as_bytes()
+        annotation("srl1", true, "http://sink:3100", Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 
@@ -790,7 +996,25 @@ fn a_blank_sonda_key_or_sink_in_the_dot_env_file_counts_as_not_given() {
     assert_eq!(event.header("authorization"), None);
     assert_eq!(
         event.body,
-        annotation("srl1", true, DEFAULT_SINK).as_bytes()
+        annotation("srl1", true, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
+    );
+}
+
+#[test]
+fn maintenance_in_an_environment_without_the_workshop_block_posts_the_environment_source() {
+    let stub = infrahub(&maintenance_answers("WorkshopDevice", false));
+    let events = sonda();
+    let copy = Copy::with_sonda("maintenance-no-block", &stub, &events);
+    let toml = fs::read_to_string(copy.dir().join("nobs.toml")).unwrap();
+    let block = toml.find("[workshop]").unwrap();
+    copy.write("nobs.toml", &toml[..block]);
+
+    let output = nobs(&copy, &["maintenance", "-d", "srl1"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        only_event(&events).body,
+        annotation("srl1", true, DEFAULT_SINK, "environment-trigger").as_bytes()
     );
 }
 
@@ -829,7 +1053,7 @@ fn maintenance_sets_the_flag_prints_the_change_and_posts_the_annotation_to_sonda
     every_request_carries(&stub, TOKEN);
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", true, DEFAULT_SINK).as_bytes()
+        annotation("srl1", true, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 
@@ -853,7 +1077,7 @@ fn maintenance_clear_sets_false_and_says_the_next_alert_is_evaluated_normally() 
     );
     assert_eq!(
         only_event(&events).body,
-        annotation("srl1", false, DEFAULT_SINK).as_bytes()
+        annotation("srl1", false, DEFAULT_SINK, Extras::TRIGGER_SOURCE).as_bytes()
     );
 }
 

@@ -1,0 +1,30 @@
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ autocon5 › devices › srl1  ·  Infrahub · 2 devices                                  ? help  q quit
+╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
+│   NAME KIND HLTH       SYNC   ALRT     ││ Overview   Interfaces 4  Timeline 11  Logs             │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││╭ actions ─────────────────────────────────────────────╮│
+│                                        │││                                                      ││
+│                                        │││ m  maintenance: set on srl1  write · cannot run here █│
+│                                        │││    needs an environment with a nobs.toml             █│
+│                                        │││    type nobs maintenance                             █│
+│                                        │││ g  fetch                     read · cannot run here  █│
+│                                        │││    needs a lab with nodes that nobs reaches over SSH █│
+│                                        │││    type nobs device fetch                            █│
+│                                        │││ s  run                       write · cannot run here █│
+│                                        │││    needs a lab with nodes that nobs reaches over SSH █│
+│                                        │││    type nobs device run                              █│
+│                                        │││ G  check all                 read · cannot run here  █│
+│                                        │││    needs a lab with nodes that nobs reaches over SSH █│
+│                                        │││    type nobs device check                            █│
+│                                        │││ P  push                      write · cannot run here █│
+├ alerts 2 ──────────────────────────────┤││    needs a lab with nodes that nobs reaches over SSH █│
+│  ▲ BgpSessionNotUp  srl1  firing      ›│││    type nobs device push                             █│
+│  ▲ BgpSessionNotUp  srl1  silenced    ›│││ t  type in the terminal      write · cannot run here █│
+│                                        │││    needs a lab with nodes that nobs reaches over SSH ││
+│                                        │││    type nobs device shell                            ││
+│                                        │││ F  flap                      write · cannot run here ││
+│                                        ││╰──────────────────────────────────────────────────────╯│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ j/k select  Enter run  Esc close

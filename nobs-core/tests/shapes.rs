@@ -14,8 +14,8 @@ use stub::{Seen, Stub};
 const FILES: [&str; 2] = ["infrahub-1.1.jsonl", "infrahub-1.11.2.jsonl"];
 const TOKEN: &str = "<token>";
 const GRAPHQL: &str = "/graphql/main";
-const LAB: &str = include_str!("../../tests/fixtures/workshop-one/lab_vars.yml");
-const SCHEMA: &str = include_str!("../../tests/fixtures/workshop-one/infrahub/schema.yml");
+const LAB: &str = include_str!("../../tests/fixtures/env-one/lab_vars.yml");
+const SCHEMA: &str = include_str!("../../tests/fixtures/env-one/infrahub/schema.yml");
 
 struct Group {
     call: Vec<String>,

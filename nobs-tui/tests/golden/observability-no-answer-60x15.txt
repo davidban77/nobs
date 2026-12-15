@@ -1,7 +1,8 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
+ nobs   autocon5   1   2   3 obs                  m● l● a○?
+ autocon5 › observability › alerts           ? help  q quit
  alerts: refused  2s ago
-╭ ALERTS ?  logs  metrics ─────────────────────────────────╮
+ alerts ? · silences ? · metrics — · logs —
+╭  Alerts  ?  Logs  Metrics ───────────────────────────────╮
 │                                                          │
 │                                                          │
 │                                                          │
@@ -9,7 +10,6 @@
 │                                                          │
 │                                                          │
 │                                                          │
-│                                                          │
-╰ metrics ok  logs ok  alerts ? ───────────────────────────╯
- run  none                                           o open
- [ ] view  r refresh
+╰ metrics ● ok  logs ● ok  alerts ○ ? ─────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  - + time window  a actions  ? help

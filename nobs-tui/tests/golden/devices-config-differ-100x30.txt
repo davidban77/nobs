@@ -1,13 +1,13 @@
- nobs  book-lab book lab  sot lab_vars                                                     13:42:07
- [1 devices]  2 services  3 lab  4 observability                                     ? keys  q quit
+ nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
+ book-lab › devices › nobs-t-srl1 › config  ·  file containerlab/lab_vars.yml …      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME         KIND  HLTH  SYNC  ALRT  ││overview  interfaces  CONFIG  timeline  logs  terminal  │
-│>  nobs-t-srl1  —     —     +2       —  ││intended 13:42:07  6 lines                              │
-│   nobs-t-srl2  —     —     —        —  ││fetched 13:42:07  2 missing                             │
-│                                        ││+set / interface ethernet-1/…0 ipv4 address 192.0.2.0/31│
-│                                        ││-set / interface ethernet-1/…0 ipv4 address 192.0.2.9/31│
-│                                        ││+set / network-instance default interface ethernet-1/1.0│
-│                                        ││                                                        │
+│   NAME       KIND HLTH   SYNC    ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
+│▌  nobs-t-sr… —    —      ● drift    — ›││                                                        │
+│   nobs-t-sr… —    —      —          — ›││ intended 13:42:07  6 lines                             │
+│                                        ││ fetched 13:42:07  2 missing                            │
+│                                        ││ +set / interface ethernet-1…0 ipv4 address 192.0.2.0/31│
+│                                        ││ -set / interface ethernet-1…0 ipv4 address 192.0.2.9/31│
+│                                        ││ +set / network-instance def…lt interface ethernet-1/1.0│
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -19,7 +19,7 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
-│no alerts in this lab                   ││                                                        │
+│no alerts in this environment           ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
@@ -27,4 +27,4 @@
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰─────────────────────────────────────────────────── ↑4 ─╯
  run  device fetch nobs-t-srl1  exit 0  0s                                                   o open
- v running  n N next/previous difference  / filter  j/k scroll  [ ] tab  Esc back to list  g fetch
+ [ ] tab  Esc back to list  v running  n N next/previous difference  a actions  ? help

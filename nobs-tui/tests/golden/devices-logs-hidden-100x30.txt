@@ -1,30 +1,30 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ autocon5 › devices › srl1 › logs  ·  Infrahub · 2 devices                           ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│   NAME  KIND  HLTH  SYNC  ALRT         ││overview  interfaces  timeline  LOGS     srl1  following│
-│>  srl1  —     warn  —        1         ││13:41:17  chassis|1044|8|00012|Temperature sensor cpu: …│
-│ M srl2  —     ok    —                  ││13:41:17  BGP neighbor 10.1.7.2: state changed to idle  │
-│                                        ││13:41:07  BGP neighbor 10.1.99.2: connection refused — …│
-│                                        ││13:40:57  BGP neighbor 10.1.7.2: state changed to active│
-│                                        ││13:40:27  BGP neighbor 10.1.99.2: TCP session establish…│
-│                                        ││13:40:26  log line 01                                   │
-│                                        ││13:40:25  log line 02                                   │
-│                                        ││13:40:24  log line 03                                   │
-│                                        ││13:40:23  log line 04                                   │
-│                                        ││13:40:22  log line 05                                   │
-│                                        ││13:40:21  log line 06                                   │
-│                                        ││13:40:20  log line 07                                   │
-│                                        ││13:40:19  log line 08                                   │
-│                                        ││13:40:18  log line 09                                   │
-│                                        ││13:40:17  log line 10                                   │
-│                                        ││13:40:16  log line 11                                   │
-├ alerts 2 ──────────────────────────────┤│13:40:15  log line 12                                   │
-│BgpSessionNotUp  srl1  firing  21s      ││13:40:14  log line 13                                   │
-│BgpSessionNotUp  srl1  silenced  1m32s  ││13:40:13  log line 14                                   │
-│                                        ││13:40:12  log line 15                                   │
-│                                        ││13:40:11  log line 16                                   │
-│                                        ││13:40:10  log line 17                                   │
-│                                        ││13:40:09  log line 18                                   │
-╰────────────────────────────────────────╯╰────────────────────────────────────────────────── ↓17 ─╯
- run  none                                                                                   o open
- f pause  / filter  j/k scroll  [ ] tab  Esc back to list
+│   NAME KIND HLTH       SYNC   ALRT     ││Overview  Interfaces  Timeline   Logs    srl1  following│
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││ 13:41:17  chassis|1044|8|00012|Temperature sensor cpu:…│
+│                                        ││ 13:41:17  BGP neighbor 10.1.7.2: state changed to idle │
+│                                        ││ 13:41:07  BGP neighbor 10.1.99.2: connection refused —…│
+│                                        ││ 13:40:57  BGP neighbor 10.1.7.2: state changed to acti…│
+│                                        ││ 13:40:27  BGP neighbor 10.1.99.2: TCP session establis…│
+│                                        ││ 13:40:26  log line 01                                  │
+│                                        ││ 13:40:25  log line 02                                  │
+│                                        ││ 13:40:24  log line 03                                  │
+│                                        ││ 13:40:23  log line 04                                  │
+│                                        ││ 13:40:22  log line 05                                  │
+│                                        ││ 13:40:21  log line 06                                  │
+│                                        ││ 13:40:20  log line 07                                  │
+│                                        ││ 13:40:19  log line 08                                  │
+│                                        ││ 13:40:18  log line 09                                  │
+│                                        ││ 13:40:17  log line 10                                  │
+├ alerts 2 ──────────────────────────────┤│ 13:40:16  log line 11                                  │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││ 13:40:15  log line 12                                  │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││ 13:40:14  log line 13                                  │
+│                                        ││ 13:40:13  log line 14                                  │
+│                                        ││ 13:40:12  log line 15                                  │
+│                                        ││ 13:40:11  log line 16                                  │
+│                                        ││ 13:40:10  log line 17                                  │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────── ↓18 ─╯
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  f pause  / filter  a actions  ? help

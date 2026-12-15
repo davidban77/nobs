@@ -248,12 +248,20 @@ pub struct Service {
     pub health: String,
     pub port: Option<String>,
     pub age: Option<String>,
+    pub image: Option<String>,
+    pub exit_code: Option<i32>,
+    pub status: Option<String>,
+    pub publishers: Vec<Publisher>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Publisher {
-    published_port: Option<u16>,
+pub struct Publisher {
+    #[serde(rename = "URL")]
+    pub url: Option<String>,
+    pub published_port: Option<u16>,
+    pub target_port: Option<u16>,
+    pub protocol: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +272,9 @@ struct ServiceRow {
     health: Option<String>,
     publishers: Option<Vec<Publisher>>,
     running_for: Option<String>,
+    image: Option<String>,
+    exit_code: Option<i32>,
+    status: Option<String>,
 }
 
 pub fn services(ps_json: &str) -> Result<Vec<Service>, String> {
@@ -279,19 +290,30 @@ pub fn services(ps_json: &str) -> Result<Vec<Service>, String> {
     };
     Ok(rows
         .into_iter()
-        .map(|row| Service {
-            name: row.service,
-            state: row.state,
-            health: row.health.unwrap_or_default(),
-            port: row
-                .publishers
-                .unwrap_or_default()
-                .iter()
-                .find_map(|publisher| publisher.published_port.filter(|port| *port != 0))
-                .map(|port| port.to_string()),
-            age: row
-                .running_for
-                .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string()),
+        .map(|row| {
+            let publishers = row.publishers.unwrap_or_default();
+            Service {
+                name: row.service,
+                state: row.state,
+                health: row.health.unwrap_or_default(),
+                port: publishers
+                    .iter()
+                    .find_map(|publisher| publisher.published_port.filter(|port| *port != 0))
+                    .map(|port| port.to_string()),
+                age: row
+                    .status
+                    .as_deref()
+                    .and_then(|status| status.strip_prefix("Up "))
+                    .map(|up| up.split(" (").next().unwrap_or(up).to_string())
+                    .or_else(|| {
+                        row.running_for
+                            .map(|text| text.strip_suffix(" ago").unwrap_or(&text).to_string())
+                    }),
+                image: row.image,
+                exit_code: row.exit_code,
+                status: row.status,
+                publishers,
+            }
         })
         .collect())
 }
@@ -308,6 +330,43 @@ pub fn defined_services(config_services: &str) -> Vec<String> {
     let mut names = trimmed_lines(config_services);
     names.sort();
     names
+}
+
+#[derive(Deserialize)]
+struct Config {
+    #[serde(default)]
+    services: BTreeMap<String, Defined>,
+}
+
+#[derive(Deserialize)]
+struct Defined {
+    #[serde(default)]
+    depends_on: DependsOn,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(untagged)]
+enum DependsOn {
+    #[default]
+    None,
+    List(Vec<String>),
+    Map(BTreeMap<String, serde_json::Value>),
+}
+
+pub fn depends_on(config_json: &str) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let config: Config = serde_json::from_str(config_json).map_err(|error| error.to_string())?;
+    Ok(config
+        .services
+        .into_iter()
+        .map(|(name, defined)| {
+            let needs = match defined.depends_on {
+                DependsOn::None => Vec::new(),
+                DependsOn::List(names) => names,
+                DependsOn::Map(names) => names.into_keys().collect(),
+            };
+            (name, needs)
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,6 +488,10 @@ mod tests {
             health: health.to_string(),
             port: None,
             age: None,
+            image: None,
+            exit_code: None,
+            status: None,
+            publishers: Vec::new(),
         }
     }
 
@@ -802,9 +865,47 @@ mod tests {
     }
 
     #[test]
+    fn the_age_of_a_restarted_service_counts_from_its_start_not_its_creation() {
+        let text = "{\"Service\":\"a\",\"State\":\"running\",\"Status\":\"Up 12 seconds (healthy)\",\"RunningFor\":\"2 hours ago\"}\n{\"Service\":\"b\",\"State\":\"running\",\"Status\":\"Up 3 minutes\",\"RunningFor\":\"2 hours ago\"}";
+        let found = services(text).unwrap();
+        assert_eq!(found[0].age, Some("12 seconds".to_string()));
+        assert_eq!(found[1].age, Some("3 minutes".to_string()));
+    }
+
+    #[test]
     fn services_takes_the_first_publisher_with_a_port_that_is_not_zero() {
         let text = "{\"Service\":\"a\",\"State\":\"running\",\"Publishers\":[{\"TargetPort\":80,\"PublishedPort\":0},{\"TargetPort\":9090,\"PublishedPort\":9090}]}";
         assert_eq!(services(text).unwrap()[0].port, Some("9090".to_string()));
+    }
+
+    #[test]
+    fn services_reads_the_image_the_exit_code_the_status_and_every_publisher() {
+        let text = "{\"Service\":\"telegraf\",\"State\":\"exited\",\"Health\":\"\",\"Image\":\"telegraf:1.30\",\"ExitCode\":137,\"Status\":\"Exited (137) 2 minutes ago\",\"Publishers\":[{\"URL\":\"0.0.0.0\",\"TargetPort\":8125,\"PublishedPort\":8125,\"Protocol\":\"udp\"},{\"URL\":\"::\",\"TargetPort\":9273,\"PublishedPort\":0,\"Protocol\":\"tcp\"}]}";
+        let found = services(text).unwrap();
+        assert_eq!(found[0].image.as_deref(), Some("telegraf:1.30"));
+        assert_eq!(found[0].exit_code, Some(137));
+        assert_eq!(
+            found[0].status.as_deref(),
+            Some("Exited (137) 2 minutes ago")
+        );
+        assert_eq!(
+            found[0].publishers,
+            [
+                Publisher {
+                    url: Some("0.0.0.0".to_string()),
+                    published_port: Some(8125),
+                    target_port: Some(8125),
+                    protocol: Some("udp".to_string()),
+                },
+                Publisher {
+                    url: Some("::".to_string()),
+                    published_port: Some(0),
+                    target_port: Some(9273),
+                    protocol: Some("tcp".to_string()),
+                },
+            ]
+        );
+        assert_eq!(services(LINES).unwrap()[0].image, None);
     }
 
     #[test]
@@ -828,6 +929,19 @@ mod tests {
             defined_services("sleeper\n\n builder \n"),
             ["builder", "sleeper"]
         );
+    }
+
+    #[test]
+    fn depends_on_reads_the_list_and_the_map_forms() {
+        let config = r#"{"name":"lab","services":{
+            "grafana":{"image":"grafana/grafana","depends_on":["prometheus","loki"]},
+            "prometheus":{"depends_on":{"alertmanager":{"condition":"service_started","required":true}}},
+            "loki":{"image":"grafana/loki"}}}"#;
+        let needs = depends_on(config).unwrap();
+        assert_eq!(needs["grafana"], ["prometheus", "loki"]);
+        assert_eq!(needs["prometheus"], ["alertmanager"]);
+        assert!(needs["loki"].is_empty());
+        assert!(depends_on("not json").is_err());
     }
 
     #[test]

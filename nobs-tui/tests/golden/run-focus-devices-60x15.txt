@@ -1,8 +1,8 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ book-lab › devices › run                    ? help  q quit
 ╭ run  device run nobs-t-srl1 …  exit 0  41s ──── Esc fold ╮
-│$ nobs --dir /home/me/book-lab device run nobs-t-srl1     │
-│show version                                              │
+│$ nobs --environment /home/me/book-lab device run --yes   │
+│nobs-t-srl1 show version                                  │
 │ Step 01  done                                            │
 │ Step 02  done                                            │
 │ Step 03  done                                            │
@@ -12,4 +12,4 @@
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
- Tab focus  Esc fold
+ Esc fold  a actions  ? help

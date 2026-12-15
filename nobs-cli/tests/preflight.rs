@@ -72,8 +72,9 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
 
 fn preflight(copy: &Copy, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command
-        .args(["nobs-t-one", "preflight"])
+        .args(["workshop", "preflight"])
         .args(args)
         .current_dir(copy.dir())
         .stdout(Stdio::piped())
@@ -92,7 +93,7 @@ fn preflight(copy: &Copy, args: &[&str]) -> Command {
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }
@@ -127,7 +128,7 @@ fn the_help_page_names_the_command_line_and_the_eight_flags() {
     let help = stdout(&output);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        help.contains("Run layers A and B of the workshop's check against the live stack"),
+        help.contains("Check the running environment for the workshop: the data check waits for the metrics and logs, the dashboard check runs the query of each panel"),
         "{help}"
     );
     for flag in [

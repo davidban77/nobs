@@ -15,7 +15,7 @@ use common::{closed_port_url, copy_tree, fixture, stderr, stdout};
 use stub::Stub;
 
 const PREFIX: &str = "nobs-t-one-cascade-";
-const TITLE: &str = "Workshop one";
+const TITLE: &str = "Environment one";
 const LOKI: &str = "http://loki:3001";
 const PROMETHEUS: &str = "http://prometheus:9090/api/v1/write";
 
@@ -59,13 +59,14 @@ fn run(copy: &Copy, args: &[&str]) -> Output {
 
 fn run_with(copy: &Copy, args: &[&str], variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
-    command.arg("nobs-t-one").args(args).current_dir(copy.dir());
+    command.arg("--yes");
+    command.args(args).current_dir(copy.dir());
     for name in [
         "SONDA_SERVER_URL",
         "SONDA_API_KEY",
         "SONDA_LOKI_SINK_URL",
         "SONDA_PROM_REMOTE_WRITE_URL",
-        "NOBS_DIR",
+        "NOBS_ENVIRONMENT",
     ] {
         command.env_remove(name);
     }
@@ -136,21 +137,141 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
         posted(&stub),
         [interface_body("ethernet-1/1", LOKI), bgp_body()]
     );
+    assert_eq!(stdout(&output), FLAP_STORY);
+    assert_eq!(stderr(&output), "");
+}
+
+const FLAP_STORY: &str =
+    "srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator\n\
+     the session to 10.1.2.2 follows\n\
+     flap started; ends in about 4m\n";
+
+#[test]
+fn flap_interface_with_verbose_also_names_the_scenarios_and_how_to_stop_them() {
+    let stub = cascade_stub();
+    let copy = copy_for("flap-verbose", &stub);
+
+    let output = run(&copy, &["--verbose", "flap-interface"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let url = stub.url();
     assert_eq!(
         stdout(&output),
         format!(
-            "Posting inversion cascade for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
-             CASCADE       SCENARIO_NAME                              ENTRIES\n\
+            "Posting the flap scenarios for srl1:ethernet-1/1 (peers: 10.1.2.2, duration 4m, cycle 30s up / 60s down) to {url}/scenarios\n\
+             FLAP          SCENARIO_NAME                              ENTRIES\n\
              interface     nobs-t-one-cascade-srl1-intf-ethernet-1-1  a1b2c3d4\n\
              bgp 10.1.2.2  nobs-t-one-cascade-srl1-bgp-10-1-2-2       e5f6a7b8\n\
-             registered 2 scenario(s) across 2 cascade body(s); duration 4m\n\
-             \x20 Baselines auto-resume when cascade reaches `finished` (~4m).\n\
-             \x20 Inspect:  curl {url}/scenarios\n\
-             \x20 Stop early: curl -X DELETE {url}/scenarios/<id>\n"
+             {FLAP_STORY}\
+             registered 2 scenario(s) in 2 flap(s); duration 4m\n\
+             \x20 The baseline scenarios run again when the flap ends (~4m).\n\
+             \x20 See them:   nobs sonda list\n\
+             \x20 Stop early: nobs sonda delete <id>\n"
         )
     );
-    assert_eq!(stderr(&output), "");
+}
+
+#[test]
+fn action_run_flap_in_a_simulated_environment_posts_what_flap_interface_posts() {
+    let stub = cascade_stub();
+    let copy = copy_for("action-run-flap", &stub);
+
+    let output = run(&copy, &["action", "run", "flap", "srl1", "ethernet-1/1"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        posted(&stub),
+        [interface_body("ethernet-1/1", LOKI), bgp_body()]
+    );
+    assert_eq!(stdout(&output), FLAP_STORY);
+}
+
+#[test]
+fn action_run_incident_posts_what_incident_posts() {
+    let stub = Stub::start(&[("POST", "/scenarios", 201, INCIDENT_ANSWER)]);
+    let copy = copy_for("action-run-incident", &stub);
+
+    let output = run(&copy, &["action", "run", "incident"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(posted(&stub), [incident_body("3m", PROMETHEUS)]);
+}
+
+fn drop_workshop_block(copy: &Copy) {
+    let path = copy.dir().join("nobs.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let (kept, _) = settings.split_once("[workshop]").unwrap();
+    fs::write(path, kept).unwrap();
+}
+
+#[test]
+fn without_a_workshop_block_flap_interface_uses_the_default_cascade_prefix_of_the_name() {
+    let list = format!(r#"{{"scenarios":[{INTERFACE_ANSWER}]}}"#);
+    let stub = Stub::start(&[("POST", "/scenarios", 201, &list)]);
+    let copy = copy_for("flap-no-block", &stub);
+    drop_workshop_block(&copy);
+
+    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(posted(&stub), [interface_body("ethernet-1/1", LOKI)]);
+    assert!(posted(&stub)[0].contains("\"nobs-t-one-cascade-srl1-intf-ethernet-1-1\""));
+}
+
+#[test]
+fn a_cascade_prefix_in_the_workshop_block_wins_over_the_default() {
+    let list = format!(r#"{{"scenarios":[{INTERFACE_ANSWER}]}}"#);
+    let stub = Stub::start(&[("POST", "/scenarios", 201, &list)]);
+    let copy = copy_for("flap-own-prefix", &stub);
+    let path = copy.dir().join("nobs.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    fs::write(
+        path,
+        settings.replace("[workshop]\n", "[workshop]\ncascade_prefix = \"own-\"\n"),
+    )
+    .unwrap();
+
+    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let body = cascade::interface_cascade("own-", TITLE, "srl1", "ethernet-1/1", &CYCLE, LOKI)
+        .unwrap()
+        .to_string();
+    assert_eq!(posted(&stub), [body]);
+}
+
+#[test]
+fn without_a_workshop_block_each_extra_is_refused_with_exit_1_and_sends_nothing() {
+    let stub = cascade_stub();
+    let copy = copy_for("extras-no-block", &stub);
+    drop_workshop_block(&copy);
+
+    for (extra, args) in [
+        ("rca", &["srl1", "10.1.2.2"][..]),
+        ("evidence", &["srl1", "10.1.2.2"][..]),
+        ("cycle", &["srl1", "10.1.2.2"][..]),
+        ("page", &[][..]),
+        ("try-it", &[][..]),
+        ("reset", &[][..]),
+        ("preflight", &[][..]),
+    ] {
+        let mut line = vec!["workshop", extra];
+        line.extend(args);
+        let output = run(&copy, &line);
+
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{extra}: {}",
+            stderr(&output)
+        );
+        assert_eq!(
+            stderr(&output),
+            format!("nobs: workshop {extra} needs a [workshop] block in nobs.toml\n")
+        );
+        assert_eq!(stdout(&output), "", "{extra}");
+    }
+    assert!(stub.requests().is_empty());
 }
 
 #[test]
@@ -160,15 +281,15 @@ fn no_cascade_posts_only_the_interface_body_and_does_not_read_lab_vars() {
     let copy = copy_for("flap-no-cascade", &stub);
     fs::remove_file(copy.dir().join("lab_vars.yml")).unwrap();
 
-    let output = run(&copy, &["flap-interface", "--no-cascade"]);
+    let output = run(&copy, &["--verbose", "flap-interface", "--no-cascade"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(posted(&stub), [interface_body("ethernet-1/1", LOKI)]);
     let text = stdout(&output);
-    assert!(text.contains("(peers: no-cascade, duration 4m,"), "{text}");
+    assert!(text.contains("(peers: not flapped, duration 4m,"), "{text}");
     assert!(text.contains("  a1b2c3d4, e5f6a7b8\n"), "{text}");
     assert!(
-        text.contains("registered 2 scenario(s) across 1 cascade body(s); duration 4m\n"),
+        text.contains("registered 2 scenario(s) in 1 flap(s); duration 4m\n"),
         "{text}"
     );
     assert_eq!(stderr(&output), "");
@@ -179,7 +300,15 @@ fn a_link_with_no_healthy_peer_flaps_the_interface_alone_and_warns() {
     let stub = cascade_stub();
     let copy = copy_for("flap-no-peer", &stub);
 
-    let output = run(&copy, &["flap-interface", "--interface", "ethernet-1/11"]);
+    let output = run(
+        &copy,
+        &[
+            "--verbose",
+            "flap-interface",
+            "--interface",
+            "ethernet-1/11",
+        ],
+    );
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(posted(&stub), [interface_body("ethernet-1/11", LOKI)]);
@@ -306,7 +435,7 @@ fn follow_polls_after_a_sleep_until_every_scenario_is_done_and_does_not_print_th
     let text = stdout(&output);
     assert!(
         text.ends_with(
-            "  a1b2c3d4 state=stopped\n  e5f6a7b8 state=finished\nall cascade scenarios finished or stopped; baselines back to running\n"
+            "  a1b2c3d4 state=stopped\n  e5f6a7b8 state=finished\nall flap scenarios finished or stopped; the baseline scenarios run again\n"
         ),
         "{text}"
     );
@@ -347,7 +476,7 @@ fn a_failed_poll_is_a_warning_and_a_reply_without_a_state_is_unknown_and_the_wai
     let text = stdout(&output);
     assert!(
         text.ends_with(
-            "  e5f6a7b8 state=unknown\n  a1b2c3d4 state=finished\n  e5f6a7b8 state=finished\nall cascade scenarios finished or stopped; baselines back to running\n"
+            "  e5f6a7b8 state=unknown\n  a1b2c3d4 state=finished\n  e5f6a7b8 state=finished\nall flap scenarios finished or stopped; the baseline scenarios run again\n"
         ),
         "{text}"
     );
@@ -366,12 +495,12 @@ fn incident_posts_the_link_failover_body_and_says_what_it_did() {
     assert_eq!(
         stdout(&output),
         format!(
-            "Posting link-failover cascade for srl1 (ethernet-1/10 → ethernet-1/1, duration 3m) to {url}/scenarios\n\
+            "Posting the link-failover scenarios for srl1 (ethernet-1/10 → ethernet-1/1, duration 3m) to {url}/scenarios\n\
              ID             NAME                         STATE\n\
              c0ffee00-0001  incident-link-failover-srl1  running\n\
              registered 1 scenario(s): c0ffee00-0001\n\
-             \x20 Inspect:  curl {url}/scenarios\n\
-             \x20 Stop:     curl -X DELETE {url}/scenarios/<id>\n"
+             \x20 See them:  nobs sonda list\n\
+             \x20 Stop:      nobs sonda delete <id>\n"
         )
     );
     assert_eq!(stderr(&output), "  warning: sink is slow\n");

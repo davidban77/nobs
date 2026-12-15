@@ -7,6 +7,7 @@ use serde_json::Value;
 use ureq::Agent;
 
 use crate::http;
+use crate::prometheus::{parse_matrix, Series};
 use crate::status::{row, Service};
 
 pub const DEFAULT_URL: &str = row(Service::Logs).default;
@@ -14,6 +15,7 @@ pub const DEFAULT_URL: &str = row(Service::Logs).default;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const PATH: &str = "/loki/api/v1/query_range";
 const SERIES_PATH: &str = "/loki/api/v1/series";
+const BUILDINFO_PATH: &str = "/loki/api/v1/status/buildinfo";
 const BODY_CUT: usize = 200;
 const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 const NANOSECONDS_PER_MINUTE: u128 = 60_000_000_000;
@@ -160,6 +162,58 @@ impl Loki {
             });
         }
         parse_series(&reply.body).map_err(Error::Body)
+    }
+
+    pub fn metric_range(
+        &self,
+        query: &str,
+        start: i64,
+        end: i64,
+        step: u64,
+    ) -> Result<Vec<Series>, Error> {
+        let nanoseconds = |seconds: i64| seconds.saturating_mul(1_000_000_000).to_string();
+        let sent = self
+            .agent
+            .get(format!("{}{PATH}", self.url))
+            .query("query", query)
+            .query("start", nanoseconds(start))
+            .query("end", nanoseconds(end))
+            .query("step", step.to_string())
+            .call();
+        let reply = http::read(&self.url, sent).map_err(|error| Error::Reach {
+            url: self.url.clone(),
+            reason: http::reason(error, &self.url),
+        })?;
+        if reply.status >= 400 {
+            return Err(Error::Status {
+                status: reply.status,
+                path: PATH.to_string(),
+                body: reply.body,
+            });
+        }
+        parse_matrix(&reply.body).map_err(Error::Body)
+    }
+
+    pub fn version(&self) -> Result<String, Error> {
+        let sent = self
+            .agent
+            .get(format!("{}{BUILDINFO_PATH}", self.url))
+            .call();
+        let reply = http::read(&self.url, sent).map_err(|error| Error::Reach {
+            url: self.url.clone(),
+            reason: http::reason(error, &self.url),
+        })?;
+        if reply.status >= 400 {
+            return Err(Error::Status {
+                status: reply.status,
+                path: BUILDINFO_PATH.to_string(),
+                body: reply.body,
+            });
+        }
+        serde_json::from_str::<Value>(&reply.body)
+            .ok()
+            .and_then(|answer| Some(answer.get("version")?.as_str()?.to_string()))
+            .ok_or_else(|| Error::Body("the reply has no version".to_string()))
     }
 }
 
@@ -549,6 +603,47 @@ mod tests {
     }
 
     #[test]
+    fn metric_range_sends_the_query_the_window_and_the_step_and_reads_the_matrix() {
+        let stub = Stub::start(&[(
+            "GET",
+            ROUTE,
+            200,
+            r#"{"status":"success","data":{"resultType":"matrix","result":[
+                {"metric":{},"values":[[1793960340,"12"],[1793960400,"0"]]}
+            ]}}"#,
+        )]);
+
+        let series = Loki::new(stub.url())
+            .metric_range(
+                r#"sum(count_over_time({device=~".+"}[60s]))"#,
+                1793958600,
+                1793960400,
+                60,
+            )
+            .unwrap();
+
+        assert_eq!(
+            series,
+            [Series {
+                labels: BTreeMap::new(),
+                points: vec![(1793960340, 12.0), (1793960400, 0.0)]
+            }]
+        );
+        let requests = stub.requests();
+        let (path, parameters) = requests[0].path.split_once('?').unwrap();
+        assert_eq!(path, "/loki/api/v1/query_range");
+        assert_eq!(
+            parameters.split('&').collect::<Vec<_>>(),
+            [
+                "query=sum(count_over_time(%7Bdevice%3D~%22.%2B%22%7D%5B60s%5D))",
+                "start=1793958600000000000",
+                "end=1793960400000000000",
+                "step=60",
+            ]
+        );
+    }
+
+    #[test]
     fn series_with_an_empty_data_list_is_empty() {
         let stub = Stub::start(&[("GET", SERIES_ROUTE, 200, r#"{"data": []}"#)]);
 
@@ -599,5 +694,28 @@ mod tests {
 
         assert_eq!(answers, ["200 first", "200 second", "200 exact", "404 "]);
         assert_eq!(stub.requests()[1].path, "/q/b?x=2");
+    }
+
+    #[test]
+    fn version_asks_the_build_info_and_returns_its_version() {
+        let stub = Stub::start(&[(
+            "GET",
+            "/loki/api/v1/status/buildinfo",
+            200,
+            r#"{"version":"3.3.2","revision":"x"}"#,
+        )]);
+
+        assert_eq!(Loki::new(stub.url()).version(), Ok("3.3.2".to_string()));
+        assert_eq!(stub.requests().len(), 1);
+    }
+
+    #[test]
+    fn a_build_info_without_a_version_is_a_body_error() {
+        let stub = Stub::start(&[("GET", "/loki/api/v1/status/buildinfo", 200, "{}")]);
+
+        assert!(matches!(
+            Loki::new(stub.url()).version(),
+            Err(Error::Body(_))
+        ));
     }
 }

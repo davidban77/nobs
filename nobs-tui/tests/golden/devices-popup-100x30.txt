@@ -1,30 +1,30 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ autocon5 › devices › srl1 › timeline › entry  ·  Infrahub · 2 devices               ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│   NAME  KIND  HLTH  SYNC  ALRT         ││overview  interfaces  TIMELINE  logs                    │
-│>  srl1  —     warn  —        1         ││                                                        │
-│ M srl2  —     ok    —                  ││  ╭ alert  13:41:46 ────────────────────── Esc close ╮  │
-│                                        ││  │BgpSessionNotUp  firing                           │  │
-│                                        ││  │alertname=BgpSessionNotUp                         │  │
-│                                        ││  │device=srl1                                       │  │
-│                                        ││  │peer_address=10.1.99.2                            │  │
-│                                        ││  │severity=warning                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-├ alerts 2 ──────────────────────────────┤│  │                                                  │  │
-│BgpSessionNotUp  srl1  firing  21s      ││  │                                                  │  │
-│BgpSessionNotUp  srl1  silenced  1m32s  ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  │                                                  │  │
-│                                        ││  ╰──────────────────────────────────────────────────╯  │
+│   NAME KIND HLTH       SYNC   ALRT     ││Overview  Interfaces 4   Timeline 11   Logs             │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││                                                        │
+│                                        ││   ╭ alert  13:41:46 ───────────────────── Esc close ╮  │
+│                                        ││   │BgpSessionNotUp  firing                          │  │
+│                                        ││   │alertname=BgpSessionNotUp                        │  │
+│                                        ││   │device=srl1                                      │  │
+│                                        ││   │peer_address=10.1.99.2                           │  │
+│                                        ││   │severity=warning                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+├ alerts 2 ──────────────────────────────┤│   │                                                 │  │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││   │                                                 │  │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   │                                                 │  │
+│                                        ││   ╰─────────────────────────────────────────────────╯  │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- Esc close
+ run  no action has run yet · a actions
+ Esc close  a actions  ? help

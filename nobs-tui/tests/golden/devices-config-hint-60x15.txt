@@ -1,15 +1,15 @@
- nobs  book-lab book lab  sot lab_vars             13:42:07
- [1 devices]  2 services  3 lab  4 obs       ? keys  q quit
+ nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
+ book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME    HLTH  ALRT││overview  ifaces  CONFIG ›         │
-│>  nobs-…  —        —││press g to get the running config  │
-│   nobs-…  —        —││                                   │
+│   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
+│▌  nob… —         — ›││                                   │
+│   nob… —         — ›││ press g to get the running config │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │
 ├ alerts — ───────────┤│                                   │
-│no alerts in this lab││                                   │
+│no alerts in this en…││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
- / filter  [ ] tab  Esc back to list  g fetch  s run
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  / filter  a actions  ? help

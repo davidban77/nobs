@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- 1 devices  2 services  [3 observability]    ? keys  q quit
+ nobs   autocon5   1   2   3 obs ▲1               m○? l● a●
+ autocon5 › observability › metrics          ? help  q quit
  metrics: refused  2s ago
-╭ alerts 2  logs  METRICS ─────────────────────────────────╮
-│  DEVICE  INTERFACES   BGP SESSIONS                       │
-│> srl1    ?            ?                                  │
-│  srl2    ?            ?                                  │
-│  srl3    ?            ?                                  │
-│  srl4    ?            ?                                  │
+ alerts 2 firing · silences 0 · metrics ? · logs —
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────╮
+│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN, LAS…  │
+│▌○ srl1   ?             ?               —                ›│
+│ ○ srl2   ?             ?               —                ›│
+│ ○ srl3   ?             ?               —                ›│
+│ ○ srl4   ?             ?               —                ›│
 │                                                          │
 │                                                          │
-│                                                          │
-╰ metrics ?  logs ok  alerts ok ───────────────────────────╯
- run  none                                           o open
- j/k move  / filter  [ ] view  Enter open the device
+╰ metrics ○ ?  logs ● ok  alerts ● ok ─────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  a actions  ? help

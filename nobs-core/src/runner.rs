@@ -19,6 +19,10 @@ pub trait Runner {
     fn output_quiet(&self, program: &str, args: &[OsString]) -> io::Result<Output> {
         self.output(program, args)
     }
+
+    fn run_captured(&self, program: &str, args: &[OsString]) -> io::Result<Output> {
+        self.output(program, args)
+    }
 }
 
 pub struct RealRunner;
@@ -42,6 +46,10 @@ impl Runner for RealRunner {
 
     fn output_quiet(&self, program: &str, args: &[OsString]) -> io::Result<Output> {
         real_output(program, args, Stdio::inherit(), Stdio::null())
+    }
+
+    fn run_captured(&self, program: &str, args: &[OsString]) -> io::Result<Output> {
+        real_output(program, args, Stdio::inherit(), Stdio::piped())
     }
 }
 
@@ -166,6 +174,14 @@ impl Runner for FakeRunner {
             stderr: String::new(),
         })
     }
+
+    fn run_captured(&self, program: &str, args: &[OsString]) -> io::Result<Output> {
+        self.run(program, args).map(|code| Output {
+            code,
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -189,6 +205,40 @@ mod tests {
     #[test]
     fn real_runner_returns_the_exit_code_the_child_chose() {
         assert_eq!(RealRunner.run("sh", &args(&["-c", "exit 7"])).unwrap(), 7);
+    }
+
+    #[test]
+    fn a_runner_without_its_own_capture_returns_what_its_output_gives() {
+        struct Answering;
+        impl Runner for Answering {
+            fn run(&self, _: &str, _: &[OsString]) -> io::Result<i32> {
+                Ok(0)
+            }
+            fn output(&self, _: &str, _: &[OsString]) -> io::Result<Output> {
+                Ok(Output {
+                    code: 2,
+                    stdout: "one\ntwo\n".to_string(),
+                    stderr: "three\n".to_string(),
+                })
+            }
+        }
+        let output = Answering.run_captured("docker", &args(&["build"])).unwrap();
+        assert_eq!(output, Answering.output("docker", &[]).unwrap());
+    }
+
+    #[test]
+    fn real_runner_captures_both_streams_and_the_exit_code() {
+        let output = RealRunner
+            .run_captured("sh", &args(&["-c", "echo one; echo two >&2; exit 3"]))
+            .unwrap();
+        assert_eq!(
+            output,
+            Output {
+                code: 3,
+                stdout: "one\n".to_string(),
+                stderr: "two\n".to_string(),
+            }
+        );
     }
 
     #[test]

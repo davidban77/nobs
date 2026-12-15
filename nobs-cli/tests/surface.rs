@@ -6,13 +6,13 @@ use std::process::Command;
 mod tree;
 
 use clap::CommandFactory;
-use nobs_cli::{Cli, WorkshopCli};
+use nobs_cli::Cli;
 use tree::commands;
 
 const SURFACE: &str = include_str!("surface.txt");
 
 #[test]
-fn every_command_and_flag_of_both_trees_is_in_surface_txt_in_tree_order() {
+fn every_command_and_flag_of_the_tree_is_in_surface_txt_in_tree_order() {
     let actual = surface();
     if actual == SURFACE {
         return;
@@ -29,31 +29,27 @@ fn every_command_and_flag_of_both_trees_is_in_surface_txt_in_tree_order() {
 
 fn surface() -> String {
     let mut lines = Vec::new();
-    for (path, mut root) in [
-        ("nobs", Cli::command()),
-        ("nobs <workshop>", WorkshopCli::command()),
-    ] {
-        root.build();
-        for (path, command) in commands(&root, path) {
-            lines.push(path.clone());
-            lines.extend(
-                command
-                    .get_all_aliases()
-                    .map(|alias| format!("{path} alias {alias}")),
-            );
-            if command.is_hide_set() {
-                lines.push(format!("{path} hidden"));
-            }
-            for argument in command.get_arguments() {
-                let line = format!("{path} {}", names(argument));
-                lines.push(line.clone());
-                for value in argument.get_possible_values() {
-                    lines.extend(
-                        value
-                            .get_name_and_aliases()
-                            .map(|word| format!("{line} value {word}")),
-                    );
-                }
+    let mut root = Cli::command();
+    root.build();
+    for (path, command) in commands(&root, "nobs") {
+        lines.push(path.clone());
+        lines.extend(
+            command
+                .get_all_aliases()
+                .map(|alias| format!("{path} alias {alias}")),
+        );
+        if command.is_hide_set() {
+            lines.push(format!("{path} hidden"));
+        }
+        for argument in command.get_arguments() {
+            let line = format!("{path} {}", names(argument));
+            lines.push(line.clone());
+            for value in argument.get_possible_values() {
+                lines.extend(
+                    value
+                        .get_name_and_aliases()
+                        .map(|word| format!("{line} value {word}")),
+                );
             }
         }
     }
@@ -106,7 +102,7 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
     let root = help(&[]);
     assert!(
         root.contains(
-            "Commands for the devices of a lab: fetch, run, shell, render, push, flap and check"
+            "Commands for the devices of an environment: fetch, run, shell, render, push, flap and check"
         ),
         "{root}"
     );
@@ -116,14 +112,14 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
         "Print the running configuration of a device, one set line per setting",
         "Run one command on a device and print its answer",
         "Open a shell on a device in this terminal, until the shell ends",
-        "Print the intended configuration of a device, from the lab's template",
+        "Print the intended configuration of a device, from the environment's template",
     ] {
         assert!(group.contains(words), "{group}");
     }
 
     let run = help(&["device", "run"]);
     for words in [
-        "<NAME>     Node name in the lab's topology file",
+        "<NAME>     Node name in the environment's topology file",
         "<COMMAND>  The command, as one quoted text",
     ] {
         assert!(run.contains(words), "{run}");
@@ -131,7 +127,7 @@ fn the_device_help_pages_give_their_about_texts_and_value_words() {
 
     let shell = help(&["device", "shell"]);
     assert!(
-        shell.contains("<NAME>  Node name in the lab's topology file"),
+        shell.contains("<NAME>  Node name in the environment's topology file"),
         "{shell}"
     );
 }
@@ -149,7 +145,7 @@ fn the_device_check_help_gives_its_about_and_the_save_flag_words() {
     let check = help(&["device", "check"]);
     assert!(
         check.contains(
-            "--save <FOLDER>  Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist"
+            "--save <FOLDER>       Also write each configuration nobs fetches, or why the fetch failed, to a file in this folder; the folder must not exist"
         ),
         "{check}"
     );
@@ -159,17 +155,16 @@ fn the_device_check_help_gives_its_about_and_the_save_flag_words() {
 fn the_docker_and_up_help_pages_show_the_negated_flags() {
     let ps = help(&["docker", "ps"]);
     assert!(
-        ps.contains("--no-verbose       Let Docker Compose print as usual; this is the default"),
+        ps.contains("--no-verbose          Print as usual; this is the default"),
         "{ps}"
     );
 
-    let workshop = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../tests/fixtures/workshop-one"
-    );
-    let up = help(&["--dir", workshop, "up"]);
+    let env_one = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/env-one");
+    let up = help(&["--environment", env_one, "up"]);
     assert!(
-        up.contains("--no-build  Start without rebuilding the images; this is the default"),
+        up.contains(
+            "--no-build            Start without rebuilding the images; this is the default"
+        ),
         "{up}"
     );
 }
@@ -202,37 +197,88 @@ fn no_containerlab_help_page_says_show_netobs_or_labcli() {
 fn the_root_help_gives_the_about_texts_of_setup_and_preflight() {
     let help = help(&[]);
     assert!(
-        help.contains("Check that this machine can run a workshop"),
+        help.contains("Check that this machine can run an environment"),
         "{help}"
     );
     assert!(
         help.contains(
-            "Check this machine, then create the .env file of every workshop nobs can find"
+            "Check this machine, then create the .env file of this environment or of the one named with -e"
         ),
         "{help}"
     );
 }
 
 #[test]
-fn the_root_help_says_how_to_reach_the_commands_of_a_workshop_with_and_without_one() {
+fn the_root_help_lists_the_plain_commands_and_the_workshop_group() {
+    let help = help(&[]);
+    for words in [
+        "up              Start the environment in the background and print its addresses",
+        "sot             Fill the source of truth of the environment: load the data, or apply a schema",
+        "workshop        The workshop's own commands: rca, evidence, cycle, page, try-it, reset and preflight",
+        "environment     The environments nobs can find",
+    ] {
+        assert!(help.contains(words), "{words}\n{help}");
+    }
+}
+
+#[test]
+fn no_help_page_of_a_plain_command_says_workshop() {
+    let plain: [&[&str]; 18] = [
+        &["up"],
+        &["down"],
+        &["destroy"],
+        &["restart"],
+        &["ps"],
+        &["logs"],
+        &["exec"],
+        &["build"],
+        &["status"],
+        &["alerts"],
+        &["silences"],
+        &["devices"],
+        &["maintenance"],
+        &["flap-interface"],
+        &["incident"],
+        &["scenarios"],
+        &["sot", "load"],
+        &["sot", "schema"],
+    ];
+    for page in plain {
+        let help = help(page).replace("[default: WorkshopDevice]", "");
+        assert!(
+            !help.to_lowercase().contains("workshop"),
+            "{page:?}\n{help}"
+        );
+    }
+}
+
+#[test]
+fn the_root_help_ends_with_the_options_and_names_workshop_only_in_its_group_line() {
     let bare = Path::new(env!("CARGO_TARGET_TMPDIR")).join("root-help-bare");
     std::fs::create_dir_all(&bare).unwrap();
-    let workshop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/workshop-one");
+    let env_one = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
-    for folder in [bare, workshop] {
+    for folder in [bare, env_one] {
         let output = Command::new(env!("CARGO_BIN_EXE_nobs"))
             .arg("--help")
             .current_dir(&folder)
-            .env_remove("NOBS_DIR")
+            .env_remove("NOBS_ENVIRONMENT")
             .output()
             .unwrap();
         let help = String::from_utf8(output.stdout).unwrap();
         assert_eq!(output.status.code(), Some(0), "{folder:?}");
         assert!(
-            help.ends_with(
-                "Each workshop has its own commands: nobs <workshop> <command>.\nnobs workshops lists the workshops; nobs <workshop> --help lists the commands of a workshop.\n"
-            ),
+            help.ends_with("  -V, --version             Print version\n"),
             "{folder:?}\n{help}"
+        );
+        let naming: Vec<&str> = help
+            .lines()
+            .filter(|line| line.to_lowercase().contains("workshop"))
+            .collect();
+        assert_eq!(
+            naming,
+            ["  workshop        The workshop's own commands: rca, evidence, cycle, page, try-it, reset and preflight"],
+            "{folder:?}"
         );
     }
 }

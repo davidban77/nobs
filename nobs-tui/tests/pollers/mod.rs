@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::lab_vars;
 use nobs_core::locate::{Kind, Located};
+use nobs_core::names::Names;
 use nobs_core::runner::{Output, Runner};
 use nobs_core::sot::Fixed;
 use nobs_core::status::Urls;
@@ -18,9 +19,9 @@ use nobs_tui::{
 
 use crate::stub::Stub;
 
-const WORKSHOP_ONE: &str = concat!(
+const ENV_ONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../tests/fixtures/workshop-one/lab_vars.yml"
+    "/../tests/fixtures/env-one/lab_vars.yml"
 );
 
 struct Silent;
@@ -40,6 +41,10 @@ impl Runner for Silent {
 }
 
 pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
+    start_named_pollers(stub, Names::default())
+}
+
+pub fn start_named_pollers(stub: &Stub, names: Names) -> (Pollers, Receiver<Update>) {
     let address = || stub.url().to_string();
     let urls = Urls {
         grafana: address(),
@@ -51,7 +56,7 @@ pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
         sonda: address(),
         set: Vec::new(),
     };
-    let text = fs::read_to_string(WORKSHOP_ONE).unwrap();
+    let text = fs::read_to_string(ENV_ONE).unwrap();
     let source = Fixed::from_lab_vars(&lab_vars::read(&text).unwrap());
     Pollers::start(
         Arc::new(Silent),
@@ -62,28 +67,31 @@ pub fn start_pollers(stub: &Stub) -> (Pollers, Receiver<Update>) {
             api_key: None,
         },
         Some((Arc::new(source), None)),
-        Some(urls),
+        Some((urls, names)),
         None,
     )
 }
 
 pub fn shell(home: Workbench) -> Shell {
     let path = PathBuf::from("/ws");
+    let lab = Located {
+        dir: path.clone(),
+        kind: Kind::LabcliLab,
+    };
     Shell::new(Start {
-        lab: Some(Located {
-            dir: path.clone(),
-            kind: Kind::LabcliLab(None),
-        }),
+        backend: Some(lab.environment().sot.backend),
+        lab: Some(lab),
         nodes: None,
         topology: None,
         stacks: vec![Stack {
             name: "ws".to_string(),
-            kind: StackKind::Workshop,
+            kind: StackKind::Environment,
             compose: path.join("docker-compose.yml"),
             path,
             project: None,
             env: Default::default(),
             shows_sonda: false,
+            environment: None,
         }],
         sonda: SondaTarget {
             server: None,

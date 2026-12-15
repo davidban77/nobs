@@ -1,30 +1,30 @@
- nobs  nobs-t-project lab  sot none                                                        13:42:07
- 1 devices  [2 services]  3 observability                                            ? keys  q quit
-╭ stacks 1 ────────────────────╮╭ project-two-node  0 services  refreshed 2s ago ──────────────────╮
-│no services in this lab       ││                                                                  │
-│                              ││ SERVICE  STATE  HEALTH  PORT  AGE                                │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-│                              ││                                                                  │
-╰──────────────────────────────╯╰──────────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- Tab focus  / filter  r refresh
+ nobs   lab nobs-t-project   1 devices   2 services   3 obs                    m○— l○— a○— 13:42:07
+ nobs-t-project › services  ·  services · compose                                    ? help  q quit
+╭ services ──────────────────────────────────────────╮╭ services ──────────────────────────────────╮
+│no services in this environment                     ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+│                                                    ││                                            │
+╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Enter open  e environments  r refresh  a actions  ? help

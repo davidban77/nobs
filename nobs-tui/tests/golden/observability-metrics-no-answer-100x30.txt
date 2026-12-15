@@ -1,12 +1,16 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- 1 devices  2 services  [3 observability]                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                 m○? l● a● 13:42:07
+ autocon5 › observability › metrics  ·  Prometheus · Loki · Alertmanager             ? help  q quit
  metrics: refused  2s ago
-╭ alerts 2  logs  METRICS ─────────────────────────────────────────────────────────────────────────╮
-│  DEVICE  INTERFACES   BGP SESSIONS                                                               │
-│> srl1    ?            ?                                                                          │
-│  srl2    ?            ?                                                                          │
-│  srl3    ?            ?                                                                          │
-│  srl4    ?            ?                                                                          │
+╭ alerts ───────────────╮╭ silences ─────────────╮╭ metrics ──────────────╮╭ logs ─────────────────╮
+│ 2 firing  1 silenced  ││ 0 active              ││ ○ no answer           ││ no data yet           │
+│ no data yet           ││ no data yet           ││                       ││                       │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
+╭ Alerts 2  Logs   Metrics  ───────────────────────────────────────────────────────────────────────╮
+│    DEVICE  INTERFACES UP  BGP SESSIONS UP  TRAFFIC IN, LAST 30m                                  │
+│▌ ○ srl1    ?              ?                —                                                    ›│
+│  ○ srl2    ?              ?                —                                                    ›│
+│  ○ srl3    ?              ?                —                                                    ›│
+│  ○ srl4    ?              ?                —                                                    ›│
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -14,17 +18,13 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
+│ srl1 · interfaces up   last 30 minutes                                                           │
+│collecting data                                                                                   │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-╰ metrics ?  logs ok  alerts ok ───────────────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- j/k move  / filter  [ ] view  Enter open the device  r refresh
+╰ metrics ○ ?  logs ● ok  alerts ● ok ─────────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next view  [ ] view  Enter open the device  - + time window  a actions  ? help

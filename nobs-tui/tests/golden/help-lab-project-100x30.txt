@@ -1,5 +1,5 @@
- nobs  project-two-node lab  sot none                                                      13:42:07
- 1 devices  2 services  [3 lab]  4 observability                                     ? keys  q quit
+ nobs   lab project-two-node   1 devices   2 services   3 lab   4 obs          m○— l○— a○— 13:42:07
+ project-two-node › lab  ·  topology · containerlab/lab.clab.yml                     ? help  q quit
 
 
 
@@ -7,18 +7,19 @@
 
 
 
-  ╭ keys  lab workbench ─────────────────────────────────────────────────────────────────────────╮
-  │1 2 3 4  switch workbench                      Esc     close/fold/back                        │
-  │Tab      focus next pane                       D       deploy                                 │
-  │j k ↑ ↓  move                                  X       destroy                                │
-  │r        refresh now                           R       render                                 │
-  │o        run pane                              S       show                                   │
-  │x        dismiss the error                     q       quit; asks if busy                     │
-  │?        close                                 Ctrl-C  stop a run, or quit                    │
-  │                                                                                              │
-  │PgUp PgDn  move a page where j and k move                                                     │
-  │↑3 ↓13   3 rows hidden above, 13 below                                                        │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                                ╭ keys  lab workbench ─────────────╮
+                                │                                  │
+                                │move                              │
+                                │  Tab focus                       │
+                                │act                               │
+                                │  D deploy                        │
+                                │  X destroy                       │
+                                │  R render                        │
+                                │  S show                          │
+                                │  r refresh                       │
+                                │  o pane                          │
+                                │  a actions                       │
+                                ╰─────────────── 1 2 3 4 workbench ╯
 
 
 
@@ -26,5 +27,4 @@
 
 
 
-
- ? close  Esc close
+ ? all keys  Esc close

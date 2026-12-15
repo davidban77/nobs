@@ -1,0 +1,30 @@
+ nobs   environment autocon5   1 devices   2 services   3 observability ▲1           metrics ● logs ● alerts ● 13:42:07
+ autocon5 › devices › srl1  ·  Infrahub · 2 devices                                                      ? help  q quit
+╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────────────────────────╮
+│   NAME KIND HLTH       SYNC   ALRT     ││ Overview   Interfaces 4  Timeline 11  Logs                                 │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                                            │
+│ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge                              │
+│                                        ││ maintenance  no   sot   infrahub   seen  2s ago                            │
+│                                        ││ reach        ssh                                                           │
+│                                        ││                                                                            │
+│                                        ││ Alerts                                                                     │
+│                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning    firing for 21s                   │
+│                                        ││                                                                            │
+│                                        ││ BGP sessions   3 intended   2 established   1 down                         │
+│                                        ││ ● 10.1.99.2  ipv4-unicast  active  expected established                    │
+│                                        ││ ● 10.1.2.2   ipv4-unicast  up                                              │
+│                                        ││ ● 10.1.7.2   ipv4-unicast  up                                              │
+│                                        ││                                                                            │
+│                                        ││ Graphs                                                             last 30m│
+│                                        ││ interfaces up     2 of 2   ████████████████████████████████▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
+│                                        ││ traffic in        800k     ▂▂▃▃▄▅▅▆▇▇██▂▃▃▄▅▅▆▆▇██▂▃▃▄▄▅▆▆▇██▂▂▃▄▄▅▆▆▇▇█▂▂▃│
+├ alerts 2 ──────────────────────────────┤│ traffic out       250k     ▃▃▄▄▄▅▅▆▇▇██▃▄▄▄▅▅▆▆▇██▃▄▄▄▄▅▆▆▇██▃▃▄▄▄▅▆▆▇▇█▃▃▄│
+│  ▲ BgpSessionNotUp  srl1  firing      ›││ BGP sessions up   2 of 3   ████████████████████████████████▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅│
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

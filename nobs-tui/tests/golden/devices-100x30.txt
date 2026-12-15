@@ -1,30 +1,30 @@
- nobs  autocon5 workshop  sot infrahub                                                     13:42:07
- [1 devices]  2 services  3 observability                                            ? keys  q quit
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
+ autocon5 › devices › srl1  ·  Infrahub · 2 devices                                  ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│   NAME  KIND  HLTH  SYNC  ALRT         ││OVERVIEW  interfaces  timeline  logs                    │
-│>  srl1  —     warn  —        1         ││kind —   site lab   role edge                           │
-│ M srl2  —     ok    —                  ││maintenance no   sot infrahub   seen 2s ago             │
-│                                        ││bgp sessions  3 intended  2 established  1 other        │
-│                                        ││ 10.1.2.2   ipv4-unicast  up                            │
-│                                        ││ 10.1.7.2   ipv4-unicast  up                            │
-│                                        ││ 10.1.99.2  ipv4-unicast  active  ! expected established│
-│                                        ││alerts   BgpSessionNotUp  warning  21s                  │
+│   NAME KIND HLTH       SYNC   ALRT     ││ Overview   Interfaces 4  Timeline 11  Logs             │
+│▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
+│ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge          │
+│                                        ││ maintenance  no   sot   infrahub   seen  2s ago        │
+│                                        ││ reach        ssh                                       │
 │                                        ││                                                        │
+│                                        ││ Alerts                                                 │
+│                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning …               │
 │                                        ││                                                        │
+│                                        ││ BGP sessions   3 intended   2 established   1 down     │
+│                                        ││ ● 10.1.99.2  ipv4-unicast  active  expected established│
+│                                        ││ ● 10.1.2.2   ipv4-unicast  up                          │
+│                                        ││ ● 10.1.7.2   ipv4-unicast  up                          │
 │                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│                                        ││ Graphs                                         last 30m│
+│                                        ││ interfaces up     2 of 2   no data yet                 │
+│                                        ││ BGP sessions up   2 of 3   no data yet                 │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
-│BgpSessionNotUp  srl1  firing  21s      ││                                                        │
-│BgpSessionNotUp  srl1  silenced  1m32s  ││                                                        │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││                                                        │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
- run  none                                                                                   o open
- Tab focus  j/k move  / filter  Enter open  r refresh
+ run  no action has run yet · a actions
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

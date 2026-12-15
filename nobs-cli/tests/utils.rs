@@ -149,8 +149,13 @@ fn nobs(cwd: &Path, args: &[&str]) -> Output {
 
 fn nobs_env(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nobs"));
+    command.arg("--yes");
     command.args(args).current_dir(cwd);
-    for name in ["NAUTOBOT_URL", "NAUTOBOT_SUPERUSER_API_TOKEN", "NOBS_DIR"] {
+    for name in [
+        "NAUTOBOT_URL",
+        "NAUTOBOT_SUPERUSER_API_TOKEN",
+        "NOBS_ENVIRONMENT",
+    ] {
         command.env_remove(name);
     }
     command.envs(env.iter().copied()).output().unwrap()
@@ -400,7 +405,7 @@ fn the_default_files_are_taken_from_the_located_folder_not_the_current_one() {
     let output = nobs(
         copy.root(),
         &[
-            "--dir",
+            "--environment",
             &copy.shown(),
             "utils",
             "load-nautobot",
@@ -434,7 +439,7 @@ fn a_relative_topology_and_vars_path_is_taken_from_the_located_folder() {
     let output = nobs(
         copy.root(),
         &[
-            "--dir",
+            "--environment",
             &copy.shown(),
             "utils",
             "load-nautobot",
@@ -490,13 +495,13 @@ fn a_file_that_cannot_be_read_exits_1_and_sends_nothing() {
 }
 
 #[test]
-fn a_workshop_folder_is_refused_by_both_commands() {
+fn an_environment_folder_is_refused_by_both_commands() {
     let stub = nautobot();
-    let workshop = fixture_path("workshop-one").canonicalize().unwrap();
+    let env_one = fixture_path("env-one").canonicalize().unwrap();
 
     for name in COMMANDS {
         let output = nobs(
-            &workshop,
+            &env_one,
             &[
                 "utils",
                 name,
@@ -511,8 +516,8 @@ fn a_workshop_folder_is_refused_by_both_commands() {
         assert_eq!(
             stderr(&output),
             format!(
-                "nobs: utils {name} needs the book lab (chapters/ and containerlab/lab.yml); {} is a workshop\n",
-                workshop.display()
+                "nobs: utils {name} needs the book lab (chapters/ and containerlab/lab.yml); {} is an environment with a nobs.toml\n",
+                env_one.display()
             ),
             "{name}"
         );

@@ -2,6 +2,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use nobs_core::lab::services;
+use nobs_core::names::Names;
 use nobs_core::status::Service;
 use nobs_tui::{Command, Tab, Update, Workbench};
 
@@ -10,7 +11,7 @@ mod stub;
 use stub::Stub;
 
 mod pollers;
-use pollers::{press, pump_until, send, shell, start_pollers};
+use pollers::{press, pump_until, send, shell, start_named_pollers, start_pollers};
 
 const LAB_QUERY_SENT: &str = "query=%7Bdevice%3D~%22.%2B%22%2C%20ai_rca!%3D%22true%22%7D&";
 const LOKI_BODY: &str = r#"{"status":"success","data":{"resultType":"streams","result":[
@@ -194,6 +195,44 @@ fn the_shown_and_following_logs_view_asks_for_the_lines_of_all_devices_with_a_li
         sent.iter().all(|path| path.contains("&limit=200&")),
         "{sent:?}"
     );
+}
+
+#[test]
+fn the_log_queries_use_the_device_label_of_the_map() {
+    let stub = loki();
+    let names = Names {
+        device: "host".to_string(),
+        ..Names::default()
+    };
+    let (pollers, updates) = start_named_pollers(&stub, names);
+    pollers.send(Command::SelectDevice("srl1".to_string()));
+    pollers.send(Command::OpenTab(Tab::Logs));
+    pollers.send(Command::Ask(Service::Logs, true));
+    pollers.send(Command::FollowLab(true));
+
+    let device = wait_for(&updates, Duration::from_secs(5), device_logs).is_some();
+    let lab = wait_for(&updates, Duration::from_secs(5), lab_logs).is_some();
+    pollers.send(Command::Quit);
+
+    assert!(device && lab);
+    let paths: Vec<String> = stub
+        .requests()
+        .into_iter()
+        .map(|request| request.path)
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.contains("query=%7Bhost%3D%22srl1%22%2C%20ai_rca!%3D%22true%22%7D&")),
+        "{paths:?}"
+    );
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.contains("query=%7Bhost%3D~%22.%2B%22%2C%20ai_rca!%3D%22true%22%7D&")),
+        "{paths:?}"
+    );
+    assert!(lab_requests(&stub).is_empty(), "{paths:?}");
 }
 
 #[test]

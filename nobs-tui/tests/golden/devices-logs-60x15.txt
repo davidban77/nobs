@@ -1,15 +1,15 @@
- nobs  autocon5 workshop  sot infrahub             13:42:07
- [1 devices]  2 services  3 observability    ? keys  q quit
+ nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
+ autocon5 › devices › srl1 › logs            ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME  HLTH  ALRT  ││overview  ifaces  timeline  LOGS   │
-│>  srl1  warn     1  ││13:41:17  chassis|1044|8|00012|Tem…│
-│ M srl2  ok          ││13:41:17  BGP neighbor 10.1.7.2: s…│
-│                     ││13:41:07  BGP neighbor 10.1.99.2: …│
-│                     ││13:40:57  BGP neighbor 10.1.7.2: s…│
-│                     ││13:40:27  BGP neighbor 10.1.99.2: …│
-├ alerts 2 ───────────┤│                                   │
-│srl1  BgpSessionNotUp││                                   │
-│srl1  BgpSessionNotUp││                                   │
+│  … HLTH       ALRT  ││Overview  Ifaces  Timeline   Logs  │
+│▌ … ● degraded  ▲ 1 ›││                                   │
+│ ●… ● ok            ›││ 13:41:17  chassis|1044|8|00012|Te…│
+│                     ││ 13:41:17  BGP neighbor 10.1.7.2: …│
+│                     ││ 13:41:07  BGP neighbor 10.1.99.2:…│
+│                     ││ 13:40:57  BGP neighbor 10.1.7.2: …│
+├ alerts 2 ───────────┤│ 13:40:27  BGP neighbor 10.1.99.2:…│
+│ ▲ srl1  BgpSessio… ›││                                   │
+│ ▲ srl1  BgpSessio… ›││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
- run  none                                           o open
- f pause  / filter  j/k scroll  [ ] tab  Esc back to list
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  f pause  a actions  ? help
