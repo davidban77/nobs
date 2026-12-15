@@ -4550,6 +4550,18 @@ fn a_wide_device_overview_draws_its_graphs_right_of_the_facts_on_the_same_rows()
 }
 
 #[test]
+fn a_wide_device_overview_gives_the_left_side_room_for_the_whole_alert_line() {
+    let screen = lines(&render(with_graphs(devices_model()), 150, 40));
+
+    let alert = screen
+        .iter()
+        .find(|line| line.contains("▲ BgpSessionNotUp"))
+        .unwrap();
+    assert!(alert.contains(" warning    firing for 21s"), "{alert}");
+    assert!(!alert.contains('…'), "{alert}");
+}
+
+#[test]
 fn a_device_overview_at_100_columns_stays_one_column() {
     let buffer = render(with_graphs(devices_model()), 100, 30);
 

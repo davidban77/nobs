@@ -1660,7 +1660,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         return (Vec::new(), Vec::new());
     };
     let side = side_width(width);
-    let width = side.unwrap_or(width);
+    let (width, right) = side.unwrap_or((width, width));
     let theme = model.theme();
     let heading = theme.heading();
     let known = SERVICES.iter().find(|row| row.compose == service.name);
@@ -1820,14 +1820,14 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         let start = log.len().saturating_sub(LAST_LINES);
         last.extend(log[start..].iter().map(|line| {
             Line::from(
-                fit(crate::shell::stamped(line).1, width)
+                fit(crate::shell::stamped(line).1, right)
                     .trim_end()
                     .to_string(),
             )
         }));
     }
     match side {
-        Some(side) => (side_by_side(lines, last, side), links),
+        Some(_) => (side_by_side(lines, last, width), links),
         None => {
             lines.extend(last);
             (lines, links)
@@ -1839,8 +1839,11 @@ const LAST_LINES: usize = 5;
 const SIDES_LEAST: usize = 100;
 const SIDES_GAP: usize = 4;
 
-fn side_width(width: usize) -> Option<usize> {
-    (width >= SIDES_LEAST).then(|| (width - SIDES_GAP) / 2)
+fn side_width(width: usize) -> Option<(usize, usize)> {
+    (width >= SIDES_LEAST).then(|| {
+        let left = (width - SIDES_GAP) * 3 / 5;
+        (left, width - SIDES_GAP - left)
+    })
 }
 
 fn side_by_side(
@@ -3209,7 +3212,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         return Vec::new();
     };
     let side = side_width(width);
-    let width = side.unwrap_or(width);
+    let (width, right) = side.unwrap_or((width, width));
     let plain = Style::new();
     let theme = model.theme();
     let heading = theme.heading();
@@ -3248,7 +3251,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     let metrics = model.reach(Service::Metrics);
     let window = model.window();
     let last = format!("last {}", devices::window_text(window));
-    let room = width.saturating_sub(GRAPHS.len() + last.chars().count());
+    let room = right.saturating_sub(GRAPHS.len() + last.chars().count());
     let mut graphs = vec![Line::raw("")];
     graphs.push(if room > 0 {
         Line::from(vec![
@@ -3260,8 +3263,8 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         Line::styled(GRAPHS, heading)
     });
     match absent(metrics, row(Service::Metrics).word) {
-        Some(sentence) => graphs.push(fitted(vec![(sentence, theme.dim())], width)),
-        None => graphs.extend(graph_lines(model, &device.name, width)),
+        Some(sentence) => graphs.push(fitted(vec![(sentence, theme.dim())], right)),
+        None => graphs.extend(graph_lines(model, &device.name, right)),
     }
     let mut states: Vec<(Session, String)> = model
         .session_states()
@@ -3319,7 +3322,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         lines
     };
     match side {
-        Some(side) => {
+        Some(_) => {
             if alerts_first {
                 lines.extend(alert_lines);
                 lines.extend(sessions);
@@ -3327,7 +3330,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
                 lines.extend(sessions);
                 lines.extend(alert_lines);
             }
-            side_by_side(compact(lines), compact(graphs), side)
+            side_by_side(compact(lines), compact(graphs), width)
         }
         None => {
             if alerts_first {

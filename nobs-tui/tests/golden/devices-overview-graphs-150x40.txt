@@ -3,17 +3,17 @@
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │   NAME KIND HLTH       SYNC   ALRT     ││ Overview   Interfaces 4  Timeline 11  Logs                                                               │
 │▌  srl1 —    ● degraded —       ▲ 1    ›││                                                                                                          │
-│ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge         Graphs                                    last 30m │
-│                                        ││ maintenance  no   sot   infrahub   seen  2s ago       interfaces up     2 of 2   ████████████████▄▄▄▄▄▄▄ │
-│                                        ││ reach        ssh                                      traffic in        800k     ▂▃▄▆▇█▃▄▅▇█▂▃▅▆▇▂▃▄▆▇█▃ │
-│                                        ││                                                       traffic out       250k     ▃▄▄▆▇█▄▄▅▇█▃▄▅▆▇▃▄▄▆▇█▄ │
-│                                        ││ Alerts                                                BGP sessions up   2 of 3   ████████████████▅▅▅▅▅▅▅ │
-│                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning …                                                                 │
+│ ● srl2 —    ● ok       —              ›││ kind         —    site  lab        role  edge                   Graphs                           last 30m│
+│                                        ││ maintenance  no   sot   infrahub   seen  2s ago                 interfaces up     2 of 2   █████████▄▄▄▄▄│
+│                                        ││ reach        ssh                                                traffic in        800k     ▃▅▇▂▄▆█▄▆█▃▅▇▃│
+│                                        ││                                                                 traffic out       250k     ▄▅▇▃▄▆█▄▆█▄▅▇▄│
+│                                        ││ Alerts                                                          BGP sessions up   2 of 3   █████████▅▅▅▅▅│
+│                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning    firing for 21s                                                 │
 │                                        ││                                                                                                          │
 │                                        ││ BGP sessions   3 intended   2 established   1 down                                                       │
-│                                        ││ ● 10.1.99.2  active  expected established                                                                │
-│                                        ││ ● 10.1.2.2   up                                                                                          │
-│                                        ││ ● 10.1.7.2   up                                                                                          │
+│                                        ││ ● 10.1.99.2  ipv4-unicast  active  expected established                                                  │
+│                                        ││ ● 10.1.2.2   ipv4-unicast  up                                                                            │
+│                                        ││ ● 10.1.7.2   ipv4-unicast  up                                                                            │
 │                                        ││                                                                                                          │
 │                                        ││                                                                                                          │
 │                                        ││                                                                                                          │
