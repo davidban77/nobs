@@ -11,6 +11,8 @@ use crate::theme::Theme;
 
 pub const NO_DATA: &str = "no data yet";
 
+const COLLECTING: &str = "collecting data";
+
 const UNICODE_BARS: bar::Set = bar::Set {
     empty: "▁",
     ..symbols::bar::NINE_LEVELS
@@ -64,10 +66,20 @@ pub fn spark(values: &[Option<f64>], width: u16, style: Style, theme: Theme) -> 
         .rposition(Option::is_some)
         .map_or(0, |at| at + 1);
     let shown = &values[newest.saturating_sub(usize::from(width))..newest];
+    let shown = &shown[shown.iter().position(Option::is_some).unwrap_or(0)..];
     let used = u16::try_from(shown.len()).unwrap_or(width);
-    sparkline(shown, style, theme).render(Rect::new(width - used, 0, used, 1), &mut buffer);
-    let text: String = (0..width).map(|x| buffer[(x, 0)].symbol()).collect();
-    Line::styled(text, style)
+    let lead = width - used;
+    sparkline(shown, style, theme).render(Rect::new(lead, 0, used, 1), &mut buffer);
+    let text: String = (lead..width).map(|x| buffer[(x, 0)].symbol()).collect();
+    let mut spans = Vec::new();
+    if lead > 0 {
+        spans.push(Span::styled(
+            bars(theme).empty.repeat(usize::from(lead)),
+            theme.dim(),
+        ));
+    }
+    spans.push(Span::raw(text));
+    Line::from(spans).style(style)
 }
 
 pub fn short(value: f64) -> String {
@@ -84,19 +96,14 @@ pub fn short(value: f64) -> String {
     }
 }
 
-pub fn chart(
-    frame: &mut Frame,
-    area: Rect,
-    values: &[Option<f64>],
-    span: (i64, i64),
-    theme: Theme,
-) {
-    if values.iter().all(Option::is_none) {
-        frame.render_widget(Paragraph::new(Line::styled(NO_DATA, theme.dim())), area);
+pub fn chart(frame: &mut Frame, area: Rect, points: &[(i64, f64)], span: (i64, i64), theme: Theme) {
+    if points.len() < 2 {
+        frame.render_widget(Paragraph::new(Line::styled(COLLECTING, theme.dim())), area);
         return;
     }
-    let max = top(values);
-    let heights = [max, max / 2.0, 0.0].map(short);
+    let max = points.iter().map(|(_, value)| *value).fold(1.0, f64::max);
+    let heights = [max, max * 2.0 / 3.0, max / 3.0, 0.0].map(short);
+    let (start, end) = span;
     if theme.ascii() {
         let width = heights.iter().map(String::len).max().unwrap_or(0) + 1;
         let [labels, plot] = Layout::horizontal([
@@ -104,38 +111,44 @@ pub fn chart(
             Constraint::Min(0),
         ])
         .areas(area);
-        let middle = usize::from(area.height.saturating_sub(1) / 2);
+        let last = usize::from(area.height.saturating_sub(1));
         let mut lines = vec![Line::raw(""); usize::from(area.height)];
-        for (row, text) in [0, middle, lines.len().saturating_sub(1)]
-            .into_iter()
-            .zip(&heights)
-        {
-            lines[row] = Line::styled(format!("{text:>w$}", w = width - 1), theme.dim());
+        for (step, text) in heights.iter().enumerate() {
+            lines[last * step / 3] =
+                Line::styled(format!("{text:>w$}", w = width - 1), theme.dim());
         }
         frame.render_widget(Paragraph::new(lines), labels);
-        let tall = values.len().saturating_sub(usize::from(plot.width));
-        frame.render_widget(sparkline(&values[tall..], theme.accent(), theme), plot);
+        let columns = usize::from(plot.width);
+        let mut values = vec![None; columns];
+        for &(at, value) in points.iter().filter(|(at, _)| (start..=end).contains(at)) {
+            let column =
+                i128::from(at - start) * columns as i128 / i128::from((end - start).max(1));
+            if let Some(cell) = values.get_mut((column as usize).min(columns.saturating_sub(1))) {
+                *cell = Some(value);
+            }
+        }
+        frame.render_widget(sparkline(&values, theme.accent(), theme), plot);
         return;
     }
-    let points: Vec<(f64, f64)> = values
+    let drawn: Vec<(f64, f64)> = points
         .iter()
-        .enumerate()
-        .filter_map(|(at, value)| Some((at as f64, (*value)?)))
+        .map(|&(at, value)| (at as f64, value))
         .collect();
-    let (start, end) = span;
-    let times = [start, start + (end - start) / 2, end]
-        .map(|at| Span::styled(clock_of(at * 1_000_000_000)[..5].to_string(), theme.dim()));
+    let times = [0, 1, 2].map(|step| {
+        let at = start + (end - start) * step / 2;
+        Span::styled(clock_of(at * 1_000_000_000)[..5].to_string(), theme.dim())
+    });
     let mut ys = heights.map(|text| Span::styled(text, theme.dim()));
     ys.reverse();
     let dataset = Dataset::default()
         .marker(Marker::Braille)
         .graph_type(GraphType::Line)
         .style(theme.accent())
-        .data(&points);
+        .data(&drawn);
     let chart = Chart::new(vec![dataset])
         .x_axis(
             Axis::default()
-                .bounds([0.0, values.len().saturating_sub(1) as f64])
+                .bounds([start as f64, end as f64])
                 .labels(times)
                 .style(theme.dim()),
         )
@@ -208,15 +221,23 @@ mod tests {
             .collect()
     }
 
-    fn drawn(values: &[Option<f64>], theme: Theme) -> Vec<String> {
-        let mut terminal = Terminal::new(TestBackend::new(30, 8)).unwrap();
+    fn drawn(points: &[(i64, f64)], theme: Theme) -> Vec<String> {
+        drawn_at(points, 30, theme)
+    }
+
+    fn drawn_at(points: &[(i64, f64)], width: u16, theme: Theme) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, 8)).unwrap();
         terminal
-            .draw(|frame| chart(frame, frame.area(), values, (0, 1800), theme))
+            .draw(|frame| chart(frame, frame.area(), points, (0, 1800), theme))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..8)
-            .map(|y| (0..30).map(|x| buffer[(x, y)].symbol()).collect())
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
             .collect()
+    }
+
+    fn braille(cell: char) -> bool {
+        ('\u{2801}'..='\u{28ff}').contains(&cell)
     }
 
     #[test]
@@ -250,7 +271,9 @@ mod tests {
         for values in [three.to_vec(), late] {
             let line = spark(&values, 24, unicode().accent(), unicode());
 
-            assert_eq!(text(&line), format!("{}▂▄█", " ".repeat(21)));
+            assert_eq!(text(&line), format!("{}▂▄█", "▁".repeat(21)));
+            assert_eq!(line.spans[0].style, unicode().dim());
+            assert_eq!(line.style, unicode().accent());
         }
     }
 
@@ -270,16 +293,13 @@ mod tests {
 
     #[test]
     fn a_chart_draws_braille_cells_with_the_largest_value_and_the_times() {
-        let values: Vec<Option<f64>> = (0..20).map(|at| Some(f64::from(at) * 1e5)).collect();
+        let points: Vec<(i64, f64)> = (0..20)
+            .map(|at| (i64::from(at) * 90, f64::from(at) * 1e5))
+            .collect();
 
-        let screen = drawn(&values, unicode()).join("\n");
+        let screen = drawn(&points, unicode()).join("\n");
 
-        assert!(
-            screen
-                .chars()
-                .any(|cell| ('\u{2801}'..='\u{28ff}').contains(&cell)),
-            "{screen}"
-        );
+        assert!(screen.chars().any(braille), "{screen}");
         assert!(screen.contains("1.9M"), "{screen}");
         assert!(
             screen.contains("00:00") && screen.contains("00:30"),
@@ -289,9 +309,11 @@ mod tests {
 
     #[test]
     fn an_ascii_chart_is_a_tall_ascii_spark_with_its_heights_on_the_left() {
-        let values: Vec<Option<f64>> = (0..20).map(|at| Some(f64::from(at))).collect();
+        let points: Vec<(i64, f64)> = (0..20)
+            .map(|at| (i64::from(at) * 90, f64::from(at)))
+            .collect();
 
-        let screen = drawn(&values, ascii());
+        let screen = drawn(&points, ascii());
 
         assert!(screen.iter().all(|line| line.is_ascii()), "{screen:?}");
         assert!(screen[0].starts_with("19 "), "{screen:?}");
@@ -300,11 +322,50 @@ mod tests {
     }
 
     #[test]
-    fn a_chart_without_a_value_says_no_data_in_one_line() {
-        let screen = drawn(&[None; 5], unicode());
+    fn a_chart_with_fewer_than_two_points_says_collecting_data_in_one_line() {
+        for points in [vec![], vec![(900, 5.0)]] {
+            let screen = drawn(&points, unicode());
 
-        assert_eq!(screen[0].trim_end(), NO_DATA);
-        assert!(screen[1..].iter().all(|line| line.trim().is_empty()));
+            assert_eq!(screen[0].trim_end(), COLLECTING);
+            assert!(screen[1..].iter().all(|line| line.trim().is_empty()));
+        }
+    }
+
+    #[test]
+    fn a_chart_has_four_heights_and_three_times_and_no_line_before_its_first_point() {
+        let points: Vec<(i64, f64)> = (0..=10)
+            .map(|step| (1200 + 60 * step, if step % 2 == 0 { 1.8e6 } else { 0.0 }))
+            .collect();
+
+        let screen = drawn_at(&points, 66, unicode());
+
+        let all = screen.join("\n");
+        let axis = screen[0].chars().position(|cell| cell == '│').unwrap();
+        let labels: Vec<String> = screen
+            .iter()
+            .filter(|line| line.chars().nth(axis) == Some('│'))
+            .map(|line| line.chars().take(axis).collect::<String>())
+            .map(|label| label.trim().to_string())
+            .filter(|label| !label.is_empty())
+            .collect();
+        assert_eq!(labels, ["1.8M", "1.2M", "600k", "0"], "{all}");
+        for time in ["00:00", "00:15", "00:30"] {
+            assert!(all.contains(time), "{time}\n{all}");
+        }
+        let first = screen
+            .iter()
+            .filter_map(|line| line.chars().position(braille))
+            .min()
+            .unwrap();
+        let plot = 66 - axis - 1;
+        assert!(first > axis + plot * 6 / 10, "{first} {axis}\n{all}");
+    }
+
+    #[test]
+    fn an_ascii_spark_fills_the_cell_before_its_first_value_with_the_baseline() {
+        let line = spark(&[Some(4.0), Some(8.0)], 5, Style::new(), ascii());
+
+        assert_eq!(text(&line), "___-#");
     }
 
     #[test]

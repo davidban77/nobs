@@ -89,6 +89,15 @@ impl History {
             .reduce(|sum, value| sum + value)
     }
 
+    pub fn within(&self, key: &Key, now: i64, window_minutes: u64) -> Points {
+        let start = window_start(now, window_minutes);
+        self.points(key)
+            .iter()
+            .filter(|(at, _)| (start..=now).contains(at))
+            .copied()
+            .collect()
+    }
+
     pub fn last(&self, key: &Key) -> Option<f64> {
         self.points(key).last().map(|(_, value)| *value)
     }
@@ -236,6 +245,26 @@ mod tests {
         assert!(drawn.iter().all(|bucket| *bucket == Some(5.0)), "{drawn:?}");
         assert_eq!(history.total(&lines, NOW, 30), Some(300.0));
         assert_eq!(history.total(&up("srl1"), NOW, 30), None);
+    }
+
+    #[test]
+    fn within_keeps_the_points_of_the_window_with_their_times() {
+        let mut history = History::default();
+        history.fill(
+            up("srl1"),
+            vec![
+                (NOW - 120, 1.0),
+                (NOW - 30, 2.0),
+                (NOW, 3.0),
+                (NOW + 5, 4.0),
+            ],
+        );
+
+        assert_eq!(
+            history.within(&up("srl1"), NOW, 1),
+            [(NOW - 30, 2.0), (NOW, 3.0)]
+        );
+        assert!(history.within(&up("srl9"), NOW, 1).is_empty());
     }
 
     #[test]

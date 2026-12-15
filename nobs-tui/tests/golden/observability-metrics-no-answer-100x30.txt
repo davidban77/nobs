@@ -13,7 +13,7 @@
 │  ○ srl4    ?              ?                —                                                    ›│
 │                                                                                                  │
 │ srl1 · interfaces up   last 30 minutes                                                           │
-│no data yet                                                                                       │
+│collecting data                                                                                   │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

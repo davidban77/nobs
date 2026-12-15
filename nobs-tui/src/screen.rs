@@ -169,6 +169,7 @@ const PANELS_WIDE: u16 = 80;
 const PANELS_TALL: u16 = 24;
 const PANEL_HEIGHT: u16 = 4;
 const GRAPH_LEAST: u16 = 7;
+const GRAPH_MOST: u16 = 8;
 const LAST_WIDTH: usize = 6;
 const SPARK_WIDTH: usize = 24;
 
@@ -2778,9 +2779,19 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
 
 fn metrics_parts(model: &Model, inner: Rect) -> [Rect; 2] {
     let rows = u16::try_from(model.visible_metric_devices().len() + 1).unwrap_or(u16::MAX);
-    let graph = inner.height.saturating_sub(rows);
-    let graph = if graph < GRAPH_LEAST { 0 } else { graph };
-    Layout::vertical([Constraint::Min(0), Constraint::Length(graph)]).areas(inner)
+    let graph = inner.height.saturating_sub(rows).min(GRAPH_MOST);
+    let (table, graph) = if graph < GRAPH_LEAST {
+        (inner.height, 0)
+    } else {
+        (rows, graph)
+    };
+    let [table, graph, _] = Layout::vertical([
+        Constraint::Length(table),
+        Constraint::Length(graph),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    [table, graph]
 }
 
 fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
@@ -2793,15 +2804,14 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
     .areas(area);
     let history = model.history();
     let (now, window) = (model.wall_seconds(), model.window());
-    let points = usize::from(plot.width);
     let traffic = Key::Device(name.to_string(), Series::TrafficIn);
-    let values = history.buckets(&traffic, now, window, points);
-    let (key, what, values) = if values.iter().any(Option::is_some) {
-        (traffic, "traffic in, bit/s", values)
-    } else {
+    let points = history.within(&traffic, now, window);
+    let (key, what, points) = if points.is_empty() {
         let up = Key::Device(name.to_string(), Series::InterfacesUp);
-        let values = history.buckets(&up, now, window, points);
-        (up, "interfaces up", values)
+        let points = history.within(&up, now, window);
+        (up, "interfaces up", points)
+    } else {
+        (traffic, "traffic in, bit/s", points)
     };
     let gap = if theme.ascii() { "-" } else { "·" };
     let title = Line::from(vec![
@@ -2809,7 +2819,7 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
         Span::styled(format!("   last {window} minutes"), theme.dim()),
     ]);
     frame.render_widget(Paragraph::new(title), heading);
-    let max = values.iter().flatten().copied().reduce(f64::max);
+    let max = points.iter().map(|(_, value)| *value).reduce(f64::max);
     if let (Some(max), Some(last)) = (max, history.last(&key)) {
         let text = format!("max {}  now {}", short(max), short(last));
         right(frame, heading, Line::styled(text, theme.dim()), 1);
@@ -2817,7 +2827,7 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
     chart(
         frame,
         plot,
-        &values,
+        &points,
         (window_start(now, window), now),
         theme,
     );

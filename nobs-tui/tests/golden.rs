@@ -4212,6 +4212,54 @@ fn panel_rows(model: Shell) -> (Buffer, [String; 2]) {
 fn the_metrics_view_with_graphs_frames_are_pinned() {
     pinned(graphs(), "observability-metrics-graphs", 120, 30);
     pinned(graphs(), "observability-metrics-graphs", 80, 24);
+    pinned(graphs(), "observability-metrics-graphs", 150, 40);
+}
+
+#[test]
+fn the_traffic_chart_is_at_most_eight_rows_with_four_heights_and_its_times() {
+    let screen = lines(&render(graphs(), 150, 40));
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s"))
+        .unwrap();
+    let times = screen
+        .iter()
+        .position(|line| line.contains("13:12") && line.contains("13:42"))
+        .unwrap();
+
+    assert!(times - heading <= 8, "{}", screen.join("\n"));
+    for height in ["1.8M", "1.2M", "600k", "0"] {
+        assert!(
+            screen[heading + 1..times]
+                .iter()
+                .any(|line| line.starts_with(&format!("│{height}"))),
+            "{height}\n{}",
+            screen.join("\n")
+        );
+    }
+    assert!(screen[times].contains("13:27"), "{}", screen[times]);
+}
+
+#[test]
+fn a_device_with_one_traffic_point_says_collecting_data_in_place_of_the_chart() {
+    let mut model = observability_metrics();
+    let now = i64::try_from(CLOCK_SECONDS).unwrap();
+    model.apply(Update::History(Ok(vec![(
+        Key::Device("srl1".to_string(), Series::TrafficIn),
+        vec![(now - 30, 500_000.0)],
+    )])));
+
+    let screen = lines(&render(model, 120, 30));
+
+    let heading = screen
+        .iter()
+        .position(|line| line.contains("srl1 · traffic in, bit/s"))
+        .unwrap();
+    assert!(
+        screen[heading + 1].starts_with("│collecting data "),
+        "{}",
+        screen.join("\n")
+    );
 }
 
 #[test]
@@ -4231,6 +4279,22 @@ fn each_panel_shows_its_number_and_a_small_graph_when_it_has_data() {
     let at = position(&buffer, "2 firing", "2");
     assert_eq!(buffer[at].fg, bad());
     assert!(buffer[at].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_panel_graph_with_short_history_fills_its_cell_with_a_dim_baseline() {
+    let (buffer, [_, second]) = panel_rows(graphs());
+
+    let silences = second.split("││").nth(1).unwrap();
+    let graph = silences.trim();
+    assert_eq!(graph, "▁".repeat(graph.chars().count()), "{second}");
+    assert_eq!(
+        silences.chars().count(),
+        graph.chars().count() + 2,
+        "{second}"
+    );
+    let start = position(&buffer, "││ ▁", "▁");
+    assert!(buffer[start].modifier.contains(dim()), "{second}");
 }
 
 #[test]
