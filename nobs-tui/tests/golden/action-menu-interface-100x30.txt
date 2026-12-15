@@ -9,7 +9,6 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
-│                                        ││                                                        │
 │                             ╭ actions ──────────────────────────────────────────────────────────╮│
 │                             │                                                                   ││
 │                             │ F  flap                             write · asks first            ││
@@ -18,13 +17,14 @@
 │                             │ m  maintenance: set on nobs-t-srl1  write · cannot run here       ││
 │                             │    needs an environment with a nobs.toml                          ││
 │                             │    type nobs maintenance                                          ││
-├ alerts — ───────────────────│ g  fetch                            read · runs at once           ││
-│no alerts in this environment│ s  run                              write · asks first            ││
-│                             │ G  check all                        read · runs at once           ││
+│                             │ g  fetch                            read · runs at once           ││
+├ alerts — ───────────────────│ s  run                              write · asks first            ││
+│no alerts in this environment│ G  check all                        read · runs at once           ││
 │                             │ P  push                             write · cannot run here       ││
 │                             │    needs intended config for this device from the source of truth ││
 │                             │    type nobs device push                                          ││
 │                             │ t  type in the terminal             write · runs at once          ││
-╰─────────────────────────────╰───────────────────────────────────────────────────────────────────╯╯
+│                             ╰───────────────────────────────────────────────────────────────────╯│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions
  j/k select  Enter run  Esc close

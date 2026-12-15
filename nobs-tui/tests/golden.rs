@@ -1025,6 +1025,26 @@ fn the_service_overview_has_bold_headings_dim_labels_and_the_state_as_a_chip() {
 }
 
 #[test]
+fn a_wide_service_overview_shows_the_last_lines_right_of_the_facts() {
+    let buffer = render(services_overview(), 230, 40);
+    let screen = lines(&buffer).join("\n");
+    let find = |needle: &str| {
+        (0..buffer.area.height)
+            .find_map(|y| cell_x(&buffer, y, needle).map(|x| (x, y)))
+            .unwrap_or_else(|| panic!("{needle} not in\n{screen}"))
+    };
+
+    let (image_x, image_y) = find("image ");
+    let (last_x, last_y) = find("Last lines");
+    let (ports_x, ports_y) = find("Ports");
+
+    assert!(last_x > image_x + 40, "{screen}");
+    assert!(last_y <= image_y, "{screen}");
+    assert_eq!(ports_x, image_x, "{screen}");
+    assert!(ports_y > last_y, "{screen}");
+}
+
+#[test]
 fn a_service_log_line_has_a_dim_time_and_its_level_word_in_its_role() {
     let buffer = render(logs_model(false), 120, 30);
 
@@ -3859,6 +3879,64 @@ fn cell_x(buffer: &Buffer, y: u16, needle: &str) -> Option<u16> {
             at < buffer.area.width && buffer[(at, y)].symbol() == sign
         })
     })
+}
+
+fn style_of(buffer: &Buffer, needle: &str) -> ratatui::style::Style {
+    let screen = lines(buffer).join("\n");
+    let (x, y) = (0..buffer.area.height)
+        .find_map(|y| cell_x(buffer, y, needle).map(|x| (x, y)))
+        .unwrap_or_else(|| panic!("{needle} not in\n{screen}"));
+    buffer[(x, y)].style()
+}
+
+#[test]
+fn the_focused_box_has_a_bold_accent_border_and_the_others_a_plain_border_colour() {
+    for depth in [Depth::TrueColor, Depth::Ansi256] {
+        let theme = Theme::new(depth);
+        let check = |model: Shell, focused: &str, others: &[&str]| {
+            let mut model = model;
+            model.set_theme(theme);
+            let buffer = render(model, 100, 30);
+            let on = style_of(&buffer, &format!("╭ {focused}"));
+            assert_eq!(on.fg, theme.accent().fg, "{depth:?} {focused}");
+            assert!(
+                on.add_modifier.contains(Modifier::BOLD),
+                "{depth:?} {focused}"
+            );
+            for other in others {
+                let off = style_of(&buffer, &format!("╭ {other}"));
+                assert_eq!(off.fg, theme.border().fg, "{depth:?} {other}");
+                assert_ne!(off.fg, on.fg, "{depth:?} {other}");
+                assert!(
+                    !off.add_modifier.contains(Modifier::BOLD),
+                    "{depth:?} {other}"
+                );
+            }
+        };
+        check(devices_model(), "devices 2", &["srl1"]);
+        let mut detail = devices_model();
+        press(&mut detail, KeyCode::Enter);
+        check(detail, "srl1", &["devices 2"]);
+        let mut menu = devices_model();
+        press(&mut menu, KeyCode::Char('a'));
+        check(menu, "actions", &["devices 2", "srl1"]);
+    }
+}
+
+#[test]
+fn a_silenced_alert_row_has_the_dim_colour_without_the_dim_modifier() {
+    for depth in [Depth::TrueColor, Depth::Ansi256] {
+        let theme = Theme::new(depth);
+        let mut model = devices_model();
+        model.set_theme(theme);
+        let buffer = render(model, 100, 30);
+
+        let silenced = style_of(&buffer, "silenced");
+
+        assert!(theme.dim().fg.is_some(), "{depth:?}");
+        assert_eq!(silenced.fg, theme.dim().fg, "{depth:?}");
+        assert!(!silenced.add_modifier.contains(Modifier::DIM), "{depth:?}");
+    }
 }
 
 fn alerts_with(theme: Theme) -> Buffer {

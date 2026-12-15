@@ -281,7 +281,7 @@ pub fn draw(frame: &mut Frame, model: &Model) {
         help(frame, body.union(bottom), model);
     }
     if let Some(row) = model.menu() {
-        action_menu(frame, body.union(bottom), model, row);
+        action_menu(frame, body, model, row);
     }
 }
 
@@ -387,20 +387,20 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
         Holder::Chooser => table_room(Block::bordered().inner(chooser_layout(model, body).0)),
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
         Holder::Menu => 1,
-        Holder::Entry => inside(popup_area(device_content(body))),
+        Holder::Entry => inside(popup_area(device_content(model, body))),
         Holder::Services => table_room(Block::bordered().inner(service_panes(model, body)[0])),
-        Holder::Chapters => inside(lab_panes(model, device_panes(body)[0])[1]),
+        Holder::Chapters => inside(lab_panes(model, device_panes(model, body)[0])[1]),
         Holder::Nodes => {
-            let [nodes, _] = lab_panes(model, device_panes(body)[0]);
+            let [nodes, _] = lab_panes(model, device_panes(model, body)[0]);
             table_room(Block::bordered().inner(nodes))
         }
-        Holder::Overview => usize::from(device_content(body).height),
+        Holder::Overview => usize::from(device_content(model, body).height),
         Holder::Pane => {
             let services = model.workbench() == Workbench::Services;
             let content = if services {
                 service_content(model, body)
             } else {
-                device_content(body)
+                device_content(model, body)
             };
             match model.tab() {
                 Tab::Overview if services => table_room(content),
@@ -413,7 +413,8 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
             }
         }
         Holder::Devices => {
-            let [list, _, alerts] = list_and_box(Block::bordered().inner(device_panes(body)[0]));
+            let [list, _, alerts] =
+                list_and_box(Block::bordered().inner(device_panes(model, body)[0]));
             match model.cursor() {
                 Cursor::Device(_) => table_room(list),
                 Cursor::Alert(_) => usize::from(alerts.height),
@@ -622,6 +623,23 @@ pub(crate) fn table_row(cells: Vec<Line<'static>>) -> TableRow {
 
 pub(crate) const GUTTER: usize = 2;
 
+fn fixed_width(columns: &[Column], gap: usize) -> usize {
+    columns
+        .iter()
+        .filter(|column| !column.grow)
+        .map(|column| column.width + gap)
+        .sum()
+}
+
+fn roomy_width(columns: &[Column], opens: usize) -> usize {
+    let least = columns
+        .iter()
+        .filter(|column| column.grow)
+        .map(|column| column.width)
+        .sum::<usize>();
+    fixed_width(columns, 2) + least + GUTTER + opens
+}
+
 pub(crate) fn table(
     frame: &mut Frame,
     area: Rect,
@@ -638,26 +656,14 @@ pub(crate) fn table(
         area
     };
     let first = first_row(at, usize::from(body.height));
-    let fixed = |gap: usize| -> usize {
-        columns
-            .iter()
-            .filter(|column| !column.grow)
-            .map(|column| column.width + gap)
-            .sum()
-    };
-    let least = columns
-        .iter()
-        .filter(|column| column.grow)
-        .map(|column| column.width)
-        .sum::<usize>();
     let opens = if rows.iter().any(|row| row.opens) {
         OPENS_WIDTH
     } else {
         0
     };
-    let roomy = fixed(2) + least + GUTTER + opens <= usize::from(area.width);
+    let roomy = roomy_width(columns, opens) <= usize::from(area.width);
     let gap = if roomy { 2 } else { 1 };
-    let free = usize::from(area.width).saturating_sub(gap + opens + fixed(gap));
+    let free = usize::from(area.width).saturating_sub(gap + opens + fixed_width(columns, gap));
     let grown: Vec<usize> = columns
         .iter()
         .enumerate()
@@ -679,10 +685,9 @@ pub(crate) fn table(
         .collect();
     let cell = |line: Line<'static>, column: &Column, width: usize| {
         let line = if column.grow {
-            let parts = line
-                .spans
+            let parts = line_spans(line)
                 .into_iter()
-                .map(|span| (span.content.into_owned(), line.style.patch(span.style)))
+                .map(|span| (span.content.into_owned(), span.style))
                 .collect();
             fitted(parts, width)
         } else {
@@ -1846,21 +1851,22 @@ fn side_width(width: usize) -> Option<(usize, usize)> {
     })
 }
 
+fn line_spans(line: Line<'static>) -> Vec<Span<'static>> {
+    let style = line.style;
+    line.spans
+        .into_iter()
+        .map(|span| {
+            let patched = style.patch(span.style);
+            span.style(patched)
+        })
+        .collect()
+}
+
 fn side_by_side(
     left: Vec<Line<'static>>,
     right: Vec<Line<'static>>,
     side: usize,
 ) -> Vec<Line<'static>> {
-    let spans_of = |line: Line<'static>| {
-        let style = line.style;
-        line.spans
-            .into_iter()
-            .map(move |span| {
-                let patched = style.patch(span.style);
-                span.style(patched)
-            })
-            .collect::<Vec<_>>()
-    };
     let right: Vec<Line<'static>> = right
         .into_iter()
         .skip_while(|line| line.width() == 0)
@@ -1872,9 +1878,9 @@ fn side_by_side(
         .map(|_| {
             let line = left.next().unwrap_or_default();
             let used = line.width();
-            let mut spans = spans_of(line);
+            let mut spans = line_spans(line);
             spans.push(Span::raw(" ".repeat(side.saturating_sub(used) + SIDES_GAP)));
-            spans.extend(right.next().map(spans_of).unwrap_or_default());
+            spans.extend(right.next().map(line_spans).unwrap_or_default());
             Line::from(spans)
         })
         .collect()
@@ -2020,11 +2026,19 @@ fn fitted(parts: Vec<(String, Style)>, width: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-fn device_panes(area: Rect) -> [Rect; 2] {
-    let left_width = if area.width >= WIDE {
+fn device_panes(model: &Model, area: Rect) -> [Rect; 2] {
+    let left_width = if area.width < WIDE {
+        LEFT_NARROW
+    } else if model.workbench() != Workbench::Devices {
         LEFT_DEVICES
     } else {
-        LEFT_NARROW
+        let full = full_device_list(model);
+        let sides = u16::try_from(SIDES_LEAST).unwrap_or(u16::MAX) + BORDERS + 1;
+        if full + sides <= area.width {
+            full.max(LEFT_DEVICES)
+        } else {
+            LEFT_DEVICES
+        }
     };
     panes(area, left_width)
 }
@@ -2047,8 +2061,8 @@ fn tab_content(area: Rect) -> [Rect; 2] {
     [tab_row, content]
 }
 
-fn device_content(body: Rect) -> Rect {
-    let [_, right] = device_panes(body);
+fn device_content(model: &Model, body: Rect) -> Rect {
+    let [_, right] = device_panes(model, body);
     let [_, content] = tab_content(right);
     content
 }
@@ -2059,7 +2073,7 @@ fn devices(frame: &mut Frame, area: Rect, model: &Model) {
         device_detail(frame, area, model, wide);
         return;
     }
-    let [left, right] = device_panes(area);
+    let [left, right] = device_panes(model, area);
     device_list(frame, left, model, wide);
     device_detail(frame, right, model, wide);
 }
@@ -2160,17 +2174,10 @@ fn separator_line(
     }
 }
 
-fn device_rows(
-    frame: &mut Frame,
-    area: Rect,
-    model: &Model,
-    visible: &[usize],
-    wide: bool,
-) -> usize {
-    let rows = model.device_rows();
-    let metrics = model.reach(Service::Metrics);
+fn alert_cells(model: &Model) -> Vec<(&'static str, String)> {
     let alerts = model.reach(Service::Alerts);
-    let alert_cells: Vec<(&str, String)> = rows
+    model
+        .device_rows()
         .iter()
         .map(|row| match (alerts, row.alerts) {
             (Reach::Answers, Some((0, _))) => ("", String::new()),
@@ -2181,27 +2188,39 @@ fn device_rows(
                 (shown, shown.to_string())
             }
         })
-        .collect();
-    let alert_width = alert_cells
+        .collect()
+}
+
+fn health_cell(model: &Model, health: devices::Health) -> &'static str {
+    match model.reach(Service::Metrics) {
+        Reach::NoAnswer => devices::Health::Unknown.text(),
+        reach => cell(reach, health.text()),
+    }
+}
+
+fn device_columns(model: &Model, wide: bool, full: bool) -> Vec<Column> {
+    let rows = model.device_rows();
+    let [health_title, alert_title] = if full {
+        ["HEALTH", "ALERTS"]
+    } else {
+        ["HLTH", "ALRT"]
+    };
+    let alert_width = alert_cells(model)
         .iter()
         .map(|(_, count)| count.chars().count() + MARK_WIDTH)
         .max()
         .unwrap_or(0)
-        .max(4);
+        .max(alert_title.len());
     let name_width = rows
         .iter()
         .map(|row| row.name.chars().count())
         .max()
         .unwrap_or(0)
         .max(4);
-    let health_cell = |health: devices::Health| match metrics {
-        Reach::NoAnswer => devices::Health::Unknown.text(),
-        reach => cell(reach, health.text()),
-    };
     let health_width = rows
         .iter()
-        .map(|row| health_cell(row.health).chars().count())
-        .fold(4, usize::max)
+        .map(|row| health_cell(model, row.health).chars().count())
+        .fold(health_title.len(), usize::max)
         + MARK_WIDTH;
     let sync_width = rows
         .iter()
@@ -2215,14 +2234,33 @@ fn device_rows(
     if wide {
         columns.push(column("KIND", 4));
     }
-    columns.push(column("HLTH", health_width));
+    columns.push(column(health_title, health_width));
     if wide {
         columns.push(column("SYNC", sync_width));
     }
     columns.push(Column {
         right: true,
-        ..column("ALRT", alert_width)
+        ..column(alert_title, alert_width)
     });
+    columns
+}
+
+fn full_device_list(model: &Model) -> u16 {
+    let width = roomy_width(&device_columns(model, true, true), OPENS_WIDTH);
+    u16::try_from(width).unwrap_or(u16::MAX) + BORDERS
+}
+
+fn device_rows(
+    frame: &mut Frame,
+    area: Rect,
+    model: &Model,
+    visible: &[usize],
+    wide: bool,
+) -> usize {
+    let rows = model.device_rows();
+    let alert_cells = alert_cells(model);
+    let full = wide && full_device_list(model) <= area.width + BORDERS;
+    let columns = device_columns(model, wide, full);
     let cursor = model.cursor();
     let at = visible
         .iter()
@@ -2252,7 +2290,7 @@ fn device_rows(
         if wide {
             cells.push(Line::from(fit(&row.kind, 4)));
         }
-        let health = health_cell(row.health);
+        let health = health_cell(model, row.health);
         cells.push(Line::from(theme.marked(health, health)));
         if wide {
             let (word, text) = sync_cell(model.agreement(&row.name));
@@ -3188,7 +3226,7 @@ fn table_and_footer(area: Rect) -> [Rect; 2] {
 
 pub(crate) fn overview_overflow(model: &Model, area: Rect) -> usize {
     let (_, [_, _, _, body, _, _]) = regions(model, area);
-    let content = device_content(body);
+    let content = device_content(model, body);
     overview_lines(
         model,
         usize::from(content.width),
@@ -3413,10 +3451,9 @@ fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
                 (format!("{shown:<value$}   "), bold(theme, false)),
             ];
             parts.extend(
-                drawn
-                    .spans
+                line_spans(drawn)
                     .into_iter()
-                    .map(|span| (span.content.into_owned(), drawn.style.patch(span.style))),
+                    .map(|span| (span.content.into_owned(), span.style)),
             );
             fitted(parts, width)
         })
@@ -3652,7 +3689,7 @@ pub(crate) fn popup_overflow(model: &Model, area: Rect) -> usize {
         return 0;
     };
     let (_, [_, _, _, body, _, _]) = regions(model, area);
-    let inner = Block::bordered().inner(popup_area(device_content(body)));
+    let inner = Block::bordered().inner(popup_area(device_content(model, body)));
     popup_lines(entry, inner.width)
         .len()
         .saturating_sub(usize::from(inner.height))
@@ -4283,7 +4320,7 @@ fn command_rows(run: &Run, width: usize) -> Vec<String> {
 
 fn lab(frame: &mut Frame, area: Rect, model: &Model) {
     let wide = area.width >= WIDE;
-    let [left, right] = device_panes(area);
+    let [left, right] = device_panes(model, area);
     let chapters = model.chapters();
     let [top, bottom] = lab_panes(model, left);
     node_list(frame, top, model, wide);
@@ -4416,7 +4453,7 @@ pub(crate) fn lab_overflow(model: &Model, area: Rect) -> usize {
         return 0;
     }
     let (_, [_, _, _, body, _, _]) = regions(model, area);
-    let content = device_content(body);
+    let content = device_content(model, body);
     lab_lines(
         model,
         usize::from(content.width),
@@ -6667,6 +6704,50 @@ pub(crate) mod tests {
                 assert!("╮│╯█".contains(menu), "{screen}");
                 assert!("╮│╯┤".contains(outer), "{screen}");
             }
+        }
+    }
+
+    #[test]
+    fn the_devices_list_has_full_headers_and_a_gap_of_two_when_the_screen_has_room() {
+        let mut model = devices_bench();
+
+        let wide = drawn(&mut model, 150, 40).join("\n");
+        let narrow = drawn(&mut model, 100, 30).join("\n");
+
+        assert!(wide.contains("KIND  HEALTH"), "{wide}");
+        assert!(wide.contains("SYNC    ALERTS"), "{wide}");
+        assert!(!wide.contains("HLTH") && !wide.contains("ALRT"), "{wide}");
+        assert!(
+            narrow.contains("HLTH") && narrow.contains("ALRT"),
+            "{narrow}"
+        );
+        assert!(
+            !narrow.contains("HEALTH") && !narrow.contains("ALERTS"),
+            "{narrow}"
+        );
+    }
+
+    #[test]
+    fn an_open_menu_ends_above_the_bottom_border_of_its_pane() {
+        for (width, height) in [(60, 15), (100, 30)] {
+            let mut model = devices_bench();
+            press(&mut model, 'a');
+
+            let rows = drawn(&mut model, width, height);
+
+            let screen = rows.join("\n");
+            let cells: Vec<Vec<char>> = rows.iter().map(|row| row.chars().collect()).collect();
+            let right = usize::from(width) - 1;
+            let menu_bottom = cells
+                .iter()
+                .position(|row| row.get(right - 1) == Some(&'╯'))
+                .expect(&screen);
+            let pane_bottom = cells
+                .iter()
+                .position(|row| row.get(right) == Some(&'╯'))
+                .expect(&screen);
+            assert!(menu_bottom < pane_bottom, "{screen}");
+            assert_eq!(cells[menu_bottom][right], '│', "{screen}");
         }
     }
 

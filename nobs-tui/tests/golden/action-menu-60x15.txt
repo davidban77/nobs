@@ -9,7 +9,7 @@
 │  │    needs an environment with a nobs.toml             ││
 ├ a│    type nobs maintenance                             ││
 │ ▲│ g  fetch                     read · cannot run here  ││
-│ ▲│    needs a lab with nodes that nobs reaches over SSH ││
-╰──╰──────────────────────────────────────────────────────╯╯
+│ ▲╰──────────────────────────────────────────────────────╯│
+╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
  run  no action has run yet · a actions
  j/k select  Enter run  Esc close
