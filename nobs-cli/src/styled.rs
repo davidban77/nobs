@@ -1,8 +1,10 @@
 use std::io::{self, IsTerminal};
 
+use clap::CommandFactory;
+
 use nobs_core::look::{
-    depth, glyph, link, links_on, role_sgr, sgr_or_faint, state, utf8, Depth, Mark, Role, State,
-    BOLD, BORDER, RESET,
+    depth, glyph, link, links_on, role_sgr, sgr, sgr_or_faint, state, utf8, Depth, Mark, Role,
+    State, ACCENT, BOLD, BORDER, RESET,
 };
 use nobs_core::preflight::{Check, Status};
 use nobs_tui::theme::{fitting, text_width};
@@ -84,6 +86,10 @@ pub fn table<const N: usize>(paint: Option<Paint>, frame: Frame, lines: &[[Strin
                 .enumerate()
                 .map(|(column, text)| match header {
                     false if frame.states.contains(&column) => marked(paint, text),
+                    false if frame.links.contains(&column) => Cell {
+                        text: text.to_string(),
+                        start: sgr(&ACCENT, paint.depth),
+                    },
                     _ => Cell::plain(text),
                 })
                 .collect()
@@ -279,9 +285,34 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
         corners[3]
     )));
     if let Some(closing) = &frame.closing {
-        out.push(closing.clone());
+        out.push(hinted(paint, closing));
     }
     out.join("\n")
+}
+
+fn hinted(paint: Paint, closing: &str) -> String {
+    let words: Vec<&str> = closing.split(' ').collect();
+    let Some(first) = words.iter().position(|word| *word == "nobs") else {
+        return closing.to_string();
+    };
+    let mut command = crate::Cli::command();
+    let mut end = first + 1;
+    while let Some(sub) = words
+        .get(end)
+        .and_then(|word| command.find_subcommand(word))
+        .cloned()
+    {
+        command = sub;
+        end += 1;
+    }
+    let key = format!("{BOLD}{}", sgr(&ACCENT, paint.depth));
+    [
+        &words[..first],
+        &[painted(&key, &words[first..end].join(" ")).as_str()],
+        &words[end..],
+    ]
+    .concat()
+    .join(" ")
 }
 
 #[cfg(test)]
@@ -720,6 +751,52 @@ mod tests {
             .join("\n")
         );
         assert!(out.contains("\x1b[31m● down (no answer)\x1b[0m"), "{out:?}");
+    }
+
+    #[test]
+    fn status_draws_a_bold_dim_header_accent_linked_addresses_and_the_command_in_bold_accent() {
+        let out = crate::status_table(&probes(), "packt", COLOUR);
+        assert!(out.contains("\x1b[1m\x1b[2mADDRESS\x1b[0m"), "{out:?}");
+        assert!(
+            out.contains(
+                "\x1b[36m\x1b]8;;http://localhost:3000\x1b\\http://localhost:3000\x1b]8;;\x1b\\\x1b[0m"
+            ),
+            "{out:?}"
+        );
+        assert!(
+            out.ends_with(
+                "\n1 of 3 services is not up yet. Run \x1b[1m\x1b[36mnobs status\x1b[0m again in a few seconds."
+            ),
+            "{out:?}"
+        );
+        let unlinked = Paint {
+            links: false,
+            depth: Depth::Ansi256,
+            ..COLOUR.unwrap()
+        };
+        let out = crate::status_table(&probes(), "packt", Some(unlinked));
+        assert!(
+            out.contains("\x1b[38;5;111mhttp://localhost:9090\x1b[0m"),
+            "{out:?}"
+        );
+        assert!(
+            out.contains("Run \x1b[1m\x1b[38;5;111mnobs status\x1b[0m again"),
+            "{out:?}"
+        );
+        let plain_table = crate::status_table(&probes(), "packt", None);
+        assert!(!plain_table.contains('\x1b'), "{plain_table}");
+    }
+
+    #[test]
+    fn a_closing_hint_marks_the_whole_command_and_only_the_command() {
+        let list = [check("disk", Status::Fail, "4 GiB free")];
+        let out = crate::checks_text(&list, "setup", COLOUR);
+        assert!(
+            out.ends_with("\nFix disk, then run \x1b[1m\x1b[36mnobs setup\x1b[0m again."),
+            "{out:?}"
+        );
+        let unhinted = table(COLOUR, frame(&["t"], Some("Run it again.")), &lines());
+        assert!(unhinted.ends_with("\nRun it again."), "{unhinted:?}");
     }
 
     #[test]
