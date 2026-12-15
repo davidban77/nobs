@@ -12,14 +12,14 @@
 │  ○ srl3    ?              ?                —                                                    ›│
 │  ○ srl4    ?              ?                —                                                    ›│
 │                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
 │ srl1 · interfaces up   last 30 minutes                                                           │
 │collecting data                                                                                   │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

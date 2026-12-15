@@ -150,7 +150,6 @@ const ENVIRONMENTS_HINT: &str = "e environments";
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
 const GROW_SPARE: usize = 4;
-const NAME_LEAST: usize = 10;
 const HELP_MORE: &str = "j/k more";
 const HELP_CHOOSER: [(&str, &str); 4] = [
     ("j/k", "select a row"),
@@ -1664,7 +1663,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
     let Some(service) = model.services().get(model.selected_service()) else {
         return (Vec::new(), Vec::new());
     };
-    let side = side_width(width);
+    let side = side_width(width, SERVICE_SIDES_LEAST);
     let (width, right) = side.unwrap_or((width, width));
     let theme = model.theme();
     let heading = theme.heading();
@@ -1823,13 +1822,12 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             last.push(Line::styled("no lines yet", theme.dim()));
         }
         let start = log.len().saturating_sub(LAST_LINES);
-        last.extend(log[start..].iter().map(|line| {
-            Line::from(
-                fit(crate::shell::stamped(line).1, right)
-                    .trim_end()
-                    .to_string(),
-            )
-        }));
+        last.extend(
+            log[start..]
+                .iter()
+                .flat_map(|line| wrapped(crate::shell::stamped(line).1, right))
+                .map(Line::from),
+        );
     }
     match side {
         Some(_) => (side_by_side(lines, last, width), links),
@@ -1842,10 +1840,11 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
 
 const LAST_LINES: usize = 5;
 const SIDES_LEAST: usize = 100;
+const SERVICE_SIDES_LEAST: usize = 80;
 const SIDES_GAP: usize = 4;
 
-fn side_width(width: usize) -> Option<(usize, usize)> {
-    (width >= SIDES_LEAST).then(|| {
+fn side_width(width: usize, least: usize) -> Option<(usize, usize)> {
+    (width >= least).then(|| {
         let left = (width - SIDES_GAP) * 3 / 5;
         (left, width - SIDES_GAP - left)
     })
@@ -2328,51 +2327,68 @@ fn alert_rows(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let shown = model.shown_alerts();
     let wall = model.wall_seconds();
     let names = model.names();
-    let cells: Vec<[String; 4]> = shown
+    let cells: Vec<[String; 5]> = shown
         .iter()
         .map(|alert| {
             let (name, device) = (alert_name(alert, &names), label(alert, &names.device));
             let first = if wide {
-                name
+                label(alert, "alertname").to_string()
             } else {
                 format!("{device}  {name}")
             };
             [
                 first,
+                name,
                 device.to_string(),
                 alert.state_word(),
                 time::age(&alert.starts_at, wall),
             ]
         })
         .collect();
-    let widths = widest(["", "", "", ""], &cells);
+    let widths = widest(["", "", "", "", ""], &cells);
+    let fits = |columns: &[Column]| {
+        fixed_width(columns, 1) + 1 + OPENS_WIDTH + columns[0].width <= usize::from(area.width)
+    };
     let mut columns = vec![Column {
         grow: true,
         ..column("", widths[0] + MARK_WIDTH)
     }];
-    if wide {
-        columns.extend([column("", widths[1]), column("", widths[2])]);
+    let try_add = |columns: &mut Vec<Column>, added: Column| {
+        columns.push(added);
+        let fit = wide && fits(columns);
+        if !fit {
+            columns.pop();
+        }
+        fit
+    };
+    let device_shown = try_add(&mut columns, column("", widths[2]));
+    let state_shown = try_add(&mut columns, column("", widths[3]));
+    columns[0].width = widths[1] + MARK_WIDTH;
+    let which = wide && fits(&columns);
+    if !which {
+        columns[0].width = widths[0] + MARK_WIDTH;
     }
-    let used = columns.iter().map(|column| column.width + 1).sum::<usize>() + widths[3]
-        - widths[0].saturating_sub(NAME_LEAST);
-    let aged = wide && used <= usize::from(area.width).saturating_sub(GUTTER + OPENS_WIDTH);
-    if aged {
-        columns.push(Column {
+    let aged = try_add(
+        &mut columns,
+        Column {
             right: true,
-            ..column("", widths[3])
-        });
-    }
+            ..column("", widths[4])
+        },
+    );
     let rows = shown
         .iter()
         .zip(cells)
         .enumerate()
-        .map(|(index, (alert, [first, device, state, age]))| {
+        .map(|(index, (alert, [first, name, device, state, age]))| {
             let mut marked = theme.marked(&state, state.clone());
             let word = marked.split_off(1);
-            marked.push(Span::raw(first));
+            marked.push(Span::raw(if which { name } else { first }));
             let mut cells = vec![Line::from(marked)];
-            if wide {
-                cells.extend([Line::styled(device, theme.dim()), Line::from(word)]);
+            if device_shown {
+                cells.push(Line::styled(device, theme.dim()));
+            }
+            if state_shown {
+                cells.push(Line::from(word));
             }
             if aged {
                 cells.push(Line::styled(age, theme.dim()));
@@ -2822,17 +2838,9 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
 fn metrics_parts(model: &Model, inner: Rect) -> [Rect; 2] {
     let rows = u16::try_from(model.visible_metric_devices().len() + 1).unwrap_or(u16::MAX);
     let graph = inner.height.saturating_sub(rows).min(GRAPH_MOST);
-    let (table, graph) = if graph < GRAPH_LEAST {
-        (inner.height, 0)
-    } else {
-        (rows, graph)
-    };
-    let [table, graph, _] = Layout::vertical([
-        Constraint::Length(table),
-        Constraint::Length(graph),
-        Constraint::Min(0),
-    ])
-    .areas(inner);
+    let graph = if graph < GRAPH_LEAST { 0 } else { graph };
+    let [table, graph] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(graph)]).areas(inner);
     [table, graph]
 }
 
@@ -3249,8 +3257,8 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     let Some(device) = model.selected_device() else {
         return Vec::new();
     };
-    let side = side_width(width);
-    let (width, right) = side.unwrap_or((width, width));
+    let full = width;
+    let side = side_width(width, SIDES_LEAST);
     let plain = Style::new();
     let theme = model.theme();
     let heading = theme.heading();
@@ -3285,48 +3293,13 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         };
         grid.push(vec![("reach", fact(reach.to_string()))]);
     }
-    let mut lines = grid_lines(&grid, width, theme, false);
-    let metrics = model.reach(Service::Metrics);
-    let window = model.window();
-    let last = format!("last {}", devices::window_text(window));
-    let room = right.saturating_sub(GRAPHS.len() + last.chars().count());
-    let mut graphs = vec![Line::raw("")];
-    graphs.push(if room > 0 {
-        Line::from(vec![
-            Span::styled(GRAPHS, heading),
-            Span::raw(" ".repeat(room)),
-            Span::styled(last, theme.dim()),
-        ])
-    } else {
-        Line::styled(GRAPHS, heading)
-    });
-    match absent(metrics, row(Service::Metrics).word) {
-        Some(sentence) => graphs.push(fitted(vec![(sentence, theme.dim())], right)),
-        None => graphs.extend(graph_lines(model, &device.name, right)),
-    }
-    let mut states: Vec<(Session, String)> = model
-        .session_states()
-        .into_iter()
-        .map(|(session, state)| {
-            let shown = cell(metrics, &state).to_string();
-            (session, shown)
-        })
-        .collect();
-    states.sort_by_key(|(_, state)| state == "up");
-    let bgp = names::Kind::Bgp;
-    let mut sessions = Vec::new();
-    if model.found().contains(&bgp) && !states.is_empty() {
-        sessions.push(Line::raw(""));
-        sessions.extend(session_lines(&states, bgp.title(), width, theme));
-    }
     let names = model.names();
     let latest = model.alerts().iter().find(|alert| {
         devices::alert_device(&names, alert) == Some(device.name.as_str())
             && alert.state_word() == "firing"
     });
     let alerts = model.reach(Service::Alerts);
-    let mut alert_lines = vec![Line::raw(""), Line::styled("Alerts", heading)];
-    alert_lines.push(match latest {
+    let alert_line = |width: usize| match latest {
         _ if !alerts_answer(model) => Line::styled(cell(alerts, "?").to_string(), theme.dim()),
         Some(alert) => {
             let severity = alert.labels.get("severity");
@@ -3346,7 +3319,64 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
             whole_parts(pieces, "   ", width)
         }
         None => Line::styled("none", theme.dim()),
-    });
+    };
+    let rows = graph_rows(model, &device.name);
+    let (width, right) = match side {
+        Some((_, right)) => {
+            let least = grid_lines(&grid, full, theme, false)
+                .into_iter()
+                .chain([alert_line(full)])
+                .map(|line| line.width())
+                .max()
+                .unwrap_or(0);
+            let wanted = graph_text(&rows) + SPARK_WANTED;
+            let right = right.max(wanted.min(full.saturating_sub(SIDES_GAP + least)));
+            (full - SIDES_GAP - right, right)
+        }
+        None => (full, full),
+    };
+    let mut lines = grid_lines(&grid, width, theme, false);
+    let metrics = model.reach(Service::Metrics);
+    let window = model.window();
+    let last = format!("last {}", devices::window_text(window));
+    let graphs = |right: usize| {
+        let room = right.saturating_sub(GRAPHS.len() + last.chars().count());
+        let mut graphs = vec![Line::raw("")];
+        graphs.push(if room > 0 {
+            Line::from(vec![
+                Span::styled(GRAPHS, heading),
+                Span::raw(" ".repeat(room)),
+                Span::styled(last.clone(), theme.dim()),
+            ])
+        } else {
+            Line::styled(GRAPHS, heading)
+        });
+        match absent(metrics, row(Service::Metrics).word) {
+            Some(sentence) => graphs.push(fitted(vec![(sentence, theme.dim())], right)),
+            None => graphs.extend(graph_lines(model, &device.name, &rows, right)),
+        }
+        graphs
+    };
+    let mut states: Vec<(Session, String)> = model
+        .session_states()
+        .into_iter()
+        .map(|(session, state)| {
+            let shown = cell(metrics, &state).to_string();
+            (session, shown)
+        })
+        .collect();
+    states.sort_by_key(|(_, state)| state == "up");
+    let bgp = names::Kind::Bgp;
+    let mut sessions = Vec::new();
+    if model.found().contains(&bgp) && !states.is_empty() {
+        sessions.push(Line::raw(""));
+        sessions.extend(session_lines(&states, bgp.title(), width, theme));
+    }
+    let alert_lines = vec![
+        Line::raw(""),
+        Line::styled("Alerts", heading),
+        alert_line(width),
+    ];
     let not_good = !sessions.is_empty()
         && metrics == Reach::Answers
         && states
@@ -3368,15 +3398,15 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
                 lines.extend(sessions);
                 lines.extend(alert_lines);
             }
-            side_by_side(compact(lines), compact(graphs), width)
+            side_by_side(compact(lines), compact(graphs(right)), width)
         }
         None => {
             if alerts_first {
                 lines.extend(alert_lines);
                 lines.extend(sessions);
-                lines.extend(graphs);
+                lines.extend(graphs(right));
             } else {
-                lines.extend(graphs);
+                lines.extend(graphs(right));
                 lines.extend(sessions);
                 lines.extend(alert_lines);
             }
@@ -3387,7 +3417,9 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
 
 const GRAPHS: &str = "Graphs";
 
-fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
+const SPARK_WANTED: usize = 24;
+
+fn graph_rows(model: &Model, name: &str) -> Vec<(String, String, Series)> {
     let theme = model.theme();
     let history = model.history();
     let (now, window) = (model.wall_seconds(), model.window());
@@ -3425,6 +3457,10 @@ fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
             Series::Good(*kind),
         )
     }));
+    graphs
+}
+
+fn graph_columns(graphs: &[(String, String, Series)]) -> (usize, usize) {
     let label = graphs
         .iter()
         .map(|(label, ..)| label.len())
@@ -3435,10 +3471,30 @@ fn graph_lines(model: &Model, name: &str, width: usize) -> Vec<Line<'static>> {
         .map(|(_, value, _)| value.chars().count())
         .max()
         .unwrap_or(0);
-    let cells = width.saturating_sub(label + value + 6).max(SPARK_LEAST);
+    (label, value)
+}
+
+fn graph_text(graphs: &[(String, String, Series)]) -> usize {
+    let (label, value) = graph_columns(graphs);
+    label + value + 6
+}
+
+fn graph_lines(
+    model: &Model,
+    name: &str,
+    graphs: &[(String, String, Series)],
+    width: usize,
+) -> Vec<Line<'static>> {
+    let theme = model.theme();
+    let history = model.history();
+    let (now, window) = (model.wall_seconds(), model.window());
+    let key = |series| Key::Device(name.to_string(), series);
+    let (label, value) = graph_columns(graphs);
+    let cells = width.saturating_sub(graph_text(graphs)).max(SPARK_LEAST);
     graphs
-        .into_iter()
+        .iter()
         .map(|(text, shown, series)| {
+            let series = *series;
             let values = history.buckets(&key(series), now, window, cells);
             let drawn = spark(
                 &values,
@@ -8256,7 +8312,7 @@ pub(crate) mod tests {
                 Holder::Alerts,
                 || on_view(Tab::Metrics),
                 7,
-                2,
+                11,
             ),
         ];
         for (label, box_holder, build, small, large) in boxes {
@@ -12533,5 +12589,145 @@ pub(crate) mod tests {
         assert_eq!(line.width(), 4);
         let whole = fitted(vec![("🔥 ab".to_string(), Style::new())], 5);
         assert_eq!(whole.to_string(), "🔥 ab");
+    }
+
+    fn filled(names: &[&str], series: Series) -> Update {
+        let points: Vec<(i64, f64)> = (-1800..=0)
+            .step_by(10)
+            .map(|at| (at, 2.0 + (at % 90) as f64))
+            .collect();
+        Update::History(Ok(names
+            .iter()
+            .map(|name| (Key::Device(name.to_string(), series), points.clone()))
+            .collect()))
+    }
+
+    #[test]
+    fn a_wide_device_overview_gives_each_graph_at_least_24_bar_cells_and_keeps_the_alert_whole() {
+        let mut model = devices_bench();
+        model.apply(Update::Alerts(Ok(vec![alert(
+            "srl1",
+            "BgpSessionNotUp",
+            "2026-11-09T13:53:32Z",
+        )])));
+        model.apply(filled(&["srl1"], Series::InterfacesUp));
+        open_tab(&mut model, Tab::Overview);
+
+        let rows = drawn(&mut model, 150, 40);
+
+        let screen = rows.join("\n");
+        let graph = rows
+            .iter()
+            .find(|row| row.contains("interfaces up "))
+            .unwrap_or_else(|| panic!("{screen}"));
+        let bars = graph.chars().filter(|sign| "▁▂▃▄▅▆▇█".contains(*sign));
+        assert!(bars.count() >= 24, "{screen}");
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("▲ BgpSessionNotUp") && row.contains("firing for")),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn the_alerts_box_under_the_devices_keeps_the_alert_name_whole_and_a_peer_only_when_whole() {
+        let names = names::Names::default();
+        let mut peered = alert("srl1", "BgpSessionNotUp", "2026-11-09T13:53:32Z");
+        peered
+            .labels
+            .insert(names.bgp.peer.clone(), "10.1.99.2".to_string());
+        for (width, height) in [(100, 30), (150, 40)] {
+            let mut model = devices_bench();
+            model.apply(Update::Alerts(Ok(vec![peered.clone()])));
+
+            let rows = drawn(&mut model, width, height);
+
+            let screen = rows.join("\n");
+            let row = rows
+                .iter()
+                .skip_while(|row| !row.starts_with("├ alerts"))
+                .nth(1)
+                .unwrap_or_else(|| panic!("{screen}"));
+            let pane: String = row.chars().take_while(|sign| *sign != '›').collect();
+            assert!(
+                pane.contains("▲ BgpSessionNotUp "),
+                "{width}x{height}\n{screen}"
+            );
+            assert!(!pane.contains('…'), "{width}x{height}\n{screen}");
+            assert!(
+                pane.contains("BgpSessionNotUp 10.1.99.2 ") || !pane.contains("10.1."),
+                "{width}x{height}\n{screen}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_metrics_chart_sits_on_the_bottom_of_its_box_and_the_table_takes_the_rows_above() {
+        let mut model = devices_bench();
+        let first = model.devices()[0].clone();
+        let names: Vec<String> = (1..=12).map(|index| format!("d{index:02}")).collect();
+        let list = names
+            .iter()
+            .map(|name| {
+                let mut device = first.clone();
+                device.name = name.clone();
+                device
+            })
+            .collect();
+        model.apply(Update::Devices(Ok(list)));
+        let named: Vec<&str> = names.iter().map(String::as_str).collect();
+        model.apply(filled(&named, Series::TrafficIn));
+        let mut model = moved(model, '3', 1);
+        while model.tab() != Tab::Metrics {
+            press(&mut model, ']');
+        }
+
+        let rows = drawn(&mut model, 150, 40);
+
+        let screen = rows.join("\n");
+        let bottom = rows
+            .iter()
+            .position(|row| row.starts_with("╰ metrics"))
+            .unwrap_or_else(|| panic!("{screen}"));
+        let inside = |row: &str| {
+            row.trim_matches(|sign| sign == '│' || sign == ' ')
+                .to_string()
+        };
+        assert!(!inside(&rows[bottom - 1]).is_empty(), "{screen}");
+        assert!(
+            names
+                .iter()
+                .all(|name| rows.iter().any(|row| row.contains(&format!("● {name} ")))),
+            "{screen}"
+        );
+        let table = metrics_parts(&model, Rect::new(0, 0, 148, 30))[0];
+        assert_eq!(table.bottom(), 30 - GRAPH_MOST);
+    }
+
+    #[test]
+    fn a_service_s_last_lines_wrap_whole_and_its_overview_has_two_columns_from_80() {
+        let mut model = services_bench();
+        let long = "level=info ts=13:42:00 msg=\"Server is ready to receive web requests\" component=web listen=0.0.0.0:9090 end-of-line";
+        model.apply(Update::Logs(
+            11,
+            "sonda-server".to_string(),
+            Ok(vec![format!("2026-11-09T13:53:32Z {long}")]),
+        ));
+        open_tab(&mut model, Tab::Overview);
+
+        for (width, height) in [(150, 40), (120, 30)] {
+            let rows = drawn(&mut model, width, height);
+            let screen = rows.join("\n");
+            let heading = rows
+                .iter()
+                .find(|row| row.contains("Last lines"))
+                .unwrap_or_else(|| panic!("{screen}"));
+            assert!(!heading.contains("image"), "{width}x{height}\n{screen}");
+            assert!(screen.contains("end-of-line"), "{width}x{height}\n{screen}");
+            assert!(!screen.contains("msg=\"Server is ready to …"), "{screen}");
+        }
+        let first_row = |width: usize| service_lines(&model, width).0[0].to_string();
+        assert!(first_row(80).contains("Last lines"));
+        assert!(!first_row(79).contains("Last lines"));
     }
 }

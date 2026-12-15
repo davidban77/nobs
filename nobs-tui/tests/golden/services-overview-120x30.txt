@@ -16,11 +16,11 @@
 │                                                                   ││ ● alertmanager   ● loki                         │
 │                                                                   ││                                                 │
 │                                                                   ││ Last lines                                      │
-│                                                                   ││ level=info ts=13:41:57 msg="Starting Prometheus…│
+│                                                                   ││ level=info ts=13:41:57 msg="Starting Prometheus │
+│                                                                   ││ Server"                                         │
 │                                                                   ││ level=info ts=13:41:59 msg="TSDB started"       │
-│                                                                   ││ level=info ts=13:42:00 msg="Server is ready to …│
-│                                                                   ││                                                 │
-│                                                                   ││                                                 │
+│                                                                   ││ level=info ts=13:42:00 msg="Server is ready to  │
+│                                                                   ││ receive web requests."                          │
 │                                                                   ││                                                 │
 │                                                                   ││                                                 │
 │                                                                   ││                                                 │

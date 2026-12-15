@@ -19,8 +19,8 @@
 │                                        ││ interfaces up     2 of 2   no data yet                 │
 │                                        ││ BGP sessions up   2 of 3   no data yet                 │
 ├ alerts 2 ──────────────────────────────┤│                                                        │
-│ ▲ BgpSessionNot… srl1 firing      21s ›││                                                        │
-│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›││                                                        │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││                                                        │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │

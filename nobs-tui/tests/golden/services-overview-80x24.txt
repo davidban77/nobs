@@ -16,9 +16,9 @@
 │                                          ││ ● alertmanager   ● loki          │
 │                                          ││                                  │
 │                                          ││ Last lines                       │
-│                                          ││ level=info ts=13:41:57 msg="Star…│
-│                                          ││ level=info ts=13:41:59 msg="TSDB…│
-│                                          ││ level=info ts=13:42:00 msg="Serv…│
-╰──────────────────────────────────────────╯╰──────────────────────────────────╯
+│                                          ││ level=info ts=13:41:57           │
+│                                          ││ msg="Starting Prometheus Server" │
+│                                          ││ level=info ts=13:41:59 msg="TSDB │
+╰──────────────────────────────────────────╯╰───────────────────────────── ↓4 ─╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  e environments  a actions  ? help

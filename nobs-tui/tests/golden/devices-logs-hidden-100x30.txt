@@ -19,8 +19,8 @@
 │                                        ││ 13:40:18  log line 09                                  │
 │                                        ││ 13:40:17  log line 10                                  │
 ├ alerts 2 ──────────────────────────────┤│ 13:40:16  log line 11                                  │
-│ ▲ BgpSessionNot… srl1 firing      21s ›││ 13:40:15  log line 12                                  │
-│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›││ 13:40:14  log line 13                                  │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││ 13:40:15  log line 12                                  │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││ 13:40:14  log line 13                                  │
 │                                        ││ 13:40:13  log line 14                                  │
 │                                        ││ 13:40:12  log line 15                                  │
 │                                        ││ 13:40:11  log line 16                                  │

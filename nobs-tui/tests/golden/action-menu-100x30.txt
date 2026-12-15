@@ -19,8 +19,8 @@
 │                                        │││    type nobs device check                            █│
 │                                        │││ P  push                      write · cannot run here █│
 ├ alerts 2 ──────────────────────────────┤││    needs a lab with nodes that nobs reaches over SSH █│
-│ ▲ BgpSessionNot… srl1 firing      21s ›│││    type nobs device push                             █│
-│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›│││ t  type in the terminal      write · cannot run here █│
+│  ▲ BgpSessionNotUp  srl1  firing      ›│││    type nobs device push                             █│
+│  ▲ BgpSessionNotUp  srl1  silenced    ›│││ t  type in the terminal      write · cannot run here █│
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
 │                                        │││    type nobs device shell                            ││
 │                                        │││ F  flap                      write · cannot run here ││

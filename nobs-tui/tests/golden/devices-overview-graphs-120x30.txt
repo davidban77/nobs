@@ -19,8 +19,8 @@
 │                                        ││ interfaces up     2 of 2   ████████████████████████████████▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
 │                                        ││ traffic in        800k     ▂▂▃▃▄▅▅▆▇▇██▂▃▃▄▅▅▆▆▇██▂▃▃▄▄▅▆▆▇██▂▂▃▄▄▅▆▆▇▇█▂▂▃│
 ├ alerts 2 ──────────────────────────────┤│ traffic out       250k     ▃▃▄▄▄▅▅▆▇▇██▃▄▄▄▅▅▆▆▇██▃▄▄▄▄▅▆▆▇██▃▃▄▄▄▅▆▆▇▇█▃▃▄│
-│ ▲ BgpSessionNot… srl1 firing      21s ›││ BGP sessions up   2 of 3   ████████████████████████████████▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅│
-│ ▲ BgpSessionNot… srl1 silenced 1m 32s ›││                                                                            │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││ BGP sessions up   2 of 3   ████████████████████████████████▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅│
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

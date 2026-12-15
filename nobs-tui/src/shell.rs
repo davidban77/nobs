@@ -11618,7 +11618,7 @@ pub(crate) mod tests {
         assert_eq!(word(&services, 'X'), "asks first");
         let simulated = devices_model(environment_located("infrahub"));
         assert_eq!(word(&simulated, 'm'), "asks first");
-        assert_eq!(word(&simulated, 'F'), "asks first");
+        assert_eq!(word(&simulated, 'F'), "asks in a form");
         assert_eq!(word(&simulated, 'g'), "cannot run here");
         assert_eq!(word(&simulated, ' '), "cannot run here");
         let lab = lab_devices_model();
@@ -13608,6 +13608,26 @@ pub(crate) mod tests {
             .command()
             .unwrap()
             .ends_with(&format!("--delay{NO_BREAK}50")));
+    }
+
+    #[test]
+    fn the_flap_word_says_a_form_where_its_enter_runs_and_asks_first_where_a_yes_follows() {
+        let word = |model: &Model| {
+            let rows = model.menu_rows();
+            let (action, reason) = rows.iter().find(|(action, _)| action.key == 'F').unwrap();
+            crate::actions::menu_word(action, reason.is_some(), model)
+        };
+        let mut simulated = devices_model(environment_located("infrahub"));
+        assert_eq!(word(&simulated), "asks in a form");
+        ch(&mut simulated, 'F');
+        assert!(!code(&mut simulated, KeyCode::Enter).is_empty());
+        assert!(simulated.question().is_none());
+
+        let mut ssh = on_interfaces(lab_devices_model());
+        assert_eq!(word(&ssh), "asks first");
+        ch(&mut ssh, 'F');
+        assert_eq!(code(&mut ssh, KeyCode::Enter), []);
+        assert!(ssh.question().is_some());
     }
 
     fn flap_asked(model: &mut Model) {

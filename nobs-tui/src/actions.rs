@@ -634,6 +634,7 @@ pub(crate) fn menu_word(action: &Action, blocked: bool, model: &Model) -> &'stat
         (Verdict::Deny(_), _) => "denied",
         (_, true) => "cannot run here",
         (Verdict::Ask, false) => "asks first",
+        (Verdict::Run, false) if action.ask == Ask::Flap => "asks in a form",
         (Verdict::Run, false) if screen_asks => "asks first",
         (Verdict::Run, false) => "runs at once",
     }
