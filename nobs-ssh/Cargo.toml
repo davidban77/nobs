@@ -11,4 +11,4 @@ tokio.workspace = true
 
 [dev-dependencies]
 nobs-core = { path = "../nobs-core", features = ["fake"] }
-rand = { version = "=0.10.4", features = ["thread_rng"] }
+rand = { version = "=0.10.5", features = ["thread_rng"] }
