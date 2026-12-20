@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-please
-  cancel-in-progress: false
-
 env:
   RUSTUP_TOOLCHAIN: 1.95.0
 
@@ -20,13 +16,24 @@ jobs:
     name: release pull request
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.head.outputs.sha }}
     steps:
       - id: release
         uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - id: branch
         if: steps.release.outputs.prs_created == 'true'
         env:
@@ -36,7 +43,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.branch.outputs.name }}
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
       - if: steps.release.outputs.prs_created == 'true'
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # The builds run with --locked, so Cargo.lock must carry the new version of the workspace crates.
@@ -53,3 +59,79 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore: sync Cargo.lock with the release version" -- Cargo.lock
           git push origin "HEAD:$RELEASE_BRANCH"
+      - id: head
+        if: steps.release.outputs.prs_created == 'true'
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  pr-pending:
+    name: release pull request checks pending
+    needs: release-please
+    if: needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.release_created != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.release-please.outputs.sha }}
+        run: >-
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA"
+          -f state=pending -f context="release checks"
+          -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  pr-checks:
+    needs: release-please
+    if: needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.release_created != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pipeline.yml
+    with:
+      macos: false
+      ref: ${{ needs.release-please.outputs.sha }}
+
+  pr-status:
+    name: release pull request checks result
+    needs: [release-please, pr-pending, pr-checks]
+    if: always() && needs.release-please.result == 'success' && needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.release_created != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.release-please.outputs.sha }}
+          STATE: ${{ needs.pr-checks.result == 'success' && 'success' || 'failure' }}
+        run: >-
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA"
+          -f state="$STATE" -f context="release checks"
+          -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  version:
+    name: tag is v and the version of Cargo.toml
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: sh .github/scripts/version.sh "$TAG"
+
+  build:
+    needs: [release-please, version]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pipeline.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
+
+  upload:
+    needs: [release-please, build]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/upload.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
