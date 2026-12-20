@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "nobs-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "crossterm",
@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "nobs-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "minijinja",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "nobs-ssh"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nobs-core",
  "rand 0.10.4",
@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "nobs-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossterm",
  "libc",
