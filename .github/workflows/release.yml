@@ -27,22 +27,8 @@ jobs:
   draft:
     name: draft release
     needs: pipeline
-    runs-on: ubuntu-24.04
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          tags=$(gh release list --json tagName --jq '.[].tagName')
-          if echo "$tags" | grep -qxF -- "$TAG"; then
-            gh release upload "$TAG" dist/*
-          else
-            gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/*
-          fi
+    uses: ./.github/workflows/upload.yml
+    with:
+      tag: ${{ github.ref_name }}

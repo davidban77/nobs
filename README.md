@@ -35,9 +35,13 @@ If macOS says that it cannot check `nobs` for malicious software, run `xattr -d 
 
 A release is made in three steps. The maintainer is the owner of this repository.
 
-1. After each merge into `main`, GitHub opens or updates one pull request named "release". It holds the next version in `Cargo.toml` and `Cargo.lock` and the new part of `CHANGELOG.md`, the list of changes. The tool release-please writes it from the titles of the merged commits: a `fix` raises the last number of the version, a `feat` the middle one.
-2. The maintainer merges that pull request. GitHub then makes the tag `v<version>` and the release with its notes.
-3. GitHub builds the three programs, checks the archives, and adds the four files to the release. A tag with another version than `Cargo.toml` stops before anything is built.
+1. After each merge into `main`, GitHub opens or updates one pull request with the title `chore(main): release <version>`. It holds the next version in `Cargo.toml` and `Cargo.lock` and the new part of `CHANGELOG.md`, the list of changes. The tool release-please writes it from the titles of the merged commits: a `fix` raises the last number of the version, a `feat` the middle one. The same run then runs the project's checks and Linux builds on that pull request. The result shows on the pull request as the status "release checks": pending while they run, then success or failure.
+2. When "release checks" shows success, the maintainer merges that pull request. GitHub then makes the tag `v<version>` and the release with its notes.
+3. In the same run, GitHub checks that the tag matches the version in `Cargo.toml`, builds the three programs, checks the archives, and adds the four files to the release. A tag with another version than `Cargo.toml` stops before anything is built. The files appear on the release some minutes after the release itself.
+
+No access token is stored in the repository for this. All three steps use the token that GitHub gives each run and removes when the run ends. That token cannot start another workflow, so the checks of the release pull request and the build of the release run inside the release-please workflow itself, not in the usual workflows.
+
+The maintainer can still push a tag `v<version>` by hand. Then GitHub checks it, builds the files and puts them on a new draft release, a release that only the maintainer can see until the maintainer publishes it.
 
 A pull request needs a title in the form `type: what changed`, for example `fix: keep the trail on one line`. A check on every pull request says so when the title has another form.
 
