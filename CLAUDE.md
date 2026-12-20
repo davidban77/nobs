@@ -25,4 +25,4 @@ Build the static Linux arm64 binary with `cargo build --release --target aarch64
 
 `.cargo/config.toml` sets the linker `rust-lld` for that target, and `clang` with `tools/llvm-ar` for the C code of the SSH library, because the Mac's own tools cannot make Linux files.
 
-A tag `v<version>`, with the version of `Cargo.toml`, makes a draft release. Only David pushes a tag.
+David merges the release pull request; GitHub then makes the tag `v<version>` and the release and adds the files, and a tag pushed by hand still makes a draft release. No session merges the release pull request, pushes a tag or makes a release.
