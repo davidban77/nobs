@@ -26,8 +26,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: |
-          tags=$(gh release list --json tagName --jq '.[].tagName')
-          if echo "$tags" | grep -qxF -- "$TAG"; then
+          if gh release view "$TAG" > /dev/null; then
             gh release upload "$TAG" dist/*
           else
             gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes dist/*
