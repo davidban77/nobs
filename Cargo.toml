@@ -12,7 +12,7 @@ ureq = { version = "=3.6.0", default-features = false }
 serde_json = "=1.0.157"
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde-saphyr = "=3.0.0"
+serde-saphyr = "=3.1.0"
 minijinja = { version = "=3.1.0", features = ["serde"] }
 base64 = "=0.23.1"
 ratatui = "=0.30.2"
@@ -22,4 +22,4 @@ portable-pty = "=0.9.0"
 vt100 = "=0.16.2"
 tui-term = "=0.3.4"
 russh = { version = "=0.66.1", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption", "key-rsa"] }
-tokio = { version = "=1.54.1", features = ["rt", "net", "time", "io-util"] }
+tokio = { version = "=1.54.2", features = ["rt", "net", "time", "io-util"] }
