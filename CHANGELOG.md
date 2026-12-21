@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/davidban77/nobs/compare/v0.2.0...v0.2.1) (2026-12-21)
+
+
+### CI/CD
+
+* bump taiki-e/install-action from 2.90.16 to 2.91.1 ([#100](https://github.com/davidban77/nobs/issues/100)) ([613381f](https://github.com/davidban77/nobs/commit/613381fa21d57b90c1f1828e616b3c213478282f))
+
+
+### Miscellaneous
+
+* **deps:** bump tokio to 1.54.2, serde-saphyr to 3.1.0 and rand to 0.10.5 ([#107](https://github.com/davidban77/nobs/issues/107)) ([9e9bd21](https://github.com/davidban77/nobs/commit/9e9bd212aed59b5a260346f7a63e1cbfd27a30ed))
+
 ## [0.2.0](https://github.com/davidban77/nobs/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 
