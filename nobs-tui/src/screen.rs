@@ -24,18 +24,18 @@ use nobs_core::sot::Session;
 use nobs_core::status::{row, targets, without_login, Service, SERVICES};
 use nobs_core::time;
 
-use crate::actions::{self, arguments, Action, Target, ACTIONS, NODE_DEVICE};
+use crate::actions::Target;
 use crate::book::NodeRow;
 use crate::devices;
 use crate::graph::{bar, chart, dash, short, spark, NO_DATA};
 use crate::history::{window_start, Key, Series};
+use crate::keymap::{self, Group, Hint, Place};
 use crate::run::End;
 use crate::shell::{
     absent, kind_text, major_minor, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry,
-    Model, Need, Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL,
+    Model, Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL,
     NO_BREAK, OBSERVABILITY_TABS, RUNNING,
 };
-use crate::terminal::{When, SHELL};
 use crate::theme::{fitting, state, text_width, Emoji, Mark, Role, Theme};
 use crate::view;
 
@@ -48,116 +48,10 @@ const TOO_SMALL: &str = "terminal too small: needs 60 columns and 15 rows";
 const CONFIG_HINT: &str = "press g to get the running config";
 const INTENDED_HINT: &str = "press g to compare with the device";
 const INTENDED_ERROR: &str = "intended: error";
-const VIEW_RUNNING: &str = "v running";
-const VIEW_INTENDED: &str = "v intended";
-const DIFFERENCE_NARROW: &str = "n N difference";
-const DIFFERENCE_WIDE: &str = "n N next/previous difference";
-const HELP_CONFIG: [(&str, &str, &[Need]); 2] = [
-    ("v", "intended or running config", NODE_DEVICE),
-    ("n N", "next/previous difference", NODE_DEVICE),
-];
 const TERMINAL_HINT: &str = "press t to open a shell on";
-const HELP_QUIT_SESSION: &str = "quit; asks if busy";
-const HELP_TERMINAL: &str = "type in terminal";
-const PANE_HINTS: [&str; 4] = ["/ filter", "j/k scroll", "[ ] tab", "Esc back to list"];
-const HELP_DEVICES_NOTE: (&str, &[Need]) = (
-    "alerts box: Enter picks the device, opens its timeline",
-    &[Need::Service(Service::Alerts)],
-);
-const HELP_SONDA: (&str, &[Need]) = (
-    "sonda tab: Enter details  n load  d delete  r refresh",
-    &[Need::Service(Service::Sonda)],
-);
-const HELP_RUN: &str = "run pane, after o: j/k scroll  f follow  Esc fold";
-const HELP_MARK: &str = "↑3 ↓13   3 rows hidden above, 13 below";
-const HELP_PAGE: &str = "PgUp PgDn  move a page where j and k move";
-const HELP_QUIT: [(&str, &str, &[Need]); 2] = [
-    ("q", "quit; asks in a run", &[]),
-    ("Ctrl-C", "stop a run, or quit", &[]),
-];
-const HELP: [(&str, &str, &[Need]); 12] = [
-    ("Tab", "next tab", &[]),
-    ("j k ↑ ↓", "move", &[]),
-    ("[ ]", "other tab", &[]),
-    ("Enter", "open the row", &[Need::NoComposeServices]),
-    ("Enter", "open row or logs", &[Need::ComposeServices]),
-    ("/", "filter", &[]),
-    ("r", "refresh now", &[]),
-    ("f", "follow/pause logs", &[Need::ComposeServices]),
-    ("o", "run pane", &[]),
-    ("x", "dismiss the error", &[]),
-    ("?", "close", &[]),
-    ("Esc", "close/clear/back", &[]),
-];
-const HELP_DEVICES: [(&str, &str, &[Need]); 12] = [
-    ("Tab", "next tab", &[]),
-    ("j k ↑ ↓", "move", &[]),
-    ("[ ]", "other tab", &[]),
-    (
-        "- +",
-        "timeline window",
-        &[Need::AnyOf(&[
-            Need::Service(Service::Alerts),
-            Need::Service(Service::Logs),
-            Need::Service(Service::Flows),
-        ])],
-    ),
-    ("x", "dismiss the error", &[]),
-    ("Esc", "close/clear/back", &[]),
-    (
-        "Enter",
-        "open / pick alert",
-        &[Need::AnyOf(&[
-            Need::Devices,
-            Need::Service(Service::Alerts),
-        ])],
-    ),
-    ("/", "filter", &[]),
-    ("r", "refresh now", &[]),
-    ("f", "follow/pause logs", &[Need::Service(Service::Logs)]),
-    ("o", "run pane", &[]),
-    ("?", "close", &[]),
-];
-const HELP_LAB: [(&str, &str, &[Need]); 7] = [
-    ("Tab", "focus next pane", &[]),
-    ("j k ↑ ↓", "move", &[]),
-    ("r", "refresh now", &[]),
-    ("o", "run pane", &[]),
-    ("x", "dismiss the error", &[]),
-    ("?", "close", &[]),
-    ("Esc", "close/fold/back", &[]),
-];
-const VIEWS: &[Need] = &[Need::AnyOf(&[
-    Need::Service(Service::Alerts),
-    Need::Service(Service::Logs),
-    Need::Service(Service::Metrics),
-])];
-const HELP_OBSERVABILITY: [(&str, &str, &[Need]); 11] = [
-    ("Tab", "next view", &[]),
-    ("j k ↑ ↓", "move", VIEWS),
-    ("[ ]", "other view", &[]),
-    ("/", "filter", VIEWS),
-    ("Enter", "open the device", VIEWS),
-    ("r", "refresh now", &[]),
-    ("f", "follow/pause logs", &[Need::Service(Service::Logs)]),
-    ("o", "run pane", &[]),
-    ("x", "dismiss the error", &[]),
-    ("Esc", "close/clear/back", &[]),
-    ("?", "close", &[]),
-];
-const KEYS_HINT: [&str; 2] = ["? help", "q quit"];
-const ENVIRONMENTS_HINT: &str = "e environments";
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
 const GROW_SPARE: usize = 4;
-const HELP_MORE: &str = "j/k more";
-const HELP_CHOOSER: [(&str, &str); 4] = [
-    ("j/k", "select a row"),
-    ("→ l Enter", "open it"),
-    ("q", "quit"),
-    ("?", "close"),
-];
-const FOLD: &str = "Esc fold";
 const PANE_LEAST: u16 = 3;
 const TAB_GAP_LEAST: u16 = 9;
 const TERMINAL_LEAST: u16 = 2;
@@ -906,7 +800,7 @@ fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
         frame.render_widget(Paragraph::new(" choose an environment, or q to quit"), area);
         return;
     }
-    let keys = hints_line(&KEYS_HINT, model.theme());
+    let keys = hints_line(&keymap::SWITCHER, model.theme());
     let room = usize::from(area.width).saturating_sub(keys.width() + 4);
     let path = trail(model);
     let path: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -2890,7 +2784,7 @@ fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
         dim_lines(frame, area, lines, model.theme());
         return;
     }
-    if !model.lab_lines_shown() {
+    if !model.log_lines_shown() {
         return;
     }
     let (lines, following, marked, held) = model.lab_logs();
@@ -3766,7 +3660,7 @@ fn timeline_popup(
             entry.kind.name(),
             devices::clock_of(entry.nanoseconds)
         ))
-        .title_top(title_hint("Esc close", model.theme()));
+        .title_top(title_hint(keymap::CLOSES, model.theme()));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
     let lines = popup_lines(entry, inner.width);
@@ -3902,7 +3796,7 @@ fn device_logs(frame: &mut Frame, area: Rect, model: &Model) {
         dim_line(frame, area, sentence, model.theme());
         return;
     }
-    if reach != Reach::Answers {
+    if !model.log_lines_shown() {
         return;
     }
     let Some((_, lines, following, scroll)) = model.device_logs() else {
@@ -4262,8 +4156,8 @@ const NOTHING_RAN: &str = " run  no action has run yet · a actions";
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
     let opens = model.run().is_some() || !model.untested().is_empty();
     let hint = match (model.run_pane(), opens) {
-        (true, _) => hints_line(&[FOLD], model.theme()),
-        (false, true) => hints_line(&["o open"], model.theme()),
+        (true, _) => hints_line(&[keymap::FOLDS], model.theme()),
+        (false, true) => hints_line(&[keymap::OPENS_PANE], model.theme()),
         (false, false) => Line::raw(""),
     };
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 1);
@@ -4275,7 +4169,7 @@ fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = title_hint(FOLD, model.theme());
+    let hint = title_hint(keymap::FOLDS, model.theme());
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 2);
     let mut title = run_title(model, before_hint);
     title.push(Span::raw(" "));
@@ -4643,25 +4537,6 @@ fn node_state<'a>(model: &Model, node: &'a NodeRow) -> &'a str {
     }
 }
 
-fn offered_actions(model: &Model) -> impl Iterator<Item = &'static Action> + '_ {
-    ACTIONS
-        .iter()
-        .filter(|action| action.workbench == model.workbench())
-        .filter(|action| {
-            model
-                .action_target(action.row)
-                .is_some_and(|target| arguments(action, &target, model).is_some())
-        })
-}
-
-fn action_hint(action: &Action) -> String {
-    format!("{} {}", action.key, action.hint)
-}
-
-fn action_hints(model: &Model) -> Vec<String> {
-    offered_actions(model).map(action_hint).collect()
-}
-
 #[cfg(test)]
 pub(crate) fn key_line(model: &Model, width: usize) -> Vec<String> {
     key_lines(model, width)
@@ -4673,22 +4548,27 @@ pub(crate) fn key_line(model: &Model, width: usize) -> Vec<String> {
 fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     let theme = model.theme();
     if let Some(entry) = model.login_entry() {
-        let (label, text, hint) = match entry {
-            LoginEntry::User { text, hint } => {
-                ("user for the devices".to_string(), text.to_string(), hint)
+        let (label, text, next) = match entry {
+            LoginEntry::User { text, next } => {
+                ("user for the devices".to_string(), text.to_string(), next)
             }
-            LoginEntry::Password { user, dots, hint } => {
-                (format!("password for {user}"), "•".repeat(dots), hint)
+            LoginEntry::Password { user, dots, next } => {
+                (format!("password for {user}"), "•".repeat(dots), next)
             }
         };
-        return entry_line(&label, &text, [hint, "Esc cancel"], width, theme);
+        let keys = if next {
+            keymap::NEXT_ENTRY
+        } else {
+            keymap::LAST_ENTRY
+        };
+        return entry_line(&label, &text, keys, width, theme);
     }
     if let Some((device, text)) = model.entry() {
         let label = format!("run on {device}");
-        return entry_line(&label, text, ["Enter run", "Esc cancel"], width, theme);
+        return entry_line(&label, text, keymap::LAST_ENTRY, width, theme);
     }
     if let Some(text) = model.typed_filter() {
-        return entry_line("filter", text, ["Enter keep", "Esc clear"], width, theme);
+        return entry_line("filter", text, keymap::FILTER_ENTRY, width, theme);
     }
     if let Some(form) = model.flap_form() {
         return flap_form_lines(form, width, theme);
@@ -4721,102 +4601,62 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
             .map(Line::from)
             .collect();
     }
-    let mut hints = key_hints(model, width >= usize::from(WIDE));
+    let (mut hints, ending) = key_hints(model, width >= usize::from(WIDE));
     let wide = |hints: &[String]| {
         hints
             .iter()
             .map(|hint| hint.chars().count() + 2)
             .sum::<usize>()
     };
-    while wide(&hints) > width + 1 {
-        let Some(last) = hints
-            .iter()
-            .rposition(|hint| !["a actions", "? help"].contains(&hint.as_str()))
-        else {
-            break;
-        };
-        hints.remove(last);
+    while !hints.is_empty() && wide(&hints) + wide(&ending) > width + 1 {
+        hints.pop();
     }
+    hints.extend(ending);
     vec![whole_hints(&hints, width, theme)]
 }
 
-fn key_hints(model: &Model, wide: bool) -> Vec<String> {
+fn key_hints(model: &Model, wide: bool) -> (Vec<String>, Vec<String>) {
     if model.help() {
-        return [
-            (model.help_can_scroll(), HELP_MORE),
-            (!model.help_all(), "? all keys"),
-            (model.help_all(), "? close"),
-            (true, "Esc close"),
-        ]
-        .into_iter()
-        .filter(|(offered, _)| *offered)
-        .map(|(_, hint)| hint.to_string())
-        .collect();
+        return (keymap::help_line(model), Vec::new());
     }
     if model.menu().is_some() {
-        return ["j/k select", "Enter run", "Esc close"]
-            .map(String::from)
-            .to_vec();
+        return (keymap::MENU_LINE.map(Hint::text).to_vec(), Vec::new());
     }
-    let mut hints = place_hints(model, wide);
+    let texts = |rows: &[keymap::Row]| -> Vec<String> {
+        rows.iter().filter_map(keymap::Row::line_text).collect()
+    };
+    let mut hints = texts(&keymap::rows(Place::of(model), model, wide));
+    let ending = texts(&keymap::ending(model));
+    hints.truncate(hints.len() - ending.len());
     if model.focus() != Focus::Run {
         hints.sort_by_key(|hint| {
             !matches!(hint.split(' ').next(), Some("Tab" | "[" | "Enter" | "Esc"))
         });
     }
-    let ending: &[&str] = if model.in_session() {
-        &[]
-    } else {
-        &["a actions", "? help"]
-    };
     hints.truncate(BOTTOM_HINTS - ending.len());
-    hints.extend(ending.iter().map(|hint| hint.to_string()));
-    hints
+    (hints, ending)
 }
 
 const BOTTOM_HINTS: usize = 6;
 
 fn help_now(model: &Model, rows: usize) -> Vec<String> {
-    let hints = place_hints(model, true);
-    let key = |hint: &String| hint.split(' ').next().unwrap_or_default().to_string();
-    let rest = |start: &str| {
-        hints
+    let table = keymap::rows(Place::of(model), model, true);
+    let texts = |group: Group| -> Vec<String> {
+        table
             .iter()
-            .find(|hint| key(hint) == start)
-            .map(|hint| hint[start.len()..].to_string())
+            .filter(|row| row.group() == group)
+            .filter_map(keymap::Row::help_text)
+            .collect()
     };
-    let mut moves: Vec<String> = hints
-        .iter()
-        .filter(|hint| ["j/k", "Tab"].contains(&key(hint).as_str()))
-        .cloned()
-        .collect();
-    if model.can_go_out() {
-        moves.push(format!(
-            "← h Esc{}",
-            rest("Esc").unwrap_or(" back".to_string())
-        ));
-    }
-    let goes_in = model.lab_goes_in().then(|| " next pane".to_string());
-    let opens: Vec<String> = rest("Enter")
-        .or(goes_in)
-        .map(|what| format!("→ l Enter{what}"))
-        .into_iter()
-        .collect();
-    let mut acts: Vec<String> = hints
-        .iter()
-        .filter(|hint| !["j/k", "Tab", "[", "Esc", "Enter"].contains(&key(hint).as_str()))
-        .cloned()
-        .collect();
-    if model.focus() != Focus::Run {
-        acts.push("a actions".to_string());
-    }
     let mut lines = Vec::new();
-    for (name, items) in [("move", moves), ("open", opens)] {
+    for (name, group) in [("move", Group::Move), ("open", Group::Open)] {
+        let items = texts(group);
         if !items.is_empty() {
             lines.push(name.to_string());
             lines.extend(items.iter().map(|item| format!("  {item}")));
         }
     }
+    let mut acts = texts(Group::Act);
     if !acts.is_empty() {
         lines.push("act".to_string());
         let room = rows.min(HELP_NOW_LINES).saturating_sub(lines.len());
@@ -4840,298 +4680,6 @@ pub(crate) fn help_text(model: &Model) -> Vec<String> {
         .into_iter()
         .map(|(key, words)| format!("{key}  {words}"))
         .collect()
-}
-
-fn place_hints(model: &Model, wide: bool) -> Vec<String> {
-    if model.chooser() {
-        let back = model.chooser_reopened().then_some("Esc back");
-        return ["j/k select", "Enter open"]
-            .into_iter()
-            .chain(back)
-            .chain(["q quit"])
-            .map(String::from)
-            .collect();
-    }
-    let actions = action_hints(model).into_iter().map(|hint| (true, hint));
-    let hints: Vec<(bool, String)> = match (model.workbench(), model.focus(), model.tab()) {
-        (_, Focus::Run, _) => owned(vec![
-            (model.run_can_scroll(), "j/k scroll"),
-            (model.run_can_follow(), "f follow"),
-            (model.workbench() == Workbench::Lab, "Tab focus"),
-            (true, FOLD),
-        ])
-        .collect(),
-        (Workbench::Lab, ..) => owned(vec![
-            (true, "Tab focus"),
-            (model.lab_pane_can_step(), "j/k move"),
-        ])
-        .chain(actions)
-        .chain(owned(vec![(true, "r refresh"), (true, "o pane")]))
-        .collect(),
-        (Workbench::Observability, ..) => {
-            owned(observability_hints(model)).chain(actions).collect()
-        }
-        (Workbench::Services, Focus::List, _) => owned(vec![
-            (model.services_list_tabs(), "Tab next tab"),
-            (model.stack_drawn().is_some(), "Enter open"),
-            (model.services_can_step(), "j/k move"),
-            (true, ENVIRONMENTS_HINT),
-            (true, "r refresh"),
-        ])
-        .chain(actions)
-        .collect(),
-        (
-            Workbench::Services,
-            Focus::Tabs,
-            Tab::Overview
-            | Tab::Interfaces
-            | Tab::Config
-            | Tab::Timeline
-            | Tab::Alerts
-            | Tab::Metrics,
-        ) => owned([
-            (model.tab_line_shown(), "Tab next tab"),
-            (model.services_can_step(), "j/k move"),
-            (model.tab_line_shown(), "[ ] tab"),
-            (model.can_open_logs(), "Enter logs"),
-            esc(model, "Esc back"),
-        ])
-        .chain(actions)
-        .collect(),
-        (Workbench::Services, Focus::Tabs, Tab::Logs) => {
-            let following = model.logs_open().then(|| model.logs_following());
-            owned(log_hints(
-                model,
-                following,
-                model.logs_can_pause(),
-                model.logs_can_scroll(),
-            ))
-            .chain(actions)
-            .collect()
-        }
-        (Workbench::Services, Focus::Tabs, Tab::Sonda) => owned([
-            (true, "Enter details"),
-            (model.tab_line_shown(), "Tab next tab"),
-        ])
-        .chain(actions)
-        .chain(owned(sonda_hints(model)))
-        .collect(),
-        (Workbench::Devices, Focus::List, _) => owned([
-            (true, "Tab next tab"),
-            (model.devices_can_step(), "j/k move"),
-            (true, "/ filter"),
-            (model.cursor_opens().is_some(), "Enter open"),
-            (true, "r refresh"),
-        ])
-        .chain(actions)
-        .chain([terminal_hint(model)])
-        .collect(),
-        (Workbench::Devices, Focus::Tabs, Tab::Timeline) if model.popup() => owned([
-            (model.popup_can_scroll(), "j/k move"),
-            esc(model, "Esc close"),
-        ])
-        .collect(),
-        (Workbench::Devices, Focus::Tabs, Tab::Timeline) => owned([
-            (model.timeline_can_step(), "j/k move"),
-            (model.timeline_opens(), "Enter full text"),
-            (true, "- + window"),
-            (true, "[ ] tab"),
-            esc(model, "Esc back"),
-        ])
-        .chain(actions)
-        .chain([terminal_hint(model)])
-        .collect(),
-        (Workbench::Devices, Focus::Tabs, Tab::Logs) => owned(log_hints(
-            model,
-            Some(model.device_logs_following()),
-            model.device_logs_can_pause(),
-            model.device_logs_can_scroll(),
-        ))
-        .chain(actions)
-        .chain([terminal_hint(model)])
-        .collect(),
-        (Workbench::Devices, Focus::Tabs, Tab::Config) => {
-            let (jumps, scrolls) = model.config_moves();
-            owned(view_hints(model, wide, jumps))
-                .chain(owned(pane_hints(model, true, scrolls)))
-                .chain(actions)
-                .chain([terminal_hint(model)])
-                .collect()
-        }
-        (Workbench::Devices | Workbench::Services, Focus::Tabs, Tab::Terminal) => {
-            match model.drawn_session() {
-                Some(session) => owned(session.state.keys().iter().map(|&(when, hint)| {
-                    let acts = match when {
-                        When::Always => true,
-                        When::CanScroll => session.can_scroll(),
-                        When::CanType => model.can_type_in_terminal(),
-                    };
-                    (acts, hint)
-                }))
-                .chain(owned([(!model.in_session(), PANE_HINTS[2])]))
-                .collect(),
-                None => vec![
-                    (
-                        model.can_type_in_terminal(),
-                        format!("{} {}", SHELL.key, SHELL.hint),
-                    ),
-                    (true, PANE_HINTS[2].to_string()),
-                ],
-            }
-        }
-        (Workbench::Devices, _, Tab::Interfaces) => {
-            let mut offered: Vec<&Action> = offered_actions(model).collect();
-            offered.sort_by_key(|action| action.row != actions::Row::Interface);
-            let mut tabs = tab_hints(model, model.interfaces_can_step());
-            tabs[2].0 &= offered
-                .first()
-                .is_none_or(|action| action.row != actions::Row::Interface);
-            owned(tabs)
-                .chain(
-                    offered
-                        .into_iter()
-                        .map(|action| (true, action_hint(action))),
-                )
-                .chain([terminal_hint(model)])
-                .collect()
-        }
-        (Workbench::Devices, ..) => owned(tab_hints(model, model.overview_can_scroll()))
-            .chain(actions)
-            .chain([terminal_hint(model)])
-            .collect(),
-        (Workbench::Services, Focus::Lines, _) => owned([
-            (model.tab_line_shown(), "Tab next tab"),
-            (model.sonda().details_can_scroll(), "j/k move"),
-        ])
-        .chain(actions)
-        .chain(owned(sonda_hints(model)))
-        .collect(),
-    };
-    hints
-        .into_iter()
-        .filter_map(|(offered, hint)| offered.then_some(hint))
-        .collect()
-}
-
-fn owned(
-    pairs: impl IntoIterator<Item = (bool, &'static str)>,
-) -> impl Iterator<Item = (bool, String)> {
-    pairs
-        .into_iter()
-        .map(|(offered, hint)| (offered, hint.to_string()))
-}
-
-fn esc(model: &Model, words: &'static str) -> (bool, &'static str) {
-    (true, if model.run_pane() { FOLD } else { words })
-}
-
-fn terminal_hint(model: &Model) -> (bool, String) {
-    (
-        model.can_type_in_terminal(),
-        format!("{} terminal", SHELL.key),
-    )
-}
-
-fn sonda_hints(model: &Model) -> [(bool, &'static str); 3] {
-    [
-        (true, "n load"),
-        (model.sonda().selected().is_some(), "d delete"),
-        (true, "r refresh"),
-    ]
-}
-
-fn tab_hints(model: &Model, steps: bool) -> [(bool, &'static str); 4] {
-    [
-        (model.tab_line_shown(), "Tab next tab"),
-        (steps, "j/k move"),
-        (model.tab_line_shown(), "[ ] tab"),
-        esc(model, "Esc back"),
-    ]
-}
-
-fn view_hints(model: &Model, wide: bool, jumps: Option<bool>) -> Vec<(bool, &'static str)> {
-    let difference = if wide {
-        DIFFERENCE_WIDE
-    } else {
-        DIFFERENCE_NARROW
-    };
-    match jumps {
-        Some(jumps) => vec![(true, VIEW_RUNNING), (jumps, difference)],
-        None if model.has_template() => vec![(true, VIEW_INTENDED)],
-        None => Vec::new(),
-    }
-}
-
-fn observability_hints(model: &Model) -> Vec<(bool, &'static str)> {
-    let offered = if model.tab() == Tab::Logs {
-        lab_hints(model)
-    } else {
-        let (steps, listed, opens) = if model.tab() == Tab::Metrics {
-            (
-                model.metrics_can_step(),
-                model.metrics_listed(),
-                model.marked_metrics_device().is_some(),
-            )
-        } else {
-            (
-                model.alerts_can_step(),
-                model.alerts_listed(),
-                model.alert_opens().is_some(),
-            )
-        };
-        vec![
-            (steps, "j/k move"),
-            (listed, "/ filter"),
-            (true, "[ ] view"),
-            (opens, "Enter open the device"),
-            (true, "r refresh"),
-        ]
-    };
-    [(true, "Tab next view"), (true, "- + time window")]
-        .into_iter()
-        .chain(offered)
-        .collect()
-}
-
-fn lab_hints(model: &Model) -> Vec<(bool, &'static str)> {
-    let pauses = model.lab_can_pause();
-    let following = model.lab_logs().1;
-    vec![
-        (pauses && following, "f pause"),
-        (pauses && !following, "f follow"),
-        (model.lab_can_move(), "j/k move"),
-        (model.lab_can_filter(), "/ filter"),
-        (model.lab_enter_device().is_some(), "Enter open the device"),
-        (true, "[ ] view"),
-        (true, "r refresh"),
-    ]
-}
-
-fn log_hints(
-    model: &Model,
-    following: Option<bool>,
-    pauses: bool,
-    scrolls: bool,
-) -> Vec<(bool, &'static str)> {
-    let follow = if following == Some(true) {
-        "f pause"
-    } else {
-        "f follow"
-    };
-    [(pauses, follow)]
-        .into_iter()
-        .chain(pane_hints(model, following.is_some(), scrolls))
-        .collect()
-}
-
-fn pane_hints(model: &Model, filters: bool, scrolls: bool) -> [(bool, &'static str); 4] {
-    let [filter, scroll, tab, back] = PANE_HINTS;
-    [
-        (filters, filter),
-        (scrolls, scroll),
-        (model.tab_line_shown(), tab),
-        esc(model, back),
-    ]
 }
 
 pub(crate) fn whole_hints(hints: &[String], width: usize, theme: Theme) -> Line<'static> {
@@ -5175,20 +4723,20 @@ fn hint_spans(hint: &str, theme: Theme) -> [Span<'static>; 2] {
     ]
 }
 
-fn hints_line(hints: &[&str], theme: Theme) -> Line<'static> {
+fn hints_line(hints: &[Hint], theme: Theme) -> Line<'static> {
     let mut spans = Vec::new();
     for (index, hint) in hints.iter().enumerate() {
         if index > 0 {
             spans.push(Span::raw("  "));
         }
-        spans.extend(hint_spans(hint, theme));
+        spans.extend(hint_spans(&hint.text(), theme));
     }
     Line::from(spans)
 }
 
-fn title_hint(hint: &str, theme: Theme) -> Line<'static> {
+fn title_hint(hint: Hint, theme: Theme) -> Line<'static> {
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(hint_spans(hint, theme));
+    spans.extend(hint_spans(&hint.text(), theme));
     spans.push(Span::raw(" "));
     Line::from(spans).right_aligned()
 }
@@ -5196,7 +4744,7 @@ fn title_hint(hint: &str, theme: Theme) -> Line<'static> {
 fn entry_line(
     label: &str,
     text: &str,
-    keys: [&str; 2],
+    keys: [Hint; 2],
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
@@ -5204,13 +4752,13 @@ fn entry_line(
         .into_iter()
         .map(Line::from)
         .collect();
-    for hint in keys {
+    for hint in keys.map(Hint::text) {
         let fits = rows
             .last_mut()
-            .is_some_and(|row| push_whole(row, hint, width, theme));
+            .is_some_and(|row| push_whole(row, &hint, width, theme));
         if !fits {
             let mut row = Line::default();
-            push_whole(&mut row, hint, width, theme);
+            push_whole(&mut row, &hint, width, theme);
             rows.push(row);
         }
     }
@@ -5241,74 +4789,12 @@ fn flap_form_lines(form: &FlapForm, width: usize, theme: Theme) -> Vec<Line<'sta
         field(times, on_times),
         Span::raw(" times"),
     ]);
-    let mut keys = vec!["Tab next".to_string()];
-    if form.picks() {
-        keys.push("←/→ interface".to_string());
-    }
-    keys.extend(["Enter run", "Esc cancel"].map(String::from));
+    let keys = keymap::flap_line(form.picks());
     vec![first, whole_hints(&keys, width, theme)]
 }
 
-fn help_table(workbench: Workbench) -> &'static [(&'static str, &'static str, &'static [Need])] {
-    match workbench {
-        Workbench::Devices => &HELP_DEVICES,
-        Workbench::Services => &HELP,
-        Workbench::Lab => &HELP_LAB,
-        Workbench::Observability => &HELP_OBSERVABILITY,
-    }
-}
-
-fn help_note(workbench: Workbench) -> Option<(&'static str, &'static [Need])> {
-    match workbench {
-        Workbench::Devices => Some(HELP_DEVICES_NOTE),
-        Workbench::Services => Some(HELP_SONDA),
-        Workbench::Lab | Workbench::Observability => None,
-    }
-}
-
 pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
-    if model.chooser() {
-        let back = model.chooser_reopened().then_some(&("← h Esc", "back"));
-        return HELP_CHOOSER
-            .iter()
-            .chain(back)
-            .map(|(key, words)| (key.to_string(), *words))
-            .collect();
-    }
-    let workbench = model.workbench();
-    let fixed = help_table(workbench);
-    let actions = ACTIONS
-        .iter()
-        .filter(|action| action.workbench == workbench && model.has(&action.row.needs()))
-        .map(|action| (action.key.to_string(), action.hint));
-    let owned = |&(key, meaning, _): &(&str, &'static str, &[Need])| (key.to_string(), meaning);
-    let listed = |entry: &&(&str, &'static str, &[Need])| model.has(entry.2);
-    let fixed = fixed.iter().filter(listed).flat_map(|entry| {
-        let after = workbench == Workbench::Devices && entry.0 == "[ ]";
-        let typed = (after && model.has(&SHELL.row.needs()))
-            .then(|| (SHELL.key.to_string(), HELP_TERMINAL));
-        let views = HELP_CONFIG
-            .iter()
-            .filter(move |entry| after && listed(entry) && model.has_template())
-            .map(owned);
-        std::iter::once(owned(entry)).chain(typed).chain(views)
-    });
-    let quit = HELP_QUIT
-        .iter()
-        .filter(listed)
-        .map(|&(key, meaning, _)| match key {
-            "q" if model.lab_with_nodes() => (key.to_string(), HELP_QUIT_SESSION),
-            _ => (key.to_string(), meaning),
-        });
-    [
-        (switch_keys(model), "switch workbench"),
-        ("e".to_string(), "environments"),
-    ]
-    .into_iter()
-    .chain(fixed)
-    .chain(actions)
-    .chain(quit)
-    .collect()
+    keymap::full_help(model, switch_keys(model))
 }
 
 struct HelpLayout {
@@ -5324,16 +4810,16 @@ struct HelpLayout {
 
 fn help_layout(model: &Model, body: Rect) -> HelpLayout {
     let entries = help_entries(model);
-    let mut notes: Vec<&str> = help_note(model.workbench())
+    let mut notes: Vec<&str> = keymap::help_note(model.workbench())
         .filter(|(_, needs)| model.has(needs))
         .map(|(note, _)| note)
         .into_iter()
         .collect();
-    notes.insert(0, HELP_PAGE);
+    notes.insert(0, keymap::HELP_PAGE);
     if model.run_drawn() {
-        notes.push(HELP_RUN);
+        notes.push(keymap::HELP_RUN);
     }
-    notes.push(HELP_MARK);
+    notes.push(keymap::HELP_MARK);
     let width = body.width.saturating_sub(4);
     let note_rows = notes
         .iter()
@@ -5490,6 +4976,7 @@ fn help_column(entries: &[(String, &str)], theme: Theme) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::ops::RangeInclusive;
     use std::path::{Path, PathBuf};
     use std::time::UNIX_EPOCH;
 
@@ -5502,13 +4989,13 @@ pub(crate) mod tests {
     use ratatui::Terminal;
 
     use super::*;
-    use crate::actions;
+    use crate::actions::{self, ACTIONS};
     use crate::book::NodeRow;
     use crate::data;
     use crate::shell::tests::{
-        alert, book_model, defined, devices_model, environment_located, every_service_up, filtered,
-        fixture, lab_devices_model, listing, nodes_model, peer_samples, row, sonda_rows, sonda_tab,
-        stack, start,
+        alert, book_model, compare, defined, devices_model, environment_located, every_service_up,
+        filtered, fixture, lab_devices_model, listing, more_states, nodes_model, peer_samples, row,
+        sonda_rows, sonda_tab, stack, start, with_an_error_and_the_run_pane, Scene,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -6006,7 +5493,7 @@ pub(crate) mod tests {
         rows_of(&painted_on(width, height, paint))
     }
 
-    fn painted_on(width: u16, height: u16, paint: impl FnOnce(&mut Frame)) -> Buffer {
+    pub(crate) fn painted_on(width: u16, height: u16, paint: impl FnOnce(&mut Frame)) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(paint).unwrap();
         terminal.backend().buffer().clone()
@@ -6702,7 +6189,7 @@ pub(crate) mod tests {
                 bottom(&rows).ends_with(&format!("─ {mark} ─╯")),
                 "{mark}\n{screen}"
             );
-            assert!(screen.contains(HELP_MORE), "{mark}\n{screen}");
+            assert!(screen.contains(&keymap::MORE.text()), "{mark}\n{screen}");
             press(&mut model, 'j');
         }
 
@@ -8617,6 +8104,8 @@ pub(crate) mod tests {
                     presses
                         .iter()
                         .for_each(|key| drop(handle(&mut rowed, *key)));
+                    paged.clear_notice();
+                    rowed.clear_notice();
                     assert_eq!(
                         drawn(&mut paged, 60, 15),
                         drawn(&mut rowed, 60, 15),
@@ -8734,8 +8223,6 @@ pub(crate) mod tests {
                 let mut model = build(100);
                 looped(&mut model, area);
                 let before = frame(&mut model);
-                let kept = drawn_buffer(&mut model, 100, 30);
-                model.keep_frame(kept);
 
                 assert_eq!(handle(&mut model, pressed(key)), [], "{index} {key:?}");
                 looped(&mut model, area);
@@ -8977,9 +8464,13 @@ pub(crate) mod tests {
         assert_eq!(entries[1], ("e".to_string(), "environments"));
         assert_eq!(entries[2], ("Tab".to_string(), "focus next pane"));
         assert!(entries.contains(&("Esc".to_string(), "close/fold/back")));
-        assert!(HELP_LAB
-            .iter()
-            .all(|(_, meaning, _)| meaning.chars().count() <= 17));
+        assert!(keymap::help_table(Workbench::Lab).iter().all(|row| row
+            .hint
+            .entry()
+            .1
+            .chars()
+            .count()
+            <= 17));
     }
 
     #[test]
@@ -10280,7 +9771,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_keys_overlay_names_the_run_panes_keys_only_while_the_pane_is_drawn() {
-        let named = |rows: &[String]| rows.iter().any(|row| row.contains(HELP_RUN));
+        let named = |rows: &[String]| rows.iter().any(|row| row.contains(keymap::HELP_RUN));
         for bench in benches() {
             for (width, height) in [(60, 15), (100, 30)] {
                 let mut model = staged(&bench, bench.tabs[0].0, false, Keys::Hints, true);
@@ -10430,24 +9921,18 @@ pub(crate) mod tests {
             for workbench in build().workbenches() {
                 let mut model = build();
                 go(&mut model, workbench);
-                let carriers: Vec<(String, bool)> = help_table(workbench)
+                let carriers: Vec<(String, bool)> = keymap::help_table(workbench)
                     .iter()
-                    .chain(&HELP_QUIT)
-                    .map(|(key, _, needs)| (key.to_string(), model.has(needs)))
+                    .map(|row| {
+                        let had = model.has(row.needs) && (!row.template || model.has_template());
+                        (row.hint.entry().0, had)
+                    })
+                    .chain(["q", "Ctrl-C"].map(|key| (key.to_string(), true)))
                     .chain(
                         ACTIONS
                             .iter()
-                            .chain([&SHELL])
                             .filter(|action| action.workbench == workbench)
                             .map(|action| (action.key.to_string(), model.has(&action.row.needs()))),
-                    )
-                    .chain(
-                        HELP_CONFIG
-                            .iter()
-                            .filter(|_| workbench == Workbench::Devices)
-                            .map(|(key, _, needs)| {
-                                (key.to_string(), model.has(needs) && model.has_template())
-                            }),
                     )
                     .collect();
                 let layout = help_layout(&model, Rect::new(0, 0, 100, 30));
@@ -10464,7 +9949,7 @@ pub(crate) mod tests {
                         .count();
                     assert_eq!(seen, had, "{key} in the {workbench:?} overlay of {lab}");
                 }
-                if let Some((note, needs)) = help_note(workbench) {
+                if let Some((note, needs)) = keymap::help_note(workbench) {
                     assert_eq!(
                         layout.notes.contains(&note),
                         model.has(needs),
@@ -12536,11 +12021,634 @@ pub(crate) mod tests {
                     let mut model = (case.build)();
                     let before = painted_buffer(&mut model, case.size);
                     let commands = handle(&mut model, key);
+                    model.clear_notice();
                     !commands.is_empty() || painted_buffer(&mut model, case.size) != before
                 });
                 assert!(acts, "{}: {hint} does nothing\n{line}", case.view);
             }
         }
+    }
+
+    pub(crate) fn compared_states() -> Vec<Scene> {
+        let mut seen = Vec::new();
+        let flap: fn() -> Model = || moved(flappable(), 'F', 1);
+        let asked_to_close: fn() -> Model = || moved(session(false), 'q', 1);
+        let pushed: fn() -> Model = || moved(config_differs("set / a b on\n"), 'P', 1);
+        pinned_keys()
+            .into_iter()
+            .map(|case| (case.view, case.build, case.size))
+            .chain([
+                ("a flap form", flap, (100, 30)),
+                ("quit asked with a session", asked_to_close, (100, 30)),
+                ("a push asked", pushed, (100, 30)),
+            ])
+            .filter(|(_, build, size)| {
+                let state = (*build as usize, *size);
+                let new = !seen.contains(&state);
+                seen.push(state);
+                new
+            })
+            .map(|(name, build, size)| Scene {
+                name: name.to_string(),
+                build: Box::new(build),
+                size,
+            })
+            .chain(more_states())
+            .collect()
+    }
+
+    fn unanswered(mut model: Model) -> Model {
+        let refused = || "refused".to_string();
+        for update in [
+            Update::Devices(Err(refused())),
+            Update::Metrics(Err(refused())),
+            Update::Alerts(Err(refused())),
+            Update::DeviceLogs("srl1".to_string(), Err(refused())),
+            Update::FlowRuns(Err(refused())),
+            Update::Logs(0, "grafana".to_string(), Err(refused())),
+            Update::Sonda(data::Update {
+                at: Instant::now(),
+                list: Err(refused()),
+                selected: None,
+            }),
+        ] {
+            model.apply(update);
+        }
+        model
+    }
+
+    fn stopped(mut model: Model) -> Model {
+        for service in &SERVICES {
+            model.apply(Update::Stopped(service.word.to_string()));
+        }
+        model
+    }
+
+    fn noticed_states() -> impl Iterator<Item = Scene> {
+        let states: [(&str, Build, (u16, u16)); 25] = [
+            ("devices, the alerts box", look_alike_box, (100, 30)),
+            ("device timeline", look_alike_timeline, (100, 30)),
+            ("devices, a hidden entry box", hidden_entry_box, (60, 15)),
+            ("devices, a hidden entry box", hidden_entry_box, (100, 30)),
+            (
+                "device timeline, no room for a row",
+                timeline_without_room,
+                (60, 15),
+            ),
+            (
+                "device interfaces, names cut to the same text",
+                || with_an_error_and_the_run_pane(look_alike_interfaces()),
+                (60, 15),
+            ),
+            (
+                "lab, chapters cut to the same text",
+                || with_an_error_and_the_run_pane(look_alike_chapters()),
+                (60, 15),
+            ),
+            (
+                "lab, nodes cut to the same text",
+                || with_an_error_and_the_run_pane(look_alike_nodes()),
+                (60, 15),
+            ),
+            (
+                "device timeline, popup open, no devices",
+                || without_devices(boxed_entry()),
+                (60, 15),
+            ),
+            (
+                "device logs, paused, no devices",
+                || without_devices(moved(device_log_of(40), 'j', 4)),
+                (100, 30),
+            ),
+            (
+                "observability alerts, a title without room for the mark",
+                || moved(moved(look_alike_alerts(&"x".repeat(88)), '3', 1), 'j', 28),
+                (100, 30),
+            ),
+            (
+                "observability logs, following, no answer, 60x15",
+                || unanswered(lab_logs_of(5)),
+                (60, 15),
+            ),
+            (
+                "observability logs, paused, no answer, 60x15",
+                || unanswered(paused_lab(5)),
+                (60, 15),
+            ),
+            (
+                "observability logs, paused, no answer, 100x30",
+                || unanswered(paused_lab(5)),
+                (100, 30),
+            ),
+            (
+                "device logs, following, no answer",
+                || unanswered(device_log_of(40)),
+                (60, 15),
+            ),
+            (
+                "device logs, paused, no answer",
+                || unanswered(moved(device_log_of(40), 'j', 4)),
+                (100, 30),
+            ),
+            (
+                "device logs, stopped",
+                || stopped(device_log_of(40)),
+                (100, 30),
+            ),
+            (
+                "services logs, paused, no answer",
+                || unanswered(moved(services_log_of(forty_lines()), 'k', 4)),
+                (60, 15),
+            ),
+            (
+                "observability alerts, no answer",
+                || unanswered(moved(moved(alerts_of(5), '3', 1), 'j', 2)),
+                (60, 15),
+            ),
+            (
+                "observability metrics, no answer",
+                || unanswered(on_view(Tab::Metrics)),
+                (60, 15),
+            ),
+            (
+                "device timeline, popup open, no answer",
+                || unanswered(boxed_entry()),
+                (60, 15),
+            ),
+            (
+                "device overview, no answer",
+                || unanswered(moved(sessions_of(12), 'j', 3)),
+                (60, 15),
+            ),
+            (
+                "device interfaces, no answer",
+                || unanswered(moved(interfaces_of(30), 'j', 3)),
+                (60, 15),
+            ),
+            (
+                "devices, on an alert, stopped",
+                || stopped(alerts_of(5)),
+                (100, 30),
+            ),
+            (
+                "sonda, no answer",
+                || unanswered(moved(sonda_of(3), 'j', 1)),
+                (60, 15),
+            ),
+        ];
+        let states = states.map(|(name, build, size)| Scene {
+            name: name.to_string(),
+            build: Box::new(build),
+            size,
+        });
+        compared_states().into_iter().chain(states)
+    }
+
+    type Presses = (
+        &'static str,
+        &'static [&'static str],
+        &'static [RangeInclusive<usize>],
+    );
+
+    type Exception = (&'static str, (u16, u16), &'static [Presses], &'static str);
+
+    const EXCEPTIONS: &[Exception] = &[
+        (
+            "devices, the alerts box",
+            (100, 30),
+            &[
+                ("alone", &["j", "k", "Down", "Up"], &[1..=1]),
+                (
+                    "pair",
+                    &["j", "Down"],
+                    &[1..=4, 6..=11, 13..=18, 20..=24, 26..=29],
+                ),
+                (
+                    "pair",
+                    &["k", "Up"],
+                    &[31..=34, 36..=40, 42..=47, 49..=54, 56..=60, 62..=64],
+                ),
+                ("pair", &["PageDown"], &[2..=2, 6..=6]),
+                ("pair", &["PageUp"], &[9..=9, 13..=13]),
+                ("sixty", &["j"], &[1..=2, 31..=31, 38..=38]),
+                ("sixty", &["k"], &[3..=3, 34..=34, 39..=39]),
+                ("sixty", &["Down"], &[4..=4]),
+                ("sixty", &["Up"], &[6..=6]),
+            ],
+            "the cursor moves between two alerts that look the same",
+        ),
+        (
+            "device timeline",
+            (100, 30),
+            &[
+                ("alone", &["j", "Down"], &[1..=1]),
+                (
+                    "pair",
+                    &["j", "Down"],
+                    &[1..=1, 3..=3, 5..=5, 7..=7, 9..=9, 11..=11],
+                ),
+                (
+                    "pair",
+                    &["k", "Up"],
+                    &[
+                        13..=13,
+                        15..=15,
+                        17..=17,
+                        19..=19,
+                        21..=21,
+                        23..=23,
+                        25..=25,
+                        27..=27,
+                        29..=29,
+                        31..=31,
+                    ],
+                ),
+                ("sixty", &["j"], &[1..=1]),
+                ("sixty", &["Up"], &[6..=6]),
+            ],
+            "the cursor moves between two alerts that look the same",
+        ),
+        (
+            "observability alerts, a title without room for the mark",
+            (100, 30),
+            &[
+                ("alone", &["k", "Up"], &[1..=1]),
+                ("pair", &["j", "Down"], &[2..=3, 5..=7, 9..=10]),
+                (
+                    "pair",
+                    &["k", "Up"],
+                    &[
+                        14..=15,
+                        17..=19,
+                        21..=22,
+                        24..=25,
+                        27..=28,
+                        30..=31,
+                        33..=34,
+                        36..=37,
+                        39..=39,
+                    ],
+                ),
+                ("sixty", &["j"], &[2..=2, 50..=50]),
+                ("sixty", &["k"], &[3..=3]),
+                ("sixty", &["Down"], &[4..=4]),
+            ],
+            "the cursor moves and the title has no room for the mark of the rows",
+        ),
+        (
+            "chooser over sonda",
+            (100, 30),
+            &[("menu", &["n"], &[1..=1])],
+            "the prompt for a path opens behind the chooser",
+        ),
+        (
+            "chooser over sonda, a scenario selected",
+            (100, 30),
+            &[("menu", &["d", "n"], &[1..=1])],
+            "the prompt opens behind the chooser",
+        ),
+        (
+            "observability logs, following, no answer, 60x15",
+            (60, 15),
+            &[("alone", &["f"], &[1..=1])],
+            "the log pauses and the bottom line has no room to say so",
+        ),
+        (
+            "observability logs, paused, no answer, 60x15",
+            (60, 15),
+            &[("alone", &["f"], &[1..=1])],
+            "the log follows and the bottom line has no room to say so",
+        ),
+        (
+            "devices, a hidden entry box",
+            (60, 15),
+            &[
+                ("alone", &["Esc", "h", "Left"], &[1..=1]),
+                ("pair", &["Esc"], &[1..=1]),
+            ],
+            "the entry box of the timeline closes behind another tab",
+        ),
+        (
+            "devices, a hidden entry box",
+            (100, 30),
+            &[
+                ("alone", &["Esc", "h", "Left"], &[1..=1]),
+                ("pair", &["Esc"], &[1..=1]),
+            ],
+            "the entry box of the timeline closes behind another tab",
+        ),
+        (
+            "device timeline, no room for a row",
+            (60, 15),
+            &[
+                ("alone", &["j", "Down", "PageDown"], &[1..=1]),
+                ("pair", &["j", "Down", "PageDown"], &[1..=4]),
+                ("pair", &["k", "Up", "PageUp"], &[6..=9]),
+                ("sixty", &["j"], &[1..=2]),
+                ("sixty", &["k"], &[3..=3]),
+                ("sixty", &["Down"], &[4..=4]),
+                ("sixty", &["PageDown"], &[5..=5]),
+                ("sixty", &["Up"], &[6..=6]),
+                ("sixty", &["PageUp"], &[7..=7]),
+            ],
+            "the selected entry moves and no entry has room",
+        ),
+        (
+            "device interfaces, names cut to the same text",
+            (60, 15),
+            &[
+                ("pair", &["j", "Down", "PageDown"], &[2..=2, 4..=4]),
+                ("pair", &["k", "Up", "PageUp"], &[6..=6, 8..=8]),
+                ("sixty", &["j"], &[2..=2, 9..=9]),
+                ("sixty", &["k"], &[3..=3, 10..=10]),
+                ("sixty", &["Down"], &[4..=4]),
+                ("sixty", &["PageUp"], &[7..=7]),
+            ],
+            "the selected interface moves and the next one looks the same",
+        ),
+        (
+            "lab, chapters cut to the same text",
+            (60, 15),
+            &[
+                ("alone", &["j", "Down", "PageDown"], &[1..=1]),
+                ("pair", &["j", "Down", "PageDown"], &[1..=4]),
+                ("pair", &["k", "Up", "PageUp"], &[6..=9]),
+                ("sixty", &["j"], &[1..=2, 50..=50]),
+                ("sixty", &["k"], &[3..=3]),
+                ("sixty", &["Down"], &[4..=4]),
+                ("sixty", &["PageDown"], &[5..=5]),
+                ("sixty", &["Up"], &[6..=6]),
+                ("sixty", &["PageUp"], &[7..=7]),
+            ],
+            "the selected chapter moves and the next one looks the same",
+        ),
+        (
+            "lab, nodes cut to the same text",
+            (60, 15),
+            &[
+                ("alone", &["j", "Down", "PageDown"], &[1..=1]),
+                ("pair", &["j", "Down", "PageDown"], &[1..=4]),
+                ("pair", &["k", "Up", "PageUp"], &[6..=9]),
+                (
+                    "sixty",
+                    &["j"],
+                    &[1..=2, 9..=9, 12..=12, 18..=18, 25..=25, 27..=27],
+                ),
+                ("sixty", &["k"], &[3..=3, 10..=10, 13..=13, 20..=20]),
+                ("sixty", &["Down"], &[4..=4]),
+                ("sixty", &["PageDown"], &[5..=5, 28..=28]),
+                ("sixty", &["Up"], &[6..=6]),
+                ("sixty", &["PageUp"], &[7..=7]),
+            ],
+            "the selected node moves and the next one looks the same",
+        ),
+    ];
+
+    const COMPARED_PARTS: usize = 14;
+
+    fn excepted(state: &Scene) -> bool {
+        EXCEPTIONS
+            .iter()
+            .any(|(name, size, ..)| (state.name.as_str(), state.size) == (*name, *size))
+    }
+
+    fn assert_a_notice_shows_exactly_when_a_key_cannot_work(part: usize) {
+        let states = noticed_states().filter(|state| !excepted(state)).skip(part);
+        let compared = compare(states.step_by(COMPARED_PARTS));
+        assert!(compared.idle > 0);
+        assert_eq!(compared.differences, []);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_00() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(0);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_01() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(1);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_02() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(2);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_03() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(3);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_04() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(4);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_05() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(5);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_06() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(6);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_07() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(7);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_08() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(8);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_09() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(9);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_10() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(10);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_11() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(11);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_12() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(12);
+    }
+
+    #[test]
+    fn a_notice_shows_exactly_when_a_key_cannot_work_part_13() {
+        assert_a_notice_shows_exactly_when_a_key_cannot_work(13);
+    }
+
+    fn look_alike_alerts(name: &str) -> Model {
+        let mut model = devices_model(environment_located("infrahub"));
+        let alerts = (0..40)
+            .map(|job| {
+                let mut same = alert("srl1", name, "2026-11-09T13:59:00Z");
+                same.labels.insert("job".to_string(), format!("{job:02}"));
+                same
+            })
+            .collect();
+        model.apply(Update::Alerts(Ok(alerts)));
+        model
+    }
+
+    fn look_alike_box() -> Model {
+        moved(look_alike_alerts("Same"), 'j', 12)
+    }
+
+    fn look_alike_timeline() -> Model {
+        let mut model = look_alike_alerts("Same");
+        open_tab(&mut model, Tab::Timeline);
+        focus_tabs(&mut model);
+        moved(model, 'j', 28)
+    }
+
+    #[test]
+    fn a_move_between_two_alerts_that_look_the_same_gives_no_notice() {
+        let (width, height) = (100, 30);
+        let above = |buffer: &Buffer| {
+            let cells = usize::from(width) * usize::from(height - 1);
+            buffer.content()[..cells].to_vec()
+        };
+        type OnTheLast = fn(&Model) -> bool;
+        let cases: [(&str, Build, OnTheLast); 2] = [
+            ("alerts box", look_alike_box, |model| {
+                model.cursor() == Cursor::Alert(model.shown_alerts().len() - 1)
+            }),
+            ("timeline", look_alike_timeline, |model| {
+                model.timeline_row() == model.timeline().len() - 1
+            }),
+        ];
+        for (name, build, on_the_last) in cases {
+            let mut model = build();
+            let mut same = 0;
+            while !on_the_last(&model) {
+                let before = settled_buffer(&mut model, width, height);
+                press(&mut model, 'j');
+                assert_eq!(model.notice(), None, "{name}");
+                let after = settled_buffer(&mut model, width, height);
+                same += usize::from(above(&after) == above(&before));
+            }
+            assert!(same > 0, "{name}: every step changes the frame");
+        }
+    }
+
+    fn long_name(index: usize) -> String {
+        format!("{}{index}", "n".repeat(60))
+    }
+
+    fn hidden_entry_box() -> Model {
+        let mut model = moved(boxed_entry(), ']', 1);
+        press(&mut model, 'o');
+        handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(model.popup());
+        assert_eq!(model.focus(), Focus::List);
+        model
+    }
+
+    fn timeline_without_room() -> Model {
+        let mut model = timeline_of(5);
+        let names: Vec<&str> = SERVICES
+            .iter()
+            .filter(|row| !matches!(row.service, Service::Alerts | Service::Flows))
+            .map(|row| row.compose)
+            .collect();
+        let rows = names.iter().map(|name| row(name, "running")).collect();
+        model.apply(Update::Services(0, defined(&names), Ok(rows)));
+        with_an_error_and_the_run_pane(model)
+    }
+
+    fn look_alike_interfaces() -> Model {
+        let mut model = interfaces_of(5);
+        let mut list = model.devices().to_vec();
+        for (index, interface) in list[0].interfaces.iter_mut().enumerate() {
+            interface.name = long_name(index);
+        }
+        model.apply(Update::Devices(Ok(list)));
+        model
+    }
+
+    fn look_alike_chapters() -> Model {
+        let dir = fixture("book-lab");
+        let located = locate(&dir, Some(&dir)).unwrap();
+        let first = stacks(Some(&located), Vec::new()).unwrap().remove(0);
+        let chapters = (0..5)
+            .map(|index| Stack {
+                name: long_name(index),
+                ..first.clone()
+            })
+            .collect();
+        Model::new(Start {
+            nodes: located.nodes(),
+            topology: Some(located.topology()),
+            lab: Some(located),
+            home: Workbench::Lab,
+            chooser: false,
+            ..start(chapters)
+        })
+    }
+
+    fn look_alike_nodes() -> Model {
+        let mut model = nodes_of(5);
+        let mut nodes = model.nodes().to_vec();
+        for (index, node) in nodes.iter_mut().enumerate() {
+            node.name = long_name(index);
+        }
+        model.apply(Update::Nodes(Ok(nodes)));
+        model
+    }
+
+    fn without_devices(mut model: Model) -> Model {
+        model.apply(Update::Devices(Ok(Vec::new())));
+        model
+    }
+
+    #[test]
+    fn only_the_named_exceptions_leave_the_frame_unchanged_without_a_notice() {
+        let mut found = Vec::new();
+        for state in noticed_states().filter(excepted) {
+            let (name, size) = (state.name.clone(), state.size);
+            for difference in compare([state]).differences {
+                assert_eq!(difference.notice, None, "{difference:?}");
+                let key = match (difference.chosen, difference.pressed.code) {
+                    (Some(key), _) | (None, KeyCode::Char(key)) => key.to_string(),
+                    (None, code) => format!("{code:?}"),
+                };
+                found.push((name.clone(), size, difference.part, key, difference.step));
+            }
+        }
+        found.sort();
+        let mut named = Vec::new();
+        for (name, size, presses, _) in EXCEPTIONS {
+            for (part, keys, steps) in *presses {
+                for key in *keys {
+                    named.extend(
+                        steps
+                            .iter()
+                            .cloned()
+                            .flatten()
+                            .map(|step| (name.to_string(), *size, *part, key.to_string(), step)),
+                    );
+                }
+            }
+        }
+        named.sort();
+        let missing: Vec<_> = found.iter().filter(|step| !named.contains(step)).collect();
+        let unneeded: Vec<_> = named.iter().filter(|step| !found.contains(step)).collect();
+        assert!(
+            found == named,
+            "not named: {missing:?}\nnot needed: {unneeded:?}"
+        );
     }
 
     fn settled_rows(model: &mut Model, (width, height): (u16, u16)) -> Vec<String> {

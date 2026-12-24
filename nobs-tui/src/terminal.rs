@@ -29,15 +29,6 @@ pub(crate) enum Closed {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum When {
-    Always,
-    CanScroll,
-    CanType,
-}
-
-pub(crate) type Hint = (When, &'static str);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
     Connecting { typing: bool },
     Typing,
@@ -58,21 +49,6 @@ impl State {
                 Closed::Limit => "closed: the limit of four".to_string(),
             },
             State::Connected { up } | State::Closed { up, .. } => format!("{up} lines up"),
-        }
-    }
-
-    pub(crate) fn keys(&self) -> &'static [Hint] {
-        match self {
-            _ if self.typed() => &[(When::Always, "Ctrl-] leave (session stays open)")],
-            State::Closed { .. } => &[
-                (When::CanType, "t connect again"),
-                (When::CanScroll, "j/k scroll"),
-            ],
-            _ => &[
-                (When::CanType, "t type in the terminal"),
-                (When::CanScroll, "j/k scroll"),
-                (When::Always, "c close session"),
-            ],
         }
     }
 
@@ -221,14 +197,15 @@ impl Sessions {
         session.left = left;
     }
 
-    pub(crate) fn scroll(&mut self, device: &str, up: bool, rows: usize) {
+    pub(crate) fn scroll(&mut self, device: &str, up: bool, rows: usize) -> bool {
         let Some(session) = self.by_device(device) else {
-            return;
+            return false;
         };
         let (State::Connected { up: shown } | State::Closed { up: shown, .. }) = &mut session.state
         else {
-            return;
+            return false;
         };
+        let before = *shown;
         let wanted = if up {
             *shown + rows
         } else {
@@ -236,6 +213,7 @@ impl Sessions {
         };
         session.screen.screen_mut().set_scrollback(wanted);
         *shown = session.screen.screen().scrollback();
+        *shown != before
     }
 
     fn end(&mut self, id: u64, why: Closed) -> bool {
@@ -312,19 +290,15 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap;
 
     #[test]
     fn each_reader_follows_the_one_state() {
-        let typing: &[Hint] = &[(When::Always, "Ctrl-] leave (session stays open)")];
-        let open: &[Hint] = &[
-            (When::CanType, "t type in the terminal"),
-            (When::CanScroll, "j/k scroll"),
-            (When::Always, "c close session"),
-        ];
-        let closed: &[Hint] = &[
-            (When::CanType, "t connect again"),
-            (When::CanScroll, "j/k scroll"),
-        ];
+        let leave = "Ctrl-] leave (session stays open)";
+        let connect = "t type in the terminal";
+        let again = "t connect again";
+        let scroll = "j/k scroll";
+        let close = "c close session";
         let states = [
             State::Connecting { typing: true },
             State::Connecting { typing: false },
@@ -342,7 +316,17 @@ mod tests {
         ];
 
         let words: Vec<String> = states.iter().map(State::word).collect();
-        let keys: Vec<&[Hint]> = states.iter().map(State::keys).collect();
+        let keys = |can_type: bool, can_scroll: bool| -> Vec<Vec<String>> {
+            states
+                .iter()
+                .map(|state| {
+                    keymap::session_rows(Some(*state), can_type, can_scroll)
+                        .iter()
+                        .filter_map(keymap::Row::line_text)
+                        .collect()
+                })
+                .collect()
+        };
         let marked: Vec<bool> = states.iter().map(State::marked).collect();
         let typed: Vec<bool> = states.iter().map(State::typed).collect();
 
@@ -361,10 +345,20 @@ mod tests {
                 "2 lines up",
             ]
         );
-        assert_eq!(
-            keys,
-            [typing, open, typing, open, open, closed, closed, closed, closed, closed]
-        );
+        let typing: &[&str] = &[leave];
+        let cases: [(bool, bool, &[&str], &[&str]); 4] = [
+            (true, true, &[connect, scroll, close], &[again, scroll]),
+            (true, false, &[connect, close], &[again]),
+            (false, true, &[scroll, close], &[scroll]),
+            (false, false, &[close], &[]),
+        ];
+        for (can_type, can_scroll, open, closed) in cases {
+            assert_eq!(
+                keys(can_type, can_scroll),
+                [typing, open, typing, open, open, closed, closed, closed, closed, closed],
+                "{can_type} {can_scroll}"
+            );
+        }
         assert_eq!(
             marked,
             [true, true, true, true, true, false, false, false, false, false]

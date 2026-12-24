@@ -673,7 +673,6 @@ fn deployed_after(seconds: u64, end: End) -> Shell {
 fn ran(end: Option<End>, folded: bool) -> Shell {
     let mut model = model(false, false);
     press(&mut model, KeyCode::Char('u'));
-    press(&mut model, KeyCode::Char('y'));
     for line in [
         " Container autocon5-grafana-1  Starting",
         " Container autocon5-grafana-1  Started",
@@ -2455,9 +2454,6 @@ fn a_lab_without_a_compose_file_draws_no_tab_line_and_its_tab_keys_do_nothing() 
     let after = |keys: &[KeyCode]| {
         let mut model = without_a_compose_file();
         for key in keys {
-            let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-            let drawn = terminal.draw(|frame| draw(frame, &model)).unwrap();
-            model.keep_frame(drawn.buffer.clone());
             press(&mut model, *key);
         }
         assert_eq!(model.focus(), Focus::Tabs);
@@ -3111,7 +3107,10 @@ fn the_run_pane_with_the_focus_frames_are_pinned() {
         scrolled(over(width, height), 3, width, height)
     });
     golden_at("run-focus-top", |width, height| {
-        scrolled(over(width, height), 50, width, height)
+        let mut model = scrolled(over(width, height), 50, width, height);
+        press(&mut model, KeyCode::Char('j'));
+        settled(&mut model, width, height);
+        scrolled(model, 1, width, height)
     });
 }
 

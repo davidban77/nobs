@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, Paragraph};
 use ratatui::Frame;
 
 use crate::data::{Model, Prompt};
+use crate::keymap;
 use crate::screen::{
     border_below, column, cut_words, framed, marked_width, rows_mark, table, table_room, table_row,
     whole_hints, widest, wrapped, Column, Keep, TableRow, GUTTER, OPENS_WIDTH,
@@ -14,9 +15,6 @@ use crate::screen::{
 use crate::theme::Theme;
 
 const PLAYS: &str = "plays";
-const SELECT: &str = "j/k select";
-const DELETE: &str = "d delete";
-const KEYS: [&str; 5] = ["q quit", SELECT, "r refresh", "n load", DELETE];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
@@ -286,15 +284,8 @@ fn bottom_line(
         Prompt::None => match model.status(now) {
             Some(status) => Line::from(status.to_string()),
             None => {
-                let keys: Vec<String> = KEYS
-                    .into_iter()
-                    .filter(|key| match *key {
-                        SELECT => !details_focused && model.can_step(),
-                        DELETE => model.selected().is_some(),
-                        _ => true,
-                    })
-                    .map(String::from)
-                    .collect();
+                let steps = !details_focused && model.can_step();
+                let keys = keymap::sonda_line(steps, model.selected().is_some());
                 let spans = whole_hints(&keys, width, theme).spans;
                 Line::from(spans.into_iter().skip(1).collect::<Vec<_>>())
             }
