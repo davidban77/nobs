@@ -41,6 +41,7 @@ use crate::book;
 use crate::data::{self, Prompt};
 use crate::devices;
 use crate::history::{since_1970, History, Key, Points, Series};
+use crate::keymap::{self, Answer};
 use crate::run::{self, End};
 use crate::terminal::{self, Closed, Sessions, SHELL};
 use crate::theme::{Depth, Theme};
@@ -168,7 +169,7 @@ impl Workbench {
     }
 }
 
-fn workbench_place(code: KeyCode) -> Option<usize> {
+pub(crate) fn workbench_place(code: KeyCode) -> Option<usize> {
     let KeyCode::Char(typed) = code else {
         return None;
     };
@@ -654,12 +655,12 @@ struct TypedText {
 }
 
 impl TypedText {
-    fn start(&mut self) {
-        self.typing = true;
+    fn start(&mut self) -> Answer {
         self.text.get_or_insert_with(String::new);
+        moved(true, &mut self.typing)
     }
 
-    fn type_key(&mut self, code: KeyCode) {
+    fn type_key(&mut self, code: KeyCode) -> Answer {
         match code {
             KeyCode::Esc => *self = TypedText::default(),
             KeyCode::Enter => {
@@ -669,13 +670,12 @@ impl TypedText {
                 }
             }
             KeyCode::Backspace => {
-                if let Some(text) = &mut self.text {
-                    text.pop();
-                }
+                return Answer::changed(self.text.as_mut().and_then(String::pop).is_some());
             }
             KeyCode::Char(typed) => self.text.get_or_insert_with(String::new).push(typed),
-            _ => {}
+            _ => return Answer::Idle,
         }
+        Answer::Did(Vec::new())
     }
 
     fn matches(&self, text: &str) -> bool {
@@ -777,12 +777,12 @@ struct Asked {
 pub(crate) enum LoginEntry<'a> {
     User {
         text: &'a str,
-        hint: &'static str,
+        next: bool,
     },
     Password {
         user: &'a str,
         dots: usize,
-        hint: &'static str,
+        next: bool,
     },
 }
 
@@ -983,7 +983,6 @@ pub struct Model {
     links: bool,
     depends: Option<BTreeMap<String, Vec<String>>>,
     depends_asked: bool,
-    key_frame: Option<ratatui::buffer::Buffer>,
     failed: Vec<Target>,
     configs: BTreeMap<String, Config>,
     fetch_errors: BTreeMap<String, String>,
@@ -1137,7 +1136,6 @@ impl Model {
             links: false,
             depends: None,
             depends_asked: false,
-            key_frame: None,
             failed: Vec::new(),
             configs: BTreeMap::new(),
             fetch_errors: BTreeMap::new(),
@@ -1172,7 +1170,6 @@ impl Model {
         self.wall = wall;
         self.clock = clock(wall);
         self.size = size;
-        self.key_frame = None;
         let done = self.run.as_ref().is_some_and(|run| {
             run.state == RunState::Ended(End::Exited(0))
                 && run
@@ -1197,7 +1194,6 @@ impl Model {
     }
 
     pub fn apply(&mut self, update: Update) -> Vec<Command> {
-        self.key_frame = None;
         if self
             .answer_of(&update)
             .is_some_and(|service| !self.asking().contains(&service))
@@ -1808,7 +1804,7 @@ impl Model {
         vec![Command::Stop]
     }
 
-    fn answer(&mut self, question: Question, key: KeyEvent) -> Vec<Command> {
+    fn answer(&mut self, question: Question, key: KeyEvent) -> Answer {
         let yes = key.code == KeyCode::Char('y')
             && !key
                 .modifiers
@@ -1821,7 +1817,10 @@ impl Model {
                 hands_back,
                 allowed,
                 ..
-            } if yes => self.login_then(Then::Run(hands_back, allowed), args, target, login),
+            } if yes => {
+                let commands = self.login_then(Then::Run(hands_back, allowed), args, target, login);
+                self.came_of(commands)
+            }
             Question::Pending {
                 args,
                 target,
@@ -1829,23 +1828,30 @@ impl Model {
                 hands_back,
                 allowed,
                 ..
-            } if yes => self.start_run(allowed, args, target, hands_back, Login::default()),
-            Question::Pending { args, .. } => {
-                self.notice = Some(format!("not run: {}", words(&args)));
-                Vec::new()
+            } if yes => {
+                Answer::Did(self.start_run(allowed, args, target, hands_back, Login::default()))
             }
+            Question::Pending { args, .. } => Answer::Said(format!("not run: {}", words(&args))),
             Question::Quit { .. } if yes && self.active().is_some() => {
                 self.quitting = true;
                 let mut commands = self.sessions.close_live();
                 commands.extend(self.stop());
-                commands
+                Answer::Did(commands)
             }
             Question::Quit { .. } if yes => {
                 self.quit = true;
-                self.quit_commands()
+                Answer::Did(self.quit_commands())
             }
-            Question::Quit { .. } => Vec::new(),
+            Question::Quit { .. } => Answer::Did(Vec::new()),
         }
+    }
+
+    fn came_of(&mut self, commands: Vec<Command>) -> Answer {
+        let opened = self.question.is_some() || self.typing() || self.in_session();
+        if opened || !commands.is_empty() {
+            return Answer::Did(commands);
+        }
+        self.notice.take().map_or(Answer::Idle, Answer::Said)
     }
 
     fn quit_commands(&mut self) -> Vec<Command> {
@@ -2022,8 +2028,10 @@ impl Model {
         step: Step,
         typed: Login,
     ) {
-        let mut text = TypedText::default();
-        text.start();
+        let text = TypedText {
+            text: Some(String::new()),
+            typing: true,
+        };
         self.asked = Some(Asked {
             args,
             target,
@@ -2121,29 +2129,27 @@ impl Model {
         commands
     }
 
-    fn type_in_terminal(&mut self) -> Vec<Command> {
+    fn type_in_terminal(&mut self) -> Answer {
         let allowed = match allowed(&SHELL, self) {
             Ok(allowed) if self.can_type_in_terminal() => allowed,
-            _ => {
-                self.notice = self.blocked(&SHELL);
-                return Vec::new();
-            }
+            _ => return self.blocked(&SHELL).map_or(Answer::Idle, Answer::Said),
         };
         let Some(target) = self.action_target(SHELL.row) else {
-            return Vec::new();
+            return Answer::Idle;
         };
         let Target::Device(device) = &target else {
-            return Vec::new();
+            return Answer::Idle;
         };
         if self.sessions.resume(device) {
-            return self.show_terminal();
+            return Answer::Did(self.show_terminal());
         }
         match pieces(&SHELL, &target, self) {
             Some(args) => {
                 let args = self.asked_in_terminal(&SHELL, args);
-                self.ask_login_then(Then::Terminal(allowed), args, target)
+                let commands = self.ask_login_then(Then::Terminal(allowed), args, target);
+                self.came_of(commands)
             }
-            None => Vec::new(),
+            None => Answer::Idle,
         }
     }
 
@@ -2227,31 +2233,29 @@ impl Model {
         self.sessions.resize(size)
     }
 
-    fn terminal_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn terminal_key(&mut self, code: KeyCode) -> Answer {
         let Some((id, device)) = self
             .drawn_session()
             .map(|session| (session.id, session.device.clone()))
         else {
-            return Vec::new();
+            return Answer::Idle;
         };
         let up = match code {
             KeyCode::Char('c') => {
-                return self.sessions.close(id, Closed::ByYou).into_iter().collect();
+                let closed = self.sessions.close(id, Closed::ByYou);
+                return Answer::sent(closed.into_iter().collect());
             }
             KeyCode::Char('k') | KeyCode::Up => true,
             KeyCode::Char('j') | KeyCode::Down => false,
-            _ => return Vec::new(),
+            _ => return Answer::Idle,
         };
-        if self
+        let scrolls = self
             .drawn_session()
-            .is_some_and(terminal::Session::can_scroll)
-        {
-            self.sessions.scroll(&device, up, 1);
-        }
-        Vec::new()
+            .is_some_and(terminal::Session::can_scroll);
+        Answer::changed(scrolls && self.sessions.scroll(&device, up, 1))
     }
 
-    fn typed_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn typed_key(&mut self, key: KeyEvent) -> Answer {
         let leaves = key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char(']' | '5'));
         let drawn = self
@@ -2259,15 +2263,13 @@ impl Model {
             .is_some_and(|session| session.state.typed());
         if leaves || !drawn {
             self.sessions.leave();
-            return Vec::new();
+            return Answer::Did(Vec::new());
         }
         if self.too_small() {
-            return Vec::new();
+            return Answer::Idle;
         }
-        self.drawn_session()
-            .and_then(|session| session.write(key))
-            .into_iter()
-            .collect()
+        let written = self.drawn_session().and_then(|session| session.write(key));
+        Answer::sent(written.into_iter().collect())
     }
 
     fn step_aside(&mut self) -> Vec<Command> {
@@ -2330,28 +2332,24 @@ impl Model {
         self.flap.as_ref()
     }
 
-    fn flap_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn flap_key(&mut self, code: KeyCode) -> Answer {
         match code {
             KeyCode::Esc => {
-                if let Some(form) = self.flap.take() {
-                    self.notice = Some(format!(
-                        "not run: flap {} on {}",
-                        form.interface(),
-                        form.device
-                    ));
-                }
-                return Vec::new();
+                return self.flap.take().map_or(Answer::Idle, |form| {
+                    let (interface, device) = (form.interface(), &form.device);
+                    Answer::Said(format!("not run: flap {interface} on {device}"))
+                });
             }
             KeyCode::Enter => {
                 return match self.flap.take() {
                     Some(form) => self.flap_entered(form),
-                    None => Vec::new(),
+                    None => Answer::Idle,
                 };
             }
             _ => {}
         }
         let Some(form) = self.flap.as_mut() else {
-            return Vec::new();
+            return Answer::Idle;
         };
         let first = if form.picks() { 0 } else { 1 };
         let last = form.interfaces.len().saturating_sub(1);
@@ -2361,26 +2359,24 @@ impl Model {
             _ => None,
         };
         match (code, text) {
-            (KeyCode::Tab | KeyCode::Down, _) => form.field = (form.field + 1).min(2),
+            (KeyCode::Tab | KeyCode::Down, _) => moved((form.field + 1).min(2), &mut form.field),
             (KeyCode::BackTab | KeyCode::Up, _) => {
-                form.field = form.field.saturating_sub(1).max(first)
+                moved(form.field.saturating_sub(1).max(first), &mut form.field)
             }
-            (KeyCode::Right, None) => form.chosen = (form.chosen + 1).min(last),
-            (KeyCode::Left, None) => form.chosen = form.chosen.saturating_sub(1),
+            (KeyCode::Right, None) => moved((form.chosen + 1).min(last), &mut form.chosen),
+            (KeyCode::Left, None) => moved(form.chosen.saturating_sub(1), &mut form.chosen),
             (KeyCode::Char(digit), Some(text)) if digit.is_ascii_digit() && text.len() < 3 => {
                 text.push(digit);
+                Answer::Did(Vec::new())
             }
-            (KeyCode::Backspace, Some(text)) => {
-                text.pop();
-            }
-            _ => {}
+            (KeyCode::Backspace, Some(text)) => Answer::changed(text.pop().is_some()),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn flap_entered(&mut self, form: FlapForm) -> Vec<Command> {
+    fn flap_entered(&mut self, form: FlapForm) -> Answer {
         let Some(action) = ACTIONS.iter().find(|action| action.ask == Ask::Flap) else {
-            return Vec::new();
+            return Answer::Idle;
         };
         let target = Target::Interface {
             device: form.device.clone(),
@@ -2402,20 +2398,16 @@ impl Model {
             None => None,
         };
         if let Some(unfit) = unfit {
-            self.notice = Some(device::unfit_line(&form.device, &unfit));
+            let text = device::unfit_line(&form.device, &unfit);
             self.flap = Some(form);
-            return Vec::new();
+            return Answer::Said(text);
         }
         let allowed = match allowed(action, self) {
             Ok(allowed) => allowed,
-            Err(text) => {
-                self.notice = Some(text);
-                return Vec::new();
-            }
+            Err(text) => return Answer::Said(text),
         };
         let Some(mut args) = pieces(action, &target, self) else {
-            self.notice = Some(need_text(action, Some(&target), self).to_string());
-            return Vec::new();
+            return Answer::Said(need_text(action, Some(&target), self).to_string());
         };
         if simulated(self) {
             if (down, times) != simulated_flap() {
@@ -2435,7 +2427,8 @@ impl Model {
             }
         }
         if verdict(action, self) != Verdict::Ask {
-            return self.start_run(allowed, args, target, action.hands_back, Login::default());
+            let login = Login::default();
+            return Answer::Did(self.start_run(allowed, args, target, action.hands_back, login));
         }
         let effect = FlapForm::effect(down, times);
         self.question = Some(Question::Pending {
@@ -2447,7 +2440,7 @@ impl Model {
             hands_back: action.hands_back,
             allowed,
         });
-        Vec::new()
+        Answer::Did(Vec::new())
     }
 
     fn absent_notice(&self, typed: char) -> Option<String> {
@@ -2476,7 +2469,7 @@ impl Model {
         }))
     }
 
-    fn action_key(&mut self, code: KeyCode) -> Option<Vec<Command>> {
+    fn action_key(&mut self, code: KeyCode) -> Option<Answer> {
         let KeyCode::Char(typed) = code else {
             return None;
         };
@@ -2485,8 +2478,8 @@ impl Model {
         });
         let shell_here = typed == SHELL.key && self.workbench == SHELL.workbench;
         let Some(action) = here else {
-            self.notice = Some(self.absent_notice(typed).filter(|_| !shell_here)?);
-            return Some(Vec::new());
+            let absent = self.absent_notice(typed).filter(|_| !shell_here);
+            return absent.map(Answer::Said);
         };
         if action.row == Row::Stack && !self.stack_actions_reach() {
             return None;
@@ -2496,62 +2489,59 @@ impl Model {
         }
         let allowed = match allowed(action, self) {
             Ok(allowed) => allowed,
-            Err(text) => {
-                self.notice = Some(text);
-                return Some(Vec::new());
-            }
+            Err(text) => return Some(Answer::Said(text)),
         };
         let Some(target) = self.action_target(action.row) else {
-            self.notice = Some(works_on(action));
-            return Some(Vec::new());
+            return Some(Answer::Said(works_on(action)));
         };
         let running = self.active().map(|run| run.words.clone());
-        match pieces(action, &target, self) {
-            Some(args) if action.words() == EXEC => {
-                self.notice = None;
+        Some(match (pieces(action, &target, self), running) {
+            (Some(args), _) if action.words() == EXEC => {
                 let args = self.asked_in_terminal(action, args);
-                return Some(self.open_service_shell(allowed, args, target));
+                let commands = self.open_service_shell(allowed, args, target);
+                self.came_of(commands)
             }
-            Some(_) if running.is_some() => {
-                self.notice =
-                    running.map(|words| format!("one action at a time: {words} is running"));
+            (Some(_), Some(words)) => {
+                Answer::Said(format!("one action at a time: {words} is running"))
             }
-            Some(args) => {
-                self.notice = None;
-                return Some(self.ask_login_then(Then::Act(action), args, target));
+            (Some(args), None) => {
+                let commands = self.ask_login_then(Then::Act(action), args, target);
+                self.came_of(commands)
             }
-            None if action.row == Row::Stack => {
-                self.notice = Some(self.stack_notice(action, &target));
+            (None, _) if action.row == Row::Stack => {
+                Answer::Said(self.stack_notice(action, &target))
             }
-            None => self.notice = Some(need_text(action, Some(&target), self).to_string()),
-        }
-        Some(Vec::new())
+            (None, _) => Answer::Said(need_text(action, Some(&target), self).to_string()),
+        })
     }
 
-    fn lab_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn lab_key(&mut self, code: KeyCode) -> Answer {
         if !self.lab_pane_can_step() {
-            return Vec::new();
+            return Answer::Idle;
         }
         if self.focus == Focus::Lines {
-            match code {
-                KeyCode::Char('j') | KeyCode::Down => {
-                    self.lab_scroll = (self.lab_scroll + 1).min(self.lab_overflow);
-                }
+            return match code {
+                KeyCode::Char('j') | KeyCode::Down => moved(
+                    (self.lab_scroll + 1).min(self.lab_overflow),
+                    &mut self.lab_scroll,
+                ),
                 KeyCode::Char('k') | KeyCode::Up => {
-                    self.lab_scroll = self.lab_scroll.saturating_sub(1);
+                    moved(self.lab_scroll.saturating_sub(1), &mut self.lab_scroll)
                 }
-                _ => {}
-            }
-            return Vec::new();
+                _ => Answer::Idle,
+            };
         }
         if self.focus == Focus::Tabs {
             let last = self.nodes.len().saturating_sub(1);
-            match code {
-                KeyCode::Char('j') | KeyCode::Down => self.node_row = (self.node_row + 1).min(last),
-                KeyCode::Char('k') | KeyCode::Up => self.node_row = self.node_row.saturating_sub(1),
-                _ => {}
-            }
-            return Vec::new();
+            return match code {
+                KeyCode::Char('j') | KeyCode::Down => {
+                    moved((self.node_row + 1).min(last), &mut self.node_row)
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    moved(self.node_row.saturating_sub(1), &mut self.node_row)
+                }
+                _ => Answer::Idle,
+            };
         }
         let chapters = self.chapters();
         let next = match code {
@@ -2564,11 +2554,12 @@ impl Model {
                 .find(|index| *index < self.chapter),
             _ => None,
         };
-        if let Some(index) = next {
-            self.chapter = index;
-            self.lab_scroll = 0;
-        }
-        Vec::new()
+        let Some(index) = next else {
+            return Answer::Idle;
+        };
+        self.chapter = index;
+        self.lab_scroll = 0;
+        Answer::Did(Vec::new())
     }
 
     fn fail(&mut self, source: &str, text: String) {
@@ -2596,10 +2587,12 @@ impl Model {
         }
     }
 
-    fn dismiss_error(&mut self) {
-        if !self.errors.is_empty() {
-            self.errors.remove(0);
+    fn dismiss_error(&mut self) -> Answer {
+        if self.errors.is_empty() {
+            return Answer::Idle;
         }
+        self.errors.remove(0);
+        Answer::Did(Vec::new())
     }
 
     fn is_selected(&self, device: &str) -> bool {
@@ -2674,16 +2667,15 @@ impl Model {
         let asked = self.asked.as_ref()?;
         let text = asked.text.text.as_deref().unwrap_or_default();
         let command_follows = matches!(asked.then, Then::Act(action) if action.ask == Ask::Text);
-        let hint = |next: bool| if next { "Enter next" } else { "Enter run" };
         match &asked.step {
             Step::User { then_password } => Some(LoginEntry::User {
                 text,
-                hint: hint(*then_password || command_follows),
+                next: *then_password || command_follows,
             }),
             Step::Password { user } => Some(LoginEntry::Password {
                 user,
                 dots: text.chars().count(),
-                hint: hint(command_follows),
+                next: command_follows,
             }),
             Step::Command => None,
         }
@@ -2936,39 +2928,33 @@ impl Model {
         notice
     }
 
-    fn menu_key(&mut self, code: KeyCode, row: usize) -> Vec<Command> {
+    fn menu_key(&mut self, code: KeyCode, row: usize) -> Answer {
         let rows = self.menu_rows();
         match code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.menu = Some((row + 1).min(rows.len().saturating_sub(1)));
-            }
-            KeyCode::Char('k') | KeyCode::Up => self.menu = Some(row.saturating_sub(1)),
-            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => self.menu = None,
+            KeyCode::Char('j') | KeyCode::Down => moved(
+                Some((row + 1).min(rows.len().saturating_sub(1))),
+                &mut self.menu,
+            ),
+            KeyCode::Char('k') | KeyCode::Up => moved(Some(row.saturating_sub(1)), &mut self.menu),
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => moved(None, &mut self.menu),
             KeyCode::Enter => {
                 self.menu = None;
-                match rows.get(row) {
+                match rows.into_iter().nth(row) {
                     Some((action, None)) => {
-                        let area = ratatui::layout::Rect::new(0, 0, self.size.0, self.size.1);
-                        let before = self.drawn_now(area);
-                        let commands =
-                            self.workbench_key(KeyEvent::from(KeyCode::Char(action.key)));
-                        let silent =
-                            commands.is_empty() && self.notice.is_none() && self.question.is_none();
-                        if silent && self.drawn_now(area) == before {
-                            self.notice = Some(format!(
+                        match self.workbench_key(KeyEvent::from(KeyCode::Char(action.key))) {
+                            Answer::Idle => Answer::Said(format!(
                                 "{} {}: nothing to do here",
                                 action.key, action.hint
-                            ));
+                            )),
+                            answer => answer,
                         }
-                        return commands;
                     }
-                    Some((_, reason)) => self.notice.clone_from(reason),
-                    None => {}
+                    Some((_, Some(reason))) => Answer::Said(reason),
+                    None => Answer::Did(Vec::new()),
                 }
             }
-            _ => {}
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
     pub(crate) fn help_scroll(&self) -> usize {
@@ -3337,7 +3323,7 @@ impl Model {
         )
     }
 
-    pub(crate) fn lab_lines_shown(&self) -> bool {
+    pub(crate) fn log_lines_shown(&self) -> bool {
         self.reach(status::Service::Logs) == Reach::Answers
     }
 
@@ -3370,11 +3356,11 @@ impl Model {
     }
 
     pub(crate) fn lab_can_filter(&self) -> bool {
-        self.lab_lines_shown() && !self.lab_logs.lines.is_empty()
+        self.log_lines_shown() && !self.lab_logs.lines.is_empty()
     }
 
     pub(crate) fn lab_can_move(&self) -> bool {
-        self.lab_lines_shown() && self.lab_logs.shown().len() > 1
+        self.log_lines_shown() && self.lab_logs.shown().len() > 1
     }
 
     pub(crate) fn alerts_can_step(&self) -> bool {
@@ -3596,7 +3582,7 @@ impl Model {
     }
 
     pub(crate) fn lab_enter_device(&self) -> Option<usize> {
-        if !self.lab_lines_shown() {
+        if !self.log_lines_shown() {
             return None;
         }
         self.device_index(&self.marked_lab_line()?.device)
@@ -4083,24 +4069,32 @@ impl Model {
         self.help_scroll = 0;
     }
 
-    fn chooser_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn chooser_key(&mut self, code: KeyCode) -> Answer {
         match code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.selected = (self.selected + 1).min(self.stacks.len().saturating_sub(1));
+            KeyCode::Char('j') | KeyCode::Down => moved(
+                (self.selected + 1).min(self.stacks.len().saturating_sub(1)),
+                &mut self.selected,
+            ),
+            KeyCode::Char('k') | KeyCode::Up => {
+                moved(self.selected.saturating_sub(1), &mut self.selected)
             }
-            KeyCode::Char('k') | KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Char('a' | ' ') => self.menu = Some(0),
-            KeyCode::Char('?') => self.open_help(),
+            KeyCode::Char('a' | ' ') => moved(Some(0), &mut self.menu),
+            KeyCode::Char('?') => {
+                self.open_help();
+                Answer::Did(Vec::new())
+            }
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
-                if let Some(back) = self.chooser_back.take() {
-                    self.selected = back;
-                    self.chooser = false;
-                }
+                let Some(back) = self.chooser_back.take() else {
+                    return Answer::Idle;
+                };
+                self.selected = back;
+                self.chooser = false;
+                Answer::Did(Vec::new())
             }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                 let index = self.selected;
                 let Some(stack) = self.stacks.get(index) else {
-                    return Vec::new();
+                    return Answer::Idle;
                 };
                 let tab = if stack.kind == StackKind::Sonda {
                     Tab::Sonda
@@ -4116,25 +4110,24 @@ impl Model {
                         self.focus = Focus::Tabs;
                     }
                 }
-                return vec![Command::SelectStack(index)];
+                Answer::Did(vec![Command::SelectStack(index)])
             }
-            _ => {}
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn workbench_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn workbench_key(&mut self, key: KeyEvent) -> Answer {
         if self.flap.is_some() {
             return self.flap_key(key.code);
         }
         if let Some(mut asked) = self.asked.take() {
-            asked.text.type_key(key.code);
+            let typed = asked.text.type_key(key.code);
             if asked.text.typing {
                 self.asked = Some(asked);
-                return Vec::new();
+                return typed;
             }
             let Some(text) = asked.text.text.take() else {
-                return Vec::new();
+                return typed;
             };
             let name = match asked.step {
                 Step::Command => {
@@ -4145,10 +4138,7 @@ impl Model {
                     };
                     let allowed = match allowed {
                         Ok(allowed) => allowed,
-                        Err(text) => {
-                            self.notice = Some(text);
-                            return Vec::new();
-                        }
+                        Err(text) => return Answer::Said(text),
                     };
                     let asking = match asked.then {
                         Then::Act(action) if verdict(action, self) == Verdict::Ask => Some(action),
@@ -4164,113 +4154,116 @@ impl Model {
                             hands_back: HandsBack::Nothing,
                             allowed,
                         });
-                        return Vec::new();
+                        return Answer::Did(Vec::new());
                     }
-                    return self.start_run(
+                    return Answer::Did(self.start_run(
                         allowed,
                         asked.args,
                         asked.target,
                         HandsBack::Nothing,
                         asked.typed,
-                    );
+                    ));
                 }
                 Step::User { .. } => device::USER,
                 Step::Password { .. } => device::PASSWORD,
             };
             let Some(value) = device::credential(name, Some(text), &EnvPairs::default()) else {
-                return Vec::new();
+                return typed;
             };
             if name == device::USER {
                 asked.typed.user = Some(value);
             } else {
                 asked.typed.password = Some(Password::new(value));
             }
-            return self.login_then(asked.then, asked.args, asked.target, asked.typed);
+            let commands = self.login_then(asked.then, asked.args, asked.target, asked.typed);
+            return self.came_of(commands);
         }
         if self.device_filter.typing {
-            self.device_filter.type_key(key.code);
-            return self.show_cursor();
+            let typed = self.device_filter.type_key(key.code);
+            return typed.and(Answer::sent(self.show_cursor()));
         }
         if self.device_logs.filter.typing {
-            self.device_logs.filter.type_key(key.code);
-            return Vec::new();
+            return self.device_logs.filter.type_key(key.code);
         }
         if self.lab_logs.filter.typing {
-            self.lab_logs.filter.type_key(key.code);
-            return Vec::new();
+            return self.lab_logs.filter.type_key(key.code);
         }
         if self.config_filter.typing {
-            self.config_filter.type_key(key.code);
-            return Vec::new();
+            return self.config_filter.type_key(key.code);
         }
         if self.alert_filter.typing {
-            self.alert_filter.type_key(key.code);
-            return Vec::new();
+            return self.alert_filter.type_key(key.code);
         }
         if self.metrics_filter.typing {
-            self.metrics_filter.type_key(key.code);
-            return Vec::new();
+            return self.metrics_filter.type_key(key.code);
         }
         if let Some(logs) = self.logs.as_mut().filter(|logs| logs.filter.typing) {
-            logs.filter.type_key(key.code);
-            return Vec::new();
+            return logs.filter.type_key(key.code);
         }
         let sonda_keys = self.sonda_place();
         if self.prompting() && key.code != KeyCode::Esc {
             return self.sonda_key(key);
         }
         if self.focus != Focus::Run {
-            if let Some(commands) = self.action_key(key.code) {
-                return commands;
+            if let Some(answer) = self.action_key(key.code) {
+                return answer;
             }
         } else if let KeyCode::Char(typed) = key.code {
             if let Some(notice) = self.run_pane_notice(typed) {
-                self.notice = Some(notice);
-                return Vec::new();
+                return Answer::Said(notice);
             }
         }
         if let Some(place) = workbench_place(key.code) {
             return match self.workbenches().get(place) {
                 Some(&workbench) => self.switch(workbench),
-                None => Vec::new(),
+                None => Answer::Idle,
             };
         }
         match key.code {
-            KeyCode::Char('?') => self.open_help(),
-            KeyCode::Char('e') => self.open_chooser(),
+            KeyCode::Char('?') => {
+                self.open_help();
+                Answer::Did(Vec::new())
+            }
+            KeyCode::Char('e') => {
+                self.open_chooser();
+                Answer::Did(Vec::new())
+            }
             KeyCode::Char('x') => self.dismiss_error(),
-            KeyCode::Char('a') => self.menu = Some(0),
-            KeyCode::Char(' ') if self.focus != Focus::Run => self.menu = Some(0),
-            KeyCode::Char('o') if self.focus == Focus::Run => self.fold_pane(),
+            KeyCode::Char('a') => moved(Some(0), &mut self.menu),
+            KeyCode::Char(' ') if self.focus != Focus::Run => moved(Some(0), &mut self.menu),
+            KeyCode::Char('o') if self.focus == Focus::Run => {
+                self.fold_pane();
+                Answer::Did(Vec::new())
+            }
             KeyCode::Char('o') => {
                 self.run_pane = true;
                 self.focus = Focus::Run;
+                Answer::Did(Vec::new())
             }
-            KeyCode::Tab => return self.next_tab(true),
-            KeyCode::BackTab => return self.next_tab(false),
-            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => return self.escape(),
-            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => return self.go_in(),
-            KeyCode::Char('r') if !sonda_keys => return vec![Command::Refresh],
+            KeyCode::Tab => self.next_tab(true),
+            KeyCode::BackTab => self.next_tab(false),
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => self.escape(),
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => self.go_in(),
+            KeyCode::Char('r') if !sonda_keys => Answer::Did(vec![Command::Refresh]),
             KeyCode::Char('j' | 'k' | 'f') | KeyCode::Up | KeyCode::Down
                 if self.focus == Focus::Run =>
             {
-                return self.run_key(key.code)
+                self.run_key(key.code)
             }
             KeyCode::Char(typed)
                 if typed == SHELL.key
                     && self.workbench == Workbench::Devices
                     && self.focus != Focus::Run =>
             {
-                return self.type_in_terminal()
+                self.type_in_terminal()
             }
-            _ => return self.place_key(key),
+            _ => self.place_key(key),
         }
-        Vec::new()
     }
 
-    fn place_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn place_key(&mut self, key: KeyEvent) -> Answer {
         match self.workbench {
-            _ if self.focus == Focus::Run => Vec::new(),
+            _ if self.focus == Focus::Run => Answer::Idle,
             Workbench::Services => self.services_key(key),
             Workbench::Devices => self.devices_key(key),
             Workbench::Lab => self.lab_key(key.code),
@@ -4278,73 +4271,55 @@ impl Model {
         }
     }
 
-    fn spot(&self) -> (Workbench, Focus, Tab, Tab, bool, bool) {
-        let (popup, logs) = (self.popup.is_some(), self.logs.is_some());
-        (self.workbench, self.focus, self.tab, self.view, popup, logs)
-    }
-
-    fn noting(&mut self, code: KeyCode, notice: &str) -> Vec<Command> {
-        let before = self.spot();
-        let commands = self.place_key(KeyEvent::new(code, KeyModifiers::NONE));
-        if commands.is_empty() && self.spot() == before {
-            self.notice = Some(notice.to_string());
-        }
-        commands
-    }
-
-    fn go_in(&mut self) -> Vec<Command> {
+    fn go_in(&mut self) -> Answer {
         if self.workbench == Workbench::Lab {
-            match self.lab_pane_beside(true) {
-                Some(next) if self.focus != Focus::Tabs => self.focus = next,
-                _ => self.notice = Some("nothing to open here".to_string()),
-            }
-            return Vec::new();
+            return match self.lab_pane_beside(true) {
+                Some(next) if self.focus != Focus::Tabs => moved(next, &mut self.focus),
+                _ => Answer::Idle,
+            };
         }
-        self.noting(KeyCode::Enter, "nothing to open here")
+        self.place_key(KeyEvent::from(KeyCode::Enter))
     }
 
-    fn next_tab(&mut self, forward: bool) -> Vec<Command> {
+    fn next_tab(&mut self, forward: bool) -> Answer {
         let panes = self.lab_panes();
         match self.workbench {
             Workbench::Lab if self.focus == Focus::Run => {
-                self.focus = if forward {
+                let next = if forward {
                     panes[0]
                 } else {
                     panes[panes.len() - 1]
                 };
-                Vec::new()
+                moved(next, &mut self.focus)
             }
-            Workbench::Lab => {
-                self.focus = step(&panes, self.focus, forward);
-                Vec::new()
-            }
+            Workbench::Lab => moved(step(&panes, self.focus, forward), &mut self.focus),
             Workbench::Devices if self.focus == Focus::List => {
-                let commands = self.open_device_tab(forward);
+                let answer = self.open_device_tab(forward);
                 if self.terminal_shown() {
                     self.focus = Focus::Tabs;
                 }
-                commands
+                answer
             }
             Workbench::Services if self.focus == Focus::List => {
                 if !self.services_list_tabs() {
-                    self.notice = Some("no tabs here".to_string());
-                    return Vec::new();
+                    return Answer::Idle;
                 }
-                let next = step(self.service_tabs(), self.tab, forward);
+                let before = self.tab;
+                let next = step(self.service_tabs(), before, forward);
                 if next == Tab::Terminal {
-                    self.kept_tab = self.tab;
+                    self.kept_tab = before;
                 }
-                let commands = self.go_tab(next);
+                self.tab = next;
                 self.focus = if self.terminal_shown() {
                     Focus::Tabs
                 } else {
                     Focus::List
                 };
-                commands
+                Answer::changed(next != before)
             }
             _ => {
                 let bracket = if forward { ']' } else { '[' };
-                self.noting(KeyCode::Char(bracket), "no tabs here")
+                self.place_key(KeyEvent::from(KeyCode::Char(bracket)))
             }
         }
     }
@@ -4363,7 +4338,8 @@ impl Model {
         neighbour(&panes, at, inward)
     }
 
-    fn switch(&mut self, workbench: Workbench) -> Vec<Command> {
+    fn switch(&mut self, workbench: Workbench) -> Answer {
+        let before = (self.workbench, self.focus, self.tab);
         let left_devices = self.workbench == Workbench::Devices && workbench != Workbench::Devices;
         self.workbench = workbench;
         if matches!(workbench, Workbench::Lab | Workbench::Observability) {
@@ -4379,14 +4355,14 @@ impl Model {
         }
         self.settle_focus();
         if left_devices {
-            return vec![Command::OpenTab(Tab::Overview)];
+            return Answer::Did(vec![Command::OpenTab(Tab::Overview)]);
         }
         match (workbench, self.selected_device()) {
-            (Workbench::Devices, Some(device)) => vec![
+            (Workbench::Devices, Some(device)) => Answer::Did(vec![
                 Command::SelectDevice(device.name.clone()),
                 Command::OpenTab(self.tab),
-            ],
-            _ => Vec::new(),
+            ]),
+            _ => Answer::changed((self.workbench, self.focus, self.tab) != before),
         }
     }
 
@@ -4423,7 +4399,7 @@ impl Model {
             && self.lab_pane_beside(true).is_some()
     }
 
-    fn escape(&mut self) -> Vec<Command> {
+    fn escape(&mut self) -> Answer {
         match self.way_out() {
             Some(Out::Fold) => self.fold_pane(),
             Some(Out::Prompt) => {
@@ -4435,9 +4411,9 @@ impl Model {
             }
             Some(Out::Popup) => self.popup = None,
             Some(Out::Focus(focus)) => self.focus = focus,
-            None => self.notice = Some("already at the top".to_string()),
+            None => return Answer::Idle,
         }
-        Vec::new()
+        Answer::Did(Vec::new())
     }
 
     fn fold_pane(&mut self) {
@@ -4448,7 +4424,7 @@ impl Model {
         }
     }
 
-    fn run_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn run_key(&mut self, code: KeyCode) -> Answer {
         let follows = code == KeyCode::Char('f');
         let acts = if follows {
             self.run_can_follow()
@@ -4456,27 +4432,26 @@ impl Model {
             self.run_can_scroll()
         };
         if !acts {
-            return Vec::new();
+            return Answer::Idle;
         }
         let view = &mut self.run_view;
-        if follows {
-            view.scroll = view.overflow;
+        let answer = if follows {
+            moved(view.overflow, &mut view.scroll)
         } else {
-            scroll_step(code, &mut view.scroll, view.overflow + 1);
-        }
+            scroll_step(code, &mut view.scroll, view.overflow + 1)
+        };
         view.following = view.scroll == view.overflow;
-        Vec::new()
+        answer
     }
 
-    fn sonda_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn sonda_key(&mut self, key: KeyEvent) -> Answer {
         let denied = SONDA_ACTIONS
             .iter()
             .find(|action| KeyCode::Char(action.key) == key.code)
             .filter(|_| self.sonda.prompt() == &Prompt::None)
             .and_then(|action| self.denied(action));
         if let Some(text) = denied {
-            self.notice = Some(text);
-            return Vec::new();
+            return Answer::Said(text);
         }
         let asks = verdict(&SONDA_ACTIONS[0], self) == Verdict::Ask;
         self.sonda.ask_before_load(asks);
@@ -4488,6 +4463,7 @@ impl Model {
             Prompt::None => None,
         };
         self.sonda.allow(load.ok(), delete.ok());
+        let before = (self.sonda.selected_index(), self.sonda.prompt().clone());
         let commands: Vec<Command> = self
             .sonda
             .handle(key)
@@ -4496,13 +4472,14 @@ impl Model {
             .collect();
         if commands.is_empty() && key.code != KeyCode::Esc && self.sonda.prompt() == &Prompt::None {
             if let Some(text) = refused {
-                self.notice = Some(text);
+                return Answer::Said(text);
             }
         }
-        commands
+        let after = (self.sonda.selected_index(), self.sonda.prompt().clone());
+        Answer::changed(after != before).and(Answer::sent(commands))
     }
 
-    fn services_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn services_key(&mut self, key: KeyEvent) -> Answer {
         if self.focus != Focus::List && self.tab_line_shown() {
             match key.code {
                 KeyCode::Char('[') => {
@@ -4529,27 +4506,27 @@ impl Model {
             (Focus::Tabs, Tab::Terminal) => self.terminal_key(key.code),
             (Focus::Tabs, Tab::Logs) => self.logs_key(key.code),
             (Focus::Tabs, Tab::Sonda) if key.code == KeyCode::Enter => {
-                self.focus = Focus::Lines;
-                Vec::new()
+                moved(Focus::Lines, &mut self.focus)
             }
             (Focus::Tabs, Tab::Sonda) => self.sonda_key(key),
-            (Focus::Run, _) => Vec::new(),
+            (Focus::Run, _) => Answer::Idle,
         }
     }
 
-    fn details_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn details_key(&mut self, key: KeyEvent) -> Answer {
         let down = match key.code {
             KeyCode::Char('j') | KeyCode::Down => true,
             KeyCode::Char('k') | KeyCode::Up => false,
             _ => return self.sonda_key(key),
         };
+        let before = self.sonda.details_scroll();
         if self.sonda.details_can_scroll() {
             self.sonda.move_details(down);
         }
-        Vec::new()
+        Answer::changed(self.sonda.details_scroll() != before)
     }
 
-    fn devices_key(&mut self, key: KeyEvent) -> Vec<Command> {
+    fn devices_key(&mut self, key: KeyEvent) -> Answer {
         if self.focus == Focus::List {
             return self.device_list_key(key.code);
         }
@@ -4565,11 +4542,11 @@ impl Model {
             Tab::Logs => self.device_logs_key(key.code),
             Tab::Config => self.config_key(key.code),
             Tab::Terminal => self.terminal_key(key.code),
-            _ => Vec::new(),
+            _ => Answer::Idle,
         }
     }
 
-    fn open_device_tab(&mut self, forward: bool) -> Vec<Command> {
+    fn open_device_tab(&mut self, forward: bool) -> Answer {
         let next = step(self.device_tabs(), self.tab, forward);
         if next == Tab::Terminal {
             self.kept_tab = self.tab;
@@ -4581,25 +4558,21 @@ impl Model {
             .into_iter()
             .collect();
         commands.push(Command::OpenTab(self.tab));
-        commands
+        Answer::Did(commands)
     }
 
-    fn device_list_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn device_list_key(&mut self, code: KeyCode) -> Answer {
         match code {
-            KeyCode::Char('j') | KeyCode::Down if self.devices_can_step() => {
-                return self.step_cursor(true)
-            }
-            KeyCode::Char('k') | KeyCode::Up if self.devices_can_step() => {
-                return self.step_cursor(false)
-            }
+            KeyCode::Char('j') | KeyCode::Down if self.devices_can_step() => self.step_cursor(true),
+            KeyCode::Char('k') | KeyCode::Up if self.devices_can_step() => self.step_cursor(false),
             KeyCode::Char('/') => self.device_filter.start(),
-            KeyCode::Enter => return self.enter_cursor(),
-            _ => {}
+            KeyCode::Enter => self.enter_cursor(),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn step_cursor(&mut self, down: bool) -> Vec<Command> {
+    fn step_cursor(&mut self, down: bool) -> Answer {
+        let before = self.drawn_cursor();
         self.leave_hidden_alert();
         let visible = self.visible_devices();
         let next = match (self.drawn_cursor(), down) {
@@ -4623,14 +4596,12 @@ impl Model {
             (Some(Cursor::Alert(0)), false) => visible.last().map(|index| Cursor::Device(*index)),
             (Some(Cursor::Alert(at)), false) => Some(Cursor::Alert(at - 1)),
         };
-        let Some(next) = next else {
-            return Vec::new();
-        };
-        if let Cursor::Device(index) = next {
-            return self.go_device(index);
+        match next {
+            Some(Cursor::Device(index)) => return Answer::Did(self.go_device(index)),
+            Some(alert) => self.cursor = alert,
+            None => {}
         }
-        self.cursor = next;
-        Vec::new()
+        Answer::changed(self.drawn_cursor() != before)
     }
 
     fn go_device(&mut self, index: usize) -> Vec<Command> {
@@ -4656,106 +4627,101 @@ impl Model {
         commands
     }
 
-    fn enter_cursor(&mut self) -> Vec<Command> {
+    fn enter_cursor(&mut self) -> Answer {
         match self.cursor_opens() {
             Some((index, tab)) => self.open_device_on(index, tab),
-            None => Vec::new(),
+            None => Answer::Idle,
         }
     }
 
-    fn open_device_on(&mut self, index: usize, tab: Tab) -> Vec<Command> {
+    fn open_device_on(&mut self, index: usize, tab: Tab) -> Answer {
         let mut commands = self.select_device(index);
         self.focus = Focus::Tabs;
         self.tab = tab;
         commands.push(Command::OpenTab(tab));
-        commands
+        Answer::Did(commands)
     }
 
-    fn observability_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn observability_key(&mut self, code: KeyCode) -> Answer {
         match code {
-            KeyCode::Char('[') => self.view = step(&OBSERVABILITY_TABS, self.view, false),
-            KeyCode::Char(']') => self.view = step(&OBSERVABILITY_TABS, self.view, true),
-            KeyCode::Char('-') => return self.change_window(false),
-            KeyCode::Char('+') => return self.change_window(true),
-            _ if self.view == Tab::Logs => return self.lab_logs_key(code),
-            _ if self.view == Tab::Metrics => return self.metrics_key(code),
+            KeyCode::Char('[') => {
+                moved(step(&OBSERVABILITY_TABS, self.view, false), &mut self.view)
+            }
+            KeyCode::Char(']') => moved(step(&OBSERVABILITY_TABS, self.view, true), &mut self.view),
+            KeyCode::Char('-') => self.change_window(false),
+            KeyCode::Char('+') => self.change_window(true),
+            _ if self.view == Tab::Logs => self.lab_logs_key(code),
+            _ if self.view == Tab::Metrics => self.metrics_key(code),
             KeyCode::Char('j') | KeyCode::Down if self.alerts_can_step() => self.step_alert(true),
             KeyCode::Char('k') | KeyCode::Up if self.alerts_can_step() => self.step_alert(false),
             KeyCode::Char('/') if self.alerts_listed() => self.alert_filter.start(),
-            KeyCode::Enter => return self.open_in_devices(self.alert_opens(), Tab::Timeline),
-            _ => {}
+            KeyCode::Enter => self.open_in_devices(self.alert_opens(), Tab::Timeline),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn lab_logs_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn lab_logs_key(&mut self, code: KeyCode) -> Answer {
         let following = self.lab_logs.following;
-        if let Some(commands) = self.leave_newest(
+        if let Some(answer) = self.leave_newest(
             code,
             true,
             following,
             self.lab_can_move(),
             Model::lab_logs_key,
         ) {
-            return commands;
+            return answer;
         }
         match code {
             KeyCode::Char('f') if self.lab_can_pause() => {
                 self.lab_logs.toggle();
+                Answer::Did(Vec::new())
             }
             KeyCode::Char('/') if self.lab_can_filter() => self.lab_logs.filter.start(),
             KeyCode::Char('j') | KeyCode::Down if self.lab_can_move() => self.step_mark(true),
             KeyCode::Char('k') | KeyCode::Up if self.lab_can_move() => self.step_mark(false),
-            KeyCode::Enter => return self.open_in_devices(self.lab_enter_device(), Tab::Logs),
-            _ => {}
+            KeyCode::Enter => self.open_in_devices(self.lab_enter_device(), Tab::Logs),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn metrics_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn metrics_key(&mut self, code: KeyCode) -> Answer {
         let down = match code {
             KeyCode::Char('j') | KeyCode::Down if self.metrics_can_step() => true,
             KeyCode::Char('k') | KeyCode::Up if self.metrics_can_step() => false,
-            KeyCode::Char('/') if self.metrics_listed() => {
-                self.metrics_filter.start();
-                return Vec::new();
-            }
+            KeyCode::Char('/') if self.metrics_listed() => return self.metrics_filter.start(),
             KeyCode::Enter => {
                 return self.open_in_devices(self.marked_metrics_device(), Tab::Interfaces)
             }
-            _ => return Vec::new(),
+            _ => return Answer::Idle,
         };
         let visible = self.visible_metric_devices();
-        let next = self
-            .marked_metrics_row()
-            .and_then(|at| neighbour(&visible, at, down));
-        if let Some(index) = next {
+        let before = self.marked_metrics_row();
+        if let Some(index) = before.and_then(|at| neighbour(&visible, at, down)) {
             self.kept_device = Some(self.devices[index].name.clone());
         }
-        Vec::new()
+        Answer::changed(self.marked_metrics_row() != before)
     }
 
-    fn step_mark(&mut self, down: bool) {
-        let Some(at) = self.marked_lab_row() else {
-            return;
-        };
-        if let Some(held) = neighbour(&self.lab_logs.shown(), at, down) {
+    fn step_mark(&mut self, down: bool) -> Answer {
+        let before = self.marked_lab_row();
+        let next = before.and_then(|at| neighbour(&self.lab_logs.shown(), at, down));
+        if let Some(held) = next {
             self.lab_mark = Some((held.device.clone(), held.line.clone()));
         }
+        Answer::changed(self.marked_lab_row() != before)
     }
 
-    fn step_alert(&mut self, down: bool) {
-        let Some(at) = self.selected_alert_row() else {
-            return;
-        };
-        if let Some(index) = neighbour(&self.visible_alerts(), at, down) {
+    fn step_alert(&mut self, down: bool) -> Answer {
+        let before = self.selected_alert_row();
+        if let Some(index) = before.and_then(|at| neighbour(&self.visible_alerts(), at, down)) {
             self.kept_alert = Some(self.alerts[index].labels.clone());
         }
+        Answer::changed(self.selected_alert_row() != before)
     }
 
-    fn open_in_devices(&mut self, index: Option<usize>, tab: Tab) -> Vec<Command> {
+    fn open_in_devices(&mut self, index: Option<usize>, tab: Tab) -> Answer {
         let Some(index) = index else {
-            return Vec::new();
+            return Answer::Idle;
         };
         self.workbench = Workbench::Devices;
         self.device_filter = TypedText::default();
@@ -4781,82 +4747,86 @@ impl Model {
         vec![Command::SelectDevice(name)]
     }
 
-    fn device_overview_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn device_overview_key(&mut self, code: KeyCode) -> Answer {
         match code {
-            KeyCode::Char('j') | KeyCode::Down if self.overview_can_scroll() => {
-                self.overview_scroll = (self.overview_scroll + 1).min(self.overview_overflow);
-            }
-            KeyCode::Char('k') | KeyCode::Up if self.overview_can_scroll() => {
-                self.overview_scroll = self.overview_scroll.saturating_sub(1);
-            }
-            KeyCode::Char('-') => return self.change_window(false),
-            KeyCode::Char('+') => return self.change_window(true),
-            _ => {}
+            KeyCode::Char('j') | KeyCode::Down if self.overview_can_scroll() => moved(
+                (self.overview_scroll + 1).min(self.overview_overflow),
+                &mut self.overview_scroll,
+            ),
+            KeyCode::Char('k') | KeyCode::Up if self.overview_can_scroll() => moved(
+                self.overview_scroll.saturating_sub(1),
+                &mut self.overview_scroll,
+            ),
+            KeyCode::Char('-') => self.change_window(false),
+            KeyCode::Char('+') => self.change_window(true),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn interfaces_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn interfaces_key(&mut self, code: KeyCode) -> Answer {
         let last = self.interfaces().len().saturating_sub(1);
         let row = self.interface_row();
-        match code {
-            KeyCode::Char('j') | KeyCode::Down if self.interfaces_can_step() => {
-                self.interface_row = (row + 1).min(last);
-            }
-            KeyCode::Char('k') | KeyCode::Up if self.interfaces_can_step() => {
-                self.interface_row = row.saturating_sub(1);
-            }
-            _ => {}
-        }
-        Vec::new()
+        self.interface_row = match code {
+            KeyCode::Char('j') | KeyCode::Down if self.interfaces_can_step() => (row + 1).min(last),
+            KeyCode::Char('k') | KeyCode::Up if self.interfaces_can_step() => row.saturating_sub(1),
+            _ => return Answer::Idle,
+        };
+        Answer::changed(self.interface_row != row)
     }
 
-    fn timeline_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn timeline_key(&mut self, code: KeyCode) -> Answer {
         let entries = self.timeline();
         let last = entries.len().saturating_sub(1);
         let row = self.timeline_row();
         match code {
-            KeyCode::Char('j') | KeyCode::Down if self.popup_can_scroll() => {
-                self.popup_scroll = (self.popup_scroll + 1).min(self.popup_overflow);
-            }
-            KeyCode::Char('k') | KeyCode::Up if self.popup_can_scroll() => {
-                self.popup_scroll = self.popup_scroll.saturating_sub(1);
+            KeyCode::Char('j' | 'k') | KeyCode::Down | KeyCode::Up if self.popup_can_scroll() => {
+                let answer = scroll_step(code, &mut self.popup_scroll, self.popup_overflow + 1);
+                if self.device_note().is_none() {
+                    answer
+                } else {
+                    Answer::Idle
+                }
             }
             KeyCode::Char('j' | 'k') | KeyCode::Down | KeyCode::Up | KeyCode::Enter
-                if self.popup.is_some() => {}
+                if self.popup.is_some() =>
+            {
+                Answer::Idle
+            }
             KeyCode::Char('j') | KeyCode::Down if self.timeline_can_step() => {
                 self.timeline_row = (row + 1).min(last);
+                Answer::changed(self.timeline_row != row)
             }
             KeyCode::Char('k') | KeyCode::Up if self.timeline_can_step() => {
                 self.timeline_row = row.saturating_sub(1);
+                Answer::changed(self.timeline_row != row)
             }
             KeyCode::Enter if self.timeline_opens() => {
                 self.popup = entries.get(row).cloned();
                 self.popup_scroll = 0;
+                Answer::Did(Vec::new())
             }
-            KeyCode::Char('-') => return self.change_window(false),
-            KeyCode::Char('+') => return self.change_window(true),
-            _ => {}
+            KeyCode::Char('-') => self.change_window(false),
+            KeyCode::Char('+') => self.change_window(true),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn change_window(&mut self, wider: bool) -> Vec<Command> {
+    fn change_window(&mut self, wider: bool) -> Answer {
         self.window = if wider {
             (self.window * 2).min(WINDOW_MAX)
         } else {
             (self.window / 2).max(WINDOW_MIN)
         };
-        vec![Command::Window(self.window)]
+        Answer::Did(vec![Command::Window(self.window)])
     }
 
-    fn device_logs_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn device_logs_key(&mut self, code: KeyCode) -> Answer {
         let following = self.device_logs_following();
         let scrolls = self.device_logs_can_scroll();
-        if let Some(commands) =
+        if let Some(answer) =
             self.leave_newest(code, true, following, scrolls, Model::device_logs_key)
         {
-            return commands;
+            return answer;
         }
         match code {
             KeyCode::Char('f') if self.device_logs_can_pause() => {
@@ -4864,19 +4834,23 @@ impl Model {
                 if following {
                     self.logs_scroll = 0;
                 }
-                return vec![Command::FollowDevice(following)];
+                Answer::Did(vec![Command::FollowDevice(following)])
             }
             KeyCode::Char('/') => self.device_logs.filter.start(),
             _ if scrolls && !self.device_logs.following => {
                 let shown = self.shown_device_logs().len();
-                scroll_step(code, &mut self.logs_scroll, shown);
+                let answer = scroll_step(code, &mut self.logs_scroll, shown);
+                if self.log_lines_shown() && self.device_note().is_none() {
+                    answer
+                } else {
+                    Answer::Idle
+                }
             }
-            _ => {}
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn config_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn config_key(&mut self, code: KeyCode) -> Answer {
         let (shown, differences) = self.config_rows();
         let differences = differences.unwrap_or_default();
         let (jumps, scrolls) = self.config_moves();
@@ -4890,60 +4864,57 @@ impl Model {
                     ConfigView::Running => ConfigView::Intended,
                 };
                 self.config_scroll = 0;
+                Answer::Did(Vec::new())
             }
             KeyCode::Char('n') if jumps => {
-                if let Some(row) = differences.iter().find(|row| **row > scroll) {
-                    self.config_scroll = *row;
-                }
+                let next = differences.into_iter().find(|row| *row > scroll);
+                moved(next.unwrap_or(scroll), &mut self.config_scroll)
             }
             KeyCode::Char('N') if jumps => {
-                if let Some(row) = differences.iter().rev().find(|row| **row < scroll) {
-                    self.config_scroll = *row;
-                }
+                let next = differences.into_iter().rev().find(|row| *row < scroll);
+                moved(next.unwrap_or(scroll), &mut self.config_scroll)
             }
             _ if scrolls => scroll_step(code, &mut self.config_scroll, shown),
-            _ => {}
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
-    fn list_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn list_key(&mut self, code: KeyCode) -> Answer {
         match code {
             KeyCode::Enter if self.stack_drawn().is_some() => {
                 self.title_row = false;
-                self.focus = Focus::Tabs;
+                moved(Focus::Tabs, &mut self.focus)
             }
-            KeyCode::Enter => {}
-            _ => return self.overview_key(code),
+            KeyCode::Enter => Answer::Idle,
+            _ => self.overview_key(code),
         }
-        Vec::new()
     }
 
-    fn overview_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn overview_key(&mut self, code: KeyCode) -> Answer {
         let last = self.services.len().saturating_sub(1);
         let on_first = self.focus == Focus::List && self.service == 0 && !self.services.is_empty();
         match code {
-            KeyCode::Char('j') | KeyCode::Down if self.title_row => self.title_row = false,
-            KeyCode::Char('k') | KeyCode::Up if on_first => self.title_row = true,
+            KeyCode::Char('j') | KeyCode::Down if self.title_row => {
+                self.title_row = false;
+                Answer::changed(!self.services.is_empty())
+            }
+            KeyCode::Char('k') | KeyCode::Up if on_first => moved(true, &mut self.title_row),
             KeyCode::Char('f') if self.can_open_logs() => {
                 if let Some(logs) = self.logs.as_mut() {
                     logs.following = true;
                     logs.scroll = 0;
                 }
-                return self.go_tab(Tab::Logs);
+                self.go_tab(Tab::Logs)
             }
             KeyCode::Char('j') | KeyCode::Down if self.services_can_step() => {
-                self.service = (self.service + 1).min(last);
+                moved((self.service + 1).min(last), &mut self.service)
             }
             KeyCode::Char('k') | KeyCode::Up if self.services_can_step() => {
-                self.service = self.service.saturating_sub(1);
+                moved(self.service.saturating_sub(1), &mut self.service)
             }
-            KeyCode::Enter if self.can_open_logs() => {
-                return self.go_tab(Tab::Logs);
-            }
-            _ => {}
+            KeyCode::Enter if self.can_open_logs() => self.go_tab(Tab::Logs),
+            _ => Answer::Idle,
         }
-        Vec::new()
     }
 
     fn leave_newest(
@@ -4952,8 +4923,8 @@ impl Model {
         newest_first: bool,
         following: bool,
         scrolls: bool,
-        keys: fn(&mut Model, KeyCode) -> Vec<Command>,
-    ) -> Option<Vec<Command>> {
+        keys: fn(&mut Model, KeyCode) -> Answer,
+    ) -> Option<Answer> {
         let away = if newest_first {
             matches!(code, KeyCode::Char('j') | KeyCode::Down)
         } else {
@@ -4962,52 +4933,53 @@ impl Model {
         if !(away && following && scrolls) {
             return None;
         }
-        let mut commands = keys(self, KeyCode::Char('f'));
-        commands.extend(keys(self, code));
-        Some(commands)
+        let paused = keys(self, KeyCode::Char('f'));
+        Some(paused.and(keys(self, code)))
     }
 
-    fn logs_key(&mut self, code: KeyCode) -> Vec<Command> {
+    fn logs_key(&mut self, code: KeyCode) -> Answer {
         if !self.logs_open() {
-            return Vec::new();
+            return Answer::Idle;
         }
         let scrolls = self.logs_can_scroll();
         let following = self.logs_following();
-        if let Some(commands) = self.leave_newest(code, false, following, scrolls, Model::logs_key)
-        {
-            return commands;
+        if let Some(answer) = self.leave_newest(code, false, following, scrolls, Model::logs_key) {
+            return answer;
         }
         let pauses = self.logs_can_pause();
         let Some(logs) = self.logs.as_mut() else {
-            return Vec::new();
+            return Answer::Idle;
         };
+        let shown = logs.shown();
+        let before = logs.scroll.min(shown);
         match code {
             KeyCode::Char('f') if pauses => {
                 logs.following = !logs.following;
                 if logs.following {
                     logs.scroll = 0;
                 }
-                return vec![Command::Follow(logs.following)];
+                return Answer::Did(vec![Command::Follow(logs.following)]);
             }
-            KeyCode::Char('/') => logs.filter.start(),
+            KeyCode::Char('/') => return logs.filter.start(),
             KeyCode::Char('j') | KeyCode::Down if scrolls && !logs.following => {
                 logs.scroll = logs.scroll.saturating_sub(1);
             }
             KeyCode::Char('k') | KeyCode::Up if scrolls && !logs.following => {
-                logs.scroll = (logs.scroll + 1).min(logs.shown().saturating_sub(1));
+                logs.scroll = (logs.scroll + 1).min(shown.saturating_sub(1));
             }
-            _ => {}
+            _ => return Answer::Idle,
         }
-        Vec::new()
+        Answer::changed(logs.scroll.min(shown) != before)
     }
 
-    fn go_tab(&mut self, target: Tab) -> Vec<Command> {
+    fn go_tab(&mut self, target: Tab) -> Answer {
+        let before = (self.tab, self.focus);
         self.tab = target;
         if target == Tab::Logs {
             self.focus = Focus::Tabs;
         }
         self.settle_focus();
-        Vec::new()
+        Answer::changed((self.tab, self.focus) != before)
     }
 
     fn keep_service(&mut self) -> Vec<Command> {
@@ -5070,51 +5042,6 @@ enum Out {
     Focus(Focus),
 }
 
-pub(crate) const KNOWN_KEYS: [KeyCode; 42] = [
-    KeyCode::Char('j'),
-    KeyCode::Char('k'),
-    KeyCode::Up,
-    KeyCode::Down,
-    KeyCode::PageUp,
-    KeyCode::PageDown,
-    KeyCode::Right,
-    KeyCode::Char('l'),
-    KeyCode::Enter,
-    KeyCode::Left,
-    KeyCode::Char('h'),
-    KeyCode::Esc,
-    KeyCode::Tab,
-    KeyCode::BackTab,
-    KeyCode::Char('['),
-    KeyCode::Char(']'),
-    KeyCode::Char('/'),
-    KeyCode::Char('f'),
-    KeyCode::Char('n'),
-    KeyCode::Char('N'),
-    KeyCode::Char('v'),
-    KeyCode::Char('-'),
-    KeyCode::Char('+'),
-    KeyCode::Char('x'),
-    KeyCode::Char('c'),
-    KeyCode::Char('e'),
-    KeyCode::Char('y'),
-    KeyCode::Char('t'),
-    KeyCode::Char('r'),
-    KeyCode::Char('o'),
-    KeyCode::Char('a'),
-    KeyCode::Char(' '),
-    KeyCode::Char('?'),
-    KeyCode::Char('1'),
-    KeyCode::Char('2'),
-    KeyCode::Char('3'),
-    KeyCode::Char('4'),
-    KeyCode::Char('5'),
-    KeyCode::Char('6'),
-    KeyCode::Char('7'),
-    KeyCode::Char('8'),
-    KeyCode::Char('9'),
-];
-
 pub(crate) const FOLLOW: Action = Action {
     key: 'f',
     workbench: Workbench::Services,
@@ -5150,82 +5077,33 @@ const fn sonda_action(key: char, hint: &'static str, name: &'static str) -> Acti
 }
 
 impl Model {
-    fn sonda_place(&self) -> bool {
+    pub(crate) fn sonda_place(&self) -> bool {
         self.workbench == Workbench::Services
             && matches!(self.focus, Focus::Tabs | Focus::Lines)
             && self.tab == Tab::Sonda
+    }
+
+    fn takes_notice(&self, key: KeyEvent) -> bool {
+        key.kind == KeyEventKind::Press
+            && (key.modifiers - KeyModifiers::SHIFT).is_empty()
+            && !self.help
+            && self.menu.is_none()
+            && self.question.is_none()
+            && !self.in_session()
+            && !self.too_small()
+            && !self.typing()
+            && !self.prompting()
     }
 
     fn watches(&self, code: KeyCode) -> bool {
         let action = ACTIONS
             .iter()
             .any(|action| KeyCode::Char(action.key) == code);
-        (KNOWN_KEYS.contains(&code) || action) && !self.typing() && !self.prompting()
-    }
-
-    pub fn keep_frame(&mut self, frame: ratatui::buffer::Buffer) {
-        self.key_frame = Some(frame);
-    }
-
-    fn drawn_now(&self, area: ratatui::layout::Rect) -> ratatui::buffer::Buffer {
-        let backend = ratatui::backend::TestBackend::new(area.width, area.height);
-        let mut terminal = ratatui::Terminal::new(backend).expect("a test backend opens");
-        terminal
-            .draw(|frame| crate::screen::draw(frame, self))
-            .expect("a test backend draws");
-        terminal.backend().buffer().clone()
-    }
-
-    fn works_where(&self, code: KeyCode) -> String {
-        let KeyCode::Char(typed) = code else {
-            return match code {
-                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
-                    "already at the end of this list or text".to_string()
-                }
-                KeyCode::Tab | KeyCode::BackTab => {
-                    "Tab and Shift-Tab change the tab where there are tabs".to_string()
-                }
-                KeyCode::Right | KeyCode::Enter => "nothing to open here".to_string(),
-                _ => "already at the top".to_string(),
-            };
-        };
-        let text = match typed {
-            'j' | 'k' => "already at the end of this list or text",
-            'l' => "nothing to open here",
-            'h' => "already at the top",
-            '[' | ']' => "[ ] change the tab where there are tabs",
-            '/' => "/ filters the devices, the alerts or a log",
-            'f' => "f pauses or follows a log or the run pane",
-            'n' | 'N' => "n N find differences in the Config tab; n loads in Sonda",
-            'v' => "v switches the view of the Config tab",
-            '-' | '+' => "- + change the time window of the timeline and the graphs",
-            'x' => "x closes the red error line when one shows",
-            'c' => "c closes a terminal session in the terminal tab",
-            'y' => "y answers a question",
-            'd' if self.sonda_place() => "d deletes the selected scenario; none is selected",
-            '1'..='9' => {
-                let count = self.workbenches().len();
-                let open = workbench_place(code)
-                    .is_some_and(|place| self.workbenches().get(place) == Some(&self.workbench));
-                return if open && !self.chooser {
-                    format!("{typed} opens this workbench; it is open")
-                } else {
-                    format!("the workbenches are 1 to {count}")
-                };
-            }
-            _ => {
-                return ACTIONS
-                    .iter()
-                    .chain([&SHELL])
-                    .find(|action| action.key == typed)
-                    .map_or_else(|| format!("{typed} does nothing here"), works_on)
-            }
-        };
-        text.to_string()
+        (keymap::key(code).is_some() || action) && !self.typing() && !self.prompting()
     }
 }
 
-fn works_on(action: &Action) -> String {
+pub(crate) fn works_on(action: &Action) -> String {
     let thing = match action.row {
         Row::Stack => "an environment",
         Row::Service => "a service row",
@@ -5259,9 +5137,9 @@ fn untested(service: status::Service, version: &str) -> Option<String> {
     })
 }
 
-fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
+fn take_key(model: &mut Model, key: KeyEvent) -> Answer {
     if key.kind != KeyEventKind::Press {
-        return Vec::new();
+        return Answer::Idle;
     }
     model.notice = None;
     if model.in_session() {
@@ -5276,7 +5154,7 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     };
     let ctrl_c = quit && control;
     if ctrl_c && model.active().is_some() {
-        return model.stop();
+        return Answer::Did(model.stop());
     }
     if !ctrl_c {
         if let Some(question) = model.question.take() {
@@ -5291,37 +5169,39 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     let action = model.active().is_some();
     if quit && (action || (!ctrl_c && !sessions.is_empty())) {
         model.question = Some(Question::Quit { sessions, action });
-        return Vec::new();
+        return Answer::Did(Vec::new());
     }
     if quit {
         model.quit = true;
         model.exit_code = i32::from(model.chooser && model.chooser_back.is_none());
-        return model.quit_commands();
+        return Answer::Did(model.quit_commands());
     }
     if control || alt || model.too_small() {
-        return Vec::new();
+        return Answer::Idle;
     }
     if let Some(press) = row_press(key.code).filter(|_| !model.types_q()) {
         return (0..model.page())
-            .flat_map(|_| take_key(model, press))
-            .collect();
+            .fold(Answer::Idle, |answer, _| answer.and(take_key(model, press)));
     }
     if model.help {
-        match key.code {
+        return match key.code {
             KeyCode::Char('?') if !model.help_all => {
                 model.help_all = true;
                 model.help_scroll = 0;
+                Answer::Did(Vec::new())
             }
-            KeyCode::Char('?' | 'h') | KeyCode::Esc | KeyCode::Left => model.help = false,
-            KeyCode::Char('j') | KeyCode::Down if model.help_can_scroll() => {
-                model.help_scroll = (model.help_scroll + 1).min(model.help_overflow);
+            KeyCode::Char('?' | 'h') | KeyCode::Esc | KeyCode::Left => {
+                moved(false, &mut model.help)
             }
+            KeyCode::Char('j') | KeyCode::Down if model.help_can_scroll() => moved(
+                (model.help_scroll + 1).min(model.help_overflow),
+                &mut model.help_scroll,
+            ),
             KeyCode::Char('k') | KeyCode::Up if model.help_can_scroll() => {
-                model.help_scroll = model.help_scroll.saturating_sub(1);
+                moved(model.help_scroll.saturating_sub(1), &mut model.help_scroll)
             }
-            _ => {}
-        }
-        return Vec::new();
+            _ => Answer::Idle,
+        };
     }
     if let Some(row) = model.menu {
         return model.menu_key(key.code, row);
@@ -5333,33 +5213,18 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Vec<Command> {
 }
 
 fn take_key_or_say_where(model: &mut Model, key: KeyEvent) -> Vec<Command> {
-    let open = key.kind == KeyEventKind::Press
-        && (key.modifiers - KeyModifiers::SHIFT).is_empty()
-        && !model.help
-        && model.menu.is_none()
-        && model.question.is_none()
-        && !model.in_session()
-        && !model.too_small()
-        && !model.typing()
-        && !model.prompting();
+    let open = model.takes_notice(key);
     let watched = open && model.watches(key.code);
-    let unused = match key.code {
-        KeyCode::Char(typed) if open && !watched => Some(typed),
-        _ => None,
-    };
-    let before = model.key_frame.take().filter(|_| watched);
-    let shown = model.notice.clone();
-    let commands = take_key(model, key);
-    let silent = commands.is_empty() && model.notice.is_none() && model.question.is_none();
-    if let Some(typed) = unused.filter(|_| silent && !model.quit) {
-        model.notice = Some(format!("{typed} is not a key here: ? shows the keys"));
+    let answer = take_key(model, key);
+    match (&answer, key.code) {
+        (Answer::Said(text), _) => model.notice = Some(text.clone()),
+        (Answer::Idle, code) if watched => model.notice = keymap::idle_text(model, code),
+        (Answer::Idle, KeyCode::Char(typed)) if open => {
+            model.notice = Some(format!("{typed} is not a key here: ? shows the keys"));
+        }
+        _ => {}
     }
-    if let Some(before) = before.filter(|_| silent) {
-        model.notice = shown;
-        let same = model.drawn_now(before.area) == before;
-        model.notice = same.then(|| model.works_where(key.code));
-    }
-    commands
+    answer.commands()
 }
 
 fn row_press(code: KeyCode) -> Option<KeyEvent> {
@@ -5541,12 +5406,20 @@ fn health_of(health: &[Health], name: &str, state: &str) -> Option<String> {
         .map(|entry| entry.state.clone())
 }
 
-fn scroll_step(code: KeyCode, scroll: &mut usize, shown: usize) {
+fn scroll_step(code: KeyCode, scroll: &mut usize, shown: usize) -> Answer {
     match code {
-        KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(shown.saturating_sub(1)),
-        KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
-        _ => {}
+        KeyCode::Char('j') | KeyCode::Down => {
+            moved((*scroll + 1).min(shown.saturating_sub(1)), scroll)
+        }
+        KeyCode::Char('k') | KeyCode::Up => moved(scroll.saturating_sub(1), scroll),
+        _ => Answer::Idle,
     }
+}
+
+fn moved<T: PartialEq>(next: T, held: &mut T) -> Answer {
+    let changed = *held != next;
+    *held = next;
+    Answer::changed(changed)
 }
 
 fn keep_last(lines: &mut Vec<String>) -> Drain<'_, String> {
@@ -5588,6 +5461,8 @@ pub(crate) mod tests {
     use nobs_core::lab_vars;
     use nobs_core::locate::locate;
     use nobs_core::sot::Fixed;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
 
     use std::sync::mpsc::{self, Sender};
 
@@ -5595,6 +5470,7 @@ pub(crate) mod tests {
     use crate::actions::{arguments, granted, Action};
     use crate::pty::tests::{Call, FakeTerminals};
     use crate::pty::{Terminals, Wire};
+    use crate::screen::tests::painted_on;
     use crate::screen::{help_entries, key_line};
     use crate::terminal::State;
 
@@ -5604,7 +5480,7 @@ pub(crate) mod tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
-    fn code(model: &mut Model, code: KeyCode) -> Vec<Command> {
+    pub(crate) fn code(model: &mut Model, code: KeyCode) -> Vec<Command> {
         handle(model, key(code))
     }
 
@@ -5688,7 +5564,7 @@ pub(crate) mod tests {
         model
     }
 
-    fn chooser(names: &[&str]) -> Model {
+    pub(crate) fn chooser(names: &[&str]) -> Model {
         let stacks = names.iter().map(|name| stack(name, &[])).collect();
         Model::new(start(stacks))
     }
@@ -6101,7 +5977,6 @@ pub(crate) mod tests {
         for ignored in ['n', '/', 'f', '[', ']', 'u', 'd', 'm'] {
             assert_eq!(ch(&mut model, ignored), [], "{ignored}");
         }
-        kept_frame(&mut model);
         assert_eq!(ch(&mut model, 'v'), []);
         assert_eq!(snapshot(&model), before);
         assert_eq!(model.selected_chapter(), Some(0));
@@ -11298,9 +11173,8 @@ pub(crate) mod tests {
     fn acts(model: &mut Model, pressed: KeyCode) -> bool {
         let state = |model: &Model| {
             format!(
-                "{} {:?} {} {} {:?}",
+                "{} {} {} {:?}",
                 snapshot(model),
-                model.notice(),
                 model.question().is_some(),
                 model.login_entry().is_some(),
                 model.cursor()
@@ -11587,15 +11461,7 @@ pub(crate) mod tests {
     }
 
     fn screen_text(model: &Model) -> String {
-        let buffer = model.drawn_now(ratatui::layout::Rect::new(0, 0, 100, 30));
-        (0..30)
-            .map(|y| {
-                (0..100)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        frame_at(model, 100, 30).join("\n")
     }
 
     fn written(write: nobs_core::environment::Allow) -> Environment {
@@ -11991,12 +11857,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_known_key_in_every_place_changes_something_or_says_where_it_works() {
-        let keys: Vec<KeyCode> = KNOWN_KEYS
-            .iter()
-            .copied()
-            .chain(ACTIONS.iter().map(|action| KeyCode::Char(action.key)))
-            .chain([KeyCode::Char('z'), KeyCode::Char('w')])
-            .collect();
+        let keys = every_key();
         let places = || {
             let mut places = every_place();
             let mut run = lab_devices_model();
@@ -12007,7 +11868,7 @@ pub(crate) mod tests {
         for (index, (place, _)) in places().into_iter().enumerate() {
             for pressed in &keys {
                 let (_, mut model) = places().swap_remove(index);
-                let before = kept_frame(&mut model);
+                let before = frame(&model);
 
                 let commands = code(&mut model, *pressed);
 
@@ -12018,6 +11879,470 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    pub(crate) struct Scene {
+        pub(crate) name: String,
+        pub(crate) build: Box<dyn Fn() -> Model>,
+        pub(crate) size: (u16, u16),
+    }
+
+    impl Scene {
+        pub(crate) fn settled(&self) -> Model {
+            let mut walk = Walk::of(self, "settled", None);
+            walk.settle();
+            walk.model
+        }
+    }
+
+    pub(crate) fn answer_to(model: &mut Model, pressed: KeyEvent) -> Answer {
+        take_key(model, pressed)
+    }
+
+    pub(crate) fn with_an_error_and_the_run_pane(mut model: Model) -> Model {
+        model.fail("a source", "refused".to_string());
+        model.run_pane = true;
+        model
+    }
+
+    #[derive(Debug, PartialEq)]
+    pub(crate) struct Difference {
+        pub(crate) state: String,
+        pub(crate) part: &'static str,
+        pub(crate) step: usize,
+        pub(crate) pressed: KeyEvent,
+        pub(crate) chosen: Option<char>,
+        pub(crate) notice: Option<String>,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Compared {
+        pub(crate) idle: usize,
+        pub(crate) differences: Vec<Difference>,
+    }
+
+    struct Walk<'a> {
+        model: Model,
+        state: &'a Scene,
+        part: &'static str,
+        step: usize,
+        frame: Option<Buffer>,
+    }
+
+    fn cannot_work(model: &Model, code: KeyCode, notice: &str) -> bool {
+        notice.ends_with(": nothing to do here")
+            || notice.ends_with(" is not a key here: ? shows the keys")
+            || keymap::idle_text(model, code).as_deref() == Some(notice)
+    }
+
+    impl Walk<'_> {
+        fn of<'a>(state: &'a Scene, part: &'static str, frame: Option<Buffer>) -> Walk<'a> {
+            Walk {
+                model: (state.build)(),
+                state,
+                part,
+                step: 0,
+                frame,
+            }
+        }
+
+        fn settle(&mut self) {
+            let (width, height) = self.state.size;
+            self.model
+                .tick(self.model.now, self.model.wall, self.state.size);
+            crate::measure(&mut self.model, Rect::new(0, 0, width, height));
+        }
+
+        fn draw(&mut self) -> Buffer {
+            let notice = self.model.notice.take();
+            self.settle();
+            let (width, height) = self.state.size;
+            let drawn = painted_on(width, height, |frame| {
+                crate::screen::draw(frame, &self.model);
+            });
+            self.model.notice = notice;
+            drawn
+        }
+
+        fn without_the_menu(&mut self) -> Buffer {
+            let menu = self.model.menu.take();
+            let drawn = self.draw();
+            self.model.menu = menu;
+            drawn
+        }
+
+        fn press(&mut self, pressed: KeyEvent, compared: &mut Compared) -> bool {
+            self.step += 1;
+            let kept = self.frame.take();
+            let row = self.model.menu.filter(|_| pressed.code == KeyCode::Enter);
+            let chosen = row.and_then(|row| Some(self.model.menu_rows().get(row)?.0.key));
+            let before = if row.is_some() {
+                Some(self.without_the_menu())
+            } else {
+                self.settle();
+                let open = self.model.takes_notice(pressed);
+                open.then(|| kept.unwrap_or_else(|| self.draw()))
+            };
+            let commands = handle(&mut self.model, pressed);
+            let notice = self.model.notice.clone();
+            let cannot = notice
+                .as_deref()
+                .is_some_and(|notice| cannot_work(&self.model, pressed.code, notice));
+            let silent = commands.is_empty()
+                && self.model.question.is_none()
+                && (cannot || notice.is_none());
+            let after = (silent && before.is_some()).then(|| self.draw());
+            let unchanged = after.is_some() && after == before;
+            self.frame = after;
+            let idle = commands.is_empty() && notice.is_some();
+            compared.idle += usize::from(idle);
+            if cannot != unchanged {
+                compared.differences.push(Difference {
+                    state: self.state.name.clone(),
+                    part: self.part,
+                    step: self.step,
+                    pressed,
+                    chosen,
+                    notice,
+                });
+            }
+            idle
+        }
+    }
+
+    fn every_key() -> Vec<KeyCode> {
+        let mut keys = Vec::new();
+        for pressed in keymap::KEYS
+            .iter()
+            .flat_map(|key| key.codes)
+            .copied()
+            .chain(ACTIONS.iter().map(|action| KeyCode::Char(action.key)))
+            .chain([KeyCode::Char('z'), KeyCode::Char('w')])
+        {
+            if !keys.contains(&pressed) {
+                keys.push(pressed);
+            }
+        }
+        keys
+    }
+
+    fn sixty_keys() -> [KeyCode; 60] {
+        use KeyCode::{BackTab, Char, Down, Enter, Esc, PageDown, PageUp, Tab, Up};
+        [
+            Char('j'),
+            Char('j'),
+            Char('k'),
+            Down,
+            PageDown,
+            Up,
+            PageUp,
+            Enter,
+            Char('j'),
+            Char('k'),
+            Char(']'),
+            Char('j'),
+            Char('k'),
+            Char('n'),
+            Char('N'),
+            Char('v'),
+            Char(']'),
+            Char('j'),
+            Char('f'),
+            Char('k'),
+            Char('f'),
+            Char(']'),
+            Char('-'),
+            Char('+'),
+            Char('j'),
+            Enter,
+            Char('j'),
+            PageDown,
+            Esc,
+            Tab,
+            Char('j'),
+            Char('['),
+            BackTab,
+            Char('k'),
+            Char('/'),
+            Char('l'),
+            Enter,
+            Char('j'),
+            Char('k'),
+            Esc,
+            Char('o'),
+            Char('j'),
+            Char('f'),
+            Char('k'),
+            Tab,
+            Char('o'),
+            Char('x'),
+            Char('c'),
+            Char('3'),
+            Char('j'),
+            Char(']'),
+            Char('j'),
+            Tab,
+            Enter,
+            Char('2'),
+            Char('k'),
+            Enter,
+            Esc,
+            Char('1'),
+            Esc,
+        ]
+    }
+
+    pub(crate) fn compare(states: impl IntoIterator<Item = Scene>) -> Compared {
+        use KeyCode::{BackTab, Char, Down, Enter, Esc, PageDown, PageUp, Tab, Up};
+        let mut compared = Compared::default();
+        for state in states {
+            let compared = &mut compared;
+            let first = Some(Walk::of(&state, "first frame", None).draw());
+            for pressed in every_key() {
+                let mut walk = Walk::of(&state, "alone", first.clone());
+                walk.press(key(pressed), compared);
+                let notice = walk.model.notice.clone();
+                for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+                    let event = KeyEvent::new_with_kind(pressed, KeyModifiers::NONE, kind);
+                    handle(&mut walk.model, event);
+                    assert_eq!(walk.model.notice, notice, "{}: {event:?}", state.name);
+                }
+            }
+            for pair in [
+                [Char('j'), Char('k')],
+                [Down, Up],
+                [PageDown, PageUp],
+                [Char('n'), Char('N')],
+                [Tab, BackTab],
+                [Char(']'), Char('[')],
+                [Esc, Esc],
+            ] {
+                let mut walk = Walk::of(&state, "pair", first.clone());
+                for pressed in pair {
+                    for _ in 0..40 {
+                        if walk.press(key(pressed), compared) {
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut walk = Walk::of(&state, "sixty", first);
+            for pressed in sixty_keys() {
+                walk.press(key(pressed), compared);
+            }
+            let with_menu = || {
+                let mut walk = Walk::of(&state, "menu", None);
+                walk.settle();
+                ch(&mut walk.model, 'a');
+                walk
+            };
+            let mut walk = with_menu();
+            let rows = walk.model.menu.map_or(0, |_| walk.model.menu_rows().len());
+            for row in 0..rows {
+                walk.press(key(Char('j')), compared);
+                let mut walk = with_menu();
+                typed(&mut walk.model, &"j".repeat(row));
+                walk.press(key(Enter), compared);
+            }
+        }
+        compared
+    }
+
+    fn service_shell() -> Model {
+        let mut model = on_services(stack("nobs-t-packt", &[]));
+        ch(&mut model, 't');
+        let id = model.drawn_session().unwrap().id;
+        let lines = "line\r\n".repeat(60).into_bytes();
+        model.apply(Update::TermOutput(id, lines));
+        handle(&mut model, with(KeyCode::Char(']'), KeyModifiers::CONTROL));
+        model
+    }
+
+    pub(crate) fn more_states() -> Vec<Scene> {
+        let state = |name: &str, build: Box<dyn Fn() -> Model>| Scene {
+            name: name.to_string(),
+            build,
+            size: (100, 30),
+        };
+        let after = |build: fn() -> Model, keys: &'static str| -> Box<dyn Fn() -> Model> {
+            Box::new(move || {
+                let mut model = build();
+                typed(&mut model, keys);
+                model
+            })
+        };
+        let with_rows: fn() -> Model = || {
+            let mut model = sonda_tab();
+            sonda_rows(&mut model);
+            model
+        };
+        let services: fn() -> Model = || on_services(stack("nobs-t-packt", &[]));
+        let denied: fn() -> Model = || {
+            on_services(Stack {
+                environment: Some(written(nobs_core::environment::Allow::Deny)),
+                ..stack("nobs-t-packt", &[])
+            })
+        };
+        let sonda_denied: fn() -> Model = || {
+            let mut model = sonda_tab();
+            sonda_rows(&mut model);
+            model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Deny));
+            model
+        };
+        let external: fn() -> Model = || {
+            let mut environment = environment_located("infrahub").environment();
+            environment.services.host = Host::External;
+            let mut model = Model::new(start(vec![Stack {
+                environment: Some(environment),
+                ..stack("ext", &[])
+            }]));
+            code(&mut model, KeyCode::Enter);
+            model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
+            model
+        };
+        let external_tabs: fn() -> Model = || {
+            let mut environment = environment_located("infrahub").environment();
+            environment.services.host = Host::External;
+            let mut model = Model::new(start(vec![Stack {
+                environment: Some(environment),
+                ..stack("ext", &[])
+            }]));
+            code(&mut model, KeyCode::Enter);
+            model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
+            code(&mut model, KeyCode::Enter);
+            model
+        };
+        let tabless: fn() -> Model = || {
+            let mut model = opened(&["nobs-t-packt"]);
+            model.apply(listing(0, Ok(Vec::new())));
+            model
+        };
+        let title_without_services: fn() -> Model = || {
+            let mut model = on_services(stack("nobs-t-packt", &[]));
+            ch(&mut model, 'k');
+            model.apply(listing(0, Ok(Vec::new())));
+            model
+        };
+        let failed: fn() -> Model = || {
+            let mut model = lab_devices_model();
+            model.apply(Update::Devices(Err("refused".to_string())));
+            model
+        };
+        let running_action: fn() -> Model = || {
+            let mut model = on_services(stack("nobs-t-packt", &[]));
+            ch(&mut model, 'u');
+            model
+        };
+        let filtered_up: fn() -> Model = || {
+            let mut model = logs_open("grafana");
+            let lines = timed(&["l1", "l2", "a", "b", "c", "d", "e", "f"]);
+            model.apply(Update::Logs(0, "grafana".to_string(), Ok(lines)));
+            typed(&mut model, "kkkkkkk");
+            filtered(&mut model, "l");
+            model
+        };
+        let filtered_device_logs: fn() -> Model = || {
+            let mut model = devices_model(environment_located("infrahub"));
+            let texts = ["l1", "l2", "a", "b", "c", "d", "e", "f"];
+            let lines = (0..).zip(texts).map(|(at, text)| log_line(at, text));
+            model.apply(Update::DeviceLogs("srl1".to_string(), Ok(lines.collect())));
+            code(&mut model, KeyCode::Enter);
+            typed(&mut model, "[jjjjjjj");
+            filtered(&mut model, "l");
+            model
+        };
+        let closed_shell: fn() -> Model = || {
+            let mut model = service_shell();
+            let id = model.drawn_session().unwrap().id;
+            model.apply(Update::TermEnded(id, 1));
+            model
+        };
+        let no_login: fn() -> Model = || asking(None, None);
+        let hidden: fn() -> Model = || hidden_by_zz(lab_devices_model());
+        let first_chooser: fn() -> Model = || chooser(&["nobs-t-packt"]);
+        let empty_chooser: fn() -> Model = || chooser(&[]);
+        let mut states: Vec<Scene> = every_place()
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _))| {
+                state(name, Box::new(move || every_place().swap_remove(index).1))
+            })
+            .collect();
+        states.extend([
+            state("run pane", after(lab_devices_model, "o")),
+            state("run pane, services", after(services, "o")),
+            state("chooser of one", after(first_chooser, "")),
+            state("chooser of none", after(empty_chooser, "")),
+            state("a service terminal", after(service_shell, "")),
+            state("a service terminal, closed", after(closed_shell, "")),
+            state("chooser over sonda", after(sonda_tab, "e")),
+            state(
+                "chooser over sonda, a scenario selected",
+                after(with_rows, "e"),
+            ),
+            state("sonda, no rows", after(sonda_tab, "")),
+            state("sonda, two rows", after(with_rows, "")),
+            state("sonda, denied", after(sonda_denied, "")),
+            state("sonda, a path", after(with_rows, "nq")),
+            state("sonda, a delete", after(with_rows, "d")),
+            state("sonda, a path and the run pane", after(with_rows, "on")),
+            state("services", after(services, "")),
+            state("services, title row", after(services, "k")),
+            state("services, denied", after(denied, "")),
+            state("services, a question", after(services, "d")),
+            state("services, a running action", after(running_action, "")),
+            state("services, quit asked", after(running_action, "q")),
+            state("external services", after(external, "")),
+            state("external services, tabs", after(external_tabs, "")),
+            state("no tabs", after(tabless, "")),
+            state("title row, no services", after(title_without_services, "")),
+            state("an error", after(failed, "")),
+            state(
+                "services logs, filtered after a scroll",
+                after(filtered_up, ""),
+            ),
+            state(
+                "device logs, filtered after a scroll",
+                after(filtered_device_logs, ""),
+            ),
+            state("a login entry", after(no_login, "g")),
+            state("a login entry with text", after(no_login, "gab")),
+            state("a command entry", after(lab_devices_model, "s")),
+            state("a filter entry", after(lab_devices_model, "/s")),
+            state("no device matches", after(hidden, "")),
+            state("the help", after(lab_devices_model, "?")),
+            state("the full help", after(lab_devices_model, "??")),
+            state("the menu", after(lab_devices_model, "a")),
+            Scene {
+                size: (50, 10),
+                ..state("too small", after(lab_devices_model, ""))
+            },
+        ]);
+        states
+    }
+
+    #[test]
+    fn a_key_with_control_or_alt_never_says_that_it_cannot_work_and_shift_changes_nothing() {
+        let mut compared = Compared::default();
+        for state in more_states() {
+            let first = Some(Walk::of(&state, "first frame", None).draw());
+            for pressed in every_key() {
+                for modifiers in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+                    let mut walk = Walk::of(&state, "alone", None);
+                    walk.settle();
+                    handle(&mut walk.model, KeyEvent::new(pressed, modifiers));
+                    let notice = walk.model.notice().unwrap_or_default();
+                    assert!(
+                        !cannot_work(&walk.model, pressed, notice),
+                        "{}: {modifiers:?} {pressed:?}",
+                        state.name
+                    );
+                }
+                let shifted = KeyEvent::new(pressed, KeyModifiers::SHIFT);
+                Walk::of(&state, "alone", first.clone()).press(shifted, &mut compared);
+            }
+        }
+        assert_eq!(compared.differences, []);
     }
 
     #[test]
@@ -14377,18 +14702,6 @@ pub(crate) mod tests {
 
     const USER_STEP: &str = " user for the devices:   Enter next  Esc cancel";
 
-    fn kept_frame(model: &mut Model) -> String {
-        let shown = frame(model);
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
-        let drawn = terminal
-            .draw(|frame| crate::screen::draw(frame, model))
-            .unwrap();
-        let buffer = drawn.buffer.clone();
-        model.keep_frame(buffer);
-        shown
-    }
-
     fn frame(model: &Model) -> String {
         let backend = ratatui::backend::TestBackend::new(100, 30);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -15155,7 +15468,6 @@ pub(crate) mod tests {
                 .chain("/[]l-+".chars().map(KeyCode::Char).chain([KeyCode::Enter]));
             for typed in keys {
                 let before = snapshot(&model);
-                kept_frame(&mut model);
 
                 assert_eq!(code(&mut model, typed), [], "{workbench:?} {typed:?}");
 
@@ -15519,10 +15831,14 @@ pub(crate) mod tests {
         );
     }
 
-    fn drawn(model: &Model) -> Option<(u64, String, &'static [terminal::Hint])> {
+    fn drawn(model: &Model) -> Option<(u64, String, Vec<String>)> {
+        let keys = keymap::rows(keymap::Place::of(model), model, true)
+            .iter()
+            .filter_map(keymap::Row::line_text)
+            .collect();
         model
             .drawn_session()
-            .map(|session| (session.id, session.state.word(), session.state.keys()))
+            .map(|session| (session.id, session.state.word(), keys))
     }
 
     fn written_to(commands: &[Command]) -> Vec<u64> {
@@ -15537,8 +15853,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_refresh_that_moves_the_rows_keeps_typing_and_the_picture_on_the_typed_session() {
-        let typing: &[terminal::Hint] =
-            &[(terminal::When::Always, "Ctrl-] leave (session stays open)")];
+        let typing = vec!["Ctrl-] leave (session stays open)".to_string()];
         let mut model = with_devices(&[SRL2, SRL1]);
         opened_id(&ch(&mut model, 't')).unwrap();
         leave(&mut model);
