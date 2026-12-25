@@ -405,7 +405,7 @@ pub(crate) fn idle_text(model: &Model, code: KeyCode) -> Option<String> {
     }
     if let Some(Idle::Tab) = idle {
         let tabs = model.focus() == Focus::List && model.services_list_tabs();
-        let text = if model.chooser() || tabs {
+        let text = if model.layer_open() || tabs {
             "Tab and Shift-Tab change the tab where there are tabs"
         } else {
             "no tabs here"
@@ -416,12 +416,12 @@ pub(crate) fn idle_text(model: &Model, code: KeyCode) -> Option<String> {
         return None;
     };
     Some(match idle {
-        Some(Idle::InSonda(text)) if model.sonda_place() => text.to_string(),
+        Some(Idle::InSonda(text)) if model.sonda_place() && !model.layer_open() => text.to_string(),
         Some(Idle::Workbench) => {
             let workbenches = model.workbenches();
             let open = workbench_place(code)
                 .is_some_and(|place| workbenches.get(place) == Some(&model.workbench()));
-            if open && !model.chooser() {
+            if open && !model.layer_open() {
                 format!("{typed} opens this workbench; it is open")
             } else {
                 format!("the workbenches are 1 to {}", workbenches.len())
@@ -1058,17 +1058,30 @@ pub(crate) fn ending(model: &Model) -> [Row; 2] {
     ]
 }
 
+pub(crate) fn logs_word(model: &Model) -> &'static str {
+    let logs = named(&PAUSE, false);
+    rows(Place::of(model), model, true)
+        .into_iter()
+        .find(|row| row.same_key(&logs))
+        .unwrap_or(logs)
+        .word
+}
+
+pub(crate) fn session_word(state: State) -> &'static str {
+    if state.marked() {
+        TERMINAL.word
+    } else {
+        "connect again"
+    }
+}
+
 pub(crate) fn session_rows(state: Option<State>, can_type: bool, can_scroll: bool) -> [Row; 4] {
     let typed = state.is_some_and(|state| state.typed());
     let open = state.is_some_and(|state| state.marked());
-    let again = if state.is_some() && !open {
-        "connect again"
-    } else {
-        TERMINAL.word
-    };
+    let word = state.map_or(TERMINAL.word, session_word);
     [
         named(&LEAVE, typed),
-        worded(&TERMINAL, again, can_type && !typed),
+        worded(&TERMINAL, word, can_type && !typed),
         worded(&MOVE, SCROLLS.word, can_scroll && !typed),
         named(&CLOSE, open && !typed),
     ]
@@ -1848,7 +1861,7 @@ mod tests {
                 "chooser over sonda",
                 chooser_over_sonda,
                 KeyCode::Char('d'),
-                delete,
+                "d works on an environment",
             ),
             (
                 "chooser",

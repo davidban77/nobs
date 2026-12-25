@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME HLTH   ALRT  ││Overview   Ifaces   Config ›       │
-│▌  nob… —         — ›││                                   │
-│   nob… —         — ›││   INTERFACE  ADMIN  OPER  BGP     │
+│   NAME        HLTH  ││Overview   Ifaces   Config ›       │
+│▌  nobs-t-srl1 —    ›││                                   │
+│   nobs-t-srl2 —    ›││   INTERFACE  ADMIN  OPER  BGP     │
 │                     ││ ▌ mgmt0      —      —     —       │
 │                     ││                                   │
 │                     ││                                   │

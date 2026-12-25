@@ -1,9 +1,9 @@
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  project-two-node › lab › nobs-t-srl1        ? help  q quit
 ╭ nodes 2 ────────────╮╭ project-two-node ─────────────────╮
-│ NAME       STATE    ││ Overview                          │
-│▌nobs-t-sr… ● running││                                   │
-│ nobs-t-sr… ● running││ Lab                               │
+│ NAME        STATE   ││ Overview                          │
+│▌nobs-t-srl1 ● runni…││                                   │
+│ nobs-t-srl2 ● runni…││ Lab                               │
 │                     ││ topology  containerlab/lab.clab.y…│
 │                     ││ files     as rendered             │
 │                     ││ Nodes   2 of 2 running            │

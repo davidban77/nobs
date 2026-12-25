@@ -3,7 +3,7 @@
  logs: refused  2s ago
  alerts 2 firing · silences 0 · metrics — · logs ?
 ╭ Alerts 2   Logs   Metrics ───────────────────────────────╮
-│                                                          │
+│                                                   paused │
 │                                                          │
 │                                                          │
 │                                                          │

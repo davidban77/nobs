@@ -162,7 +162,7 @@ The key line shows at most six keys that work now. The keys that go in, go out a
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 
-A key that nobs knows but that does nothing in this place says so on the key line, and says where it works, until you press the next key. Some examples:
+A key that nobs knows but that does nothing in this place says so on the key line, and says where it works, until you press the next key. While the keys box, the action menu or the chooser is open, a key of the screen behind it does nothing, and the key line says so. Some examples:
 
 | Key line | When |
 |---|---|
@@ -176,8 +176,9 @@ A key that nobs knows but that does nothing in this place says so on the key lin
 | `needs a lab with nodes that nobs reaches over SSH` | the action's thing is here, but the lab does not have what the action needs |
 | `u up needs an environment with a nobs.toml` | the stack is not an environment |
 | `g fetch: Esc back to the list first` | you press an action key while the run pane has the focus |
+| `f logs: nothing to do here` | you choose the dim row of `f` in the action menu while the log has no lines, or in the terminal tab |
 
-`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, and `read` or `write`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row is an action that cannot run now, and the dim line under it says why. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In the sonda tab, the menu lists the keys of the tab: `n load scenario` and `d delete scenario` (`write`) and `r refresh` (`read`). In this example, on the devices workbench at 100 columns, neither action can run:
+`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, and `read` or `write`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row is an action that cannot run now, and the dim line under it says why. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. A row says what its key does at that moment: the row of `f` says `pause` while the log follows and `follow` while it is paused, and the row of `t` says `connect again` when the terminal session is closed. While the run pane has the focus, no action can run, so every row is dim. While the run pane is open, the menu can cover a part of it. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In the sonda tab, the menu lists the keys of the tab: `n load scenario` and `d delete scenario` (`write`) and `r refresh` (`read`). In this example, on the devices workbench at 100 columns, neither action can run:
 
 ```
 ╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
@@ -231,18 +232,18 @@ At 60 by 15 the workbench looks like this:
 
 ```
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
- autocon5 › devices › srl1                   ? help  q quit
+ autocon5 › devices › srl1  ·  Infrahub …    ? help  q quit
 ╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
-│   NAME HLTH   ALRT  ││OVERVIEW  ifaces  timeline  logs   │
-│>  srl1 ● warn  ▲ 1 ›││kind         —    site  lab …      │
-│ ● srl2 ● ok        ›││maintenance  no   sot   infrahub … │
-│                     ││                                   │
-│                     ││Alerts                             │
-│                     ││▲ BgpSessionNotUp    warning …     │
-├ alerts 2 ───────────┤│                                   │
-│▲ srl1  BgpSession… ›││BGP sessions   3 intended …        │
-│▲ srl1  BgpSession… ›││● 10.1.99.2  active  expected esta…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+│   NAME HLTH         ││ Overview   Ifaces  Timeline  Logs │
+│▌  srl1 ● degraded  ›││                                   │
+│ ● srl2 ● ok        ›││ kind         —    site  lab …     │
+│                     ││ maintenance  no   sot   infrahub …│
+│                     ││ reach        ssh                  │
+│                     ││ Alerts                            │
+├ alerts 2 ───────────┤│ ▲ BgpSessionNotUp 10.1.99.2 …     │
+│ ▲ srl1  BgpSessio… ›││ BGP sessions   3 intended …       │
+│ ▲ srl1  BgpSessio… ›││ ● 10.1.99.2  active  expected est…│
+╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
@@ -267,7 +268,7 @@ The left side is the list of devices, titled `devices <n>`, with the alerts box 
 | `?` | dim | the metrics service did not answer |
 | `—` | dim | the device has no intended BGP session, so there is nothing to judge; or the lab has no metrics service, or its stack is down |
 
-`KIND` and `SYNC` appear from 100 columns.
+`KIND` and `SYNC` appear from 100 columns. When a name needs more room, columns leave in this order: `KIND`, `SYNC`, `ALRT`. Then the word under `HLTH` is cut, down to its mark.
 
 The alerts box lists every alert of the lab, newest first. From 100 columns, a row shows the name of the alert, the device, the state (`firing`, `silenced` or `inhibited`) and the age, for example `BgpSessionNotUp  srl1  firing  21s`. At 60 columns, a row shows the device first and then the name, for example `srl1  BgpSessionNotUp`. A silenced or inhibited alert is dim. The title shows the number of alerts, `?` when the alerts service did not answer, or `—` when the lab has no alerts service or its stack is down. `j` and `k` walk down the list of devices and then into the alerts box. `Enter` on an alert selects its device and opens the timeline tab of that device.
 
@@ -306,9 +307,9 @@ The interfaces tab shows one row per interface from the source of truth. A row i
 | `PEER` | the peer of the BGP session whose address lies in the subnet of the interface; empty when there is none; from 100 columns |
 | `BGP` | the live state of that session, with the same words as the overview tab; empty when there is no session |
 
-The timeline tab merges what happened to the device in a time window, at first the last 30 minutes, newest first: its alerts, its flow runs, its RCA records and its log lines. The first line counts each kind, for example `last 30m   alerts 2  flows 3  rca 1  logs 5`. Each row shows the time in UTC, the kind (`alert`, `flow`, `rca` or `log`) and the first line of the text. `j` and `k` move the row, `Enter` opens its full text in a box, and `Esc` closes the box. In the box, `j` and `k` move the text by one line, and the bottom border says how many lines are hidden. The box keeps the row it opened: newer rows still arrive in the timeline behind the box, and the text in the box does not change. To read another row, press `Esc`, move to it with `j` or `k`, and press `Enter`. `-` halves the window and `+` doubles it, between 1 minute and 24 hours. The same window sets how far back the logs tab looks.
+The timeline tab merges what happened to the device in a time window, at first the last 30 minutes, newest first: its alerts, its flow runs, its RCA records and its log lines. The first line counts each kind, for example `last 30m   alerts 2  flows 3  rca 1  logs 5`. Each row shows the time in UTC, the kind (`alert`, `flow`, `rca` or `log`) and the first line of the text. `j` and `k` move the row, `Enter` opens its full text in a box, and `Esc` closes the box. Leaving the timeline tab closes it too. In the box, `j` and `k` move the text by one line, and the bottom border says how many lines are hidden. The box keeps the row it opened: newer rows still arrive in the timeline behind the box, and the text in the box does not change. To read another row, press `Esc`, move to it with `j` or `k`, and press `Enter`. `-` halves the window and `+` doubles it, between 1 minute and 24 hours. The same window sets how far back the logs tab looks.
 
-The logs tab shows the Loki lines of the device, newest first, each with its time in UTC, without the RCA records, which the timeline tab shows as `rca`. nobs asks for the last 200 lines at first, then again every 2 seconds while the log follows, and keeps the last 2,000. At the right end of the tab row it shows `<device>  following` or `<device>  paused`. When the row is too short it shows only `following` or `paused`, and at 60 columns it shows nothing. `f` pauses and resumes, `j` and `k` scroll the log (`j` shows the older lines below, `k` the newer lines above); while it follows, `j` pauses it first, unless the log has only one line, and `k` does nothing, and `/` filters the lines (type the text, then `Enter` keeps the filter and `Esc` clears it). While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. A line in JSON shows its `message` field instead of the whole line.
+The logs tab shows the Loki lines of the device, newest first, each with its time in UTC, without the RCA records, which the timeline tab shows as `rca`. nobs asks for the last 200 lines at first, then again every 2 seconds while the log follows, and keeps the last 2,000. At the right end of the tab row it shows `<device>  following` or `<device>  paused`. When `following` or `paused` does not fit beside all the tabs, as on a screen 60 columns wide, the row of tabs scrolls to make room. When the name does not fit beside the tabs on the screen, the row shows only `following` or `paused`. `f` pauses and resumes, `j` and `k` scroll the log (`j` shows the older lines below, `k` the newer lines above); while it follows, `j` pauses it first, unless the log has only one line, and `k` does nothing, and `/` filters the lines (type the text, then `Enter` keeps the filter and `Esc` clears it). While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. A line in JSON shows its `message` field instead of the whole line.
 
 With `backend = "file"` in the `[sot]` block of `nobs.toml`, the devices come from the file of `path`. A lab folder without a `nobs.toml` takes its devices from the file that [Where nobs runs from](#where-nobs-runs-from) names. When it has no such file, the list is empty and shows the grey line `no devices`, and the alerts box is filled when the lab has an alerts service.
 
@@ -331,7 +332,7 @@ The services workbench is workbench `2`. The screen opens on it, except in an en
 
 One screen shows one environment. Press `e` (environments) to open the chooser again and pick another one. In the chooser, `Esc` goes back to the environment you had.
 
-The left side is the list of the services of the environment. Its title says how many are up, for example `services 21 of 22 up`. `>` marks the selected service, and `j` and `k` move over the services. The list comes from `docker compose ps --all --format json`, and the defined services from `docker compose config --services`. A cell shows `—` when there is no value.
+The left side is the list of the services of the environment. Its title says how many are up, for example `services 21 of 22 up`. `>` marks the selected service, and `j` and `k` move over the services. The list comes from `docker compose ps --all --format json`, and the defined services from `docker compose config --services`. A cell shows `—` when there is no value. When a name needs more room, columns leave in this order: `ROLE`, `AGE`, `PORT`, `HEALTH`, `STATE`. When `HEALTH` has left, a service whose health is worse than its state shows its health in place of its state, for example `degraded`, `down` or `http 503`. When `STATE` has left too, as at 60 columns with long names, a service that runs and has no bad health shows only its mark and its name. Every other service also shows one word, its health or its state, for example `down` or `exited (1)`. On a row with a word, a long name is cut to make room for the word. On another row, a name is cut only when it is longer than the list is wide.
 
 | Column | What it shows |
 |---|---|
@@ -351,7 +352,7 @@ The right side shows the selected service, with tabs. The open tab is in capital
 
 In a terminal that supports links, each address in the overview is a link: click it to open the service. The output of `nobs status` and the addresses that `nobs up` prints are links in the same way.
 
-These keys act on the selected service. They are also rows of the action menu (`a`), which name the service:
+These keys act on the selected service. They are also rows of the action menu (`a`), which say what the key does at that moment, for example `logs: pause the logs of grafana`:
 
 | Key | What it does |
 |---|---|
@@ -367,7 +368,7 @@ The HTTP check is the probe of `nobs status`. It sends one HTTP GET request to e
 
 A state is shown after its mark and in colour (see [Colours](#colours)): green for `running` and `ok`; yellow for `paused`, `restarting` and every `http <code>`; red for `down`, `exited` and `dead`; dim for `created`. `AGE` is dim.
 
-The logs tab shows the log of one service. Press `→`, `l` or `Enter` on a service in the overview tab to open it. nobs asks Docker Compose for the end of the log, then for the new lines. At the right end of the tab row, nobs shows `<service>  following` while the log follows new lines, and `<service>  paused` after you press `f` (only `following` or `paused` when the line is too short). `f` pauses and resumes. While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. `k` scrolls back and `j` forward; while the log follows, `k` pauses it first, unless the log has only one line, and `j` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. `/` filters the lines: type the text, then press `Enter` to keep the filter or `Esc` to clear it (to clear a kept filter, press `/` and then `Esc`). `Esc` closes the logs and returns to the list.
+The logs tab shows the log of one service. Press `→`, `l` or `Enter` on a service in the overview tab to open it. nobs asks Docker Compose for the end of the log, then for the new lines. At the right end of the tab row, nobs shows `<service>  following` while the log follows new lines, and `<service>  paused` after you press `f`. When `following` or `paused` does not fit beside all the tabs, the row of tabs scrolls to make room. When the name does not fit beside the tabs on the screen, nobs shows only `following` or `paused`. `f` pauses and resumes. While the log has no lines, the key line does not offer `f pause`, and `f` does nothing. `k` scrolls back and `j` forward; while the log follows, `k` pauses it first, unless the log has only one line, and `j` does nothing. When the log has more lines than the tab can show, the bottom border counts the hidden lines above and below, for example `↑29 ↓3`. `/` filters the lines: type the text, then press `Enter` to keep the filter or `Esc` to clear it (to clear a kept filter, press `/` and then `Esc`). `Esc` closes the logs and returns to the list.
 
 ### How often the screen asks
 
@@ -435,21 +436,21 @@ In a book lab, at 60 by 15, it looks like this:
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
  book-lab › lab › ch1  ·  topology …         ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
-│ NAME       STATE    ││OVERVIEW                           │
-│ nobs-t-s…  ● running││ topology  containerlab/lab.yml    │
-│ nobs-t-s…  ○ —      ││ project   netobs                  │
-│                     ││ nodes     1 of 2 running          │
-│                     ││ services  1 of 1 running          │
-╰─────────────────────╯│ last      lab deploy …  exit 0    │
-╭ chapters 2 ─────────╮│                                   │
-│>ch1  ● up 1/1      ›││                                   │
-│ ch2  ● down 0/1    ›││                                   │
-╰─────────────────────╯╰───────────────────────────────────╯
+│ NAME        STATE   ││ Overview                          │
+│ nobs-t-srl1 ● runni…││                                   │
+│ nobs-t-srl2 ○ absent││ Chapter                           │
+│                     ││ topology  containerlab/lab.yml    │
+│                     ││ project   netobs                  │
+╰─────────────────────╯│ Nodes   1 of 2 running            │
+╭ chapters 2 ─────────╮│ ● nobs-t-srl1  nokia_srlinux  run…│
+│▌ ch1  ● up 1/1     ›││ ○ nobs-t-srl2  nokia_srlinux  abs…│
+│  ch2  ● down 0/1   ›││ Services   1 of 1 running         │
+╰─────────────────────╯╰────────────────────────────── ↓1 ─╯
  run  lab deploy --sudo-no-prompt …  exit 0  41s     o open
  Tab focus  j/k move  D deploy  X destroy  a actions  ? help
 ```
 
-The left side has two boxes. The `nodes` box lists the nodes of the topology file (the containerlab file that names the network devices of the lab), with the columns `NAME`, `KIND` and `STATE`. `KIND` appears from 100 columns. The state comes from `docker ps -a`, which the screen runs as you, without `sudo`:
+The left side has two boxes. The `nodes` box lists the nodes of the topology file (the containerlab file that names the network devices of the lab), with the columns `NAME`, `KIND` and `STATE`. `KIND` appears from 100 columns, when the names leave room for it. When a name needs more room, the word under `STATE` is cut, down to its mark. The state comes from `docker ps -a`, which the screen runs as you, without `sudo`:
 
 | State | Mark and colour | Meaning |
 |---|---|---|
@@ -558,7 +559,7 @@ The observability workbench has three views. The alerts view shows every alert o
 
 Above the views, four panels sum up the environment: `alerts`, `silences`, `metrics` and `logs`. A silence is a rule in Alertmanager that mutes matching alerts for a time. Each panel shows a number, for example `2 firing  1 silenced` or `0 active`, and under it a small graph of that number over the time window (see [Graphs and their history](#graphs-and-their-history)). The `firing` number counts every firing alert, silenced and inhibited ones included, the same alerts as its graph; `silenced` says how many of them are silenced. Before there is any history, a panel says `no data yet`. On a small screen, the four panels fold into one line, for example `alerts 2 firing · silences 0 · metrics — · logs —`.
 
-The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a kept filter it says how many of the lines the filter shows, for example `all devices   2 of 6 lines`. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this environment`, then `to add them, write the address in the lab's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the environment is down`. When the logs service does not answer, the view is empty, and the red line `logs: <error>  <n>s ago` shows above the pane.
+The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a kept filter it says how many of the lines the filter shows, for example `all devices   2 of 6 lines`. The word `following` or `paused` also shows while the view has no lines. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this environment`, then `to add them, write the address in the lab's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the environment is down`. When the logs service does not answer, the view shows only `following` or `paused`, and the red line `logs: <error>  <n>s ago` shows above the pane.
 
 The metrics view reads the values that the screen already asks for the devices workbench and the history of the graphs, and it sends no request of its own. It has one row for each device, in the order of the devices list. `INTERFACES UP` takes the interfaces that the source of truth wants up and shows a bar and how many of them are up, for example `████░░░░░ 1/2`; an interface that the metrics service does not report, such as a loopback, is not counted. `BGP SESSIONS UP` shows a bar and how many intended sessions are established, as the overview tab of the device counts them, for example `2/3`. This column shows only when the metrics have BGP data (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)). `TRAFFIC IN` shows a small graph of the traffic into the device over the time window, and its title names the window, for example `TRAFFIC IN, LAST 30m`. A dash means there is nothing to count or draw. Under the rows, a larger chart shows the marked device over the time window, titled `srl1 · traffic in, bit/s   last 30 minutes` when the device has traffic data in the window, else `srl1 · interfaces up   last 30 minutes`. When nobs does not know yet whether the stack is up, every cell shows a dash. A row with fewer up than wanted is yellow. When the metrics service answers but has no value for a device, its row says `no data`, in grey. `>` marks one device, at first the first row; `j` and `k` move the mark, `/` filters the devices by name, and `Enter` opens the marked device in the devices workbench, on its interfaces tab. When the lab has no metrics service, the view shows the grey sentence `no metrics in this environment`, then `to add them, write the address in the lab's .env:` and `  METRICS_URL=http://localhost:9090`. When the stack is down, it shows `the environment is down`. Before the first answer, the cells show `?`. When the metrics service does not answer, the cells show `?`, and the red line `metrics: <error>  <n>s ago` shows above the pane. When the lab has no device list, the view shows the same grey note as the devices list.
 
@@ -568,21 +569,21 @@ At 60 by 15 it looks like this:
  nobs   autocon5   1   2   3 obs ▲1                m● l● a●
  autocon5 › observability › alerts           ? help  q quit
  alerts 2 firing · silences 0 · metrics — · logs —
-╭ ALERTS 2  logs  metrics ─────────────────────────────────╮
-│  NAME             DEVICE  SEVERITY  STATE       SINCE    │
-│> BgpSessionNotUp  srl1    warning   ▲ firing    21s    › │
-│  BgpSessionNotUp  srl1    warning   ▲ silenced  1m 32s › │
+╭  Alerts  2  Logs  Metrics ───────────────────────────────╮
+│ NAME                      DEVICE SEVERITY  STATE         │
+│▌BgpSessionNotUp 10.1.99.2 srl1    warning   firing      ›│
+│ BgpSessionNotUp 10.1.2.2  srl1    warning   silenced    ›│
 │                                                          │
 │                                                          │
 ├ BgpSessionNotUp  srl1 ───────────────────────────────────┤
-│peer 10.1.99.2 is active, expected established            │
-│started 13:41:46   severity warning                       │
+│summary   peer 10.1.99.2 is active, expected established  │
+│started   13:41:46                                        │
 ╰ metrics ● ok  logs ● ok  alerts ● ok ────────────────────╯
  run  no action has run yet · a actions
  Tab next view  [ ] view  a actions  ? help
 ```
 
-The top border names the three views, `alerts`, `logs` and `metrics`, with the open view in capital letters; after `alerts` it says how many alerts the table shows, for example `ALERTS 2  logs  metrics`. The bottom border says where the metrics, the logs and the alerts stand, for example `metrics ● ok  logs ● ok  alerts ● ok`; each is `● ok`, `○ —` or `○ ?`. The alerts table has five columns:
+The top border names the three views, `alerts`, `logs` and `metrics`, with the open view in capital letters; after `alerts` it says how many alerts the table shows, for example `ALERTS 2  logs  metrics`. The bottom border says where the metrics, the logs and the alerts stand, for example `metrics ● ok  logs ● ok  alerts ● ok`; each is `● ok`, `○ —` or `○ ?`. The alerts table has five columns. When a name needs more room, the others leave in this order: `SINCE`, `SEVERITY`, `STATE`, `DEVICE`.
 
 | Column | What it shows |
 |---|---|
@@ -822,7 +823,7 @@ When a data call fails, the screen keeps the last good data and shows one red li
 
 ### Size
 
-The screen needs a terminal of at least 60 columns and 15 rows. A smaller terminal shows `terminal too small: needs 60 columns and 15 rows`, and only `q` and Ctrl-C work until you make it larger. Below 80 columns the services list is 23 columns wide. From 80 columns it takes half the width plus 4 columns, or more when its columns need it, but it always leaves at least 50 columns for the right side. From 100 columns the layout is wider: the title of the right side shows the number of services, for example `1 service`, and the overview table adds the `AGE` column and writes `HEALTH` in full instead of `HLTH`. In the devices workbench, the device list grows from 23 to 42 columns and adds the `KIND` and `SYNC` columns. The alerts box puts the name of the alert before the device and adds the state and the age. The tab `ifaces` is written `interfaces`. A line that does not fit ends at a whole word, followed by `…`. A key hint is never cut: the key line leaves out the hints that do not fit.
+The screen needs a terminal of at least 60 columns and 15 rows. A smaller terminal shows `terminal too small: needs 60 columns and 15 rows`, and only `q` and Ctrl-C work until you make it larger. A question that is open waits until then. While an action runs or a terminal session is open, `q` does nothing there. Below 80 columns the services list is 23 columns wide. From 80 columns it takes half the width plus 4 columns, or more when its columns need it, but it always leaves at least 50 columns for the right side. From 100 columns the layout is wider: the title of the right side shows the number of services, for example `1 service`, and the overview table adds the `AGE` column and writes `HEALTH` in full instead of `HLTH`. In the devices workbench, the device list grows from 23 to 42 columns and adds the `KIND` and `SYNC` columns. The alerts box puts the name of the alert before the device and adds the state and the age. The tab `ifaces` is written `interfaces`. When a list has no room for all its columns, other columns leave before a name is cut, so `KIND` can be missing at 100 columns, and `ALRT` at 60. Each row of the lists of devices, services, nodes and chapters always keeps the mark of its state; the word after it can be cut or leave. In the interfaces list, only the mark under `OPER` always stays: `INTENT`, `PEER`, `BGP` and `ADMIN` can leave, in this order. A line that does not fit ends at a whole word, followed by `…`. A key hint is never cut: the key line leaves out the hints that do not fit.
 
 ### Exit codes
 
@@ -845,16 +846,16 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › grafana               ? help  q quit
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
-│   SERVICE  STATE    ││OVERVIEW  logs                     │
-│>● grafana  running ›││image    —                         │
-│ ● promet…  running ›││role     grafana                   │
-│ ● loki     running ›││state    ● running  since 41s      │
-│ ● alertm…  running ›││version  —                         │
-│ ● infrah…  running ›││health   ● last result ok · /api/h…│
-│ ● prefect  running ›││                                   │
-│ ● sonda    running ›││Ports                              │
-│                     ││3000/tcp   http://localhost:3000   │
-╰─────────────────────╯╰────────────────────────────── ↓3 ─╯
+│   SERVICE           ││ Overview   Logs                   │
+│▌● grafana          ›││                                   │
+│ ● prometheus       ›││ image    —                        │
+│ ● loki        down ›││ role     grafana                  │
+│ ● alertmanager     ›││ state    running   since 41s      │
+│ ● infrah… http 503 ›││ version  —                        │
+│ ● prefect          ›││ health   ● last result ok · /api/…│
+│ ● sonda            ›││                                   │
+│                     ││ Ports                             │
+╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```

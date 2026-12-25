@@ -28,7 +28,7 @@ use nobs_tui::shell::{stacks, Health, Reach};
 use nobs_tui::theme::{Depth, Role, Theme};
 use nobs_tui::{
     data, draw, handle, measure, view, Command, End, Focus, Shell, SondaTarget, Stack, StackKind,
-    Start, Update, Workbench,
+    Start, Tab, Update, Workbench,
 };
 use ratatui::backend::TestBackend;
 use ratatui::buffer::{Buffer, CellDiffOption};
@@ -482,7 +482,7 @@ fn logs_model(paused: bool) -> Shell {
     model
 }
 
-fn sonda_model() -> Shell {
+fn simulator_model() -> Shell {
     let mut model = model(false, false);
     let mut rows = ps(&ENVIRONMENT);
     rows[6].name = "sonda-server".to_string();
@@ -491,6 +491,11 @@ fn sonda_model() -> Shell {
         press(&mut model, KeyCode::Char('j'));
     }
     press(&mut model, KeyCode::Enter);
+    model
+}
+
+fn sonda_model() -> Shell {
+    let mut model = simulator_model();
     press(&mut model, KeyCode::Char('['));
     let at = model.now();
     model.apply(Update::Sonda(data::Update {
@@ -1497,9 +1502,7 @@ fn the_error_frame_is_pinned() {
     let screen = lines(&render(last, 60, 15));
 
     assert!(
-        screen
-            .iter()
-            .any(|line| line.contains("▌● sonda") && line.contains("running")),
+        screen.iter().any(|line| line.contains("▌● sonda")),
         "{}",
         screen.join("\n")
     );
@@ -3055,7 +3058,7 @@ fn an_error_of_the_project_file_is_said_in_the_files_line_and_the_nodes_still_sh
         screen.contains("│ files     error: no template for …│"),
         "{screen}"
     );
-    assert!(screen.contains("nobs-t-sr… ● running│"), "{screen}");
+    assert!(screen.contains("nobs-t-srl1 ● runni…│"), "{screen}");
     assert!(screen.contains("│ Nodes   2 of 2 running"), "{screen}");
     assert!(waiting.contains("│ files     ?"), "{waiting}");
 }
@@ -3303,7 +3306,7 @@ fn nodes_show_question_marks_until_a_good_answer_whatever_the_error_row_does() {
 }
 
 #[test]
-fn a_long_node_name_never_cuts_the_state_title() {
+fn a_node_name_longer_than_the_pane_keeps_the_state_mark_and_no_other_column() {
     let long = "nobs-t-a-node-name-longer-than-any-pane-of-the-lab-workbench";
     for (width, height) in SIZES {
         let mut model = lab_model();
@@ -3316,13 +3319,9 @@ fn a_long_node_name_never_cuts_the_state_title() {
             .position(|line| line.contains("╭ nodes"))
             .unwrap();
         let pane = |row: usize| screen[row].split("││").next().unwrap().to_string();
-        assert!(pane(top + 1).contains(" STATE"), "{}", screen.join("\n"));
+        assert!(!pane(top + 1).contains("KIND"), "{}", screen.join("\n"));
         let row = pane(top + 2);
-        assert!(
-            row.contains("… ") && row.contains(" ● running"),
-            "{}",
-            screen.join("\n")
-        );
+        assert!(row.ends_with("… ●"), "{}", screen.join("\n"));
     }
 }
 
@@ -3771,6 +3770,88 @@ fn the_logs_view_frames_are_pinned() {
     });
 }
 
+fn device_logs_answering() -> Shell {
+    let mut model = project_lab();
+    model.apply(listing(0, ps(&ENVIRONMENT[2..3])));
+    let device = model.selected_device().unwrap().name.clone();
+    model.apply(Update::DeviceLogs(device, Ok(device_logs())));
+    press(&mut model, KeyCode::Enter);
+    while model.tab() != Tab::Logs {
+        press(&mut model, KeyCode::Char(']'));
+    }
+    model
+}
+
+fn simulator_logs() -> Shell {
+    let mut model = after(simulator_model(), &[KeyCode::Char(']')]);
+    let lines = LOG_LINES.iter().map(|line| format!("13:42:02 {line}"));
+    model.apply(Update::Logs(
+        0,
+        "sonda-server".to_string(),
+        Ok(lines.collect()),
+    ));
+    model
+}
+
+fn simulator_logs_and_shell() -> Shell {
+    let mut model = simulator_logs();
+    opened(&mut model);
+    leave(&mut model);
+    while model.tab() != Tab::Logs {
+        press(&mut model, KeyCode::Char(']'));
+    }
+    model
+}
+
+#[test]
+fn a_logs_view_says_its_state_at_the_smallest_size() {
+    type View = (&'static str, fn() -> Shell, &'static str);
+    type Change = (Reach, fn(Shell) -> Shell);
+    let views: [View; 4] = [
+        ("observability", || logs_answering(project_lab()), " │"),
+        ("device", device_logs_answering, "│"),
+        ("service with a Scenarios tab", simulator_logs, "│"),
+        ("service with four tabs", simulator_logs_and_shell, "│"),
+    ];
+    let changes: [Change; 5] = [
+        (Reach::Answers, |model| model),
+        (Reach::NoAnswer, |mut model| {
+            model.apply(Update::LabLogs(Err("refused".to_string())));
+            model
+        }),
+        (Reach::Unknown, unpolled_again),
+        (Reach::StackDown, stack_down),
+        (Reach::NotInLab, |mut model| {
+            let simulator = [("sonda-server", "running", 8085, "36 seconds ago")];
+            model.apply(listing(0, ps(&simulator)));
+            model
+        }),
+    ];
+    let mut failures = Vec::new();
+    for (view, build, edge) in views {
+        for (reach, change) in changes {
+            for word in ["following", "paused"] {
+                let set = if word == "paused" {
+                    paused(build())
+                } else {
+                    build()
+                };
+                let model = change(set);
+                assert_eq!(model.reach(status::Service::Logs), reach, "{view} {word}");
+                assert_eq!(model.tab(), Tab::Logs, "{view} {reach:?} {word}");
+
+                let rows = lines(&render(model, 60, 15));
+
+                let title = rows.iter().position(|row| row.starts_with('╭')).unwrap();
+                if !rows[title + 1].ends_with(&format!(" {word}{edge}")) {
+                    failures.push(format!("{view} {reach:?} {word}\n{}", rows.join("\n")));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
 fn logs_screen(held: Vec<(BTreeMap<String, String>, LokiLine)>) -> Vec<String> {
     let mut model = observability();
     model.apply(Update::LabLogs(Ok(held)));
@@ -3859,7 +3940,7 @@ fn the_alerts_table_keeps_one_space_before_the_border() {
             let screen = lines(&render(observability_book_named(name), width, 15));
             let rows: Vec<&String> = screen
                 .iter()
-                .filter(|line| line.contains("SINCE") || line.contains("silenced"))
+                .filter(|line| line.contains("NAME") || line.contains("10.1.2.2"))
                 .collect();
             assert_eq!(rows.len(), 2, "{width}\n{}", screen.join("\n"));
             for row in rows {

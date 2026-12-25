@@ -1,9 +1,9 @@
  nobs   book-lab   1   2   3 lab   4            m○— l○— a○—
  book-lab › lab › ch1  ·  topology …         ? help  q quit
 ╭ nodes 2 ────────────╮╭ ch1 ──────────────────────────────╮
-│ NAME       STATE    ││ Overview                          │
-│ nobs-t-sr… ● running││                                   │
-│ nobs-t-sr… ○ absent ││ Chapter                           │
+│ NAME        STATE   ││ Overview                          │
+│ nobs-t-srl1 ● runni…││                                   │
+│ nobs-t-srl2 ○ absent││ Chapter                           │
 │                     ││ topology  containerlab/lab.yml    │
 │                     ││ project   netobs                  │
 ╰─────────────────────╯│ Nodes   1 of 2 running            │

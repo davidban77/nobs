@@ -2,7 +2,7 @@
  nobs-t-project › observability › logs       ? help  q quit
  alerts — · silences — · metrics — · logs —
 ╭ Alerts —   Logs   Metrics ───────────────────────────────╮
-│no logs in this environment                               │
+│no logs in this environment                     following │
 │                                                          │
 │to add them, write the address in the environment's .env: │
 │  LOGS_URL=http://localhost:3001                          │

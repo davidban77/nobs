@@ -1,9 +1,9 @@
  nobs   hand-written   1   2   3 lab   4        m○— l○— a○—
  hand-written › lab › nobs-t-srl1            ? help  q quit
 ╭ nodes 2 ────────────╮╭ hand-written ─────────────────────╮
-│ NAME       STATE    ││ Overview                          │
-│▌nobs-t-sr… ● running││                                   │
-│ nobs-t-sr… ● running││ Lab                               │
+│ NAME        STATE   ││ Overview                          │
+│▌nobs-t-srl1 ● runni…││                                   │
+│ nobs-t-srl2 ● runni…││ Lab                               │
 │                     ││ topology  containerlab/lab.clab.y…│
 │                     ││ Nodes   2 of 2 running            │
 │                     ││ ● nobs-t-srl1  nokia_srlinux  run…│

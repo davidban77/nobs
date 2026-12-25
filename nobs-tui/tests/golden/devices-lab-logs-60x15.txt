@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1 › logs     ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME HLTH   ALRT  ││‹ Config  Timeline   Logs  ›       │
-│▌  nob… —         — ›││                                   │
-│   nob… —         — ›││ no logs in this environment       │
+│   NAME        HLTH  ││‹ Timeline   Logs  ›      following│
+│▌  nobs-t-srl1 —    ›││                                   │
+│   nobs-t-srl2 —    ›││ no logs in this environment       │
 │                     ││                                   │
 │                     ││                                   │
 │                     ││                                   │

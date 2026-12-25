@@ -41,7 +41,7 @@ use crate::book;
 use crate::data::{self, Prompt};
 use crate::devices;
 use crate::history::{since_1970, History, Key, Points, Series};
-use crate::keymap::{self, Answer};
+use crate::keymap::{self, Answer, Place};
 use crate::run::{self, End};
 use crate::terminal::{self, Closed, Sessions, SHELL};
 use crate::theme::{Depth, Theme};
@@ -964,7 +964,7 @@ pub struct Model {
     intended: BTreeMap<String, Intended>,
     window: u64,
     timeline_row: usize,
-    popup: Option<devices::Entry>,
+    popup: Option<(String, devices::Entry)>,
     popup_scroll: usize,
     popup_overflow: usize,
     overview_scroll: usize,
@@ -1203,6 +1203,7 @@ impl Model {
         let mut commands = self.take(update);
         commands.extend(self.ask_changes());
         commands.extend(self.keep_service());
+        self.keep_entry();
         commands
     }
 
@@ -2464,9 +2465,7 @@ impl Model {
         let Some(action) = here else {
             return self.absent_notice(typed);
         };
-        Some(self.blocked(action).unwrap_or_else(|| {
-            format!("{} {}: Esc back to the list first", action.key, action.hint)
-        }))
+        self.cannot_run(action)
     }
 
     fn action_key(&mut self, code: KeyCode) -> Option<Answer> {
@@ -2787,10 +2786,7 @@ impl Model {
             .chain(shell)
             .chain(follow)
             .map(|action| {
-                let reason = (action.key != FOLLOW.key)
-                    .then(|| self.blocked(&action))
-                    .flatten()
-                    .or_else(|| self.denied(&action));
+                let reason = self.cannot_run(&action);
                 (action, reason)
             })
             .collect()
@@ -2812,7 +2808,7 @@ impl Model {
             .chain([SHELL])
             .find(|action| action.workbench == self.workbench && action.name == entry.name);
         if let Some(action) = screen {
-            let reason = self.blocked(&action);
+            let reason = self.cannot_run(&action);
             return (action, reason);
         }
         let action = Action {
@@ -2859,9 +2855,18 @@ impl Model {
                 };
                 format!("{verb} every service of {}", self.stack_name())
             }
-            (Row::Service, _) if action.words() == EXEC => format!("open a shell in {service}"),
-            (Row::Service, key) if key == FOLLOW.key => format!("follow the logs of {service}"),
+            (Row::Service, _) if action.words() == EXEC => match self.session_word(action) {
+                Some(word) => word.to_string(),
+                None => format!("open a shell in {service}"),
+            },
+            (Row::Service, key) if key == FOLLOW.key => {
+                format!("{} the logs of {service}", keymap::logs_word(self))
+            }
             (Row::Service, _) => format!("restart {service}"),
+            (Row::Node, key) if key == SHELL.key => {
+                let word = self.session_word(action);
+                return word.unwrap_or(action.hint).to_string();
+            }
             (Row::Device, _) if action.ask == Ask::Yes => match self.selected_device() {
                 Some(device) if device.maintenance => format!("clear on {}", device.name),
                 Some(device) => format!("set on {}", device.name),
@@ -2870,6 +2875,16 @@ impl Model {
             _ => return action.hint.to_string(),
         };
         format!("{}: {doing}", action.hint)
+    }
+
+    fn session_word(&self, action: &Action) -> Option<&'static str> {
+        let name = match self.action_target(action.row)? {
+            Target::Device(device) => device,
+            Target::Service(service) => service_session(&service),
+            _ => return None,
+        };
+        self.session_of(&name)
+            .map(|session| keymap::session_word(session.state))
     }
 
     fn stack_name(&self) -> &str {
@@ -2894,6 +2909,30 @@ impl Model {
             Verdict::Deny(text) => Some(text),
             Verdict::Run | Verdict::Ask => None,
         }
+    }
+
+    fn cannot_run(&self, action: &Action) -> Option<String> {
+        let follows = action.key == FOLLOW.key;
+        let blocked = if follows {
+            self.denied(action)
+        } else {
+            self.blocked(action)
+        };
+        if blocked.is_some() {
+            return blocked;
+        }
+        if self.focus == Focus::Run {
+            return Some(format!(
+                "{} {}: Esc back to the list first",
+                action.key, action.hint
+            ));
+        }
+        let idle = follows
+            && match Place::of(self) {
+                Place::ServiceLogs => !self.logs_can_pause(),
+                place => place == Place::Terminal,
+            };
+        idle.then(|| nothing_to_do(action))
     }
 
     fn blocked(&self, action: &Action) -> Option<String> {
@@ -2942,10 +2981,7 @@ impl Model {
                 match rows.into_iter().nth(row) {
                     Some((action, None)) => {
                         match self.workbench_key(KeyEvent::from(KeyCode::Char(action.key))) {
-                            Answer::Idle => Answer::Said(format!(
-                                "{} {}: nothing to do here",
-                                action.key, action.hint
-                            )),
+                            Answer::Idle => Answer::Said(nothing_to_do(&action)),
                             answer => answer,
                         }
                     }
@@ -3656,7 +3692,18 @@ impl Model {
     }
 
     pub(crate) fn popup_entry(&self) -> Option<&devices::Entry> {
-        self.popup.as_ref()
+        self.popup.as_ref().map(|(_, entry)| entry)
+    }
+
+    fn keep_entry(&mut self) {
+        let drawn = Place::of(self) == Place::TimelineEntry;
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|(device, _)| !drawn || !self.is_selected(device))
+        {
+            self.popup = None;
+        }
     }
 
     pub fn device_logs(&self) -> Option<ShownDeviceLogs<'_>> {
@@ -4742,7 +4789,6 @@ impl Model {
             self.timeline_row = 0;
             self.interface_row = 0;
             self.overview_scroll = 0;
-            self.popup = None;
         }
         vec![Command::SelectDevice(name)]
     }
@@ -4780,12 +4826,7 @@ impl Model {
         let row = self.timeline_row();
         match code {
             KeyCode::Char('j' | 'k') | KeyCode::Down | KeyCode::Up if self.popup_can_scroll() => {
-                let answer = scroll_step(code, &mut self.popup_scroll, self.popup_overflow + 1);
-                if self.device_note().is_none() {
-                    answer
-                } else {
-                    Answer::Idle
-                }
+                scroll_step(code, &mut self.popup_scroll, self.popup_overflow + 1)
             }
             KeyCode::Char('j' | 'k') | KeyCode::Down | KeyCode::Up | KeyCode::Enter
                 if self.popup.is_some() =>
@@ -4801,7 +4842,10 @@ impl Model {
                 Answer::changed(self.timeline_row != row)
             }
             KeyCode::Enter if self.timeline_opens() => {
-                self.popup = entries.get(row).cloned();
+                self.popup = self
+                    .selected_device()
+                    .map(|device| device.name.clone())
+                    .zip(entries.get(row).cloned());
                 self.popup_scroll = 0;
                 Answer::Did(Vec::new())
             }
@@ -5031,6 +5075,7 @@ pub fn handle(model: &mut Model, key: KeyEvent) -> Vec<Command> {
     model.keep_alert();
     model.keep_marked_device();
     model.keep_mark();
+    model.keep_entry();
     commands
 }
 
@@ -5078,16 +5123,19 @@ const fn sonda_action(key: char, hint: &'static str, name: &'static str) -> Acti
 
 impl Model {
     pub(crate) fn sonda_place(&self) -> bool {
-        self.workbench == Workbench::Services
+        !self.chooser
+            && self.workbench == Workbench::Services
             && matches!(self.focus, Focus::Tabs | Focus::Lines)
             && self.tab == Tab::Sonda
+    }
+
+    pub(crate) fn layer_open(&self) -> bool {
+        self.chooser || self.help || self.menu.is_some()
     }
 
     fn takes_notice(&self, key: KeyEvent) -> bool {
         key.kind == KeyEventKind::Press
             && (key.modifiers - KeyModifiers::SHIFT).is_empty()
-            && !self.help
-            && self.menu.is_none()
             && self.question.is_none()
             && !self.in_session()
             && !self.too_small()
@@ -5101,6 +5149,10 @@ impl Model {
             .any(|action| KeyCode::Char(action.key) == code);
         (keymap::key(code).is_some() || action) && !self.typing() && !self.prompting()
     }
+}
+
+fn nothing_to_do(action: &Action) -> String {
+    format!("{} {}: nothing to do here", action.key, action.hint)
 }
 
 pub(crate) fn works_on(action: &Action) -> String {
@@ -5156,7 +5208,7 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Answer {
     if ctrl_c && model.active().is_some() {
         return Answer::Did(model.stop());
     }
-    if !ctrl_c {
+    if !ctrl_c && !model.too_small() {
         if let Some(question) = model.question.take() {
             return model.answer(question, key);
         }
@@ -5168,6 +5220,9 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Answer {
         .collect();
     let action = model.active().is_some();
     if quit && (action || (!ctrl_c && !sessions.is_empty())) {
+        if model.too_small() {
+            return Answer::Idle;
+        }
         model.question = Some(Question::Quit { sessions, action });
         return Answer::Did(Vec::new());
     }
@@ -11905,6 +11960,11 @@ pub(crate) mod tests {
         model
     }
 
+    pub(crate) fn from_the_source_service(mut model: Model) -> Model {
+        model.source_service = Some(status::Service::Sot);
+        model
+    }
+
     #[derive(Debug, PartialEq)]
     pub(crate) struct Difference {
         pub(crate) state: String,
@@ -12010,7 +12070,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn every_key() -> Vec<KeyCode> {
+    pub(crate) fn every_key() -> Vec<KeyCode> {
         let mut keys = Vec::new();
         for pressed in keymap::KEYS
             .iter()
@@ -12359,6 +12419,187 @@ pub(crate) mod tests {
 
         assert_eq!(model.notice(), Some(SCENARIO));
         assert_eq!(model.sonda().prompt(), &Prompt::None);
+    }
+
+    #[test]
+    fn the_menu_row_of_the_logs_says_what_it_does_now() {
+        let following: fn() -> Model = || {
+            let mut model = logs_open("grafana");
+            model.apply(Update::Logs(0, "grafana".to_string(), Ok(timed(&["one"]))));
+            model
+        };
+        let paused: fn() -> Model = || {
+            let mut model = logs_open("grafana");
+            model.apply(Update::Logs(0, "grafana".to_string(), Ok(timed(&["one"]))));
+            ch(&mut model, 'f');
+            model
+        };
+        let services: fn() -> Model = || on_services(stack("nobs-t-packt", &[]));
+        let services_run_pane: fn() -> Model = || {
+            let mut model = on_services(stack("nobs-t-packt", &[]));
+            ch(&mut model, 'o');
+            model
+        };
+        let devices_run_pane: fn() -> Model = || {
+            let mut model = lab_devices_model();
+            ch(&mut model, 'o');
+            model
+        };
+        let lab_run_pane: fn() -> Model = || {
+            let mut model = nodes_model(&fixture("book-lab"));
+            ch(&mut model, 'o');
+            model
+        };
+        let closed_device: fn() -> Model = || {
+            let (mut model, id) = typing_in_srl1();
+            model.apply(Update::TermEnded(id, 0));
+            model
+        };
+        let closed_device_in_the_list: fn() -> Model = || {
+            let (mut model, id) = typing_in_srl1();
+            model.apply(Update::TermEnded(id, 0));
+            code(&mut model, KeyCode::Esc);
+            assert_eq!(model.focus(), Focus::List);
+            model
+        };
+        let closed_service: fn() -> Model = || {
+            let mut model = service_shell();
+            let id = model.drawn_session().unwrap().id;
+            model.apply(Update::TermEnded(id, 1));
+            model
+        };
+        let live_device: fn() -> Model = || {
+            let (mut model, _) = typing_in_srl1();
+            handle(&mut model, with(KeyCode::Char(']'), KeyModifiers::CONTROL));
+            model
+        };
+        let pause = "logs: pause the logs of grafana";
+        let follow = "logs: follow the logs of grafana";
+        let idle = Some("f logs: nothing to do here");
+        let cases = [
+            ("following", following, 'f', pause, None),
+            ("paused", paused, 'f', follow, None),
+            ("the list", services, 'f', follow, None),
+            ("no lines", || logs_open("grafana"), 'f', pause, idle),
+            ("a service terminal", service_shell, 'f', follow, idle),
+            (
+                "run pane, services",
+                services_run_pane,
+                'f',
+                follow,
+                Some("f logs: Esc back to the list first"),
+            ),
+            (
+                "run pane, services",
+                services_run_pane,
+                'b',
+                "restart: restart grafana",
+                Some("b restart: Esc back to the list first"),
+            ),
+            (
+                "run pane, devices",
+                devices_run_pane,
+                'g',
+                "fetch",
+                Some("g fetch: Esc back to the list first"),
+            ),
+            (
+                "run pane, devices",
+                devices_run_pane,
+                't',
+                "type in the terminal",
+                Some("t type in the terminal: Esc back to the list first"),
+            ),
+            (
+                "run pane, lab",
+                lab_run_pane,
+                'S',
+                "show",
+                Some("S show: Esc back to the list first"),
+            ),
+            (
+                "no session",
+                lab_devices_model,
+                't',
+                "type in the terminal",
+                None,
+            ),
+            ("closed session", closed_device, 't', "connect again", None),
+            (
+                "live session",
+                live_device,
+                't',
+                "type in the terminal",
+                None,
+            ),
+            (
+                "live shell",
+                service_shell,
+                't',
+                "shell: type in the terminal",
+                None,
+            ),
+            (
+                "closed session, the list",
+                closed_device_in_the_list,
+                't',
+                "connect again",
+                None,
+            ),
+            (
+                "no shell",
+                services,
+                't',
+                "shell: open a shell in grafana",
+                None,
+            ),
+            (
+                "closed shell",
+                closed_service,
+                't',
+                "shell: connect again",
+                None,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, build, pressed, words, reason) in cases {
+            let mut model: Model = build();
+            let rows = model.menu_rows();
+            let at = rows
+                .iter()
+                .position(|(action, _)| action.key == pressed)
+                .unwrap_or_else(|| panic!("{name}: no row of {pressed}"));
+            let (action, blocked) = &rows[at];
+            let shown = (model.menu_words(action), blocked.as_deref());
+            if shown != (words.to_string(), reason) {
+                wrong.push(format!("{name}, {pressed}: {shown:?}"));
+                continue;
+            }
+            if let Some(reason) = reason {
+                ch(&mut model, 'a');
+                typed(&mut model, &"j".repeat(at));
+                let before = snapshot(&model);
+                assert_eq!(code(&mut model, KeyCode::Enter), [], "{name}");
+                assert_eq!(model.notice(), Some(reason), "{name}");
+                assert_eq!(snapshot(&model), before, "{name}");
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+
+        for (build, word, now) in [(following, "pause", false), (paused, "follow", true)] {
+            let mut model = build();
+            let line = crate::screen::key_line(&model, 100).concat();
+            assert!(line.contains(&format!("f {word}")), "{line}");
+            ch(&mut model, 'a');
+            let screen = screen_text(&model);
+            assert!(screen.contains(&format!("{word} the logs of")), "{screen}");
+            let row = model
+                .menu_rows()
+                .iter()
+                .position(|(action, _)| action.key == 'f');
+            typed(&mut model, &"j".repeat(row.unwrap()));
+            assert_eq!(code(&mut model, KeyCode::Enter), [Command::Follow(now)]);
+        }
     }
 
     #[test]
