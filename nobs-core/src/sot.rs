@@ -86,7 +86,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Reach { url, reason } => write!(f, "cannot reach {url}: {reason}"),
+            Error::Reach { url, reason } => {
+                write!(f, "cannot reach {}: {reason}", status::without_login(url))
+            }
             Error::Status { status, path, body } => {
                 let body: String = body.chars().take(BODY_CUT).collect();
                 write!(f, "the source of truth answered {status} on {path}: {body}")
@@ -338,6 +340,19 @@ mod tests {
 
     use super::*;
     use crate::environment::read_environment;
+
+    #[test]
+    fn the_reach_error_text_holds_the_address_without_its_login() {
+        let text = Error::Reach {
+            url: "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/".to_string(),
+            reason: "connection refused".to_string(),
+        }
+        .to_string();
+
+        assert!(!text.contains("nobs-t-x"), "{text}");
+        assert!(!text.contains("nobs-t-not-a-secret"), "{text}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
+    }
 
     const FILE_ENVIRONMENT: &str = r#"name = "nobs-t-one"
 [sot]

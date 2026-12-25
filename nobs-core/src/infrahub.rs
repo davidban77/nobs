@@ -583,6 +583,30 @@ mod tests {
         lab_vars::read(LAB).unwrap()
     }
 
+    #[test]
+    fn an_unreachable_address_with_a_login_gives_an_error_text_without_it() {
+        let infrahub = Infrahub::new("http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/", TOKEN);
+
+        let text = infrahub.load_schema(&json!({})).unwrap_err().to_string();
+
+        assert!(!text.contains("nobs-t-x"), "{text}");
+        assert!(!text.contains("nobs-t-not-a-secret"), "{text}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
+    }
+
+    #[test]
+    fn the_rewritten_line_holds_no_login() {
+        let (line, _) = connect(
+            Some("http://nobs-t-x:nobs-t-not-a-secret@infrahub-server:8000"),
+            Some(TOKEN),
+            &|_| None,
+        );
+
+        let line = line.unwrap();
+        assert!(!line.contains("nobs-t-x"), "{line}");
+        assert!(!line.contains("nobs-t-not-a-secret"), "{line}");
+    }
+
     fn closed_port_url() -> String {
         CLOSED_URL.to_string()
     }
