@@ -1,14 +1,14 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › grafana               ? help  q quit
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
-│   SERVICE  STATE    ││ Overview   Logs                   │
-│▌● grafana  running ›││                                   │
-│ ● prometh… running ›││ image    —                        │
-│ ● loki     running ›││ role     grafana                  │
-│ ● alertma… running ›││ state    running   since 41s      │
-│ ● infrahub running ›││ version  —                        │
-│ ● prefect  running ›││ health   ● last result ok · /api/…│
-│ ● sonda    running ›││                                   │
+│   SERVICE           ││ Overview   Logs                   │
+│▌● grafana          ›││                                   │
+│ ● prometheus       ›││ image    —                        │
+│ ● loki        down ›││ role     grafana                  │
+│ ● alertmanager     ›││ state    running   since 41s      │
+│ ● infrah… http 503 ›││ version  —                        │
+│ ● prefect          ›││ health   ● last result ok · /api/…│
+│ ● sonda            ›││                                   │
 │                     ││ Ports                             │
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  autocon5 up  running 2s                        o open

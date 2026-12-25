@@ -1,14 +1,14 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › loki › logs           ? help  q quit
 ╭ services 7 of 7 up ─╮╭ loki ─────────────────────────────╮
-│   SERVICE  STATE    ││Overview   Logs     loki  following│
-│ ● grafana  running ›││                                   │
-│ ● prometh… running ›││ 13:42:02  level=warn ts=13:41:58 …│
-│▌● loki     running ›││ 13:42:02  level=info ts=13:41:59 …│
-│ ● alertma… running ›││ 13:42:02  level=info ts=13:42:01 …│
-│ ● infrahub running ›││ 13:42:02  level=info ts=13:42:01 …│
-│ ● prefect  running ›││                                   │
-│ ● sonda    running ›││                                   │
+│   SERVICE           ││Overview   Logs     loki  following│
+│ ● grafana          ›││                                   │
+│ ● prometheus       ›││ 13:42:02  level=warn ts=13:41:58 …│
+│▌● loki        down ›││ 13:42:02  level=info ts=13:41:59 …│
+│ ● alertmanager     ›││ 13:42:02  level=info ts=13:42:01 …│
+│ ● infrah… http 503 ›││ 13:42:02  level=info ts=13:42:01 …│
+│ ● prefect          ›││                                   │
+│ ● sonda            ›││                                   │
 │                     ││                                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  no action has run yet · a actions

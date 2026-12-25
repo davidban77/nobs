@@ -51,6 +51,7 @@ const INTENDED_ERROR: &str = "intended: error";
 const TERMINAL_HINT: &str = "press t to open a shell on";
 const STATE_WIDTH: usize = 9;
 const MARK_WIDTH: usize = 2;
+const CUT_STATE_LEAST: usize = 4;
 const GROW_SPARE: usize = 4;
 const PANE_LEAST: u16 = 3;
 const TAB_GAP_LEAST: u16 = 9;
@@ -170,11 +171,13 @@ pub fn draw(frame: &mut Frame, model: &Model) {
         _ => run_pane(frame, bottom, model),
     }
     frame.render_widget(Paragraph::new(keys), key_row);
+    let both = body.union(bottom);
     if model.help() {
-        help(frame, body.union(bottom), model);
+        help(frame, both, model);
     }
     if let Some(row) = model.menu() {
-        action_menu(frame, body, model, row);
+        let area = if bottom.height > 1 { both } else { body };
+        action_menu(frame, area, model, row);
     }
 }
 
@@ -483,12 +486,22 @@ fn row_style(line: Line<'static>, width: u16, style: Style) -> Line<'static> {
     Line::from(spans).style(style)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Cramped {
+    #[default]
+    Stays,
+    Leaves(u8),
+    Narrows,
+}
+
+#[derive(Clone, Default)]
 pub(crate) struct Column {
     pub(crate) title: String,
     pub(crate) width: usize,
+    pub(crate) least: usize,
     pub(crate) grow: bool,
     pub(crate) right: bool,
+    pub(crate) cramped: Cramped,
 }
 
 pub(crate) fn column(title: impl Into<String>, width: usize) -> Column {
@@ -533,6 +546,85 @@ fn roomy_width(columns: &[Column], opens: usize) -> usize {
     fixed_width(columns, 2) + least + GUTTER + opens
 }
 
+fn opens_width(rows: &[TableRow]) -> usize {
+    if rows.iter().any(|row| row.opens) {
+        OPENS_WIDTH
+    } else {
+        0
+    }
+}
+
+fn column_gap(columns: &[Column], opens: usize, width: usize) -> usize {
+    if roomy_width(columns, opens) <= width {
+        2
+    } else {
+        1
+    }
+}
+
+fn kept_widths(columns: &[Column], rows: &[TableRow], width: usize) -> Vec<Option<usize>> {
+    let name = rows
+        .iter()
+        .flat_map(|row| row.cells.iter().zip(columns))
+        .filter(|(_, column)| column.grow)
+        .map(|(cell, column)| cell.width().max(column.least))
+        .max()
+        .unwrap_or(0);
+    let room = width.saturating_sub(1 + opens_width(rows));
+    let mut kept: Vec<Option<usize>> = columns.iter().map(|column| Some(column.width)).collect();
+    let missing = |kept: &[Option<usize>]| {
+        let fixed: usize = columns
+            .iter()
+            .zip(kept)
+            .filter(|(column, _)| !column.grow)
+            .filter_map(|(_, width)| width.map(|width| width + 1))
+            .sum();
+        (name + fixed).saturating_sub(room)
+    };
+    let mut leaving: Vec<(u8, usize)> = columns
+        .iter()
+        .enumerate()
+        .filter_map(|(index, column)| match column.cramped {
+            Cramped::Leaves(order) => Some((order, index)),
+            Cramped::Stays | Cramped::Narrows => None,
+        })
+        .collect();
+    leaving.sort_unstable();
+    for (_, index) in leaving {
+        if missing(&kept) == 0 {
+            return kept;
+        }
+        kept[index] = None;
+    }
+    let missing = missing(&kept);
+    if missing > 0 {
+        for (column, width) in columns.iter().zip(&mut kept) {
+            if column.cramped == Cramped::Narrows {
+                *width = width
+                    .map(|width| width.saturating_sub(missing))
+                    .map(|left| if left < CUT_STATE_LEAST { 1 } else { left });
+            }
+        }
+    }
+    kept
+}
+
+fn cut_line(line: Line<'static>, width: usize) -> Line<'static> {
+    let parts = line_spans(line)
+        .into_iter()
+        .map(|span| (span.content.into_owned(), span.style))
+        .collect();
+    fitted(parts, width)
+}
+
+fn with_word(name: Line<'static>, word: Line<'static>, width: usize) -> Line<'static> {
+    let mut line = cut_line(name, width.saturating_sub(word.width() + 1));
+    let gap = width.saturating_sub(line.width() + word.width());
+    line.spans.push(Span::raw(" ".repeat(gap)));
+    line.spans.extend(line_spans(word));
+    line
+}
+
 pub(crate) fn table(
     frame: &mut Frame,
     area: Rect,
@@ -549,14 +641,26 @@ pub(crate) fn table(
         area
     };
     let first = first_row(at, usize::from(body.height));
-    let opens = if rows.iter().any(|row| row.opens) {
-        OPENS_WIDTH
-    } else {
-        0
-    };
-    let roomy = roomy_width(columns, opens) <= usize::from(area.width);
-    let gap = if roomy { 2 } else { 1 };
-    let free = usize::from(area.width).saturating_sub(gap + opens + fixed_width(columns, gap));
+    let opens = opens_width(&rows);
+    let kept = kept_widths(columns, &rows, usize::from(area.width));
+    let columns: Vec<Column> = columns
+        .iter()
+        .zip(&kept)
+        .filter_map(|(column, width)| {
+            width.map(|width| Column {
+                width,
+                ..column.clone()
+            })
+        })
+        .collect();
+    let mut rows = rows;
+    for row in &mut rows {
+        let mut kept = kept.iter();
+        row.cells
+            .retain(|_| kept.next().is_some_and(Option::is_some));
+    }
+    let gap = column_gap(&columns, opens, usize::from(area.width));
+    let free = usize::from(area.width).saturating_sub(gap + opens + fixed_width(&columns, gap));
     let grown: Vec<usize> = columns
         .iter()
         .enumerate()
@@ -577,12 +681,9 @@ pub(crate) fn table(
         .map(|(column, width)| if column.grow { *width } else { column.width })
         .collect();
     let cell = |line: Line<'static>, column: &Column, width: usize| {
-        let line = if column.grow {
-            let parts = line_spans(line)
-                .into_iter()
-                .map(|span| (span.content.into_owned(), span.style))
-                .collect();
-            fitted(parts, width)
+        let cut = column.cramped == Cramped::Narrows && width >= CUT_STATE_LEAST;
+        let line = if column.grow || cut {
+            cut_line(line, width)
         } else {
             line
         };
@@ -618,10 +719,10 @@ pub(crate) fn table(
         .highlight_spacing(HighlightSpacing::Always)
         .highlight_symbol(bar);
     if headed {
-        let titles = columns
-            .iter()
-            .zip(&widths)
-            .map(|(column, width)| cell(Line::from(column.title.clone()), column, *width));
+        let titles = columns.iter().zip(&widths).map(|(column, width)| {
+            let title = cut_line(Line::from(column.title.clone()), *width);
+            cell(title, column, *width)
+        });
         widget = widget.header(Row::new(titles).style(theme.table_header()));
     }
     let mut state = TableState::default()
@@ -1087,7 +1188,10 @@ fn stack_list(
             grow: true,
             ..column("", longest)
         },
-        column("", state_width(model, indices.iter().copied())),
+        Column {
+            cramped: Cramped::Narrows,
+            ..column("", state_width(model, indices.iter().copied()))
+        },
     ];
     let at = indices.iter().position(|index| Some(*index) == selected);
     let rows = indices
@@ -1158,47 +1262,99 @@ fn chip_width(text: &str) -> usize {
     text.chars().count() + 2
 }
 
+fn say_without_health(
+    columns: &mut Vec<Column>,
+    rows: &mut [TableRow],
+    words: &[(&str, Role)],
+    width: usize,
+    theme: Theme,
+) {
+    if kept_widths(columns, rows, width)[2].is_some() {
+        return;
+    }
+    columns.truncate(2);
+    columns[1].width = words
+        .iter()
+        .map(|(word, _)| text_width(word))
+        .fold(text_width(&columns[1].title), usize::max);
+    for (row, (word, role)) in rows.iter_mut().zip(words) {
+        let style = match row.style {
+            Some(_) => Style::new(),
+            None => theme.role(*role),
+        };
+        row.cells.truncate(1);
+        row.cells.push(Line::styled(word.to_string(), style));
+    }
+    if kept_widths(columns, rows, width)[1].is_some() {
+        return;
+    }
+    columns.truncate(1);
+    for (row, (_, role)) in rows.iter_mut().zip(words) {
+        if *role == Role::Good {
+            row.cells.truncate(1);
+        }
+    }
+    columns[0].width = rows
+        .iter()
+        .filter_map(|row| match row.cells.as_slice() {
+            [name, word] => Some(name.width() + 1 + word.width()),
+            _ => None,
+        })
+        .fold(columns[0].width, usize::max);
+    let opens = opens_width(rows);
+    let free = width.saturating_sub(column_gap(columns, opens, width) + opens);
+    for row in rows {
+        if let [name, word] = row.cells.as_slice() {
+            row.cells = vec![with_word(name.clone(), word.clone(), free)];
+        }
+    }
+}
+
 fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
     let theme = model.theme();
     let services = model.services();
     let healths: Vec<(&str, &str)> = services.iter().map(service_health).collect();
     let cells = service_cells(model);
-    let room = usize::from(area.width).saturating_sub(1 + MARK_WIDTH + OPENS_WIDTH);
-    let kept_of = |widths: [usize; 6]| {
-        let fixed = |kept: usize| {
-            widths[1..=kept]
-                .iter()
-                .map(|width| width + 1)
-                .sum::<usize>()
-        };
-        let least = SERVICE_TITLES[0].len();
-        (2..SERVICE_TITLES.len())
-            .rev()
-            .find(|kept| widths[0] + fixed(*kept) <= room)
-            .or_else(|| (0..=2).rev().find(|kept| least + fixed(*kept) <= room))
-            .unwrap_or(0)
-    };
     let widths = service_widths(&cells);
-    let kept = kept_of(widths);
-    let columns: Vec<Column> = SERVICE_TITLES
+    let mut columns: Vec<Column> = SERVICE_TITLES
         .iter()
         .zip(widths)
-        .take(kept + 1)
+        .zip([
+            Cramped::Stays,
+            Cramped::Leaves(4),
+            Cramped::Leaves(3),
+            Cramped::Leaves(2),
+            Cramped::Leaves(1),
+            Cramped::Leaves(0),
+        ])
         .enumerate()
-        .map(|(index, (title, width))| match index {
+        .map(|(index, ((title, width), cramped))| match index {
             0 => Column {
                 grow: true,
+                least: title.len() + MARK_WIDTH,
                 ..column(format!("  {title}"), width + MARK_WIDTH)
             },
-            3 | 4 => Column {
-                right: true,
+            _ => Column {
+                right: matches!(index, 3 | 4),
+                cramped,
                 ..column(*title, width)
             },
-            _ => column(*title, width),
+        })
+        .collect();
+    let words: Vec<(&str, Role)> = services
+        .iter()
+        .zip(&cells)
+        .zip(&healths)
+        .map(|((service, row), (health_word, _))| {
+            let shown = state(&service.state).role;
+            match attention([shown, state(health_word).role]) {
+                Some(role) if role != shown => (row[2].as_str(), role),
+                _ => (row[1].as_str(), shown),
+            }
         })
         .collect();
     let at = model.selected_service();
-    let rows = services
+    let mut rows: Vec<TableRow> = services
         .iter()
         .zip(&cells)
         .zip(&healths)
@@ -1210,7 +1366,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
                 Span::styled(theme.glyph(shown.mark), theme.role(shown.role)),
                 Span::raw(format!(" {}", row[0])),
             ])];
-            for (column, text) in row.iter().cloned().enumerate().take(kept + 1).skip(1) {
+            for (column, text) in row.iter().cloned().enumerate().skip(1) {
                 cells.push(match column {
                     1 => Line::styled(text, theme.role(shown.role)),
                     2 => Line::from(theme.marked(health_word, text)),
@@ -1221,10 +1377,9 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             let style = match attention([shown.role, health.role]) {
                 _ if index == at && !model.title_row() => None,
                 Some(role) => {
-                    cells = cells
-                        .into_iter()
-                        .map(|line| Line::from(line.to_string()))
-                        .collect();
+                    for line in &mut cells {
+                        *line = Line::from(line.to_string());
+                    }
                     Some(theme.chip(role))
                 }
                 None => None,
@@ -1236,6 +1391,13 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             }
         })
         .collect();
+    say_without_health(
+        &mut columns,
+        &mut rows,
+        &words,
+        usize::from(area.width),
+        theme,
+    );
     table(frame, area, &columns, rows, at, !model.title_row(), theme);
     if model.title_row() {
         let header = Rect { height: 1, ..area };
@@ -1346,33 +1508,40 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         model
             .logs()
             .map(|(service, _, following, _)| (service, following))
-    };
+    }
+    .map(|(name, following)| (name, follow_word(following)));
     let status = |line: &Line| {
         let room = usize::from(area.width).saturating_sub(line.width() + 2);
-        logs.and_then(|(service, following)| {
-            let mode = if following { "following" } else { "paused" };
-            [format!("{service}  {mode}"), mode.to_string()]
+        logs.and_then(|(name, mode)| {
+            [format!("{name}  {mode}"), mode.to_string()]
                 .into_iter()
                 .find(|status| status.chars().count() <= room)
         })
     };
-    let plain = tab_line(shown, model.tab(), wide, width, model.theme(), |_| None);
-    let counted = tab_line(
-        shown,
-        model.tab(),
-        wide,
-        width,
-        model.theme(),
-        |tab| match (on_devices, tab) {
-            (true, Tab::Interfaces) => Some(model.interfaces().len()),
-            (true, Tab::Timeline) => Some(model.timeline().len()),
-            _ => None,
-        },
-    );
-    let line = if status(&counted) == status(&plain) {
-        counted
-    } else {
-        plain
+    let line_in = |width: usize| {
+        let plain = tab_line(shown, model.tab(), wide, width, model.theme(), |_| None);
+        let counted = tab_line(
+            shown,
+            model.tab(),
+            wide,
+            width,
+            model.theme(),
+            |tab| match (on_devices, tab) {
+                (true, Tab::Interfaces) => Some(model.interfaces().len()),
+                (true, Tab::Timeline) => Some(model.timeline().len()),
+                _ => None,
+            },
+        );
+        if status(&counted) == status(&plain) {
+            counted
+        } else {
+            plain
+        }
+    };
+    let line = line_in(width);
+    let line = match logs {
+        Some((_, mode)) if status(&line).is_none() => line_in(width.saturating_sub(mode.len() + 2)),
+        _ => line,
     };
     let status = status(&line);
     frame.render_widget(Paragraph::new(line), area);
@@ -1381,6 +1550,14 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     }
     if let Some(status) = status {
         right(frame, area, Line::from(status), 0);
+    }
+}
+
+fn follow_word(following: bool) -> &'static str {
+    if following {
+        "following"
+    } else {
+        "paused"
     }
 }
 
@@ -2091,6 +2268,26 @@ fn health_cell(model: &Model, health: devices::Health) -> &'static str {
     }
 }
 
+fn device_name(model: &Model, row: &devices::ListRow) -> Line<'static> {
+    let theme = model.theme();
+    let open = model
+        .session_of(&row.name)
+        .is_some_and(|session| session.state.marked());
+    let mark = if open {
+        Span::raw("t")
+    } else if row.maintenance {
+        let maintenance = state("maintenance");
+        let sign = theme
+            .emoji(Emoji::Maintenance)
+            .unwrap_or(theme.glyph(maintenance.mark));
+        Span::styled(sign, theme.role(maintenance.role))
+    } else {
+        Span::raw(" ")
+    };
+    let gap = " ".repeat(MARK_WIDTH.saturating_sub(mark.width()).max(1));
+    Line::from(vec![mark, Span::raw(format!("{gap}{}", row.name))])
+}
+
 fn device_columns(model: &Model, wide: bool, full: bool) -> Vec<Column> {
     let rows = model.device_rows();
     let [health_title, alert_title] = if full {
@@ -2106,10 +2303,8 @@ fn device_columns(model: &Model, wide: bool, full: bool) -> Vec<Column> {
         .max(alert_title.len());
     let name_width = rows
         .iter()
-        .map(|row| row.name.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(4);
+        .map(|row| device_name(model, row).width())
+        .fold("  NAME".len(), usize::max);
     let health_width = rows
         .iter()
         .map(|row| health_cell(model, row.health).chars().count())
@@ -2122,17 +2317,27 @@ fn device_columns(model: &Model, wide: bool, full: bool) -> Vec<Column> {
         + MARK_WIDTH;
     let mut columns = vec![Column {
         grow: true,
-        ..column("  NAME", name_width + MARK_WIDTH)
+        ..column("  NAME", name_width)
     }];
     if wide {
-        columns.push(column("KIND", 4));
+        columns.push(Column {
+            cramped: Cramped::Leaves(0),
+            ..column("KIND", 4)
+        });
     }
-    columns.push(column(health_title, health_width));
+    columns.push(Column {
+        cramped: Cramped::Narrows,
+        ..column(health_title, health_width)
+    });
     if wide {
-        columns.push(column("SYNC", sync_width));
+        columns.push(Column {
+            cramped: Cramped::Leaves(1),
+            ..column("SYNC", sync_width)
+        });
     }
     columns.push(Column {
         right: true,
+        cramped: Cramped::Leaves(2),
         ..column(alert_title, alert_width)
     });
     columns
@@ -2161,25 +2366,7 @@ fn device_rows(
     let theme = model.theme();
     let mut lines = Vec::new();
     for ((row, index), (alert_word, count)) in rows.iter().zip(visible).zip(&alert_cells) {
-        let open = model
-            .session_of(&row.name)
-            .is_some_and(|session| session.state.marked());
-        let mark = if open {
-            Span::raw("t")
-        } else if row.maintenance {
-            let maintenance = state("maintenance");
-            let sign = theme
-                .emoji(Emoji::Maintenance)
-                .unwrap_or(theme.glyph(maintenance.mark));
-            Span::styled(sign, theme.role(maintenance.role))
-        } else {
-            Span::raw(" ")
-        };
-        let gap = " ".repeat(MARK_WIDTH.saturating_sub(mark.width()).max(1));
-        let mut cells = vec![Line::from(vec![
-            mark,
-            Span::raw(format!("{gap}{}", row.name)),
-        ])];
+        let mut cells = vec![device_name(model, row)];
         if wide {
             cells.push(Line::from(fit(&row.kind, 4)));
         }
@@ -2778,6 +2965,13 @@ fn metrics_graph(frame: &mut Frame, area: Rect, model: &Model, name: &str) {
 }
 
 fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
+    lab_log_rows(frame, area, model);
+    let [header, _] = header_and_rows(area);
+    let mode = follow_word(model.lab_logs().1);
+    right(frame, header, Line::from(mode), 1);
+}
+
+fn lab_log_rows(frame: &mut Frame, area: Rect, model: &Model) {
     let reach = model.reach(Service::Logs);
     if let Some(sentence) = absent(reach, row(Service::Logs).word) {
         let lines = absent_lines(reach, sentence, Service::Logs);
@@ -2787,7 +2981,7 @@ fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
     if !model.log_lines_shown() {
         return;
     }
-    let (lines, following, marked, held) = model.lab_logs();
+    let (lines, _, marked, held) = model.lab_logs();
     let [header, rows_area] = header_and_rows(area);
     let count = match held {
         Some(held) => format!("{} of {}", lines.len(), counted(held, "line")),
@@ -2798,8 +2992,6 @@ fn logs_view(frame: &mut Frame, area: Rect, model: &Model) {
         Paragraph::new(fit(&format!(" all devices   {count}"), width)),
         header,
     );
-    let mode = if following { "following" } else { "paused" };
-    right(frame, header, Line::from(mode), 1);
     let pad = lines
         .iter()
         .map(|(_, device, _)| device.chars().count())
@@ -2906,15 +3098,20 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
     let alerts = model.shown_alerts();
     let wall = model.wall_seconds();
     let names = model.names();
+    let theme = model.theme();
     let rows: Vec<[String; 5]> = visible
         .iter()
         .map(|&index| {
             let alert = &alerts[index];
+            let (name, state) = (alert_name(alert, &names), alert.state_word());
             [
-                alert_name(alert, &names),
+                match theme.emoji(Emoji::Firing).filter(|_| state == "firing") {
+                    Some(sign) => format!("{sign} {name}"),
+                    None => name,
+                },
                 label(alert, &names.device).to_string(),
                 label(alert, "severity").to_string(),
-                alert.state_word(),
+                state,
                 time::age(&alert.starts_at, wall),
             ]
         })
@@ -2933,15 +3130,22 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
     let columns: Vec<Column> = titles
         .iter()
         .zip(widths)
+        .zip([
+            Cramped::Stays,
+            Cramped::Leaves(3),
+            Cramped::Leaves(1),
+            Cramped::Leaves(2),
+            Cramped::Leaves(0),
+        ])
         .enumerate()
-        .map(|(index, (title, width))| Column {
+        .map(|(index, ((title, width), cramped))| Column {
             grow: index == 0,
             right: index == 4,
+            cramped,
             ..column(*title, width)
         })
         .collect();
     let at = model.selected_alert_row();
-    let theme = model.theme();
     let body_rows = visible
         .iter()
         .zip(rows)
@@ -2951,10 +3155,7 @@ fn alert_table(frame: &mut Frame, area: Rect, model: &Model, visible: &[usize]) 
                 style: Some(alert_style(&alerts[index], theme)),
                 opens: model.alert_device(&alerts[index]).is_some(),
                 ..table_row(vec![
-                    match theme.emoji(Emoji::Firing).filter(|_| state == "firing") {
-                        Some(sign) => Line::from(format!("{sign} {name}")),
-                        None => Line::from(name),
-                    },
+                    Line::from(name),
                     Line::from(device),
                     Line::from(chip(&severity, theme.chip(role))),
                     Line::from(chip(&state, theme.chip(crate::theme::state(&state).role))),
@@ -3082,10 +3283,19 @@ fn device_interfaces(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     }
     let width = usize::from(area.width);
     let theme = model.theme();
+    let cramped = [
+        Cramped::Stays,
+        Cramped::Leaves(0),
+        Cramped::Leaves(3),
+        Cramped::Narrows,
+        Cramped::Leaves(1),
+        Cramped::Leaves(2),
+    ];
     let shown: Vec<Column> = columns
         .iter()
         .map(|&index| Column {
             grow: index == 0,
+            cramped: cramped[index],
             ..column(titles[index], widths[index])
         })
         .collect();
@@ -4332,9 +4542,15 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         ..column("NAME", name_width)
     }];
     if wide {
-        columns.push(column("KIND", kind_width));
+        columns.push(Column {
+            cramped: Cramped::Leaves(0),
+            ..column("KIND", kind_width)
+        });
     }
-    columns.push(column("STATE", state_width));
+    columns.push(Column {
+        cramped: Cramped::Narrows,
+        ..column("STATE", state_width)
+    });
     let lines = rows
         .iter()
         .zip(states)
@@ -4992,10 +5208,12 @@ pub(crate) mod tests {
     use crate::actions::{self, ACTIONS};
     use crate::book::NodeRow;
     use crate::data;
+    use crate::keymap::Answer;
     use crate::shell::tests::{
-        alert, book_model, compare, defined, devices_model, environment_located, every_service_up,
-        filtered, fixture, lab_devices_model, listing, more_states, nodes_model, peer_samples, row,
-        sonda_rows, sonda_tab, stack, start, with_an_error_and_the_run_pane, Scene,
+        alert, answer_to, book_model, code, compare, defined, devices_model, environment_located,
+        every_key, every_service_up, filtered, fixture, from_the_source_service, lab_devices_model,
+        listing, more_states, nodes_model, peer_samples, row, sonda_rows, sonda_tab, stack, start,
+        with_an_error_and_the_run_pane, Scene,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -6318,6 +6536,33 @@ pub(crate) mod tests {
                 .any(|row| row.chars().nth_back(1) == Some('█')),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn the_menu_shows_its_title_and_its_selected_row_over_a_run_pane_that_fills_the_body() {
+        for (width, height) in [(60, 15), (100, 30)] {
+            let mut model = answered(&numbered(60));
+            focus_run(&mut model, width, height);
+            press(&mut model, 'a');
+            let actions = model.menu_rows();
+            assert!(actions.len() > 1, "{width}x{height}");
+            for (at, (action, _)) in actions.iter().enumerate() {
+                assert_eq!(model.menu(), Some(at), "{width}x{height}");
+
+                let buffer = settled_buffer(&mut model, width, height);
+
+                let area = Rect::new(0, 0, width, height);
+                let (_, [_, _, _, body, _, _]) = regions(&model, area);
+                assert_eq!(body.height, 0, "{width}x{height}");
+                let rows = rows_of(&buffer);
+                let screen = rows.join("\n");
+                assert!(screen.contains("╭ actions"), "{screen}");
+                let selected = selected_line(&buffer, area, model.theme().selected_row());
+                let row = &rows[usize::from(selected.expect(&screen))];
+                assert!(row.contains(&model.menu_words(action)), "{screen}");
+                press(&mut model, 'j');
+            }
+        }
     }
 
     #[test]
@@ -8428,6 +8673,125 @@ pub(crate) mod tests {
         assert!(!screen.contains("newest entry"), "{screen}");
     }
 
+    type Step = fn(&mut Model);
+
+    fn timeline_exits() -> [(&'static str, Build, Step); 9] {
+        let from_the_service: Build = || from_the_source_service(boxed_entry());
+        [
+            ("next tab", boxed_entry, |model| press(model, ']')),
+            ("digit", boxed_entry, |model| press(model, '2')),
+            ("terminal", lab_popup, |model| {
+                press(model, 't');
+                assert_eq!(model.tab(), Tab::Terminal);
+            }),
+            ("config fetch", lab_popup, |model| {
+                press(model, 'g');
+                assert_eq!(model.tab(), Tab::Config);
+            }),
+            ("run pane", boxed_entry, |model| {
+                press(model, 'o');
+                assert_eq!(model.focus(), Focus::Run);
+            }),
+            ("chooser and back", boxed_entry, |model| {
+                press(model, 'e');
+                assert!(model.chooser());
+                code(model, KeyCode::Esc);
+                assert!(!model.chooser());
+            }),
+            ("source down", from_the_service, |model| {
+                let names: Vec<&str> = SERVICES.iter().map(|row| row.compose).collect();
+                let rows = names.iter().map(|name| row(name, "exited")).collect();
+                model.apply(Update::Services(0, defined(&names), Ok(rows)));
+                let note = model.device_note();
+                assert_eq!(note.as_deref(), Some("the environment is down"));
+            }),
+            ("source forgotten", from_the_service, |model| {
+                model.apply(listing(0, Ok(vec![row("grafana", "running")])));
+                let note = model.device_note();
+                assert_eq!(note.as_deref(), Some("no sot in this environment"));
+            }),
+            ("another device at the index", boxed_entry, |model| {
+                let mut list = model.devices().to_vec();
+                list.reverse();
+                model.apply(Update::Devices(Ok(list)));
+                assert_eq!(model.selected_device().unwrap().name, "srl2");
+            }),
+        ]
+    }
+
+    #[test]
+    fn esc_after_each_exit_of_the_timeline_does_something_visible() {
+        for (width, height) in [(60, 15), (100, 30)] {
+            for (exit, build, leave) in timeline_exits() {
+                let mut model = build();
+                settled(&mut model, width, height);
+                leave(&mut model);
+                if model.in_session() {
+                    let leave_session = KeyEvent::new(KeyCode::Char(']'), KeyModifiers::CONTROL);
+                    handle(&mut model, leave_session);
+                }
+                let row = usize::from(width);
+                let panes = 2 * row..row * usize::from(height - 1);
+                let mut before = settled_buffer(&mut model, width, height);
+                loop {
+                    code(&mut model, KeyCode::Esc);
+                    if model.notice() == Some("already at the top") {
+                        break;
+                    }
+                    let after = settled_buffer(&mut model, width, height);
+                    let screen = rows_of(&after).join("\n");
+                    let same = after.content()[panes.clone()] == before.content()[panes.clone()];
+                    assert!(!same, "{exit}\n{screen}");
+                    before = after;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn leaving_the_timeline_closes_its_entry_box() {
+        let still_open: Vec<&str> = timeline_exits()
+            .into_iter()
+            .filter(|(exit, build, leave)| {
+                let mut model = build();
+                assert!(model.popup(), "{exit}");
+                leave(&mut model);
+                model.popup()
+            })
+            .map(|(exit, ..)| exit)
+            .collect();
+        assert_eq!(still_open, [""; 0]);
+
+        let same_devices = |model: &mut Model| {
+            let list = model.devices().to_vec();
+            model.apply(Update::Devices(Ok(list)));
+        };
+        for resized in [(100, 30), (40, 10)] {
+            let mut model = boxed_entry();
+            let before = settled(&mut model, 60, 15);
+            settled(&mut model, resized.0, resized.1);
+            same_devices(&mut model);
+            assert!(model.popup(), "{resized:?}");
+            assert_eq!(settled(&mut model, 60, 15), before, "{resized:?}");
+        }
+        for (layer, opening) in [("help", '?'), ("menu", 'a')] {
+            let mut model = boxed_entry();
+            let before = settled(&mut model, 60, 15);
+            press(&mut model, opening);
+            assert!(model.help() || model.menu().is_some(), "{layer}");
+            same_devices(&mut model);
+            assert!(model.popup(), "{layer}");
+            code(&mut model, KeyCode::Esc);
+            assert_eq!(settled(&mut model, 60, 15), before, "{layer}");
+        }
+        let mut model = boxed_entry();
+        press(&mut model, 'm');
+        press(&mut model, 'y');
+        assert!(model.run_pane());
+        assert_eq!(model.focus(), Focus::Tabs);
+        assert!(model.popup());
+    }
+
     #[test]
     fn the_key_line_and_the_help_name_tab_and_j_k_for_each_lab_focus_and_the_device_tabs() {
         let lab_line = " Tab focus  j/k move  D deploy  X destroy  a actions  ? help";
@@ -8951,6 +9315,435 @@ pub(crate) mod tests {
 
         assert_eq!(screen[0], "  NAME  KIND     STATE", "{screen:?}");
         assert_eq!(screen[1], "  srl1  srlinux  up", "{screen:?}");
+    }
+
+    #[test]
+    fn a_table_drops_its_columns_in_order_before_it_cuts_the_name() {
+        for sign in ["", "🔥 "] {
+            assert_columns_leave_before_the_name_is_cut(sign);
+        }
+    }
+
+    fn assert_columns_leave_before_the_name_is_cut(sign: &str) {
+        let name = format!("{sign}leaf-switch1");
+        let columns = [
+            Column {
+                grow: true,
+                ..column("NAME", text_width(&name))
+            },
+            Column {
+                cramped: Cramped::Leaves(1),
+                ..column("KIND", 7)
+            },
+            Column {
+                cramped: Cramped::Leaves(0),
+                ..column("PORT", 4)
+            },
+            Column {
+                cramped: Cramped::Narrows,
+                ..column("STATE", 10)
+            },
+        ];
+        for (width, expected) in [
+            (41, "  leaf-switch1  srlinux  8080  ● degraded"),
+            (37, " leaf-switch1 srlinux 8080 ● degraded"),
+            (36, "  leaf-switch1  srlinux  ● degraded"),
+            (32, " leaf-switch1 srlinux ● degraded"),
+            (31, "  leaf-switch1  ● degraded"),
+            (24, " leaf-switch1 ● degraded"),
+            (23, " leaf-switch1 ● degrad…"),
+            (18, " leaf-switch1 ● d…"),
+            (17, "  leaf-switch1  ●"),
+            (15, " leaf-switch1 ●"),
+            (14, " leaf-switc… ●"),
+        ] {
+            let rows = vec![table_row(vec![
+                Line::from(name.clone()),
+                Line::from("srlinux"),
+                Line::from("8080"),
+                Line::from(theme().marked("degraded", "degraded")),
+            ])];
+            let width = width + u16::try_from(text_width(sign)).unwrap();
+            let screen = painted(width, 4, |frame| {
+                table(frame, frame.area(), &columns, rows, 0, false, theme());
+            });
+            assert_eq!(
+                without_filler(&screen[1]),
+                expected.replacen("leaf", &format!("{sign}leaf"), 1),
+                "{width}: {screen:?}"
+            );
+        }
+    }
+
+    fn without_filler(row: &str) -> String {
+        row.replace("🔥 ", "🔥").replace("🔧 ", "🔧")
+    }
+
+    fn left_pane(rows: &[String]) -> Vec<String> {
+        rows.iter()
+            .filter_map(|row| row.split_once("││"))
+            .map(|(left, _)| left.trim_start_matches(['│', '▌', ' ']).to_string())
+            .collect()
+    }
+
+    fn assert_rows_start(rows: &[String], starts: &[&str]) {
+        for start in starts {
+            assert!(
+                rows.iter().any(|row| row.starts_with(start)),
+                "no row starts with {start:?}\n{}",
+                rows.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn the_devices_list_at_60_columns_holds_each_name() {
+        let listed = |second: &str, emoji: bool| {
+            let mut model = devices_model(environment_located("infrahub"));
+            model.set_theme(theme().with_emoji(emoji));
+            let mut list = model.devices().to_vec();
+            list[1].name = second.to_string();
+            list[1].maintenance = emoji;
+            model.apply(Update::Devices(Ok(list)));
+            model.apply(Update::Metrics(Ok(peer_samples(2.0))));
+            model.apply(Update::Alerts(Ok(vec![alert(
+                "srl1",
+                "BgpSessionNotUp",
+                "2026-11-09T13:53:32Z",
+            )])));
+            left_pane(&drawn(&mut model, 60, 15))
+                .iter()
+                .map(|row| without_filler(row))
+                .collect::<Vec<_>>()
+        };
+        let named = |second: &str| listed(second, false);
+
+        assert_rows_start(&named("srl2"), &["srl1 ● degraded", "srl2 ● down"]);
+        assert_rows_start(
+            &named("nobs-t-srl2"),
+            &["srl1        ● d…", "nobs-t-srl2 ● d…"],
+        );
+        assert_rows_start(
+            &named("nobs-t-srl2-x"),
+            &["srl1          ● ", "nobs-t-srl2-x ● "],
+        );
+
+        let signed = |second: &str| listed(second, true);
+        assert_rows_start(&signed("srl2"), &["srl1  ● degraded", "🔧 srl2 ● down"]);
+        assert_rows_start(
+            &signed("nobs-t-srl2"),
+            &["srl1          ● ", "🔧 nobs-t-srl2  ● "],
+        );
+        assert_rows_start(
+            &signed("nobs-t-srl2-x"),
+            &["srl1           ● ", "🔧 nobs-t-srl2-x ● "],
+        );
+    }
+
+    #[test]
+    fn two_names_that_differ_at_the_end_are_told_apart_at_every_width() {
+        for emoji in [false, true] {
+            let mut alerts = devices_model(environment_located("infrahub"));
+            alerts.set_theme(theme().with_emoji(emoji));
+            let firing = |peer: &str| {
+                let mut alert = alert("srl1", "BgpSessionNotUp", "2026-11-09T13:53:32Z");
+                for (label, value) in [("peer_address", peer), ("severity", "warning")] {
+                    alert.labels.insert(label.to_string(), value.to_string());
+                }
+                alert
+            };
+            alerts.apply(Update::Alerts(Ok(vec![
+                firing("10.1.2.2"),
+                firing("10.1.2.3"),
+            ])));
+            press(&mut alerts, '3');
+
+            let mut devices = devices_model(environment_located("infrahub"));
+            devices.set_theme(theme().with_emoji(emoji));
+            let first = devices.devices()[0].clone();
+            let names = ["leaf-01", "leaf-02"];
+            let list = names.map(|name| {
+                let mut device = first.clone();
+                device.name = name.to_string();
+                device.maintenance = true;
+                device
+            });
+            devices.apply(Update::Devices(Ok(list.to_vec())));
+            let samples = names.into_iter().flat_map(|name| {
+                peer_samples(1.0).into_iter().map(move |mut sample| {
+                    sample.labels.insert("device".to_string(), name.to_string());
+                    sample
+                })
+            });
+            devices.apply(Update::Metrics(Ok(samples.collect())));
+
+            for width in 60..=150 {
+                let screen = drawn(&mut alerts, width, 15).join("\n");
+                for peer in ["10.1.2.2", "10.1.2.3"] {
+                    let name = format!("BgpSessionNotUp {peer} ");
+                    assert!(screen.contains(&name), "{width} {emoji}\n{screen}");
+                }
+                let rows = left_pane(&drawn(&mut devices, width, 15));
+                for name in names {
+                    let whole = rows
+                        .iter()
+                        .any(|row| row.contains(&format!("{name} ")) && row.contains("● ok"));
+                    assert!(whole, "{width} {emoji}\n{}", rows.join("\n"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_lists_at_60_columns_hold_each_name() {
+        for emoji in [false, true] {
+            assert_the_other_lists_hold_each_name(theme().with_emoji(emoji));
+        }
+    }
+
+    fn assert_the_other_lists_hold_each_name(theme: Theme) {
+        let mut nodes = nodes_of(2);
+        nodes.set_theme(theme);
+        let mut list = nodes.nodes().to_vec();
+        for (index, node) in list.iter_mut().enumerate() {
+            node.name = format!("nobs-t-srl{index}");
+        }
+        nodes.apply(Update::Nodes(Ok(list)));
+        assert_rows_start(
+            &left_pane(&drawn(&mut nodes, 60, 15)),
+            &["nobs-t-srl0 ● runni…", "nobs-t-srl1 ● runni…"],
+        );
+
+        let mut chapters = chapters_named(|index| format!("nobs-t-chapter-{index}"));
+        chapters.set_theme(theme);
+        assert_rows_start(
+            &left_pane(&drawn(&mut chapters, 60, 15)),
+            &["nobs-t-chapter-0 ○", "nobs-t-chapter-1 ○"],
+        );
+
+        let mut services = opened("packt");
+        services.set_theme(theme);
+        services.apply(every_service_up(0));
+        assert_rows_start(
+            &left_pane(&drawn(&mut services, 60, 15)),
+            &["● alertmanager ", "● prometheus ", "● sonda-server "],
+        );
+
+        let mut interfaces = interfaces_of(2);
+        interfaces.set_theme(theme);
+        let mut list = interfaces.devices().to_vec();
+        for (index, interface) in list[0].interfaces.iter_mut().enumerate() {
+            interface.name = format!("GigabitEthernet0/0/{index}.1");
+        }
+        interfaces.apply(Update::Devices(Ok(list)));
+        let screen = drawn(&mut interfaces, 60, 15).join("\n");
+        for name in ["GigabitEthernet0/0/0.1", "GigabitEthernet0/0/1.1"] {
+            assert!(screen.contains(&format!("{name} ")), "{screen}");
+        }
+        assert!(screen.contains(" ADMIN OPER"), "{screen}");
+
+        let mut kept = Vec::new();
+        for length in 1..60 {
+            let mut list = interfaces.devices().to_vec();
+            list[0].interfaces[0].name = "x".repeat(length);
+            list[0].interfaces[1].name = "y".to_string();
+            interfaces.apply(Update::Devices(Ok(list)));
+            let rows = drawn(&mut interfaces, 100, 30);
+            let titles = row_with(&rows, "INTERFACE");
+            let shown = ["INTENT", "ADMIN", "OPER", "PEER", "BGP"]
+                .into_iter()
+                .filter(|title| titles.contains(title))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if kept.last() != Some(&shown) {
+                kept.push(shown);
+            }
+        }
+        let order = [
+            "INTENT ADMIN OPER PEER BGP",
+            "ADMIN OPER PEER BGP",
+            "ADMIN OPER BGP",
+            "ADMIN OPER",
+            "OPER",
+            "",
+        ];
+        assert_eq!(kept, order);
+
+        let mut alerts = devices_model(environment_located("infrahub"));
+        alerts.set_theme(theme);
+        let named = |peer: &str| {
+            let mut alert = alert("srl1", "BgpSessionNotUpForTooLong", "2026-11-09T13:53:32Z");
+            alert
+                .labels
+                .insert("peer_address".to_string(), peer.to_string());
+            alert
+        };
+        alerts.apply(Update::Alerts(Ok(vec![
+            named("10.1.99.2"),
+            named("10.1.99.3"),
+        ])));
+        press(&mut alerts, '3');
+        let screen = drawn(&mut alerts, 60, 15).join("\n");
+        for peer in ["10.1.99.2", "10.1.99.3"] {
+            let name = format!("BgpSessionNotUpForTooLong {peer} ");
+            assert!(screen.contains(&name), "{screen}");
+        }
+    }
+
+    #[test]
+    fn the_services_list_at_60_columns_shows_a_word_only_on_a_row_that_is_not_good() {
+        for emoji in [false, true] {
+            let mut model = services_listed(&[
+                ("alertmanager", "running", ""),
+                ("grafana", "running", "healthy"),
+                ("infrahub-server", "running", "unknown"),
+                ("loki", "running", "unhealthy"),
+                ("prometheus", "exited", ""),
+            ]);
+            model.set_theme(theme().with_emoji(emoji));
+
+            let rows = drawn(&mut model, 60, 15);
+
+            for expected in [
+                "● alertmanager     ›│",
+                "● grafana          ›│",
+                "● infrahub-server  ›│",
+                "● loki    degraded ›│",
+                "● pr… exited (137) ›│",
+            ] {
+                assert!(row_with(&rows, expected).starts_with('│'));
+            }
+        }
+    }
+
+    fn services_listed(services: &[(&str, &str, &str)]) -> Model {
+        let mut model = opened("packt");
+        let listed = services
+            .iter()
+            .map(|(name, state, health)| nobs_core::lab::Service {
+                health: health.to_string(),
+                exit_code: (*state == "exited").then_some(137),
+                ..row(name, state)
+            })
+            .collect();
+        model.apply(listing(0, Ok(listed)));
+        model
+    }
+
+    fn assert_services_rows(model: &mut Model, (width, height): (u16, u16), expected: &[&str]) {
+        let rows: Vec<String> = left_pane(&drawn(model, width, height))
+            .iter()
+            .map(|row| row.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        for row in expected {
+            assert!(
+                rows.iter().any(|shown| shown == row),
+                "{width}: no row {row:?}\n{}",
+                rows.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn a_running_service_with_a_bad_health_shows_its_health_word_when_health_has_left() {
+        let mut short = services_listed(&[
+            ("grafana", "running", ""),
+            ("loki", "running", "unhealthy"),
+            ("telegraf", "running", ""),
+        ]);
+        let expected = ["● grafana ›", "● loki degraded ›", "● telegraf ›"];
+        assert_services_rows(&mut short, (60, 15), &expected);
+
+        let mut long = services_listed(&[
+            ("infrahub-server", "running", ""),
+            ("loki", "running", "unhealthy"),
+            ("prometheus", "exited", ""),
+        ]);
+        let expected = [
+            "SERVICE STATE",
+            "● infrahub-server running ›",
+            "● loki degraded ›",
+            "● prometheus exited (137) ›",
+        ];
+        assert_services_rows(&mut long, (80, 24), &expected);
+    }
+
+    #[test]
+    fn an_external_service_that_does_not_answer_shows_its_health_word() {
+        let mut short = services_listed(&[
+            ("sot", "external", "down"),
+            ("sonda", "external", "http 503"),
+            ("logs", "external", "ok"),
+        ]);
+        let expected = [
+            "SERVICE STATE",
+            "○ sot down ›",
+            "○ sonda http 503 ›",
+            "○ logs external ›",
+        ];
+        assert_services_rows(&mut short, (60, 15), &expected);
+
+        let mut long = services_listed(&[
+            ("infrahub", "external", "down"),
+            ("nautobot-server", "external", "http 503"),
+        ]);
+        let expected = ["SERVICE", "○ infrahub down ›", "○ nautob… http 503 ›"];
+        assert_services_rows(&mut long, (60, 15), &expected);
+    }
+
+    #[test]
+    fn a_painted_services_row_holds_the_word_of_its_colour_at_every_width() {
+        let services = [
+            ("grafana", "running", "healthy", "running"),
+            ("infrahub-server", "running", "down", "down"),
+            ("loki", "running", "unhealthy", "degraded"),
+            ("prometheus", "restarting", "down", "down"),
+            ("sot", "external", "http 503", "http 503"),
+            ("telegraf", "exited", "down", "exited (137)"),
+            ("vault", "external", "down", "down"),
+        ];
+        let listed = services.map(|(name, state, health, _)| (name, state, health));
+        for emoji in [false, true] {
+            let mut model = services_listed(&listed);
+            model.set_theme(theme().with_emoji(emoji));
+            for width in 60..=150 {
+                let rows = left_pane(&drawn(&mut model, width, 24));
+                let health_drawn = row_with(&rows, "SERVICE").contains("HEALTH");
+                for (name, _, _, word) in &services[1..] {
+                    let start = &name[..2];
+                    let row = rows
+                        .iter()
+                        .find(|row| row.chars().skip(2).collect::<String>().starts_with(start))
+                        .unwrap_or_else(|| panic!("{width} {name}\n{}", rows.join("\n")));
+                    assert!(row.contains(word), "{width} {word}: {row}");
+                    let good = row.contains("running") || row.contains("external");
+                    assert!(health_drawn || !good, "{width}: {row}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_word_of_a_services_row_has_the_colour_of_the_row_or_its_own_when_selected() {
+        for names in [["db", "sot"], ["alertmanager", "infrahub-server"]] {
+            for depth in DEPTHS {
+                let theme = Theme::new(depth);
+                let mut model = services_listed(&[
+                    (names[0], "running", "unhealthy"),
+                    (names[1], "running", "http 503"),
+                ]);
+                model.set_theme(theme);
+
+                let buffer = drawn_buffer(&mut model, 60, 15);
+
+                let selected = cell_style(&buffer, "degraded ›│");
+                assert!(shows(selected, theme.warning()), "{depth:?} {selected:?}");
+                assert!(shows(selected, theme.selected_row()), "{depth:?}");
+                let painted = cell_style(&buffer, "http 503 ›│");
+                assert!(shows(painted, theme.chip(Role::Warning)), "{depth:?}");
+                assert_eq!(painted, cell_style(&buffer, &names[1][..3]), "{depth:?}");
+            }
+        }
     }
 
     #[test]
@@ -10768,7 +11561,7 @@ pub(crate) mod tests {
                 true,
             ),
             pin(
-                "devices popup, run pane open",
+                "devices timeline, run pane open",
                 || pane_open(popup_of(timeline_of(2))),
                 Esc,
                 "Esc close",
@@ -12085,11 +12878,9 @@ pub(crate) mod tests {
     }
 
     fn noticed_states() -> impl Iterator<Item = Scene> {
-        let states: [(&str, Build, (u16, u16)); 25] = [
+        let states: [(&str, Build, (u16, u16)); 23] = [
             ("devices, the alerts box", look_alike_box, (100, 30)),
             ("device timeline", look_alike_timeline, (100, 30)),
-            ("devices, a hidden entry box", hidden_entry_box, (60, 15)),
-            ("devices, a hidden entry box", hidden_entry_box, (100, 30)),
             (
                 "device timeline, no room for a row",
                 timeline_without_room,
@@ -12111,7 +12902,7 @@ pub(crate) mod tests {
                 (60, 15),
             ),
             (
-                "device timeline, popup open, no devices",
+                "device timeline, no devices",
                 || without_devices(boxed_entry()),
                 (60, 15),
             ),
@@ -12294,48 +13085,6 @@ pub(crate) mod tests {
                 ("sixty", &["Down"], &[4..=4]),
             ],
             "the cursor moves and the title has no room for the mark of the rows",
-        ),
-        (
-            "chooser over sonda",
-            (100, 30),
-            &[("menu", &["n"], &[1..=1])],
-            "the prompt for a path opens behind the chooser",
-        ),
-        (
-            "chooser over sonda, a scenario selected",
-            (100, 30),
-            &[("menu", &["d", "n"], &[1..=1])],
-            "the prompt opens behind the chooser",
-        ),
-        (
-            "observability logs, following, no answer, 60x15",
-            (60, 15),
-            &[("alone", &["f"], &[1..=1])],
-            "the log pauses and the bottom line has no room to say so",
-        ),
-        (
-            "observability logs, paused, no answer, 60x15",
-            (60, 15),
-            &[("alone", &["f"], &[1..=1])],
-            "the log follows and the bottom line has no room to say so",
-        ),
-        (
-            "devices, a hidden entry box",
-            (60, 15),
-            &[
-                ("alone", &["Esc", "h", "Left"], &[1..=1]),
-                ("pair", &["Esc"], &[1..=1]),
-            ],
-            "the entry box of the timeline closes behind another tab",
-        ),
-        (
-            "devices, a hidden entry box",
-            (100, 30),
-            &[
-                ("alone", &["Esc", "h", "Left"], &[1..=1]),
-                ("pair", &["Esc"], &[1..=1]),
-            ],
-            "the entry box of the timeline closes behind another tab",
         ),
         (
             "device timeline, no room for a row",
@@ -12547,15 +13296,6 @@ pub(crate) mod tests {
         format!("{}{index}", "n".repeat(60))
     }
 
-    fn hidden_entry_box() -> Model {
-        let mut model = moved(boxed_entry(), ']', 1);
-        press(&mut model, 'o');
-        handle(&mut model, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert!(model.popup());
-        assert_eq!(model.focus(), Focus::List);
-        model
-    }
-
     fn timeline_without_room() -> Model {
         let mut model = timeline_of(5);
         let names: Vec<&str> = SERVICES
@@ -12579,12 +13319,16 @@ pub(crate) mod tests {
     }
 
     fn look_alike_chapters() -> Model {
+        chapters_named(long_name)
+    }
+
+    fn chapters_named(name: fn(usize) -> String) -> Model {
         let dir = fixture("book-lab");
         let located = locate(&dir, Some(&dir)).unwrap();
         let first = stacks(Some(&located), Vec::new()).unwrap().remove(0);
         let chapters = (0..5)
             .map(|index| Stack {
-                name: long_name(index),
+                name: name(index),
                 ..first.clone()
             })
             .collect();
@@ -12649,6 +13393,289 @@ pub(crate) mod tests {
             found == named,
             "not named: {missing:?}\nnot needed: {unneeded:?}"
         );
+    }
+
+    fn press_all(model: &mut Model, keys: &str) -> Vec<Command> {
+        keys.chars()
+            .flat_map(|typed| {
+                let pressed = match typed {
+                    '\n' => KeyCode::Enter,
+                    _ => KeyCode::Char(typed),
+                };
+                code(model, pressed)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_menu_over_the_chooser_holds_no_row_of_the_simulator() {
+        for scenarios in [false, true] {
+            let chooser_over_sonda = || {
+                let mut model = sonda_tab();
+                if scenarios {
+                    sonda_rows(&mut model);
+                }
+                press(&mut model, 'e');
+                assert!(model.chooser());
+                model
+            };
+            for keys in ["n", "d", "a\n", "aj\n"] {
+                let mut model = chooser_over_sonda();
+                assert_eq!(press_all(&mut model, keys), [], "{keys:?}");
+                assert_eq!(model.sonda().prompt(), &data::Prompt::None, "{keys:?}");
+            }
+            let mut model = chooser_over_sonda();
+            press(&mut model, 'a');
+            let screen = drawn(&mut model, 100, 30).join("\n");
+            assert!(screen.contains("no actions here"), "{screen}");
+            assert!(!screen.contains("load scenario"), "{screen}");
+        }
+    }
+
+    fn one_spaced(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    fn open_to_answer(model: &Model) -> Vec<String> {
+        let login = model.login_entry().map(|entry| match entry {
+            LoginEntry::User { .. } => "user for the devices:".to_string(),
+            LoginEntry::Password { user, .. } => format!("password for {user}:"),
+        });
+        let prompt = match model.sonda().prompt() {
+            data::Prompt::None => None,
+            data::Prompt::Path(path) => Some(format!("load: {path}")),
+            data::Prompt::Load(path) => Some(format!("load {path} into the simulator")),
+            data::Prompt::Delete(_) => Some("? y/n".to_string()),
+        };
+        [
+            model.question().map(|question| question.text()),
+            model
+                .flap_form()
+                .map(|form| format!("on {}: down for", form.device())),
+            model.entry().map(|(device, _)| format!("run on {device}:")),
+            model.typed_filter().map(|text| format!("filter: {text}")),
+            login,
+            prompt,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|text| one_spaced(&text))
+        .collect()
+    }
+
+    #[test]
+    fn nothing_to_answer_is_open_under_a_layer() {
+        type IsOpen = fn(&Model) -> bool;
+        let layers: [(&str, IsOpen); 5] = [
+            ("?", Model::help),
+            ("a", |model| model.menu().is_some()),
+            ("e", Model::chooser),
+            ("e?", |model| model.chooser() && model.help()),
+            ("ea", |model| model.chooser() && model.menu().is_some()),
+        ];
+        let mut reached = [0; 5];
+        let mut answered = 0;
+        let mut hidden = Vec::new();
+        for state in compared_states() {
+            for (at, (opening, is_open)) in layers.iter().enumerate() {
+                let under = |down: usize| {
+                    let mut model = state.settled();
+                    press_all(&mut model, opening);
+                    press_all(&mut model, &"j".repeat(down));
+                    model
+                };
+                let mut model = under(0);
+                if !is_open(&model) {
+                    continue;
+                }
+                reached[at] += 1;
+                let rows = model.menu().map_or(0, |_| model.menu_rows().len());
+                let presses = every_key()
+                    .into_iter()
+                    .map(|pressed| (0, pressed))
+                    .chain((1..rows).map(|row| (row, KeyCode::Enter)));
+                for (down, pressed) in presses {
+                    if down > 0 {
+                        model = under(down);
+                    }
+                    let answer = answer_to(&mut model, KeyEvent::from(pressed));
+                    for text in open_to_answer(&model) {
+                        answered += 1;
+                        let (width, height) = state.size;
+                        let screen = settled(&mut model, width, height).join(" ");
+                        if !one_spaced(&screen).contains(&text) {
+                            hidden.push(format!("{} {opening} {pressed:?}: {text}", state.name));
+                        }
+                    }
+                    if !matches!(answer, Answer::Idle) {
+                        model = under(0);
+                    }
+                }
+            }
+        }
+        assert!(reached.iter().all(|count| *count > 0), "{reached:?}");
+        assert!(answered > 0);
+        assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    #[test]
+    fn the_help_and_the_menu_answer_a_key_of_the_layer_below() {
+        let with_a_scenario: Build = || {
+            let mut model = sonda_tab();
+            sonda_rows(&mut model);
+            model
+        };
+        let filter = "/ filters the devices, the alerts or a log";
+        let tab = "Tab and Shift-Tab change the tab where there are tabs";
+        let window = "- + change the time window of the timeline and the graphs";
+        let cases: [(&str, Build, &str, KeyCode, &str); 16] = [
+            (
+                "help",
+                lab_devices_model,
+                "?",
+                KeyCode::Char('1'),
+                "the workbenches are 1 to 4",
+            ),
+            (
+                "help",
+                lab_devices_model,
+                "?",
+                KeyCode::Char('e'),
+                "e does nothing here",
+            ),
+            ("help", lab_devices_model, "?", KeyCode::Char('/'), filter),
+            ("help", lab_devices_model, "?", KeyCode::Char('-'), window),
+            ("help", lab_devices_model, "?", KeyCode::Tab, tab),
+            (
+                "help",
+                lab_devices_model,
+                "?",
+                KeyCode::Char('m'),
+                "m works on a device",
+            ),
+            (
+                "full help",
+                lab_devices_model,
+                "??",
+                KeyCode::Char('e'),
+                "e does nothing here",
+            ),
+            (
+                "help over sonda",
+                with_a_scenario,
+                "?",
+                KeyCode::Char('d'),
+                "d works on an environment",
+            ),
+            (
+                "menu",
+                lab_devices_model,
+                "a",
+                KeyCode::Char('?'),
+                "? does nothing here",
+            ),
+            (
+                "menu",
+                lab_devices_model,
+                "a",
+                KeyCode::Char('1'),
+                "the workbenches are 1 to 4",
+            ),
+            (
+                "menu",
+                lab_devices_model,
+                "a",
+                KeyCode::Char('e'),
+                "e does nothing here",
+            ),
+            ("menu", lab_devices_model, "a", KeyCode::Char('/'), filter),
+            ("menu", lab_devices_model, "a", KeyCode::Tab, tab),
+            (
+                "menu",
+                lab_devices_model,
+                "a",
+                KeyCode::Char('m'),
+                "m works on a device",
+            ),
+            (
+                "menu over sonda",
+                with_a_scenario,
+                "a",
+                KeyCode::Char('d'),
+                "d works on an environment",
+            ),
+            (
+                "menu over the chooser",
+                with_a_scenario,
+                "ea",
+                KeyCode::Char('d'),
+                "d works on an environment",
+            ),
+        ];
+        for (layer, build, opening, pressed, text) in cases {
+            let mut model = build();
+            settled(&mut model, 60, 15);
+            press_all(&mut model, opening);
+            let open = (
+                model.help(),
+                model.help_all(),
+                model.menu(),
+                model.chooser(),
+            );
+
+            assert_eq!(code(&mut model, pressed), [], "{layer}: {pressed:?}");
+
+            let rows = settled(&mut model, 60, 15);
+            assert_eq!(rows[14].trim(), text, "{layer}: {pressed:?}");
+            let now = (
+                model.help(),
+                model.help_all(),
+                model.menu(),
+                model.chooser(),
+            );
+            assert_eq!(now, open, "{layer}: {pressed:?}");
+        }
+    }
+
+    #[test]
+    fn a_screen_too_small_answers_no_question() {
+        let push: Build = || moved(config_differs("set / a b on\n"), 'P', 1);
+        let quit: Build = || moved(session(false), 'q', 1);
+        for (name, build, keys) in [("push", push, "yn\n"), ("quit", quit, "ynq\n")] {
+            let mut model = build();
+            let asked = one_spaced(&model.question().unwrap().text());
+            let small = settled(&mut model, 59, 15).join("\n");
+            assert!(small.contains(TOO_SMALL), "{name}: {small}");
+
+            assert_eq!(press_all(&mut model, keys), [], "{name}");
+            assert_eq!(code(&mut model, KeyCode::Esc), [], "{name}");
+
+            assert!(!model.quit(), "{name}");
+            let rows = settled(&mut model, 100, 30).join(" ");
+            assert!(one_spaced(&rows).contains(&asked), "{name}: {rows}");
+            assert_ne!(press_all(&mut model, "y"), [], "{name}");
+        }
+
+        let mut model = push();
+        assert!(model.question().is_some());
+        settled(&mut model, 59, 15);
+        assert_eq!(press_all(&mut model, "q"), [Command::Quit]);
+
+        let running: Build = || running_with(&[]);
+        let live: Build = || session(false);
+        for (name, build) in [("a running action", running), ("a live session", live)] {
+            let mut model = build();
+            settled(&mut model, 60, 14);
+
+            assert_eq!(press_all(&mut model, "q"), [], "{name}");
+
+            assert_eq!(model.question(), None, "{name}");
+            assert!(!model.quit(), "{name}");
+        }
+        let mut model = running();
+        settled(&mut model, 60, 14);
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(handle(&mut model, ctrl_c), [Command::Stop]);
     }
 
     fn settled_rows(model: &mut Model, (width, height): (u16, u16)) -> Vec<String> {

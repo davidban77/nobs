@@ -1,14 +1,14 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  … sonda-server › scenarios › details        ? help  q quit
 ╭ services 7 of 7 up ─╮╭ sonda-server ─────────────────────╮
-│   SERVICE  STATE    ││Overview  Logs   Scenarios         │
-│ ● grafana  running ›││                                   │
-│ ● prometh… running ›││ http://localhost:8085             │
-│ ● loki     running ›││ ╭──────────────────╮╭────────────╮│
-│ ● alertma… running ›││ │ NAME STATE       ││plays a     ││
-│ ● infrahub running ›││ │▌cpu  ● running  ›││scenario    ││
-│ ● prefect  running ›││ │                  ││nobs cannot ││
-│▌● sonda-s… running ›││ ╰──────────────────╯╰─────── ↓7 ─╯│
+│   SERVICE           ││Overview  Logs   Scenarios         │
+│ ● grafana          ›││                                   │
+│ ● prometheus       ›││ http://localhost:8085             │
+│ ● loki        down ›││ ╭──────────────────╮╭────────────╮│
+│ ● alertmanager     ›││ │ NAME STATE       ││plays a     ││
+│ ● infrah… http 503 ›││ │▌cpu  ● running  ›││scenario    ││
+│ ● prefect          ›││ │                  ││nobs cannot ││
+│▌● sonda-server     ›││ ╰──────────────────╯╰─────── ↓7 ─╯│
 │                     ││ q quit  r refresh  n load         │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  no action has run yet · a actions

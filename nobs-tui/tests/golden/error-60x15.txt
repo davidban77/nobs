@@ -2,14 +2,14 @@
  autocon5 › services › grafana               ? help  q quit
  ps packt: exit 1  12s ago
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
-│   SERVICE  STATE    ││ Overview   Logs                   │
-│▌● grafana  running ›││ image    —                        │
-│ ● prometh… running ›││ role     grafana                  │
-│ ● loki     running ›││ state    running   since 41s      │
-│ ● alertma… running ›││ version  —                        │
-│ ● infrahub running ›││ health   ● last result ok · /api/…│
-│ ● prefect  running ›││                                   │
-│ ● sonda    running ›││ Ports                             │
+│   SERVICE           ││ Overview   Logs                   │
+│▌● grafana          ›││ image    —                        │
+│ ● prometheus       ›││ role     grafana                  │
+│ ● loki        down ›││ state    running   since 41s      │
+│ ● alertmanager     ›││ version  —                        │
+│ ● infrah… http 503 ›││ health   ● last result ok · /api/…│
+│ ● prefect          ›││                                   │
+│ ● sonda            ›││ Ports                             │
 ╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help

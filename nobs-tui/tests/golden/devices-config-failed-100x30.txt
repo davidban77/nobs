@@ -1,9 +1,9 @@
  nobs   book lab book-lab   1 devices   2 services   3 lab   4 obs             m○— l○— a○— 13:42:07
  book-lab › devices › nobs-t-srl1 › config  ·  file containerlab/lab_vars.yml …      ? help  q quit
 ╭ devices 2 ─────────────────────────────╮╭ nobs-t-srl1 ───────────────────────────────────────────╮
-│   NAME      KIND HLTH   SYNC     ALRT  ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
-│!  nobs-t-s… —    —      ● failed    — ›││                                                        │
-│   nobs-t-s… —    —      —           — ›││ intended 13:42:07  6 lines                             │
+│   NAME        HLTH   SYNC     ALRT     ││Overview  Interfaces   Config   Timeline  Logs  Terminal│
+│!  nobs-t-srl1 —      ● failed    —    ›││                                                        │
+│   nobs-t-srl2 —      —           —    ›││ intended 13:42:07  6 lines                             │
 │                                        ││ fetched 13:42:07  2 missing                            │
 │                                        ││ fetch failed: authentication failed                    │
 │                                        ││ +set / interface ethernet-1…0 ipv4 address 192.0.2.0/31│

@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl2            ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
-│   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
-│ t nob… —         — ›││                                   │
-│▌  nob… —         — ›││ kind         —    site  lab …     │
+│   NAME        HLTH  ││ Overview   Ifaces  Config ›       │
+│ t nobs-t-srl1 —    ›││                                   │
+│▌  nobs-t-srl2 —    ›││ kind         —    site  lab …     │
 │                     ││ maintenance  no   sot   file …    │
 │                     ││ reach        ssh                  │
 │                     ││ Graphs                    last 30m│

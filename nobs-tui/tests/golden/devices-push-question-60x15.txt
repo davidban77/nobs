@@ -1,9 +1,9 @@
  nobs   nobs-t-project   1 devices   2   3      m○— l○— a○—
  nobs-t-project › devices › nobs-t-srl2      ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl2 ──────────────────────╮
-│   NAME HLTH   ALRT  ││ Overview   Ifaces  Config ›       │
-│   nob… —         — ›││ kind         —    site  lab …     │
-│▌  nob… —         — ›││ maintenance  no   sot   file …    │
+│   NAME        HLTH  ││ Overview   Ifaces  Config ›       │
+│   nobs-t-srl1 —    ›││ kind         —    site  lab …     │
+│▌  nobs-t-srl2 —    ›││ maintenance  no   sot   file …    │
 ├ alerts — ───────────┤│ reach        ssh                  │
 │no alerts in this en…││ Graphs                    last 30m│
 │                     ││ no metrics in this environment    │

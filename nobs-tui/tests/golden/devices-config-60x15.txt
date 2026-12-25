@@ -1,9 +1,9 @@
  nobs   book-lab   1 devices   2   3   4        m○— l○— a○—
  book-lab › devices › nobs-t-srl1 › config   ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
-│   NAME HLTH   ALRT  ││Overview  Ifaces   Config  ›       │
-│▌  nob… —         — ›││                                   │
-│   nob… —         — ›││ fetched 13:42:07  41 lines        │
+│   NAME        HLTH  ││Overview  Ifaces   Config  ›       │
+│▌  nobs-t-srl1 —    ›││                                   │
+│   nobs-t-srl2 —    ›││ fetched 13:42:07  41 lines        │
 │                     ││ set / acl acl-filter cpm type ipv…│
 │                     ││ set / acl acl-filter cpm type ipv…│
 │                     ││ set / acl acl-filter cpm type ipv…│
