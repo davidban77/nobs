@@ -26,7 +26,7 @@ const SCHEMA_PATH: &str = "/api/schema?branch=main";
 const GRAPHQL_PATH: &str = "/graphql/main";
 const TOKEN_VARIABLE: &str = "INFRAHUB_API_TOKEN";
 const TOKEN_REQUIRED: &str = "INFRAHUB_API_TOKEN is required (set it in .env or pass --token).";
-const DEVICE_NODES: &str = "edges { node { name { value } asn { value } maintenance { value } site_name { value } role { value } interfaces { edges { node { name { value } role { value } ip_address { value } expected_state { value } } } } bgp_sessions { edges { node { peer_address { value } afi_safi { value } expected_state { value } remote_as { value } expected_prefixes_received { value } reason { value } } } } } }";
+const DEVICE_NODES: &str = "edges { node { name { value } kind { value } asn { value } maintenance { value } site_name { value } role { value } interfaces { edges { node { name { value } role { value } ip_address { value } expected_state { value } } } } bgp_sessions { edges { node { peer_address { value } afi_safi { value } expected_state { value } remote_as { value } expected_prefixes_received { value } reason { value } } } } } }";
 
 type Field = (&'static str, Option<Value>);
 
@@ -197,14 +197,11 @@ impl Infrahub {
     }
 
     fn read_devices(&self, name: Option<&str>) -> Result<Vec<Device>, Error> {
-        let answer = match name {
-            Some(name) => self.graphql_with(
-                &format!(
-                    "query DeviceIntent($name: String!) {{ {DEVICE}(name__value: $name) {{ {DEVICE_NODES} }} }}"
-                ),
-                &json!({ "name": name }),
-            )?,
-            None => self.graphql(&format!("{{ {DEVICE} {{ {DEVICE_NODES} }} }}"))?,
+        let answer = match self.query_devices(name, DEVICE_NODES) {
+            Err(Error::Graphql(message)) if kind_unknown(&message) => {
+                self.query_devices(name, &DEVICE_NODES.replacen(" kind { value }", "", 1))?
+            }
+            answer => answer?,
         };
         Ok(at(&answer, &format!("/data/{DEVICE}/edges"))?
             .as_array()
@@ -212,6 +209,18 @@ impl Infrahub {
             .flatten()
             .map(|edge| device_from(&edge["node"]))
             .collect())
+    }
+
+    fn query_devices(&self, name: Option<&str>, nodes: &str) -> Result<Value, Error> {
+        match name {
+            Some(name) => self.graphql_with(
+                &format!(
+                    "query DeviceIntent($name: String!) {{ {DEVICE}(name__value: $name) {{ {nodes} }} }}"
+                ),
+                &json!({ "name": name }),
+            ),
+            None => self.graphql(&format!("{{ {DEVICE} {{ {nodes} }} }}")),
+        }
     }
 
     fn upsert(&self, row: Upsert) -> Result<(String, bool), Error> {
@@ -383,10 +392,16 @@ fn related<'a>(node: &'a Value, relationship: &str) -> impl Iterator<Item = &'a 
         .map(|edge| &edge["node"])
 }
 
+fn kind_unknown(message: &str) -> bool {
+    ["'kind'", "\"kind\""]
+        .iter()
+        .any(|field| message.starts_with(&format!("Cannot query field {field}")))
+}
+
 fn device_from(node: &Value) -> Device {
     Device {
         name: attribute_text(node, "name").unwrap_or_default(),
-        kind: None,
+        kind: attribute_text(node, "kind"),
         site: attribute_text(node, "site_name"),
         role: attribute_text(node, "role"),
         asn: attribute_value(node, "asn").and_then(Value::as_i64),
@@ -444,16 +459,20 @@ fn parent(device_id: &str) -> Field {
 }
 
 fn device_row(device: &LabDevice) -> Upsert {
+    let mut fields = vec![
+        attribute("site_name", json!(device.site)),
+        attribute("role", json!(device.role)),
+        attribute("asn", device.asn.map(Value::from)),
+        attribute("maintenance", json!(device.maintenance)),
+    ];
+    if let Some(kind) = &device.kind {
+        fields.push(attribute("kind", json!(kind)));
+    }
     Upsert {
         kind: DEVICE,
         filters: vec![("name__value", json!(device.name))],
         create_only: vec![attribute("name", json!(device.name))],
-        fields: vec![
-            attribute("site_name", json!(device.site)),
-            attribute("role", json!(device.role)),
-            attribute("asn", device.asn.map(Value::from)),
-            attribute("maintenance", json!(device.maintenance)),
-        ],
+        fields,
     }
 }
 
@@ -1605,6 +1624,141 @@ mod tests {
         assert_eq!(sent_bodies(&stub)[0]["variables"], json!({"name": "srl2"}));
         assert_eq!(one, Some(srl2()));
         assert_eq!(one, from_list);
+    }
+
+    const NO_KIND_FIELD: &str = r#"{"data":null,"errors":[{"message":"Cannot query field 'kind' on type 'WorkshopDevice'."}]}"#;
+
+    fn with_kind(mut node: Value, kind: &str) -> Value {
+        node["kind"] = json!({ "value": kind });
+        node
+    }
+
+    fn sent_queries(stub: &Stub) -> Vec<String> {
+        sent_bodies(stub)
+            .iter()
+            .map(|body| body["query"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn the_list_and_the_query_of_one_device_ask_for_the_kind() {
+        let stub = graphql_stub(&[devices_reply(&[]), devices_reply(&[])]);
+        let infrahub = Infrahub::new(stub.url(), TOKEN);
+
+        infrahub.devices().unwrap();
+        infrahub.device("srl1").unwrap();
+
+        for query in sent_queries(&stub) {
+            assert!(query.contains("kind { value }"), "{query}");
+        }
+    }
+
+    #[test]
+    fn an_answer_with_a_kind_gives_the_device_that_kind_and_without_one_none() {
+        let stub = graphql_stub(&[
+            devices_reply(&[with_kind(srl1_node(), "nokia_srlinux"), srl2_node()]),
+            devices_reply(&[with_kind(srl1_node(), "nokia_srlinux")]),
+        ]);
+        let infrahub = Infrahub::new(stub.url(), TOKEN);
+
+        let listed = infrahub.devices().unwrap();
+        let one = infrahub.device("srl1").unwrap().unwrap();
+
+        assert_eq!(listed[0].kind.as_deref(), Some("nokia_srlinux"));
+        assert_eq!(listed[1].kind, None);
+        assert_eq!(one.kind.as_deref(), Some("nokia_srlinux"));
+    }
+
+    #[test]
+    fn an_answer_that_kind_cannot_be_queried_asks_once_more_without_it() {
+        let double_quoted = NO_KIND_FIELD.replace("'kind'", r#"\"kind\""#);
+        for refusal in [NO_KIND_FIELD.to_string(), double_quoted] {
+            let stub = graphql_stub(&[
+                refusal.clone(),
+                devices_reply(&[srl1_node(), srl2_node()]),
+                refusal.clone(),
+                devices_reply(&[srl2_node()]),
+            ]);
+            let infrahub = Infrahub::new(stub.url(), TOKEN);
+
+            assert_eq!(infrahub.devices(), Ok(vec![srl1(), srl2()]), "{refusal}");
+            assert_eq!(infrahub.device("srl2"), Ok(Some(srl2())), "{refusal}");
+
+            let sent = sent_queries(&stub);
+            assert_eq!(sent.len(), 4, "{refusal}");
+            assert!(sent[0].contains("kind { value }"), "{}", sent[0]);
+            assert!(!sent[1].contains("kind"), "{}", sent[1]);
+            assert!(sent[2].contains("kind { value }"), "{}", sent[2]);
+            assert!(!sent[3].contains("kind"), "{}", sent[3]);
+            assert_eq!(sent_bodies(&stub)[3]["variables"], json!({"name": "srl2"}));
+        }
+    }
+
+    #[test]
+    fn any_other_graphql_error_is_shown_and_makes_no_second_request() {
+        for message in [
+            "boom",
+            "Cannot query field 'site_name' on type 'WorkshopDevice'.",
+            "Cannot query field 'kinds' on type 'WorkshopDevice'.",
+            "Cannot query field 'WorkshopDevice' on type 'Query'.",
+        ] {
+            let answer = json!({"data": null, "errors": [{"message": message}]}).to_string();
+            let stub = graphql_stub(&[answer.clone(), answer]);
+            let infrahub = Infrahub::new(stub.url(), TOKEN);
+
+            assert_eq!(
+                infrahub.devices(),
+                Err(Error::Graphql(message.to_string())),
+                "{message}"
+            );
+            assert_eq!(stub.requests().len(), 1, "{message}");
+            assert_eq!(
+                infrahub.device("srl1"),
+                Err(Error::Graphql(message.to_string())),
+                "{message}"
+            );
+            assert_eq!(stub.requests().len(), 2, "{message}");
+        }
+    }
+
+    fn device_mutations(found: bool) -> Vec<String> {
+        let lab = lab_vars::read("nodes:\n  a:\n    kind: nokia_srlinux\n  b: {}\n").unwrap();
+        let answers: Vec<String> = ["dev-a", "dev-b"]
+            .iter()
+            .flat_map(|id| {
+                if found {
+                    [
+                        filter_answer(DEVICE, Some(id)),
+                        mutation_answer("WorkshopDeviceUpdate", id),
+                    ]
+                } else {
+                    [
+                        filter_answer(DEVICE, None),
+                        mutation_answer("WorkshopDeviceCreate", id),
+                    ]
+                }
+            })
+            .collect();
+        let stub = graphql_stub(&answers);
+        Infrahub::new(stub.url(), TOKEN)
+            .seed(&lab, &mut |_, _| {})
+            .unwrap();
+        mutations(&stub)
+    }
+
+    #[test]
+    fn the_load_sends_the_kind_of_a_device_that_has_one_and_no_kind_for_one_that_has_none() {
+        for found in [false, true] {
+            let sent = device_mutations(found);
+
+            assert_eq!(sent.len(), 2, "{sent:?}");
+            assert!(
+                sent[0].contains(r#"kind: {value: "nokia_srlinux"}"#),
+                "{}",
+                sent[0]
+            );
+            assert!(!sent[1].contains("kind"), "{}", sent[1]);
+        }
     }
 
     #[test]
