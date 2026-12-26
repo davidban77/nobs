@@ -217,6 +217,24 @@ fn load_infrahub_applies_the_schema_then_seeds_and_prints_each_step() {
 }
 
 #[test]
+fn sot_load_prints_the_address_without_its_login() {
+    let stub = infrahub(&seed_answers(false));
+    let address = stub
+        .url()
+        .replace("http://", "http://nobs-t-x:nobs-t-not-a-secret@");
+    let copy = Copy::new("load-login", &address);
+    let host = stub.url().trim_start_matches("http://");
+
+    let output = nobs(&copy, &["sot", "load"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(!out.contains("nobs-t-x"), "{out}");
+    assert!(!out.contains("nobs-t-not-a-secret"), "{out}");
+    assert!(out.contains(host), "{out}");
+}
+
+#[test]
 fn a_second_load_shows_the_nodes_under_updated_and_warns_of_nothing() {
     let stub = infrahub(&seed_answers(true));
     let copy = Copy::new("reload", stub.url());

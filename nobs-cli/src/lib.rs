@@ -5030,7 +5030,7 @@ fn load_into_infrahub(
     say(format!(
         "Loading {} into Infrahub at {}",
         lab_file.display(),
-        infrahub.address()
+        status::without_login(infrahub.address())
     ));
     infrahub
         .wait_for_kinds(&KINDS, KIND_WAIT)
@@ -5084,7 +5084,7 @@ fn run_load_infrahub(flags: LoadInfrahubFlags, located: &Located) -> i32 {
         "Done: {} across {}. Open Infrahub at {}.",
         counted(seed_nodes(&seed), "node"),
         counted(seed.rows.len(), "type"),
-        infrahub.address()
+        status::without_login(infrahub.address())
     );
     println!("{}", seed_table(&seed, &done, styled::stdout_paint()));
     if devices_seeded(&seed) == 0 {

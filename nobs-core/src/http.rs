@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use ureq::{Agent, Body};
 
+use crate::status::without_login;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub status: u16,
@@ -25,11 +27,15 @@ pub fn read(
         let body = response.body_mut().read_to_string()?;
         Ok(Reply { status, body })
     })
-    .map_err(|error| format!("cannot reach {url}: {error}"))
+    .map_err(|error| {
+        let shown = without_login(url);
+        let error = error.to_string().replace(url, &shown);
+        format!("cannot reach {shown}: {error}")
+    })
 }
 
 pub fn reason(error: String, url: &str) -> String {
-    match error.strip_prefix(&format!("cannot reach {url}: ")) {
+    match error.strip_prefix(&format!("cannot reach {}: ", without_login(url))) {
         Some(rest) => rest.to_string(),
         None => error,
     }
@@ -51,6 +57,40 @@ mod tests {
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn an_error_of_read_holds_the_address_without_its_login() {
+        let url = "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/";
+
+        let error = get(url, WAIT).unwrap_err();
+
+        assert!(!error.contains("nobs-t-x"), "{error}");
+        assert!(!error.contains("nobs-t-not-a-secret"), "{error}");
+        assert!(error.contains("127.0.0.1:1"), "{error}");
+    }
+
+    #[test]
+    fn reason_drops_the_prefix_of_an_error_for_an_address_with_a_login() {
+        let url = "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/";
+
+        let reason = reason(get(url, WAIT).unwrap_err(), url);
+
+        assert!(!reason.starts_with("cannot reach"), "{reason}");
+        assert!(!reason.contains("nobs-t-not-a-secret"), "{reason}");
+    }
+
+    #[test]
+    fn the_http_library_error_text_can_hold_the_login_and_read_removes_it() {
+        let url = "//nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/";
+        let library = agent(WAIT).get(url).call().unwrap_err().to_string();
+        assert!(library.contains("nobs-t-not-a-secret"), "{library}");
+
+        let error = get(url, WAIT).unwrap_err();
+
+        assert!(!error.contains("nobs-t-x"), "{error}");
+        assert!(!error.contains("nobs-t-not-a-secret"), "{error}");
+        assert!(error.contains("127.0.0.1:1"), "{error}");
+    }
 
     #[test]
     fn get_returns_the_status_of_a_200_reply() {

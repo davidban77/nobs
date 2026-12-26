@@ -6,7 +6,7 @@ use serde_json::Value;
 use ureq::Agent;
 
 use crate::http;
-use crate::status::{row, Service};
+use crate::status::{row, without_login, Service};
 
 pub const DEFAULT_URL: &str = row(Service::Flows).default;
 
@@ -56,7 +56,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let word = row(Service::Flows).word;
         match self {
-            Error::Reach { url, reason } => write!(f, "cannot reach {url}: {reason}"),
+            Error::Reach { url, reason } => {
+                write!(f, "cannot reach {}: {reason}", without_login(url))
+            }
             Error::Status { status, path, body } => {
                 let body: String = body.chars().take(BODY_CUT).collect();
                 write!(f, "the {word} service answered {status} on {path}: {body}")
@@ -195,6 +197,19 @@ mod tests {
  {"id":"r0","name":"alert_receiver | BgpSessionNotUp:firing","parameters":{"alertname":"BgpSessionNotUp","status":"firing","alert_group":{}},
   "start_time":"2026-11-06T10:15:39Z","state":{"type":"COMPLETED"},"parent_task_run_id":null}]"#;
     const TASK_RUNS: &str = r#"[{"id":"t0","flow_run_id":"r0"},{"id":"t1","flow_run_id":"q1"}]"#;
+
+    #[test]
+    fn the_reach_error_text_holds_the_address_without_its_login() {
+        let text = Error::Reach {
+            url: "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/".to_string(),
+            reason: "connection refused".to_string(),
+        }
+        .to_string();
+
+        assert!(!text.contains("nobs-t-x"), "{text}");
+        assert!(!text.contains("nobs-t-not-a-secret"), "{text}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
+    }
 
     fn closed_port_url() -> String {
         CLOSED_URL.to_string()

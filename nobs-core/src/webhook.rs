@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::status::without_login;
 use crate::{http, time};
 
 pub const DEFAULT_URL: &str = "http://localhost:9997/v1/api/webhook";
@@ -22,7 +23,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Reach { url, reason } => write!(f, "cannot reach {url}: {reason}"),
+            Error::Reach { url, reason } => {
+                write!(f, "cannot reach {}: {reason}", without_login(url))
+            }
             Error::Status { status, body } => {
                 let body: String = body.chars().take(BODY_CUT).collect();
                 write!(f, "the webhook answered {status}: {body}")
@@ -186,6 +189,19 @@ mod tests {
             ),
             ends_at
         )
+    }
+
+    #[test]
+    fn the_reach_error_text_holds_the_address_without_its_login() {
+        let text = Error::Reach {
+            url: "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/".to_string(),
+            reason: "connection refused".to_string(),
+        }
+        .to_string();
+
+        assert!(!text.contains("nobs-t-x"), "{text}");
+        assert!(!text.contains("nobs-t-not-a-secret"), "{text}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
     }
 
     fn closed_port_url() -> String {

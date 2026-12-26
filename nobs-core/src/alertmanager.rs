@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::http;
-use crate::status::{row, Service};
+use crate::status::{row, without_login, Service};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const DASH: &str = "—";
@@ -49,15 +49,20 @@ impl fmt::Display for Error {
         let word = row(Service::Alerts).word;
         match self {
             Error::Unreachable { url, reason } => {
+                let url = without_login(url);
                 write!(f, "cannot reach the {word} service at {url}: {reason}")
             }
             Error::Status { url, status } => {
+                let url = without_login(url);
                 write!(f, "the {word} service at {url} answered {status}")
             }
-            Error::Body { url, reason } => write!(
-                f,
-                "the {word} service at {url} answered with a body nobs cannot read: {reason}"
-            ),
+            Error::Body { url, reason } => {
+                let url = without_login(url);
+                write!(
+                    f,
+                    "the {word} service at {url} answered with a body nobs cannot read: {reason}"
+                )
+            }
         }
     }
 }
@@ -231,6 +236,32 @@ mod tests {
 
     const ALERTS_PATH: &str = "/api/v2/alerts?active=true&silenced=true&inhibited=false";
     const ONE_ALERT: &str = r#"[{"labels":{"alertname":"A"},"status":{"state":"active","silencedBy":[],"inhibitedBy":[]},"startsAt":"2026-11-06T10:15:30Z"}]"#;
+
+    #[test]
+    fn the_error_texts_hold_the_address_without_its_login() {
+        let url = "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/".to_string();
+        let errors = [
+            Error::Unreachable {
+                url: url.clone(),
+                reason: "connection refused".to_string(),
+            },
+            Error::Status {
+                url: url.clone(),
+                status: 503,
+            },
+            Error::Body {
+                url,
+                reason: "the reply is not a list".to_string(),
+            },
+        ];
+
+        for error in errors {
+            let text = error.to_string();
+            assert!(!text.contains("nobs-t-x"), "{text}");
+            assert!(!text.contains("nobs-t-not-a-secret"), "{text}");
+            assert!(text.contains("127.0.0.1:1"), "{text}");
+        }
+    }
 
     fn closed_port_url() -> String {
         CLOSED_URL.to_string()

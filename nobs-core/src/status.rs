@@ -152,7 +152,11 @@ pub fn address(service: Service, flags: &[Option<&str>], places: &[Place<'_>]) -
 }
 
 pub fn without_login(address: &str) -> String {
-    let start = address.find("://").map_or(0, |at| at + 3);
+    let start = match address.find("://") {
+        Some(at) => at + 3,
+        None if address.starts_with("//") => 2,
+        None => 0,
+    };
     let end = address[start..]
         .find(['/', '?', '#'])
         .map_or(address.len(), |at| start + at);
@@ -548,6 +552,14 @@ mod tests {
             assert_eq!(without_login(given), shown, "{given}");
             assert!(!without_login(given).contains("nobs-t-not-a-secret"));
         }
+    }
+
+    #[test]
+    fn an_address_without_a_scheme_but_with_slashes_is_shown_without_its_login() {
+        assert_eq!(
+            without_login("//nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/"),
+            "//127.0.0.1:1/"
+        );
     }
 
     #[test]
