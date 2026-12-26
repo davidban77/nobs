@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/davidban77/nobs/compare/v0.2.1...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **core:** a device's kind comes from the source of truth ([8f419e8](https://github.com/davidban77/nobs/commit/8f419e8fa2fff3a928d5751331a5a19b2b987f8c))
+
+
+### Bug Fixes
+
+* **cli:** the preflight's flap stays down long enough to be logged ([4a1b89a](https://github.com/davidban77/nobs/commit/4a1b89a1f9983f33451198e375d5efffe04e8902))
+* **core:** no error text shows the login of an address ([87c9ab0](https://github.com/davidban77/nobs/commit/87c9ab09439814b6e0a4d561614eac53b28c577d))
+* **tui:** the screen shows what is open and offers only what works there ([9071142](https://github.com/davidban77/nobs/commit/90711426a389980c7ed87b97b9cb04a0e9dd77e1))
+
 ## [0.2.1](https://github.com/davidban77/nobs/compare/v0.2.0...v0.2.1) (2026-12-21)
 
 
