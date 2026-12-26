@@ -302,7 +302,7 @@ pub fn open(
 fn device_from(device: &lab_vars::Device) -> Device {
     Device {
         name: device.name.clone(),
-        kind: None,
+        kind: device.kind.clone(),
         site: Some(device.site.clone()),
         role: Some(device.role.clone()),
         asn: device.asn,

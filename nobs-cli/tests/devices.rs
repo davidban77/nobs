@@ -140,6 +140,46 @@ fn devices_prints_the_header_then_one_row_per_device_with_a_dash_for_a_missing_v
 }
 
 #[test]
+fn devices_shows_the_kind_infrahub_gives_and_a_dash_for_a_device_without_one() {
+    let answer = TWO_DEVICES.replacen(
+        r#""name":{"value":"srl1"},"#,
+        r#""name":{"value":"srl1"},"kind":{"value":"nokia_srlinux"},"#,
+        1,
+    );
+    let infrahub = Stub::start(&[("POST", GRAPHQL, 200, &answer)]);
+    let copy = Copy::new("infrahub-kind", &infrahub_env(infrahub.url()));
+
+    let output = run(&copy, &["devices"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        "NAME  KIND           SITE  ROLE  MAINT\nsrl1  nokia_srlinux  lab   edge  yes\nsrl2  —              lab   edge  no\n"
+    );
+}
+
+#[test]
+fn devices_under_a_file_source_shows_the_kind_of_the_file_and_a_dash_for_a_device_without_one() {
+    let lab = FileSource::new("file-kind");
+    fs::write(
+        lab.copy.dir().join("lab_vars.yml"),
+        "nodes:\n  srl1:\n    kind: nokia_srlinux\n  srl2: {}\n",
+    )
+    .unwrap();
+
+    let output = lab.run(&["devices"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        "NAME  KIND           SITE  ROLE  MAINT\nsrl1  nokia_srlinux  lab   edge  no\nsrl2  —              lab   edge  no\n"
+    );
+    assert_eq!(lab.infrahub.requests().len(), 0);
+}
+
+#[test]
 fn devices_prints_the_header_alone_when_the_source_has_no_device() {
     let infrahub = Stub::start(&[("POST", GRAPHQL, 200, NO_EDGES)]);
     let copy = Copy::new("no-device", &infrahub_env(infrahub.url()));

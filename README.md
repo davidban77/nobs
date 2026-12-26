@@ -253,7 +253,7 @@ The left side is the list of devices, titled `devices <n>`, with the alerts box 
 | Column | What it shows |
 |---|---|
 | `NAME` | the name of the device; a yellow `●` before it means the device is in maintenance |
-| `KIND` | `srl` or `ceos`, the kind of the device; another kind is shown as the source of truth gives it, cut to 4 characters (`linux` becomes `lin…`); `—` when the source of truth does not say |
+| `KIND` | `srl` or `ceos`, the kind of the device; another kind is shown as the source of truth gives it, cut to 4 characters (`linux` becomes `lin…`); `—` when the source of truth does not say; it comes from the `kind` key of the device in `lab_vars.yml`, the `kind` attribute of the device in Infrahub, or the node kind of the topology file |
 | `HLTH` | the health of the device, from its intended BGP sessions and the live state in Prometheus; see below |
 | `SYNC` | whether the device has its intended configuration: `—` before the device was fetched or when it has no intended text; `=` when it has every intended line; `+n` when it lacks n intended lines (`999+` from 1000); `!` in red when its last fetch failed |
 | `ALRT` | `▲` and how many alerts of the device are firing; empty when none; red when one of them is critical, else yellow; `○ ?` when the alerts service did not answer |
@@ -1601,6 +1601,8 @@ Done: 16 nodes across 3 types. Open Infrahub at http://localhost:8000.
 
 The table has one line for each kind of node, and `Total` is `Created` plus `Updated`. In the last line, the number is the sum of the `Total` column. Run the command again, and the same nodes show under `Updated` instead of `Created`. When the lab variables file lists no device, nobs also prints `nobs: no devices found in <path>: is --lab-vars the right file?` after the last line, on standard error, the output a program uses for errors and warnings. The exit code stays 0.
 
+A device can also have a device kind: the containerlab kind of the device, for example `nokia_srlinux`. This is not the node kind, such as `WorkshopDevice`. In the lab variables file, it is the optional key `kind` of a device under `nodes:`, for example `srl1: {kind: nokia_srlinux}`. In the schema file, it is the optional attribute `kind` (`kind: Text`) of `WorkshopDevice`. `sot load` writes the device kind of each device that has one. For a device without one, it sends no `kind`, so a schema without the attribute still loads. Removing the key does not clear a kind already in Infrahub. `nobs devices` shows the device kind as it is written; the screen shortens it (see the `KIND` column). nobs does not check it against a list of kinds.
+
 `sot schema` prints the rewrite line when there is one, then `Applying schema <path>` and `Schema applied`.
 
 The `maintenance` flag is a field of each device in Infrahub, `true` or `false`. The `maintenance` command prints the rewrite line when there is one. When Infrahub has no node of that kind with that name, nobs then prints `nobs: <kind> <device> not found in the source of truth.`, exits with 1 and tells Sonda nothing. Otherwise nobs saves the flag and prints `<device>.maintenance: <before> → <after>`, where each value is `false` or `true`. Then it posts one event to Sonda, and Sonda sends it on to Loki. Grafana shows the event on its annotation panel; an annotation is a mark on a graph at the time of an event. The event is a log line with these parts:
@@ -1677,7 +1679,7 @@ The table has one header line and one line per device, with the columns lined up
 | Column | What it shows |
 |---|---|
 | `NAME` | the name of the device |
-| `KIND` | the kind of the device, or `—` when the source does not hold one; with Infrahub it is always `—`, because nobs reads no device kind from Infrahub; this is not the node kind, such as `WorkshopDevice` (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)) |
+| `KIND` | the kind of the device, or `—` when the source does not hold one; it comes from the `kind` key of the device in a `lab_vars.yml` file, from the `kind` attribute of the device in Infrahub, or from the node kind of a topology file; when the Infrahub schema has no `kind` attribute, nobs asks again without it, and every device shows `—`; this is not the node kind, such as `WorkshopDevice` (see [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance)) |
 | `SITE` | the site of the device, or `—` when the source does not hold one |
 | `ROLE` | the role of the device, or `—` when the source does not hold one |
 | `MAINT` | `yes` when the maintenance flag of the device is set, else `no` |

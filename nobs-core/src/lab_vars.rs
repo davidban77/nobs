@@ -15,6 +15,7 @@ pub struct LabVars {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub name: String,
+    pub kind: Option<String>,
     pub asn: Option<i64>,
     pub site: String,
     pub role: String,
@@ -62,6 +63,7 @@ struct Bgp {
 
 #[derive(Deserialize)]
 struct Block {
+    kind: Option<String>,
     asn: Option<i64>,
     site: Option<String>,
     role: Option<String>,
@@ -186,6 +188,7 @@ fn device(
         })
         .collect::<Result<_, String>>()?;
     Ok(Device {
+        kind: block.kind.filter(|kind| !kind.is_empty()),
         asn: block.asn,
         site: block.site.unwrap_or_else(|| "lab".to_string()),
         role: block.role.unwrap_or_else(|| "edge".to_string()),
@@ -376,6 +379,19 @@ mod tests {
         assert_eq!(device.site, "rack1");
         assert_eq!(device.role, "spine");
         assert!(device.maintenance);
+    }
+
+    #[test]
+    fn the_kind_of_a_device_is_read_and_without_the_key_there_is_none() {
+        let lab =
+            read("nodes:\n  a: {kind: nokia_srlinux}\n  b: {}\n  c: {kind: }\n  d: {kind: \"\"}\n")
+                .unwrap();
+        let kinds: Vec<Option<&str>> = lab
+            .devices
+            .iter()
+            .map(|device| device.kind.as_deref())
+            .collect();
+        assert_eq!(kinds, [Some("nokia_srlinux"), None, None, None]);
     }
 
     #[test]
