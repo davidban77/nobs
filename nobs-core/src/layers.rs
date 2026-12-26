@@ -26,6 +26,7 @@ const EVENT_LINE_LIMIT: u64 = 200;
 const UPDOWN_QUERY: &str = r#"{vendor_facility_process="UPDOWN"}"#;
 const FLAP_QUERY: &str =
     r#"{device="srl1", vendor_facility_process="UPDOWN"} |~ "Interface .* changed state""#;
+pub const FLAP_LINES_AT_LEAST: usize = 4;
 
 const DEVICES: [&str; 2] = ["srl1", "srl2"];
 const NO_TEMPLATE: &str = "(no template)";
@@ -274,7 +275,7 @@ where
         "Interface Flap annotation source has lines",
         ">= 4 lines",
         FLAP_QUERY,
-        4,
+        FLAP_LINES_AT_LEAST,
         "flap lines",
     ));
     waits.push(event_wait(

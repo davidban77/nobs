@@ -97,6 +97,13 @@ const KIND_WAIT: Duration = Duration::from_secs(30);
 
 const PREFLIGHT_DEVICE: &str = "srl1";
 
+const PREFLIGHT_FLAP: cascade::Cycle = cascade::Cycle {
+    duration: "30s",
+    up: "3s",
+    down: "24s",
+    delay: "10s",
+};
+
 const PREFLIGHT_OUT_DIR: &str = "/tmp/preflight-out";
 
 const GRAFANA_LOGIN: &str = "admin";
@@ -6562,10 +6569,10 @@ fn run_workshop_preflight(flags: PreflightFlags, located: &Located) -> i32 {
                     FlapInterfaceFlags {
                         device: PREFLIGHT_DEVICE.to_string(),
                         interface: "ethernet-1/1".to_string(),
-                        duration: "30s".to_string(),
-                        up_duration: "3s".to_string(),
-                        down_duration: "3s".to_string(),
-                        cascade_delay: "10s".to_string(),
+                        duration: PREFLIGHT_FLAP.duration.to_string(),
+                        up_duration: PREFLIGHT_FLAP.up.to_string(),
+                        down_duration: PREFLIGHT_FLAP.down.to_string(),
+                        cascade_delay: PREFLIGHT_FLAP.delay.to_string(),
                         no_cascade: true,
                         sonda_url: flags.sonda_url,
                         loki_url: None,
@@ -7853,6 +7860,31 @@ mod tests {
 
         assert!(help("delay").ends_with(&delays), "{}", help("delay"));
         assert!(help("count").ends_with(&counts), "{}", help("count"));
+    }
+
+    #[test]
+    fn the_preflight_flap_stays_down_past_the_delay_long_enough_for_the_lines_the_check_wants() {
+        let body = cascade::interface_cascade(
+            "nobs-t",
+            "nobs-t",
+            PREFLIGHT_DEVICE,
+            "ethernet-1/1",
+            &PREFLIGHT_FLAP,
+            "http://nobs-t-loki",
+        )
+        .unwrap();
+        let lines = body["scenarios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|scenario| scenario["signal_type"] == "logs")
+            .unwrap();
+        let rate = lines["rate"].as_f64().unwrap();
+        let delay = cascade::seconds(lines["delay"]["open"].as_str().unwrap()).unwrap();
+        let down = cascade::seconds(PREFLIGHT_FLAP.down).unwrap();
+        let needed = delay + layers::FLAP_LINES_AT_LEAST as f64 / rate;
+
+        assert!(down > needed, "down {down}s, needed more than {needed}s");
     }
 
     #[test]

@@ -2289,7 +2289,7 @@ The data check goes through these steps in order. A wait asks again every 4 seco
 | 1 | asks Prometheus for `count(bgp_oper_state{pipeline=~".+"})` until it is at least 6 | 180 seconds |
 | 2 | asks Prometheus for `count(interface_oper_state{intf_role="peer", pipeline=~".+"})` until it is at least 6 | 180 seconds |
 | 3 | asks Loki for the series of `{vendor_facility_process="UPDOWN"}` in the last 5 minutes until the label `pipeline` holds both `direct` and `vector` | 180 seconds |
-| 4 | runs `flap-interface --device srl1 --interface ethernet-1/1 --no-cascade --duration 30s --up-duration 3s --down-duration 3s --cascade-delay 10s` and prints its lines as it prints them | no wait |
+| 4 | runs `flap-interface --device srl1 --interface ethernet-1/1 --no-cascade --duration 30s --up-duration 3s --down-duration 24s --cascade-delay 10s` and prints its lines as it prints them | no wait |
 | 5 | sets the `maintenance` flag of `srl1` to true and tells Sonda, and prints the lines of `maintenance` | no wait |
 | 6 | sleeps 130 seconds, so the two-minute windows (`[2m]`) in the queries of the dashboards can fill with the new events, and prints `  ... <n>s left` every 20 seconds | 130 seconds |
 | 7 | asks Loki for the lines of `{vendor_facility_process="UPDOWN"}` in the last 5 minutes, at most 200, until there are at least 8 | 30 seconds |
@@ -2346,7 +2346,7 @@ Data check — wait until the metrics and logs arrive
   [  0.1s] OK   interface_oper_state intf_role=peer convergence — count = 6
   [  4.1s] OK   logs pipeline convergence (UPDOWN) — pipelines = direct, vector
 Data check — flap an interface, peers not flapped
-srl1 ethernet-1/1 goes down for 3s, up for 3s, again and again for 30s, in the simulator
+srl1 ethernet-1/1 goes down for 24s, up for 3s, again and again for 30s, in the simulator
 flap started; ends in about 30s
 Data check — switch the maintenance flag of a device
 srl1.maintenance: false → true
