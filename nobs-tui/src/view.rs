@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use nobs_core::sonda::{plays, pretty};
+use nobs_core::status::without_login;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
@@ -12,7 +13,7 @@ use crate::screen::{
     border_below, column, cut_words, framed, marked_width, rows_mark, table, table_room, table_row,
     whole_hints, widest, wrapped, Column, Keep, TableRow, GUTTER, OPENS_WIDTH,
 };
-use crate::theme::Theme;
+use crate::theme::{text_width, Theme};
 
 const PLAYS: &str = "plays";
 
@@ -110,7 +111,7 @@ fn top_line(model: &Model, now: Instant, width: usize, theme: Theme) -> Line<'st
         Some(at) => format!("refreshed {}s ago", seconds(now, at)),
         None => "no answer yet".to_string(),
     };
-    let server = model.server();
+    let server = &without_login(model.server());
     let error = model
         .error()
         .zip(model.error_at())
@@ -122,7 +123,7 @@ fn top_line(model: &Model, now: Instant, width: usize, theme: Theme) -> Line<'st
         .filter(|plain| !plain.is_empty() || whole.is_some())
         .find(|plain| {
             let parts: Vec<&str> = plain.iter().copied().chain(whole.as_deref()).collect();
-            parts.join("  ").chars().count() <= width
+            text_width(&parts.join("  ")) <= width
         });
     let Some(plain) = plain else {
         return match error {
@@ -169,7 +170,7 @@ fn scenarios(frame: &mut Frame, area: Rect, model: &Model, theme: Theme) {
     let room = usize::from(area.width).saturating_sub(GUTTER);
     let longest_name = cells
         .iter()
-        .map(|row| row[1].chars().count())
+        .map(|row| text_width(&row[1]))
         .max()
         .unwrap_or(0);
     let mut kept = [true; 5];
@@ -444,6 +445,26 @@ mod tests {
                 Span::styled("  refused (2s ago)", theme().bad()),
             ])
         );
+    }
+
+    #[test]
+    fn a_wide_error_takes_the_room_of_the_age_of_the_last_answer_and_is_cut_to_the_width() {
+        for (error, width, expected) in [
+            ("日本", 54, "http://127.0.0.1:18122  日本 (2s ago)"),
+            ("日本 日本", 15, "… 日本 (2s ago)"),
+        ] {
+            let at = Instant::now();
+            let mut model = model(at);
+            model.apply(Update {
+                at: at + Duration::from_secs(1),
+                list: Err(error.to_string()),
+                selected: None,
+            });
+
+            let line = top_line(&model, at + Duration::from_secs(3), width, theme());
+
+            assert_eq!(line.to_string(), expected);
+        }
     }
 
     #[test]

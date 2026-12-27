@@ -8,8 +8,8 @@
 │ ● alertmanager     ›││ state    running   since 41s      │
 │ ● infrahub     503 ›││ version  —                        │
 │ ● prefect          ›││ health   ● last result ok · /api/…│
-│ ● sonda            ›││                                   │
-│                     ││ Ports                             │
-╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
+│ ● sonda            ›││ Ports                             │
+│                     ││ 3000/tcp   http://localhost:3000  │
+╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
  run  autocon5 up  exit 0  41s                       o open
  Tab next tab  Enter open  j/k move  a actions  ? help

@@ -7,7 +7,7 @@
 │ ● loki        down ›█│ state    running   since 41s      │
 │ ● alertmanager     ›█│ version  —                        │
 │ ● infrahub     503 ›││ health   ● last result ok · /api/…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
 ╭ run  autocon5 up  exit 0  41s ───────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up --yes        │
 │ Step 01  done                                            │

@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nobs_core::alertmanager::Alert;
 use nobs_core::containerlab::sudo_refused_line;
 use nobs_core::device::{error_line, Error as DeviceError, PASSWORD, USER};
-use nobs_core::environment::{derived_environment, Backend};
+use nobs_core::environment::{derived_environment, Allow, Backend};
 use nobs_core::intended::Failure;
 use nobs_core::lab::{services, Service};
 use nobs_core::lab_vars;
@@ -1141,6 +1141,330 @@ fn the_address_of_a_port_is_one_link_cell_when_links_are_on() {
     for covered in x + 1..x + width {
         assert_eq!(buffer[(covered, y)].diff_option, CellDiffOption::Skip);
     }
+}
+
+fn link_cells(buffer: &Buffer) -> Vec<&str> {
+    buffer
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .filter(|symbol| symbol.contains('\x1b'))
+        .collect()
+}
+
+fn linked(url: &str, text: &str) -> String {
+    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+}
+
+fn sonda_at(address: &str) -> Stack {
+    let mut sonda = sonda_only();
+    sonda.env = [("SONDA_SERVER_URL".to_string(), address.to_string())]
+        .into_iter()
+        .collect();
+    sonda
+}
+
+fn chooser_with_sonda_at(address: &str) -> Shell {
+    let stacks = vec![stack("packt", &[]), sonda_at(address)];
+    Shell::new(begin(None, stacks, Workbench::Services))
+}
+
+#[test]
+fn the_sonda_address_of_the_chooser_is_one_link_cell_with_links_on_and_plain_text_with_links_off() {
+    let url = "http://localhost:8080";
+    let off = render(chooser_with_sonda_at(url), 100, 30);
+    let at = position(&off, "sonda only", url);
+    let mut model = chooser_with_sonda_at(url);
+    model.set_links(true);
+
+    let on = render(model, 100, 30);
+
+    assert_eq!(off[at].symbol(), "h");
+    assert!(off[at].modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(link_cells(&off), [""; 0]);
+    assert_eq!(on[at].symbol(), linked(url, url));
+    assert_eq!(link_cells(&on).len(), 1);
+}
+
+#[test]
+fn a_sonda_address_that_is_cut_or_under_a_box_is_no_link() {
+    let mut cut = chooser_with_sonda_at(&format!("http://{}:8080", "h".repeat(60)));
+    cut.set_links(true);
+    let mut covered = chooser_with_sonda_at("http://localhost:8080");
+    covered.set_links(true);
+    press(&mut covered, KeyCode::Char('?'));
+
+    for model in [cut, covered] {
+        let buffer = render(model, 60, 15);
+
+        assert_eq!(link_cells(&buffer), [""; 0]);
+        assert!(!buffer
+            .content
+            .iter()
+            .any(|cell| cell.modifier.contains(Modifier::UNDERLINED)));
+    }
+}
+
+fn urls_at(login: &str) -> Urls {
+    Urls {
+        prometheus: format!("http://{login}prometheus.test:9090"),
+        loki: format!("http://{login}loki.test:3100"),
+        alertmanager: format!("http://{login}alertmanager.test:9093"),
+        infrahub: format!("http://{login}infrahub.test:8000"),
+        set: vec![
+            status::Service::Metrics,
+            status::Service::Logs,
+            status::Service::Alerts,
+            status::Service::Sot,
+        ],
+        ..Urls::defaults()
+    }
+}
+
+fn systems_model(env: &[(&str, &str)], urls: Urls, workbench: char) -> Shell {
+    let mut model = Shell::new(Start {
+        urls,
+        ..begin(None, vec![stack("日本日本", env)], Workbench::Devices)
+    });
+    press(&mut model, KeyCode::Enter);
+    model.apply(listing(0, Vec::new()));
+    press(&mut model, KeyCode::Char(workbench));
+    model
+}
+
+const WITH_INFRAHUB: [(&str, &str); 1] = [("INFRAHUB_ADDRESS", "http://infrahub.test:8000")];
+const SYSTEMS: [(char, &str, &str); 4] = [
+    ('1', "Infrahub", "http://infrahub.test:8000"),
+    ('3', "Prometheus", "http://prometheus.test:9090"),
+    ('3', "Loki", "http://loki.test:3100"),
+    ('3', "Alertmanager", "http://alertmanager.test:9093"),
+];
+
+#[test]
+fn each_system_name_of_the_dim_line_is_one_link_cell_with_links_on_and_plain_text_with_links_off() {
+    for (workbench, name, url) in SYSTEMS {
+        let off = render(
+            systems_model(&WITH_INFRAHUB, urls_at(""), workbench),
+            100,
+            30,
+        );
+        let x = cell_x(&off, 1, name).unwrap();
+        let mut model = systems_model(&WITH_INFRAHUB, urls_at(""), workbench);
+        model.set_links(true);
+
+        let on = render(model, 100, 30);
+
+        let width = u16::try_from(name.len()).unwrap();
+        for at in x..x + width {
+            assert!(off[(at, 1)].modifier.contains(Modifier::UNDERLINED));
+        }
+        assert!(!off[(x + width, 1)].modifier.contains(Modifier::UNDERLINED));
+        assert_eq!(link_cells(&off), [""; 0], "{name}");
+        assert_eq!(on[(x, 1)].symbol(), linked(url, name));
+        let beside = SYSTEMS.iter().filter(|(key, ..)| *key == workbench);
+        assert_eq!(link_cells(&on).len(), beside.count(), "{name}");
+    }
+}
+
+#[test]
+fn a_system_name_that_left_the_dim_line_or_has_no_address_is_no_link() {
+    let only = |service| Urls {
+        set: vec![service],
+        ..urls_at("")
+    };
+    let only_metrics = || only(status::Service::Metrics);
+    let only_logs = only(status::Service::Logs);
+    let prometheus = linked(SYSTEMS[1].2, SYSTEMS[1].1);
+    let loki = linked(SYSTEMS[2].2, SYSTEMS[2].1);
+    for (env, urls, workbench, width, expected) in [
+        (&WITH_INFRAHUB[..], urls_at(""), '3', 60, vec![]),
+        (
+            &WITH_INFRAHUB,
+            urls_at(""),
+            '3',
+            75,
+            vec![prometheus.clone(), loki.clone()],
+        ),
+        (&WITH_INFRAHUB, only_metrics(), '3', 100, vec![prometheus]),
+        (&WITH_INFRAHUB, only_logs, '3', 100, vec![loki]),
+        (&WITH_INFRAHUB, only_metrics(), '1', 100, vec![]),
+        (&[], urls_at(""), '1', 100, vec![]),
+    ] {
+        let mut model = systems_model(env, urls, workbench);
+        model.set_links(true);
+
+        let buffer = render(model, width, 30);
+
+        let underlined = buffer.content[usize::from(width)..usize::from(width) * 2]
+            .iter()
+            .any(|cell| cell.modifier.contains(Modifier::UNDERLINED));
+        assert_eq!(link_cells(&buffer), expected, "{workbench} {width}");
+        assert_eq!(underlined, !expected.is_empty(), "{workbench} {width}");
+    }
+}
+
+#[test]
+fn a_login_inside_an_address_never_shows_in_a_link_of_the_chooser_or_of_the_dim_line() {
+    for (model, count) in [
+        (
+            chooser_with_sonda_at(&format!("http://{LOGIN}sonda.test:8080")),
+            1,
+        ),
+        (systems_model(&WITH_INFRAHUB, urls_at(LOGIN), '1'), 1),
+        (systems_model(&WITH_INFRAHUB, urls_at(LOGIN), '3'), 3),
+    ] {
+        let mut model = model;
+        model.set_links(true);
+
+        let buffer = render(model, 100, 30);
+
+        let links = link_cells(&buffer);
+        assert_eq!(links.len(), count, "{links:?}");
+        assert!(links.iter().all(|link| link.contains(".test:")));
+        assert_no_login(&lines(&buffer));
+    }
+}
+
+const LOGIN: &str = "nobs-t-x:nobs-t-not-a-secret@";
+
+fn assert_no_login(rows: &[String]) {
+    let screen = rows.join("\n");
+    assert!(!screen.contains("nobs-t-x"), "{screen}");
+    assert!(!screen.contains("nobs-t-not-a-secret"), "{screen}");
+}
+
+fn sonda_only_opened_with_a_login() -> Vec<String> {
+    let address = format!("http://{LOGIN}sonda.test:8080");
+    let model = after(
+        chooser_with_sonda_at(&address),
+        &[KeyCode::Down, KeyCode::Enter],
+    );
+    assert_eq!(model.sonda_address(1), address);
+    lines(&render(model, 150, 40))
+}
+
+#[test]
+fn the_header_shows_the_sonda_address_without_its_login() {
+    let rows = sonda_only_opened_with_a_login();
+
+    assert!(
+        rows[0].contains(" sonda only http://sonda.test:8080 "),
+        "{}",
+        rows[0]
+    );
+    assert_no_login(&rows);
+}
+
+#[test]
+fn the_dim_line_shows_the_sonda_address_without_its_login() {
+    let rows = sonda_only_opened_with_a_login();
+
+    assert!(
+        rows[1].starts_with(" http://sonda.test:8080 › services"),
+        "{}",
+        rows[1]
+    );
+    assert_no_login(&rows);
+}
+
+#[test]
+fn the_top_line_of_the_sonda_tab_shows_the_address_without_its_login() {
+    let rows = sonda_only_opened_with_a_login();
+
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("││ http://sonda.test:8080  no answer yet")),
+        "{}",
+        rows.join("\n")
+    );
+    assert_no_login(&rows);
+}
+
+#[test]
+fn the_load_question_shows_the_address_without_its_login() {
+    let address = format!("http://{LOGIN}sonda.test:8080");
+    let mut environment = derived_environment("nobs-t-asks", Backend::NoFile);
+    environment.actions.write = Allow::Ask;
+    let sonda = Stack {
+        environment: Some(environment),
+        ..sonda_at(&address)
+    };
+    let model = after(
+        Shell::new(begin(None, vec![sonda], Workbench::Services)),
+        &[
+            KeyCode::Enter,
+            KeyCode::Char('n'),
+            KeyCode::Char('q'),
+            KeyCode::Enter,
+        ],
+    );
+    assert_eq!(model.sonda_address(0), address);
+
+    let rows = lines(&render(model, 100, 30));
+
+    assert_eq!(
+        question_rows(&rows).join(" "),
+        "load q into the simulator at http://sonda.test:8080? y/n"
+    );
+    assert_no_login(&rows);
+}
+
+#[test]
+fn a_service_overview_at_80x24_shows_the_newest_log_line_whole_and_hides_no_row() {
+    let rows = lines(&render(services_overview(), 80, 24));
+
+    let screen = rows.join("\n");
+    let inside: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| row.split("││ ").nth(1))
+        .map(|row| row.trim_end_matches('│').trim_end())
+        .collect();
+    let newest = PROMETHEUS_LOG_LINES[2];
+    assert!(inside.join(" ").contains(newest), "{screen}");
+    assert!(!screen.contains('↓'), "{screen}");
+}
+
+#[test]
+fn the_link_of_a_port_stands_on_the_row_of_its_port_when_the_blank_rows_have_left() {
+    let mut model = services_overview();
+    model.set_links(true);
+
+    let buffer = render(model, 80, 24);
+
+    let (_, y) = position(&buffer, "9090 → 9090/tcp", "9090");
+    let linked: Vec<u16> = (0..buffer.area.height)
+        .filter(|y| {
+            (0..buffer.area.width).any(|x| {
+                buffer[(x, *y)]
+                    .symbol()
+                    .starts_with("\x1b]8;;http://localhost:9090\x1b\\")
+            })
+        })
+        .collect();
+    assert_eq!(linked, [y], "{}", lines(&buffer).join("\n"));
+}
+
+#[test]
+fn a_wide_and_low_service_overview_fits_each_of_its_two_columns() {
+    let mut model = services_overview();
+    let log =
+        (1..=5).map(|index| format!("13:42:02 start-{index} {}end-{index}", "word ".repeat(9)));
+    model.apply(Update::Logs(0, "prometheus".to_string(), Ok(log.collect())));
+
+    let screen = lines(&render(model, 230, 15)).join("\n");
+
+    for shown in [
+        "Last lines",
+        "start-5",
+        "end-5",
+        "Ports",
+        "Depends on",
+        "● loki  ",
+    ] {
+        assert!(screen.contains(shown), "{shown}\n{screen}");
+    }
+    assert!(!screen.contains("start-1"), "{screen}");
+    assert!(!screen.contains('↓'), "{screen}");
 }
 
 fn row_of(rows: &[String], name: &str) -> usize {
@@ -2896,6 +3220,58 @@ fn no_frame_and_no_red_line_names_a_tool_except_as_the_name_of_a_real_thing() {
     }
 
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+fn holds_picture(frame: &[&str], picture: &[&str]) -> bool {
+    frame.windows(picture.len()).any(|rows| {
+        rows[0].match_indices(picture[0]).any(|(at, _)| {
+            let left = rows[0][..at].chars().count();
+            rows.iter().zip(picture).all(|(row, line)| {
+                let shown: String = row.chars().skip(left).collect();
+                shown
+                    .strip_prefix(line)
+                    .is_some_and(|rest| rest.chars().all(|sign| " │╭╮╰╯├┤─".contains(sign)))
+            })
+        })
+    })
+}
+
+#[test]
+fn every_picture_of_the_screen_in_the_guide_is_a_frame_or_a_part_of_one() {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let frames: Vec<String> = fs::read_dir(folder.join("tests/golden"))
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    let frames: Vec<Vec<&str>> = frames.iter().map(|text| text.lines().collect()).collect();
+    let guide = fs::read_to_string(folder.join("../README.md")).unwrap();
+    let guide: Vec<&str> = guide.lines().map(str::trim_end).collect();
+    let (mut whole, mut parts, mut wrong) = (0, 0, Vec::new());
+    for block in guide
+        .split(|line| line.starts_with("```"))
+        .skip(1)
+        .step_by(2)
+    {
+        let Some(first) = block.first() else {
+            continue;
+        };
+        let header = first.starts_with(" nobs ");
+        let found = if header && block.len() > 2 {
+            whole += 1;
+            frames.iter().any(|frame| frame == block)
+        } else if header || first.starts_with('╭') || first.ends_with("a actions  ? help") {
+            parts += 1;
+            frames.iter().any(|frame| holds_picture(frame, block))
+        } else {
+            continue;
+        };
+        if !found {
+            wrong.push(block.join("\n"));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    assert!(whole >= 5 && parts >= 10, "{whole} whole, {parts} parts");
 }
 
 #[test]
@@ -5084,6 +5460,35 @@ fn a_wide_device_overview_gives_the_left_side_room_for_the_whole_alert_line() {
         .unwrap();
     assert!(alert.contains(" warning    firing for 21s"), "{alert}");
     assert!(!alert.contains('…'), "{alert}");
+}
+
+#[test]
+fn a_wide_device_overview_with_a_long_alert_draws_graphs_of_20_cells_and_the_alert_whole() {
+    let rows = lines(&render(with_graphs(devices_model()), 150, 40));
+
+    let screen = rows.join("\n");
+    for label in [
+        "interfaces up  ",
+        "traffic in  ",
+        "traffic out  ",
+        "BGP sessions up  ",
+    ] {
+        let graph = rows
+            .iter()
+            .find(|row| row.contains(label))
+            .unwrap_or_else(|| panic!("{label}\n{screen}"));
+        let bars = graph.chars().filter(|sign| "▁▂▃▄▅▆▇█".contains(*sign));
+        assert!(bars.count() >= 20, "{label}\n{screen}");
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("││ kind ") && row.contains(" Graphs ")),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("││ ▲ BgpSessionNotUp 10.1.99.2    warning    firing for 21s "),
+        "{screen}"
+    );
 }
 
 #[test]

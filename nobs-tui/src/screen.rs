@@ -175,16 +175,16 @@ pub fn draw(frame: &mut Frame, model: &Model) {
     }
     let (keys, [header_row, switcher_row, error_row, body, bottom, key_row]) = regions(model, area);
     header(frame, header_row, model);
-    switcher(frame, switcher_row, model);
+    let mut links = Vec::new();
+    switcher(frame, switcher_row, model, &mut links);
     if let Some((source, text, at)) = model.error() {
         let age = format!("  {}s ago", seconds(model, at));
         let head = format!(" {source}: ");
         let room =
-            usize::from(error_row.width).saturating_sub(head.chars().count() + age.chars().count());
+            usize::from(error_row.width).saturating_sub(text_width(&head) + age.chars().count());
         let line = format!("{head}{}{age}", cut_words(text, room, Keep::End));
         frame.render_widget(Paragraph::new(line).style(theme.bad()), error_row);
     }
-    let mut links = Vec::new();
     workbench(frame, body, model, &mut links);
     match bottom.height {
         0 => {}
@@ -877,7 +877,7 @@ fn header_spans(
     let theme = model.theme();
     let (label, name) = model.place();
     let name = match name_room {
-        Some(room) if name.chars().count() > room => cut_name(&name, room),
+        Some(room) if text_width(&name) > room => fit(&name, room),
         _ => name,
     };
     let mut left = vec![Span::styled(" nobs ", theme.filled()), Span::raw(" ")];
@@ -925,11 +925,6 @@ fn header_spans(
     (Line::from(left), Line::from(right_side))
 }
 
-fn cut_name(name: &str, room: usize) -> String {
-    let kept: String = name.chars().take(room.saturating_sub(1)).collect();
-    format!("{kept}…")
-}
-
 fn firing_count(model: &Model) -> usize {
     if !alerts_answer(model) {
         return 0;
@@ -975,8 +970,9 @@ fn health_spans(words: &[(&str, String)], short: bool, theme: Theme) -> Vec<Span
 }
 
 const TRAIL_GAP: &str = "  ·  ";
+const PIECE_GAP: &str = " · ";
 
-fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
+fn switcher(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.chooser() {
         frame.render_widget(Paragraph::new(" choose an environment, or q to quit"), area);
         return;
@@ -987,20 +983,48 @@ fn switcher(frame: &mut Frame, area: Rect, model: &Model) {
     let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let step = format!(" {} ", model.theme().glyph(Mark::Step));
     let path = cut_whole(&path, &step, room, Keep::End);
-    let room = room.saturating_sub(path.chars().count() + TRAIL_GAP.chars().count());
+    let room = room.saturating_sub(text_width(&path) + TRAIL_GAP.chars().count());
     let pieces = behind(model);
     let pieces: Vec<&str> = pieces.iter().map(String::as_str).collect();
-    let rest = cut_whole(&pieces, " · ", room, Keep::Start);
-    let text = if rest.is_empty() || rest.starts_with('…') {
-        path
+    let rest = cut_whole(&pieces, PIECE_GAP, room, Keep::Start);
+    let (head, rest) = if rest.is_empty() || rest.starts_with('…') {
+        (format!(" {path}"), String::new())
     } else {
-        format!("{path}{TRAIL_GAP}{rest}")
+        (format!(" {path}{TRAIL_GAP}"), rest)
     };
     frame.render_widget(
-        Paragraph::new(Line::styled(format!(" {text}"), model.theme().dim())),
+        Paragraph::new(Line::styled(format!("{head}{rest}"), model.theme().dim())),
         area,
     );
     right(frame, area, keys, 1);
+    let mut at = 0;
+    for (piece, &service) in pieces.iter().zip(systems_behind(model)) {
+        let whole = rest.get(at..).is_some_and(|left| left.starts_with(piece));
+        if whole && model.reach(service) != Reach::NotInLab {
+            let name = piece.split(' ').next().unwrap_or_default();
+            let before = text_width(&head) + text_width(&rest[..at]);
+            let x = area.x + u16::try_from(before).unwrap_or(u16::MAX);
+            if let Some(url) = address_of(model, service) {
+                underlined_link(frame, (x, area.y), name, url, model, links);
+            }
+        }
+        at += piece.len() + PIECE_GAP.len();
+    }
+}
+
+fn systems_behind(model: &Model) -> &'static [Service] {
+    match model.workbench() {
+        Workbench::Devices if model.sot() == "infrahub" => &[Service::Sot],
+        Workbench::Observability => &[Service::Metrics, Service::Logs, Service::Alerts],
+        _ => &[],
+    }
+}
+
+fn address_of(model: &Model, service: Service) -> Option<String> {
+    targets(model.urls())
+        .into_iter()
+        .find(|target| target.service == service)
+        .map(|target| without_login(&target.base))
 }
 
 fn trail(model: &Model) -> Vec<String> {
@@ -1093,22 +1117,25 @@ fn behind(model: &Model) -> Vec<String> {
             pieces
         }
         Workbench::Observability => {
-            let observability = environment.map(|environment| &environment.observability);
-            [
-                (Service::Metrics, observability.map(|o| &o.metrics)),
-                (Service::Logs, observability.map(|o| &o.logs)),
-                (Service::Alerts, observability.map(|o| &o.alerts)),
-            ]
-            .into_iter()
-            .filter_map(|(service, system)| {
-                let mut shown = system.map(|system| capitalised(&system.backend))?;
-                let configured = system.and_then(|system| system.version.as_deref());
-                if let Some(version) = model.version(service).or(configured) {
-                    shown = format!("{shown} {}", major_minor(version));
-                }
-                Some(shown)
-            })
-            .collect()
+            let Some(environment) = environment else {
+                return Vec::new();
+            };
+            let observability = &environment.observability;
+            systems_behind(model)
+                .iter()
+                .map(|&service| {
+                    let system = match service {
+                        Service::Logs => &observability.logs,
+                        Service::Alerts => &observability.alerts,
+                        _ => &observability.metrics,
+                    };
+                    let shown = capitalised(&system.backend);
+                    match model.version(service).or(system.version.as_deref()) {
+                        Some(version) => format!("{shown} {}", major_minor(version)),
+                        None => shown,
+                    }
+                })
+                .collect()
         }
         Workbench::Lab => vec!["topology".to_string(), topology_text(model)],
     }
@@ -1147,7 +1174,7 @@ fn switch_keys(model: &Model) -> String {
 
 fn workbench(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.chooser() {
-        chooser(frame, area, model);
+        chooser(frame, area, model, links);
         return;
     }
     match model.workbench() {
@@ -1184,7 +1211,7 @@ fn marked_parts(theme: Theme, word: &str, text: String) -> Vec<(String, Style)> 
 
 pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], column: usize) -> usize {
     rows.iter()
-        .map(|row| row[column].as_ref().chars().count() + MARK_WIDTH)
+        .map(|row| text_width(row[column].as_ref()) + MARK_WIDTH)
         .max()
         .unwrap_or(0)
 }
@@ -1340,7 +1367,7 @@ fn chip(text: &str, style: Style) -> Span<'static> {
 }
 
 fn chip_width(text: &str) -> usize {
-    text.chars().count() + 2
+    text_width(text) + 2
 }
 
 fn say_without_health(
@@ -1606,7 +1633,7 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         logs.and_then(|(name, mode)| {
             [format!("{name}  {mode}"), mode.to_string()]
                 .into_iter()
-                .find(|status| status.chars().count() <= room)
+                .find(|status| text_width(status) <= room)
         })
     };
     let line_in = |width: usize| {
@@ -1639,7 +1666,7 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
                     .map(line_in)
                     .find(|line| line.width() <= beside(status))
             };
-            line_with(name.chars().count() + 2 + mode.len())
+            line_with(text_width(name) + 2 + mode.len())
                 .or_else(|| line_with(mode.len()))
                 .unwrap_or_else(|| line_in(beside(mode.len())))
         }
@@ -1765,7 +1792,7 @@ fn tab_window(titles: &[&str], open: usize, width: usize) -> (usize, usize) {
 type Link = (u16, u16, String, String);
 
 fn service_overview(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
-    let (lines, found) = service_lines(model, usize::from(area.width));
+    let (lines, found) = service_lines(model, usize::from(area.width), usize::from(area.height));
     let total = lines.len();
     frame.render_widget(Paragraph::new(lines), area);
     rows_mark(
@@ -1775,13 +1802,29 @@ fn service_overview(frame: &mut Frame, area: Rect, model: &Model, links: &mut Ve
         usize::from(area.height),
         total,
     );
-    if !model.links() {
-        return;
-    }
     for (column, row, text, url) in found {
         if row < area.height {
-            links.push((area.x + column, area.y + row, text, url));
+            let at = (area.x + column, area.y + row);
+            underlined_link(frame, at, &text, url, model, links);
         }
+    }
+}
+
+fn underlined_link(
+    frame: &mut Frame,
+    (x, y): (u16, u16),
+    text: &str,
+    url: String,
+    model: &Model,
+    links: &mut Vec<Link>,
+) {
+    let width = u16::try_from(text_width(text)).unwrap_or(u16::MAX);
+    let underlined = Style::new().add_modifier(Modifier::UNDERLINED);
+    frame
+        .buffer_mut()
+        .set_style(Rect::new(x, y, width, 1), underlined);
+    if model.links() {
+        links.push((x, y, text.to_string(), url));
     }
 }
 
@@ -1838,7 +1881,30 @@ fn service_health(service: &crate::shell::Service) -> (&str, &str) {
     }
 }
 
-fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>) {
+fn drop_blank_rows(parts: &mut [Vec<Line>], height: usize) {
+    if parts.iter().map(Vec::len).sum::<usize>() > height {
+        for part in parts {
+            part.retain(|line| line.width() > 0);
+        }
+    }
+}
+
+fn with_newest_logs(
+    facts: Vec<Line<'static>>,
+    logs: Vec<Vec<Line<'static>>>,
+    height: usize,
+) -> Vec<Line<'static>> {
+    let mut parts = vec![facts];
+    parts.extend(logs);
+    drop_blank_rows(&mut parts, height);
+    parts.retain(|part| !part.is_empty());
+    while parts.len() > 2 && parts.iter().map(Vec::len).sum::<usize>() > height {
+        parts.remove(1);
+    }
+    parts.concat()
+}
+
+fn service_lines(model: &Model, width: usize, height: usize) -> (Vec<Line<'static>>, Vec<Link>) {
     let Some(service) = model.services().get(model.selected_service()) else {
         return (Vec::new(), Vec::new());
     };
@@ -1915,13 +1981,7 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
             );
         }
     }
-    let given = known
-        .and_then(|row| {
-            targets(model.urls())
-                .into_iter()
-                .find(|target| target.service == row.service)
-        })
-        .map(|target| without_login(&target.base));
+    let given = known.and_then(|row| address_of(model, row.service));
     let mut ports: Vec<(String, Option<String>)> = Vec::new();
     for publisher in &service.publishers {
         let Some(published) = publisher.published_port.filter(|port| *port > 0) else {
@@ -1941,14 +2001,15 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         ports.extend(given.map(|url| ("address".to_string(), Some(url))));
     }
     let mut links = Vec::new();
+    let ports_title = Line::styled("Ports", heading);
     if !ports.is_empty() {
-        lines.extend([Line::raw(""), Line::styled("Ports", heading)]);
+        lines.extend([Line::raw(""), ports_title.clone()]);
         let widest = ports
             .iter()
             .map(|(text, _)| text_width(text))
             .max()
             .unwrap_or(0);
-        for (text, url) in ports {
+        for (index, (text, url)) in ports.into_iter().enumerate() {
             let column = widest + 3;
             let address = url.as_deref().map_or(String::new(), |url| {
                 fit(url, width.saturating_sub(column))
@@ -1956,15 +2017,14 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
                     .to_string()
             });
             if let Some(url) = url.filter(|_| !address.is_empty()) {
-                let at = |value: usize| u16::try_from(value).unwrap_or(u16::MAX);
-                links.push((at(column), at(lines.len()), address.clone(), url));
+                links.push((column, index + 1, address.clone(), url));
             }
             let parts = vec![
                 (
                     format!("{text}{}   ", " ".repeat(widest - text_width(&text))),
                     Style::new(),
                 ),
-                (address, theme.accent().add_modifier(Modifier::UNDERLINED)),
+                (address, theme.accent()),
             ];
             lines.push(fitted(parts, width));
         }
@@ -1996,25 +2056,45 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         });
     }
     let mut last = Vec::new();
+    let mut logs = Vec::new();
     if let Some((_, log, _, _)) = model.logs().filter(|(name, ..)| *name == service.name) {
-        last.extend([Line::raw(""), Line::styled("Last lines", heading)]);
+        if side.is_none() {
+            last.push(Line::raw(""));
+        }
+        last.push(Line::styled("Last lines", heading));
         if log.is_empty() {
             last.push(Line::styled("no lines yet", theme.dim()));
         }
         let start = log.len().saturating_sub(LAST_LINES);
-        last.extend(
-            log[start..]
-                .iter()
-                .flat_map(|line| wrapped(crate::shell::stamped(line).1, right))
-                .map(Line::from),
-        );
+        logs.extend(log[start..].iter().map(|line| {
+            wrapped(crate::shell::stamped(line).1, right)
+                .into_iter()
+                .map(Line::from)
+                .collect()
+        }));
     }
-    match side {
-        Some(_) => (side_by_side(lines, last, width), links),
+    let (lines, last) = match side {
+        Some(_) => (
+            with_newest_logs(lines, Vec::new(), height),
+            with_newest_logs(last, logs, height),
+        ),
         None => {
             lines.extend(last);
-            (lines, links)
+            (with_newest_logs(lines, logs, height), Vec::new())
         }
+    };
+    let ports_at = lines
+        .iter()
+        .position(|line| *line == ports_title)
+        .unwrap_or(0);
+    let at = |value: usize| u16::try_from(value).unwrap_or(u16::MAX);
+    let links = links
+        .into_iter()
+        .map(|(column, row, text, url)| (at(column), at(ports_at + row), text, url))
+        .collect();
+    match side {
+        Some(_) => (side_by_side(lines, last, width), links),
+        None => (lines, links),
     }
 }
 
@@ -2334,7 +2414,7 @@ fn separator_line(
     let set = line::ROUNDED;
     let label = format!(" {title} ");
     let head = format!("{}{label}", set.vertical_right);
-    let fill = usize::from(row.width).saturating_sub(head.chars().count() + 1);
+    let fill = usize::from(row.width).saturating_sub(text_width(&head) + 1);
     let line = Line::from(vec![
         Span::styled(set.vertical_right, border),
         Span::raw(label),
@@ -2345,7 +2425,7 @@ fn separator_line(
     ]);
     frame.render_widget(Paragraph::new(line), row);
     if let Some((first, room, total)) = window {
-        let title = u16::try_from(head.chars().count() - 1).unwrap_or(u16::MAX);
+        let title = u16::try_from(text_width(&head) - 1).unwrap_or(u16::MAX);
         let free = Rect {
             x: row.x + title,
             width: row.width.saturating_sub(title),
@@ -2935,7 +3015,7 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         .collect();
     let name_width = rows
         .iter()
-        .map(|row| row.name.chars().count())
+        .map(|row| text_width(&row.name))
         .fold("DEVICE".len(), usize::max);
     let last = devices::window_text(window);
     let traffic = format!("TRAFFIC IN, LAST {last}");
@@ -3108,7 +3188,7 @@ fn lab_log_rows(frame: &mut Frame, area: Rect, model: &Model) {
     frame.render_widget(Paragraph::new(fit(&title, width)), header);
     let pad = lines
         .iter()
-        .map(|(_, device, _)| device.chars().count())
+        .map(|(_, device, _)| text_width(device))
         .max()
         .unwrap_or(0);
     let rows = lines
@@ -3475,8 +3555,6 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
     let Some(device) = model.selected_device() else {
         return Vec::new();
     };
-    let full = width;
-    let side = side_width(width, SIDES_LEAST);
     let plain = Style::new();
     let theme = model.theme();
     let heading = theme.heading();
@@ -3517,7 +3595,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
             && alert.state_word() == "firing"
     });
     let alerts = model.reach(Service::Alerts);
-    let alert_line = |width: usize| match latest {
+    let alert_line = match latest {
         _ if !alerts_answer(model) => Line::styled(cell(alerts, "?").to_string(), theme.dim()),
         Some(alert) => {
             let severity = alert.labels.get("severity");
@@ -3539,21 +3617,17 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         None => Line::styled("none", theme.dim()),
     };
     let rows = graph_rows(model, &device.name);
-    let (width, right) = match side {
-        Some((_, right)) => {
-            let least = grid_lines(&grid, full, theme, false)
-                .into_iter()
-                .chain([alert_line(full)])
-                .map(|line| line.width())
+    let side = side_width(width, SIDES_LEAST)
+        .map(|(_, right)| {
+            let least = grid_lines(&grid, width, theme, false)
+                .iter()
+                .map(Line::width)
                 .max()
                 .unwrap_or(0);
             let wanted = graph_text(&rows) + SPARK_WANTED;
-            let right = right.max(wanted.min(full.saturating_sub(SIDES_GAP + least)));
-            (full - SIDES_GAP - right, right)
-        }
-        None => (full, full),
-    };
-    let mut lines = grid_lines(&grid, width, theme, false);
+            right.max(wanted.min(width.saturating_sub(SIDES_GAP + least)))
+        })
+        .filter(|right| *right >= graph_text(&rows) + SPARK_SIDE_LEAST);
     let metrics = model.reach(Service::Metrics);
     let window = model.window();
     let last = format!("last {}", devices::window_text(window));
@@ -3590,52 +3664,38 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         sessions.push(Line::raw(""));
         sessions.extend(session_lines(&states, bgp.title(), width, theme));
     }
-    let alert_lines = vec![
-        Line::raw(""),
-        Line::styled("Alerts", heading),
-        alert_line(width),
-    ];
+    let alert_lines = vec![Line::raw(""), Line::styled("Alerts", heading), alert_line];
     let not_good = !sessions.is_empty()
         && metrics == Reach::Answers
         && states
             .iter()
             .any(|(_, state)| !matches!(state.as_str(), "up" | "?" | "—"));
     let alerts_first = not_good || (latest.is_some() && alerts_answer(model));
-    let compact = |mut lines: Vec<Line<'static>>| {
-        if lines.len() > height {
-            lines.retain(|line| line.width() > 0);
+    let (mut lines, below) = match side {
+        Some(right) => {
+            let left = width - SIDES_GAP - right;
+            let facts = grid_lines(&grid, left, theme, false);
+            (side_by_side(facts, graphs(right), left), Vec::new())
         }
-        lines
+        None => (grid_lines(&grid, width, theme, false), graphs(width)),
     };
-    match side {
-        Some(_) => {
-            if alerts_first {
-                lines.extend(alert_lines);
-                lines.extend(sessions);
-            } else {
-                lines.extend(sessions);
-                lines.extend(alert_lines);
-            }
-            side_by_side(compact(lines), compact(graphs(right)), width)
-        }
-        None => {
-            if alerts_first {
-                lines.extend(alert_lines);
-                lines.extend(sessions);
-                lines.extend(graphs(right));
-            } else {
-                lines.extend(graphs(right));
-                lines.extend(sessions);
-                lines.extend(alert_lines);
-            }
-            compact(lines)
-        }
+    if alerts_first {
+        lines.extend(alert_lines);
+        lines.extend(sessions);
+        lines.extend(below);
+    } else {
+        lines.extend(below);
+        lines.extend(sessions);
+        lines.extend(alert_lines);
     }
+    drop_blank_rows(std::slice::from_mut(&mut lines), height);
+    lines
 }
 
 const GRAPHS: &str = "Graphs";
 
 const SPARK_WANTED: usize = 24;
+const SPARK_SIDE_LEAST: usize = 20;
 
 fn graph_rows(model: &Model, name: &str) -> Vec<(String, String, Series)> {
     let theme = model.theme();
@@ -3765,7 +3825,7 @@ fn session_lines(
     let family_of = |session: &Session| session.afi_safi.clone().unwrap_or("—".to_string());
     let family = states
         .iter()
-        .map(|(session, _)| family_of(session).chars().count())
+        .map(|(session, _)| text_width(&family_of(session)))
         .max()
         .unwrap_or(0);
     let unmet: Vec<Option<String>> = states
@@ -3785,7 +3845,10 @@ fn session_lines(
         .iter()
         .zip(&unmet)
         .map(|((_, shown), unmet)| {
-            shown.chars().count() + unmet.as_ref().map_or(0, |expected| note(expected).len())
+            text_width(shown)
+                + unmet
+                    .as_ref()
+                    .map_or(0, |expected| text_width(&note(expected)))
         })
         .max()
         .unwrap_or(0);
@@ -3797,10 +3860,11 @@ fn session_lines(
                 format!("{} ", theme.glyph(state(shown).mark)),
                 theme.role(role),
             ),
-            (format!("{:<peer$}  ", session.peer), Style::new()),
+            (format!("{}  ", fit(&session.peer, peer)), Style::new()),
         ];
         if wide {
-            parts.push((format!("{:<family$}  ", family_of(session)), theme.dim()));
+            let shown = fit(&family_of(session), family);
+            parts.push((format!("{shown}  "), theme.dim()));
         }
         parts.push((shown.clone(), theme.role(role)));
         let line = match unmet {
@@ -3821,7 +3885,7 @@ fn session_lines(
 
 fn whole_parts(pieces: Vec<Vec<(String, Style)>>, gap: &str, width: usize) -> Line<'static> {
     let size = |piece: &[(String, Style)]| -> usize {
-        piece.iter().map(|(text, _)| text.chars().count()).sum()
+        piece.iter().map(|(text, _)| text_width(text)).sum()
     };
     let gap_size = gap.chars().count();
     let count = pieces.len();
@@ -4018,7 +4082,7 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
     let rows = model.menu_rows();
     let hint_width = rows
         .iter()
-        .map(|(action, _)| model.menu_words(action).chars().count())
+        .map(|(action, _)| text_width(&model.menu_words(action)))
         .max()
         .unwrap_or(0);
     let mut lines = Vec::new();
@@ -4031,11 +4095,11 @@ fn action_menu(frame: &mut Frame, area: Rect, model: &Model, row: usize) {
         } else {
             ("read", Role::Good)
         };
-        let words = model.menu_words(action);
+        let words = fit(&model.menu_words(action), hint_width);
         let spans = vec![
             Span::raw(" "),
             Span::styled(action.key.to_string(), theme.key()),
-            Span::raw(format!("  {words:<hint_width$} ")),
+            Span::raw(format!("  {words} ")),
             chip(kind, theme.chip(role)),
             Span::raw(format!("· {word} ")),
         ];
@@ -4147,7 +4211,7 @@ fn log_line(
     theme: Theme,
 ) -> Line<'static> {
     let mut parts = vec![(format!("{time}  "), theme.dim())];
-    parts.extend(device.map(|(name, pad)| (format!("{name:<pad$}  "), theme.dim())));
+    parts.extend(device.map(|(name, pad)| (format!("{}  ", fit(name, pad)), theme.dim())));
     match level(text) {
         Some((start, end, role)) => parts.extend([
             (text[..start].to_string(), Style::new()),
@@ -4338,13 +4402,13 @@ fn pane_rows<'a>(
     frame.render_widget(Paragraph::new(shown), area);
 }
 
-fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
+fn chooser(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     let theme = model.theme();
     let (popup, columns, rows) = chooser_layout(model, area);
     let block = boxed(model, Holder::Chooser).title_top(" environments found ");
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-    table(
+    let first = table(
         frame,
         inner,
         &columns,
@@ -4353,6 +4417,23 @@ fn chooser(frame: &mut Frame, area: Rect, model: &Model) {
         true,
         theme,
     );
+    let shown = header_and_rows(inner)[1].rows();
+    for (index, row) in (first..model.stacks().len()).zip(shown) {
+        if model.stacks()[index].kind != StackKind::Sonda {
+            continue;
+        }
+        let url = sonda_place(model, index);
+        let width = u16::try_from(text_width(&url)).unwrap_or(u16::MAX);
+        let whole = (row.x..=row.right().saturating_sub(width))
+            .find(|x| stands(frame.buffer_mut(), *x, row.y, &url));
+        if let Some(x) = whole {
+            underlined_link(frame, (x, row.y), &url, url.clone(), model, links);
+        }
+    }
+}
+
+fn sonda_place(model: &Model, index: usize) -> String {
+    without_login(&model.sonda_address(index))
 }
 
 fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow>) {
@@ -4362,13 +4443,13 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
         .iter()
         .enumerate()
         .map(|(index, stack)| match stack.kind {
-            StackKind::Sonda => model.sonda_address(index).to_string(),
+            StackKind::Sonda => sonda_place(model, index),
             _ => stack.path.display().to_string(),
         })
         .collect();
     let name_width = stacks
         .iter()
-        .map(|stack| stack.name.chars().count())
+        .map(|stack| text_width(&stack.name))
         .max()
         .unwrap_or(0);
     let listed = || stacks.iter().filter(|stack| stack.kind != StackKind::Sonda);
@@ -4382,7 +4463,7 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
     );
     let place_width = places
         .iter()
-        .map(|place| place.chars().count())
+        .map(|place| text_width(place))
         .max()
         .unwrap_or(0);
     let columns = [
@@ -4653,7 +4734,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let width = |texts: Vec<&str>| {
         texts
             .iter()
-            .map(|text| text.chars().count())
+            .map(|text| text_width(text))
             .max()
             .unwrap_or(0)
             .max(4)
@@ -4662,7 +4743,7 @@ fn node_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let kind_width = width(rows.iter().map(|row| row.kind.as_str()).collect());
     let state_width = states
         .iter()
-        .map(|state| state.chars().count() + MARK_WIDTH)
+        .map(|state| text_width(state) + MARK_WIDTH)
         .max()
         .unwrap_or(0)
         .max("STATE".len());
@@ -4814,19 +4895,19 @@ fn lab_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'static>> {
     lines.push(section("Nodes", Some(count)));
     let name_width = nodes
         .iter()
-        .map(|node| node.name.chars().count())
+        .map(|node| text_width(&node.name))
         .max()
         .unwrap_or(0);
     let kind_width = nodes
         .iter()
-        .map(|node| node.kind.chars().count())
+        .map(|node| text_width(&node.kind))
         .max()
         .unwrap_or(0);
     for node in nodes {
         let word = node_state(model, node);
         let mut parts = marked_parts(theme, word, String::new());
-        parts.push((format!("{:<name_width$}  ", node.name), Style::new()));
-        parts.push((format!("{:<kind_width$}  ", node.kind), theme.dim()));
+        parts.push((format!("{}  ", fit(&node.name, name_width)), Style::new()));
+        parts.push((format!("{}  ", fit(&node.kind, kind_width)), theme.dim()));
         parts.push((word.to_string(), theme.role(state(word).role)));
         let line = fitted(parts, width);
         lines.push(if model.nodes_ok() && word != "running" {
@@ -4867,9 +4948,7 @@ fn lab_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'static>> {
             Span::styled("   none", theme.dim()),
         ]),
     });
-    if lines.len() > height {
-        lines.retain(|line| line.width() > 0);
-    }
+    drop_blank_rows(std::slice::from_mut(&mut lines), height);
     lines
 }
 
@@ -5122,13 +5201,9 @@ pub(crate) fn whole_hints(hints: &[String], width: usize, theme: Theme) -> Line<
 }
 
 fn push_whole(line: &mut Line<'static>, hint: &str, width: usize, theme: Theme) -> bool {
-    let used: usize = line
-        .spans
-        .iter()
-        .map(|span| span.content.chars().count())
-        .sum();
+    let used = line.width();
     let gap = if used == 0 { " " } else { "  " };
-    if used + gap.len() + hint.chars().count() > width {
+    if used + gap.len() + text_width(hint) > width {
         return false;
     }
     line.push_span(Span::raw(gap));
@@ -5413,8 +5488,9 @@ pub(crate) mod tests {
     use crate::shell::tests::{
         alert, answer_to, book_model, code, compare, defined, devices_model, environment_located,
         every_key, every_service_up, filtered, fixture, from_the_source_service, lab_devices_model,
-        lab_devices_that_ask, listing, more_states, nodes_model, peer_samples, row, sonda_rows,
-        sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane, Scene,
+        lab_devices_that_ask, listing, more_states, nodes_model, peer_samples, rename, row,
+        sonda_rows, sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane,
+        Scene,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -6379,6 +6455,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_long_error_of_a_stack_with_a_wide_name_keeps_its_whole_age() {
+        let mut model = Model::new(start(vec![stack("日本日本日本", &[])]));
+        model.apply(Update::Services(
+            0,
+            names(1),
+            Err(
+                "cannot reach http://localhost:9090: io: Connection refused (os error 61)"
+                    .to_string(),
+            ),
+        ));
+
+        let rows = drawn(&mut model, 60, 15);
+
+        assert_eq!(
+            rows[2],
+            " ps 日 本 日 本 日 本 : … Connection refused (os error 61)  0s ago"
+        );
+    }
+
+    #[test]
+    fn a_wide_state_word_is_whole_in_the_nodes_box_and_in_a_marked_column() {
+        let mut model = lab_bench(1);
+        model.apply(Update::Nodes(Ok(vec![NodeRow {
+            name: "srl1".to_string(),
+            kind: "srl".to_string(),
+            state: Some("日本日本".to_string()),
+        }])));
+
+        let rows = drawn(&mut model, 100, 30);
+
+        let shown = rows
+            .iter()
+            .filter_map(|row| row.split("││").next())
+            .any(|row| row.contains("○ 日 本 日 本"));
+        assert!(shown, "{}", rows.join("\n"));
+        assert_eq!(marked_width(&[["日本"]], 0), 4 + MARK_WIDTH);
+    }
+
+    #[test]
     fn the_switcher_row_ends_with_its_keys_and_quit_hint_at_every_width() {
         for Walked { label, rows, .. } in walk() {
             assert!(rows[1].ends_with("? help  q quit"), "{label}\n{}", rows[1]);
@@ -7054,6 +7169,21 @@ pub(crate) mod tests {
         assert_eq!(none.sot(), "none");
         assert_eq!(behind(&no_file), ["no file", "0 devices"]);
         assert_eq!(behind(&none), ["0 devices"]);
+    }
+
+    #[test]
+    fn a_source_of_truth_in_a_file_or_without_one_has_no_infrahub_to_link() {
+        let path = PathBuf::from("devices.yml");
+        for backend in [Backend::File { path }, Backend::NoFile] {
+            let model = Model::new(Start {
+                home: Workbench::Devices,
+                chooser: false,
+                backend: Some(backend),
+                ..start(vec![stack("a", &[("INFRAHUB_ADDRESS", "http://i:8000")])])
+            });
+
+            assert_eq!(systems_behind(&model), []);
+        }
     }
 
     #[test]
@@ -13199,6 +13329,152 @@ pub(crate) mod tests {
             .collect()
     }
 
+    const WIDE_LETTERS: u32 = 0x4e00;
+
+    fn wide_name(name: &str) -> String {
+        name.chars()
+            .map(|letter| match letter.is_ascii_alphanumeric() {
+                true => char::from_u32(WIDE_LETTERS + u32::from(letter)).unwrap(),
+                false => letter,
+            })
+            .collect()
+    }
+
+    fn doubled_name(name: &str) -> String {
+        name.chars()
+            .flat_map(|letter| vec![letter; 1 + usize::from(letter.is_ascii_alphanumeric())])
+            .collect()
+    }
+
+    fn same_but_for_the_names(wide: &Buffer, plain: &Buffer, y: u16) -> bool {
+        let row = |buffer: &Buffer| -> Vec<String> {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect()
+        };
+        let (mut wide, mut plain) = (row(wide), row(plain));
+        for x in 1..wide.len() {
+            let before = wide[x - 1].clone();
+            let letter = before.chars().next().map_or(0, u32::from);
+            if (WIDE_LETTERS..WIDE_LETTERS + 128).contains(&letter) {
+                let letter = char::from_u32(letter - WIDE_LETTERS).unwrap();
+                wide[x - 1] = letter.to_string();
+                wide[x] = letter.to_string();
+            } else if before == "…" && plain[x - 1] != "…" && plain[x] == "…" {
+                plain[x - 1] = before;
+                plain[x] = wide[x].clone();
+            }
+        }
+        wide == plain
+    }
+
+    #[test]
+    fn a_frame_with_wide_names_is_the_frame_with_plain_names_of_the_same_width() {
+        let mut reached = Vec::new();
+        let mut wrong = Vec::new();
+        let mut unseen = vec![
+            "nobs-t-one",
+            "srl1",
+            "alertmanager",
+            "nobs-t-packt",
+            "ch1",
+            "nokia_srlinux",
+            "cpu",
+            "lab",
+            "edge",
+        ];
+        for state in compared_states() {
+            for (width, height) in [state.size, (150, 40)] {
+                let draw = |name| {
+                    let mut model = (state.build)();
+                    rename(&mut model, name);
+                    let buffer = painted_buffer(&mut model, (width, height));
+                    (buffer, Place::of(&model) as usize)
+                };
+                let (wide, place) = draw(wide_name);
+                let (plain, _) = draw(doubled_name);
+                reached.push(place);
+                let screen = rows_of(&plain).join("\n");
+                unseen.retain(|name| !screen.contains(&doubled_name(name)));
+                let differs = (0..height).find(|y| !same_but_for_the_names(&wide, &plain, *y));
+                if let Some(y) = differs.map(usize::from) {
+                    let rows = [&wide, &plain].map(|buffer| rows_of(buffer)[y].clone());
+                    wrong.push(format!(
+                        "{} {width}x{height}\n{}",
+                        state.name,
+                        rows.join("\n")
+                    ));
+                }
+            }
+        }
+        reached.sort_unstable();
+        reached.dedup();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(unseen, [""; 0]);
+        assert!(reached.into_iter().eq(0..=Place::Terminal as usize));
+    }
+
+    #[test]
+    fn a_wide_name_leaves_the_logs_tab_line_before_it_covers_a_tab() {
+        let builds: [fn() -> Model; 2] = [|| device_log_of(1), || services_log_of(forty_lines())];
+        for (build, width) in builds
+            .into_iter()
+            .flat_map(|build| (60..=150).map(move |width| (build, width)))
+        {
+            let draw = |name| {
+                let mut model = build();
+                rename(&mut model, doubled_name);
+                rename(&mut model, name);
+                painted_buffer(&mut model, (width, 30))
+            };
+            let (wide, plain) = (draw(wide_name), draw(doubled_name));
+            let differs = (0..30).find(|y| !same_but_for_the_names(&wide, &plain, *y));
+            assert_eq!(differs, None, "{width}: {:#?}", rows_of(&wide));
+        }
+    }
+
+    #[test]
+    fn a_wide_title_of_the_separator_is_never_covered_by_the_mark_of_the_rows() {
+        let window = Some((0, 1, 3));
+
+        let rows = painted(11, 1, |frame| {
+            separator_line(frame, frame.area(), "日本", window, Style::new());
+        });
+
+        assert_eq!(rows, ["├ 日 本  ───┤"]);
+    }
+
+    #[test]
+    fn a_line_of_whole_parts_or_hints_holds_no_wide_part_that_does_not_fit() {
+        let part = |text: &str| vec![(text.to_string(), Style::new())];
+        let hints = ["日本", "ab"].map(String::from);
+
+        let parts = whole_parts(vec![part("日本"), part("ab")], "   ", 8);
+
+        assert_eq!(parts.to_string(), "日本 …");
+        assert_eq!(whole_hints(&hints, 8, theme()).to_string(), " 日本");
+        assert_eq!(whole_hints(&hints, 4, theme()).to_string(), "");
+    }
+
+    #[test]
+    fn a_wide_session_state_takes_the_room_of_the_family() {
+        let session = Session {
+            peer: "p".to_string(),
+            afi_safi: Some("evpn".to_string()),
+            expected_state: Some("日本".to_string()),
+            remote_as: None,
+            expected_prefixes: None,
+            reason: None,
+        };
+        let states = [(session, "日本日本".to_string())];
+
+        let row = |width: usize| session_lines(&states, "BGP", width, theme())[1].to_string();
+
+        assert!(row(34).contains("evpn"), "{}", row(34));
+        assert!(!row(33).contains("evpn"), "{}", row(33));
+        assert!(row(33).contains("expected 日本"), "{}", row(33));
+    }
+
     fn unanswered(mut model: Model) -> Model {
         let refused = || "refused".to_string();
         for update in [
@@ -14418,6 +14694,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_chip_is_as_wide_as_the_cells_of_its_word_and_its_two_spaces() {
+        assert_eq!(chip_width("日本"), chip("日本", Style::new()).width());
+    }
+
+    #[test]
     fn a_fitted_line_counts_an_emoji_as_two_cells() {
         let line = fitted(vec![("🔥 abc".to_string(), Style::new())], 4);
         assert_eq!(line.to_string(), "🔥 …");
@@ -14462,6 +14743,27 @@ pub(crate) mod tests {
                 .any(|row| row.contains("▲ BgpSessionNotUp") && row.contains("firing for")),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn a_wide_device_overview_stays_one_column_when_its_facts_leave_a_graph_under_20_cells() {
+        let mut model = devices_bench();
+        let mut device = model.devices()[0].clone();
+        device.site = Some("a-site-with-a-long-name".to_string());
+        model.apply(Update::Devices(Ok(vec![device])));
+        model.apply(filled(&["srl1"], Series::InterfacesUp));
+        open_tab(&mut model, Tab::Overview);
+
+        let rows = drawn(&mut model, 150, 40);
+
+        let screen = rows.join("\n");
+        let graph = rows
+            .iter()
+            .find(|row| row.contains("interfaces up "))
+            .unwrap_or_else(|| panic!("{screen}"));
+        let bars = graph.chars().filter(|sign| "▁▂▃▄▅▆▇█".contains(*sign));
+        assert!(bars.count() >= 20, "{screen}");
+        assert!(rows.iter().any(|row| row.contains("││ Graphs")), "{screen}");
     }
 
     #[test]
@@ -14561,7 +14863,7 @@ pub(crate) mod tests {
             assert!(screen.contains("end-of-line"), "{width}x{height}\n{screen}");
             assert!(!screen.contains("msg=\"Server is ready to …"), "{screen}");
         }
-        let first_row = |width: usize| service_lines(&model, width).0[0].to_string();
+        let first_row = |width: usize| service_lines(&model, width, 40).0[0].to_string();
         assert!(first_row(80).contains("Last lines"));
         assert!(!first_row(79).contains("Last lines"));
     }

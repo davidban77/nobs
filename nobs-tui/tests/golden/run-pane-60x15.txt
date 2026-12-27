@@ -7,7 +7,7 @@
 │ ● loki        down ›█│ state    running   since 41s      │
 │ ● alertmanager     ›█│ version  —                        │
 │ ● infrahub     503 ›││ health   ● last result ok · /api/…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
 ╭ run  no action has run yet · a actions ──────── Esc fold ╮
 │                                                          │
 │                                                          │

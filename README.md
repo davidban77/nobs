@@ -2,7 +2,7 @@
 
 A terminal application (a text user interface) for network labs and observability environments. Plain `nobs` opens a screen on the lab it finds from the folder you are in. Every command also works without the screen, so a script can call it. It replaces the labby command line tool and takes in the lab tooling of labcli, the older Python nobs and the network observability lab.
 
-Status: early. Plain `nobs` opens the screen. The devices workbench, the services workbench, the lab workbench, the observability workbench with its alerts view, its logs view and its metrics view, and the chooser work. The lab workbench is for every lab with containerlab nodes. An environment with a `nobs.toml` opens on the devices workbench. The screen can run actions (see [Actions](#actions)). An action that asks a `y/n` question in the table there runs only after you answer `y`. The `nobs docker` group (13 commands), the `nobs containerlab` group (3 commands), the `nobs lab` group (7 commands), the `nobs utils` group (2 commands), the `nobs project` group (2 commands), the `nobs device` group (7 commands), the `nobs sonda` group (10 commands), `nobs tui`, `nobs environment list`, `nobs environment show`, `nobs setup`, `nobs preflight` and the 25 commands that work on an environment (see [The commands of an environment](#the-commands-of-an-environment)) work. The planning papers (requirements, findings, decisions and the plan) are not kept in this repository.
+Status: early. Plain `nobs` opens the screen. The devices workbench, the services workbench, the lab workbench, the observability workbench with its alerts view, its logs view and its metrics view, and the chooser work. The lab workbench is for every lab with containerlab nodes. An environment with a `nobs.toml` and no containerlab nodes opens on the devices workbench. The screen can run actions (see [Actions](#actions)). An action that asks a `y/n` question in the table there runs only after you answer `y`. The `nobs docker` group (13 commands), the `nobs containerlab` group (3 commands), the `nobs lab` group (7 commands), the `nobs utils` group (2 commands), the `nobs project` group (2 commands), the `nobs device` group (7 commands), the `nobs sonda` group (10 commands), `nobs tui`, `nobs environment list`, `nobs environment show`, `nobs setup`, `nobs preflight` and the 25 commands that work on an environment (see [The commands of an environment](#the-commands-of-an-environment)) work. The planning papers (requirements, findings, decisions and the plan) are not kept in this repository.
 
 ## Releases
 
@@ -55,7 +55,7 @@ Five words are used in this part:
 |---|---|
 | workbench | one view of the screen for one kind of work: `1 devices`, `2 services`, in a lab with containerlab nodes `3 lab`, and last `observability`; the number in front of a name is its key, so observability is `3`, or `4` in a lab with containerlab nodes; the observability workbench has three views of its own, `alerts`, `logs` and `metrics` |
 | action | a nobs command that the screen runs for you when you press its key; most actions that can remove data, take services down or change a device ask `y/n` first, and under `write = "ask"` every action that changes something asks (see [Actions](#actions)) |
-| stack | one group of containers that Docker Compose starts together: an environment with a `nobs.toml`, one chapter of the book lab, or a labcli lab; the row `sonda only` is listed as a stack too, but it has no containers |
+| stack | one group of containers that Docker Compose starts together: an environment with a `nobs.toml`, one chapter of the book lab, or a labcli lab (see [Where nobs runs from](#where-nobs-runs-from)); the row `sonda only` is listed as a stack too, but it has no containers |
 | focus | the part of the screen that gets your keys, the list on the left (the devices or the services) or the tabs, and in the sonda tab also the right panel; in the lab workbench, the chapters, the nodes or the overview; the keys box (`?`), the action menu (`a`), the box of a timeline entry, the box of a question and the box of the flap form while they are open; `→` and `Enter` move it into the selected thing, `←` and `Esc` move it back out (see [Moving around](#moving-around)); the box that has the focus has an accent border and an accent bold title, and no other box has them (see [Colours](#colours)) |
 | chooser | the list of labs that plain `nobs` shows when it finds no lab |
 
@@ -66,7 +66,7 @@ Plain `nobs` looks for an environment folder the way every command does: from th
 The chooser is a list with one row per environment nobs can find, in the same places as `nobs environment list`, and one last row, `sonda only`.
 
 - An environment row shows the name, the kind `environment`, the folder and the state of its stack (see [The services workbench](#the-services-workbench)).
-- The `sonda only` row shows the address of the Sonda server: the variable `SONDA_SERVER_URL` in the shell, else the same variable in the `.env` file of the folder you started nobs in, else `http://localhost:8080`.
+- The `sonda only` row shows the address of the Sonda server: the variable `SONDA_SERVER_URL` in the shell, else the same variable in the `.env` file of the folder you started nobs in, else `http://localhost:8080`. The address is underlined, and in a terminal that supports links it is a link. A login inside the address does not show.
 - `j`, `k` and the arrow keys move the selection. `PgUp` and `PgDn` move one page.
 - `→`, `l` or `Enter` on an environment opens the screen on it. The same keys on `sonda only` open the Sonda tab of the services workbench on `sonda only`, with the focus on the tabs. On the screen, `e` opens the chooser again, to change the environment.
 - `q` quits. nobs then prints `nobs: no environment found from here` and exits with 1, as every command does when it finds no lab.
@@ -75,7 +75,7 @@ The chooser is a list with one row per environment nobs can find, in the same pl
 
 The screen needs a terminal. When the input or the output of plain `nobs` is not a terminal, for example `nobs </dev/null` or `nobs | cat`, nobs does not open the screen. It prints the help on stderr and exits with 2, so a script sees text and never a screen.
 
-`nobs tui` opens the same screen on the environment it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no environment, it does not open the chooser. It opens the services workbench on `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its list of services is empty and its overview tab always shows `no answer yet`. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
+`nobs tui` opens the same screen on the environment it finds, with `--environment` and `NOBS_ENVIRONMENT` as for plain `nobs`. When it finds no environment, it does not open the chooser. It opens the services workbench on `sonda only`, on its Sonda tab. `sonda only` reads the `.env` file of the current folder. It has no containers, so its list of services and its overview tab are empty. The flags `--server URL` and `--api-key KEY` set the address and the key of the Sonda tab (see [The Sonda tab](#the-sonda-tab)). `nobs tui` needs a terminal too. When its input or output is not a terminal, it prints `nobs: the screen needs a terminal` and exits with 1.
 
 When nobs cannot read a `nobs.toml` file, or `--environment` or `NOBS_ENVIRONMENT` names a folder that is not an environment, plain `nobs` and `nobs tui` print `nobs: <reason>` as every command does, and exit with 1, before the screen opens.
 
@@ -85,19 +85,19 @@ The screen reads the `.env` file of each stack itself, and asks each stack's Son
 
 | Part | Where | What it shows |
 |---|---|---|
-| header | the first line | the ` nobs ` mark; the environment block, which holds the kind word (`environment` for a folder with a `nobs.toml`, `book lab` or `lab`) and the name of the folder; the workbenches as tabs, each with its key: `1 devices`, `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, with the open workbench filled; on the observability tab, `▲` and the number of firing alerts, when at least one alert fires; at the right end, the three health marks and the clock, in UTC (world time, not your local time); in the chooser, `no lab here` and the clock; on the stack `sonda only`, `sonda only` and the server address |
-| dim line | the second line | in dim text, the trail, which says where you are, for example `autocon5 › devices › srl1`; then what is behind the open workbench (see below); `? help  q quit` at the right end; in the chooser `choose a lab, or q to quit` |
+| header | the first line | the ` nobs ` mark; the environment block, which holds the kind word (`environment` for a folder with a `nobs.toml`, `book lab` or `lab`) and the name of the environment (`name` in `nobs.toml`, else the name of the folder; a book lab always shows the name of the folder); the workbenches as tabs, each with its key: `1 devices`, `2 services`, `3 lab` in a lab with containerlab nodes, and `observability` last, with the open workbench underlined; on the observability tab, `▲` and the number of firing alerts, when at least one alert fires; at the right end, the three health marks and the clock, in UTC (world time, not your local time); in the chooser, `no environment here` and the clock; on the stack `sonda only`, `sonda only` and the server address |
+| dim line | the second line | in dim text, the trail, which says where you are, for example `autocon5 › devices › srl1`; then what is behind the open workbench (see below); `? help  q quit` at the right end; in the chooser `choose an environment, or q to quit` |
 | body | the middle | the open workbench, or the chooser |
 | run line | the line above the last | `run  no action has run yet · a actions` before the first action, else the last action and its state, for example `run  lab deploy --sudo-no-prompt -s ch1  exit 0  41s`; `o open` at the right end once there is something to open; when the run pane is open, the pane takes the place of the run line, and `o` moves the focus to it while it is open as a box, and when the open pane has room for only one row, the run line stays and shows `Esc fold` at the right end (see [Actions](#actions)); this hint is hidden while the full text of a timeline row, a question or the flap form is open, because `Esc` closes that first; the chooser has no run line |
 | key line | the last line | at most six keys that work now, ending with `a actions  ? help` (see [Moving around](#moving-around)); for a moment after a key that does nothing here, a line that says why; while you type a filter, `filter: <text>  Enter keep  Esc clear`; while a `y/n` question is open, `y yes  Esc no`; while the flap form is open, its keys, for example `Tab next  Enter run  Esc cancel`; the note of an action |
 
-A `y/n` question stands in a box in the middle of the screen, over the open workbench, until you answer it. The flap form stands in the same kind of box (see [Actions](#actions)).
+A `y/n` question stands in a box in the middle of the screen, over the open workbench, until you answer it. The flap form stands in the same kind of box (see [Actions](#actions)). A flap takes an interface down and up again.
 
 For example, the first two lines of the devices workbench at 100 columns:
 
 ```
  nobs   environment autocon5   1 devices   2 services   3 obs ▲1                  m● l● a● 13:42:07
- autocon5 › devices › srl1  ·  source of truth · Infrahub · 2 devices                ? help  q quit
+ autocon5 › devices › srl1  ·  Infrahub · 2 devices                                  ? help  q quit
 ```
 
 The three health marks say whether the screen gets an answer from the metrics service (`m`), the logs service (`l`) and the alerts service (`a`). A good one is only its mark, `●`. Any other one shows its mark and its word: `○?` when the service did not answer, and `○—` when the lab has no such service, its stack is down, or nobs does not know yet whether the stack is up. On a wide screen the labels are whole words, for example `metrics ● logs ○ ? alerts ○ —`. The marks are explained in [Colours](#colours).
@@ -106,12 +106,14 @@ The dim line starts with the trail. The trail names the lab, the workbench and t
 
 | Workbench | What the dim line says | Example |
 |---|---|---|
-| devices | `source of truth`; the system that holds the devices (`Infrahub`, or `file` and the path of the file, or `no file`), with its version when `nobs.toml` names one; the number of devices | `source of truth · Infrahub 1.11 · 2 devices` |
+| devices | the source of truth, which is the system that holds the devices (`Infrahub`, or `file` and the path of the file, or `no file`), with its version when `nobs.toml` names one; the number of devices | `Infrahub 1.11 · 2 devices` |
 | services | `services`; how the services run, `compose` or `external`, in an environment; how many services of the selected stack are up, when it defines some | `services · compose · 7 of 7 up` |
 | lab | `topology`; the topology file, from the lab folder | `topology · containerlab/lab.yml` |
-| observability | the metrics, the logs and the alerts system, each with its version: the version the system reports, else the version `nobs.toml` names | `metrics Prometheus 3.14.0 · logs Loki 3.6.16 · alerts Alertmanager 0.34.0` |
+| observability | the metrics, the logs and the alerts system, each with its version: the version the system reports, else the version `nobs.toml` names | `Prometheus 3.14 · Loki 3.6 · Alertmanager 0.34` |
 
-When the dim line is too short, whole pieces leave from its end, and `…` stands in their place.
+When the dim line is too short, whole pieces leave from its end, and `…` stands in their place. When no piece fits, only the trail stays.
+
+The names `Infrahub`, `Prometheus`, `Loki` and `Alertmanager` are underlined when nobs knows the address of the system. In a terminal that supports links, each of them is a link to that address.
 
 nobs asks each of the three systems for its version once, after the system first answers. When nobs was not tested with that version, the run line says so once in a plain sentence, not as an error, for example `run  none  Prometheus 2.40.1 is not a version nobs was tested with (tested: 2.52, 3.14)`. The sentences of all such systems stand side by side, split by `; `. They stay while no action has run; a key does not clear them. nobs is tested with Prometheus 2.52 and 3.14, Loki 3.1 and 3.6, and Alertmanager 0.26 and 0.34. Only the first two numbers of a version count, so `3.14.2` is a tested version.
 
@@ -122,16 +124,16 @@ When the header is too short, it leaves out parts in this order, one step at a t
 3. The clock leaves.
 4. The kind word leaves; the name stays.
 5. The names of the closed workbenches leave; their keys stay.
-6. The name of the folder is cut and ends in `…`.
+6. The name is cut and ends in `…`.
 
 The same environment at 60 columns:
 
 ```
  nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
- autocon5 › devices › srl1                   ? help  q quit
+ autocon5 › devices › srl1  ·  Infrahub …    ? help  q quit
 ```
 
-Here the trail fills the dim line, so the pieces after it leave.
+Here the dim line has no room for the number of devices, so `…` stands in its place.
 
 When a data call fails, one red line appears between the dim line and the body (see [Errors](#errors)).
 
@@ -185,22 +187,27 @@ A key that nobs knows but that does nothing in this place says so on the key lin
 | `g fetch: Esc back to the list first` | you press an action key while the run pane has the focus |
 | `f logs: nothing to do here` | you choose the dim row of `f` in the action menu while the log has no lines, or in the terminal tab |
 
-`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, and `read` or `write`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row is an action that cannot run now, and the dim line under it says why. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. A row says what its key does at that moment: the row of `f` says `pause` while the log follows and `follow` while it is paused, and the row of `t` says `connect again` when the terminal session is closed. While the run pane has the focus, no action can run, so every row is dim. While the run pane is open, the menu can cover a part of it. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In the sonda tab, the menu lists the keys of the tab: `n load scenario` and `d delete scenario` (`write`) and `r refresh` (`read`). In this example, on the devices workbench at 100 columns, neither action can run:
+`a` or the space bar opens the action menu of the selected thing. It lists every action that works on that thing, one row each: the key, the name, `read` or `write`, and what happens when you choose it, for example `runs at once` or `asks first`. `read` means the action only looks, for example `g fetch`; `write` means it changes something, for example `m maintenance`. A dim row with `cannot run here` is an action that cannot run now. The dim line under it says why, and the next one names the command to type yourself. `j` `k` `↓` `↑` choose a row, `Enter` runs it, and `←` `h` `Esc` close the menu. `Enter` runs the action exactly as its own key does, with the same question. On a dim row, `Enter` runs nothing and the key line shows the reason. A row says what its key does at that moment: the row of `f` says `pause` while the log follows and `follow` while it is paused, and the row of `t` says `connect again` when the terminal session is closed. While the run pane has the focus, no action can run, so every row is dim. While the run pane is open, the menu can cover a part of it. The keys of the actions keep working without the menu. On the observability workbench no action works, and the menu says `no actions here`. In the sonda tab, the menu lists the keys of the tab: `n load scenario` and `d delete scenario` (`write`) and `r refresh` (`read`). When the menu has more rows than its box can show, a bar at its right edge shows where you are. In this example, on the devices workbench at 60 columns, no action in view can run:
 
 ```
-╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
-│ ╭ actions ─────────────────────────────────────────────╮faces 4  timeline 11  logs               │
-│>│ m  maintenance           write                       │ab   role edge                           │
-│ │    needs an environment with a nobs.toml             │  sot infrahub   seen 2s ago             │
-│ │ t  type in the terminal  read                        │ intended  2 established  1 other        │
-│ │    needs a lab with nodes that nobs reaches over SSH │-unicast  ● up                           │
-│ ╰──────────────────────────────────────────────────────╯-unicast  ● up                           │
+╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
+│   NAME HLTH         ││ Overview   Ifaces  Timeline  Logs │
+│▌  srl1 ● degraded  ›││                                   │
+│ ●╭ actions ─────────────────────────────────────────────╮│
+│  │                                                      ││
+│  │ m  maintenance: set on srl1  write · cannot run here █│
+│  │    needs an environment with a nobs.toml             ││
+├ a│    type nobs maintenance                             ││
+│ ▲│ g  fetch                     read · cannot run here  ││
+│ ▲╰──────────────────────────────────────────────────────╯│
+╰─────────────────────╯╰────────────────────────────── ↓5 ─╯
 ```
 
 The first `?` shows only the keys that work now, in three groups: `move` (the keys that move and go out), `open` (the key that goes in, and what it opens) and `act` (filters, refresh and actions). It has at most 15 lines, and fewer when the screen is too low for its box. The `act` group ends with `a actions`; when the actions do not fit, the last line is `a all actions`. The bottom border names the keys that change the workbench, for example `1 2 3 workbench`. The second `?` shows every key of the workbench, with notes. `?` or `Esc` closes it. The first `?` on the devices list of a book lab:
 
 ```
 ╭ keys  devices workbench ─────────╮
+│                                  │
 │move                              │
 │  Tab next tab                    │
 │  j/k move                        │
@@ -219,7 +226,7 @@ The first `?` shows only the keys that work now, in three groups: `move` (the ke
 
 ### The devices workbench
 
-The devices workbench is workbench `1`. It shows the devices of the lab, one row for each, with their health and their alerts, and four tabs for the device you select, five in a lab with containerlab nodes, where the Config tab keeps the configuration that `g` got. It only reads, except for the action `m` and for `s`, which runs the command you type on the device (see [Actions](#actions)). An environment with a `nobs.toml` opens on it. A book lab opens on the lab workbench. A labcli lab whose `containerlab/lab_vars.yml` nobs can read opens on the devices workbench. A lab made by `nobs project` has this file. Any other labcli lab, the chooser and `sonda only` open on the services workbench. A book lab and a labcli lab that has the file `containerlab/lab_vars.yml`, such as a lab made by `nobs project`, take their devices from that file, and the dim line says `file` and the path of the file.
+The devices workbench is workbench `1`. It shows the devices of the lab, one row for each, with their health and their alerts, and four tabs for the device you select, six in a book lab and in every lab without a `nobs.toml`. The two more are the Config tab, which keeps the configuration that `g` got, and the Terminal tab. Any other environment with a `nobs.toml` has four tabs, also when it has a topology file, and there the keys `g`, `s`, `G`, `P` and `t` of this workbench do not work. It only reads, except for the actions `m`, `P` and `F`, and for `s` and `t`: `s` runs the command you type on the device, and `t` opens a terminal on it (see [Actions](#actions)). Every lab with containerlab nodes opens on the lab workbench: a book lab, a folder with `nobs_project.yml`, and a lab with a topology file. Without such nodes, an environment with a `nobs.toml` opens on the devices workbench, and so does a labcli lab that has the file `containerlab/lab_vars.yml`. Any other labcli lab, the chooser and `sonda only` open on the services workbench. A folder with a `nobs.toml` takes its devices from the system that the `[sot]` block names. Without a `nobs.toml`, a folder with `nobs_project.yml` takes them from that file. A book lab, and a labcli lab that has the file `containerlab/lab_vars.yml`, take them from `lab_vars.yml`. A lab with only a topology file takes them from the topology file. When the devices come from a file, the dim line says `file` and the path of the file.
 
 The data comes from five systems. The first is the source of truth (`sot` for short), which the dim line names. It holds what the lab should look like: its devices, their interfaces, their BGP sessions and the maintenance flag of each device.
 
@@ -255,31 +262,31 @@ At 60 by 15 the workbench looks like this:
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
 
-The left side is the list of devices, titled `devices <n>`, with the alerts box under it. `>` marks the selected device, and the right side shows that device. A row that ends with `›` opens something when you go in on it (see [Moving around](#moving-around)). These are the columns of the list:
+The left side is the list of devices, titled `devices <n>`, with the alerts box under it. `▌` marks the selected device (`>` when nobs uses the ASCII marks, see [Colours](#colours)), and the right side shows that device. A row that ends with `›` opens something when you go in on it (see [Moving around](#moving-around)). These are the columns of the list:
 
 | Column | What it shows |
 |---|---|
-| `NAME` | the name of the device; a yellow `●` before it means the device is in maintenance |
+| `NAME` | the name of the device; `🔧` before it means the device is in maintenance (a yellow `●` when the emoji are off, see [Colours](#colours)); `t` in that place means a terminal session is open |
 | `KIND` | `srl` or `ceos`, the kind of the device; another kind is shown as the source of truth gives it, cut to 4 characters (`linux` becomes `lin…`); `—` when the source of truth does not say; it comes from the `kind` key of the device in `lab_vars.yml`, the `kind` attribute of the device in Infrahub, or the node kind of the topology file |
-| `HLTH` | the health of the device, from its intended BGP sessions and the live state in Prometheus; see below |
-| `SYNC` | whether the device has its intended configuration: `—` before the device was fetched or when it has no intended text; `=` when it has every intended line; `+n` when it lacks n intended lines (`999+` from 1000); `!` in red when its last fetch failed |
+| `HLTH` | the health of the device, from its intended BGP sessions, or from its interfaces in a lab without BGP data, and the live state in Prometheus; see below |
+| `SYNC` | whether the device has its intended configuration: `—` before the device was fetched or when it has no intended text; `in sync` in green when it has every intended line; `drift` in yellow when it lacks one or more intended lines; `failed` in red when its last fetch failed |
 | `ALRT` | `▲` and how many alerts of the device are firing; empty when none; red when one of them is critical, else yellow; `○ ?` when the alerts service did not answer |
 
-`HLTH` has five values, each after its mark (see [Colours](#colours)):
+`HLTH` has five values, each after its mark (see [Colours](#colours)). The table is for a lab with BGP data. In a lab without it, the interfaces that the source of truth wants up take the place of the intended BGP sessions, and an interface without a value in Prometheus is not counted:
 
 | Value | Colour | Meaning |
 |---|---|---|
 | `ok` | green | every intended BGP session is up |
-| `warn` | yellow | an intended session is not up, or Prometheus has no value for it |
-| `down` | red | Prometheus has no value for the device at all |
-| `?` | dim | the metrics service did not answer |
+| `degraded` | yellow | an intended session is not up, or Prometheus has no value for it |
+| `down` | red | Prometheus has no BGP value for the device; in a lab without BGP data, no value for any interface that should be up |
+| `unknown` | dim | the metrics service did not answer |
 | `—` | dim | the device has no intended BGP session, so there is nothing to judge; or the lab has no metrics service, or its stack is down |
 
 `KIND` and `SYNC` appear from 100 columns. When a name needs more room, columns leave in this order: `KIND`, `SYNC`, `ALRT`. Then the word under `HLTH` is cut, down to its mark.
 
-The alerts box lists every alert of the lab, newest first. From 100 columns, a row shows the name of the alert, the device, the state (`firing`, `silenced` or `inhibited`) and the age, for example `BgpSessionNotUp  srl1  firing  21s`. At 60 columns, a row shows the device first and then the name, for example `srl1  BgpSessionNotUp`. A silenced or inhibited alert is dim. The title shows the number of alerts, `?` when the alerts service did not answer, or `—` when the lab has no alerts service or its stack is down. `j` and `k` walk down the list of devices and then into the alerts box. `Enter` on an alert selects its device and opens the timeline tab of that device.
+The alerts box lists every alert of the lab, newest first. From 100 columns, a row shows the name of the alert, the device and the state (`firing`, `silenced` or `inhibited`), for example `BgpSessionNotUp  srl1  firing`, and the age when there is room. At 60 columns, a row shows the device first and then the name, for example `srl1  BgpSessionNotUp`. A silenced or inhibited alert is dim. The title shows the number of alerts, `?` when the alerts service did not answer, or `—` when the lab has no alerts service or its stack is down. `j` and `k` walk down the list of devices and then into the alerts box. `Enter` on an alert selects its device and opens the timeline tab of that device.
 
-The right side has four tabs, `overview`, `interfaces`, `timeline` and `logs`, with the open tab in capital letters. The `interfaces` and `timeline` tabs show how many rows they hold, for example `interfaces 4` and `timeline 11`, when the tab line has room for the numbers. In a lab with containerlab nodes it has six, with `config` between `interfaces` and `timeline`, and `terminal` last. `Enter` on a device moves the focus to the tabs. The tab that is shown stays open.
+The right side has four tabs, `Overview`, `Interfaces`, `Timeline` and `Logs`. The open tab is a filled block, dark text on the accent colour; without colour it stands between `[` and `]`. The `Interfaces` and `Timeline` tabs show how many rows they hold, for example `Interfaces 4` and `Timeline 11`, when the tab line has room for the numbers. In a book lab and in every lab without a `nobs.toml` it has six, with `Config` between `Interfaces` and `Timeline`, and `Terminal` last. `Enter` on a device moves the focus to the tabs. The tab that is shown stays open.
 
 The Config tab has two views, and `v` switches between them. The intended view opens first. It lists the intended configuration of the selected device: the text that `nobs device render` prints. Within a few seconds, it follows each change of the template and of the source of truth file, such as `containerlab/lab_vars.yml`. Its first line is `intended <time>  <n> lines`, where the time is when the text last changed. Before the first good `g`, the second line says `press g to compare with the device`. After a good `g`, the second line is `fetched <time>  <k> missing`, or `fetched <time>  none missing` when the device has every line. Every intended line that the device does not have is marked `+` in green. nobs reads the intended line and the device's line the way the device reads them: how much space or how many tabs stand between words does not count, and a value in double or single quotes is one word, the same word as without the quotes. So `set / system information location "lab-1"` in the template and `set / system information location lab-1` on the device are the same line. Under a missing line, marked `-` in red, are the device's lines that have the same words except the last one: a hint of what the device has instead. A device line that the intended text also has is never a hint. A line that nobs cannot read this way, for example one with a quote that does not close, is compared as it is written: it gets no hints, and it is never a hint. Only the `+` lines are counted, and a `-` line can be a value that is allowed to be there. `n` and `N` scroll to the next and the previous `+` line. When nobs cannot make the intended text, for example after an error in the template or in the data, the intended view shows `intended: error` and, under it, the error in the words of `nobs device render`. The running view is the configuration that the last good `g` got. Its first line is `fetched <time>  <n> lines`, and before the first good `g` it says `press g to get the running config`. A stopped `g` leaves the tab as it was. A stopped `G` gives the devices that answered before the stop their new text, and leaves the tab of the others as it was. When the last fetch of the device failed, by `g` or by `G`, a line `fetch failed: <the error>` shows in red under the header, and the marks of the last good fetch stay. When the lab has no template for the device's kind, the tab says so, shows only the running view, and has no `v`, `n` or `N`. `j` and `k` scroll both views, and `/` filters their lines.
 
@@ -291,23 +298,23 @@ The overview tab shows these lines, from the top:
 |---|---|---|
 | identity | `kind —   site lab   role edge` | the kind, the site and the role of the device; `—` when the source of truth does not say |
 | source | `maintenance no   sot infrahub   seen 2s ago` | the maintenance flag, the `sot` word, and how long ago the source of truth answered |
-| reach | `reach        simulated` | how nobs reaches the devices, from `[devices] reach` of the environment: `simulated` (the simulator plays them) or `ssh` (nobs logs in to them); only when the tab has room for every other line, and never without an environment |
+| reach | `reach        simulated` | how nobs reaches the devices, from `[devices] reach` of the environment: `simulated` (the simulator plays them) or `ssh` (nobs logs in to them) |
 | `Graphs` | `traffic in        800k     ▂▃▄▅▇█▂▃▅▆▇█` | a small graph for each kind of data the device has in the time window: `interfaces up`, `traffic in`, `traffic out` and `BGP sessions up`; each row shows the last value, then the graph, oldest on the left; the section's first line ends with the window, for example `last 30m` (see [Graphs and their history](#graphs-and-their-history)) |
 | count | `BGP sessions   3 intended   2 established   1 down` | how many BGP sessions the source of truth intends, how many of them are up, and how many are not up |
 | one per session | `10.1.99.2  ipv4-unicast  active  expected established` | the peer, the address family (the kind of routes the session carries, here IPv4) and the live state |
-| alert | `▲ BgpSessionNotUp    warning    firing for 21s` | under the heading `Alerts`, the newest firing alert of the device, with its severity as a coloured chip and how long it has been firing; `none` when there is none; `?` when the alerts service did not answer |
+| alert | `▲ BgpSessionNotUp 10.1.99.2    warning    firing for 21s` | under the heading `Alerts`, the newest firing alert of the device, with its severity as a coloured chip and how long it has been firing; `none` when there is none; `?` when the alerts service did not answer |
 
-When the device has a firing alert, or a session whose live state is a word other than `up`, `?` or `—`, these need attention: the `Alerts` lines and then the BGP session lines move above `Graphs`, and the sessions that are not up come first.
+When the device has a firing alert, or a session whose live state is a word other than `up`, `?` or `—`, these need attention: the `Alerts` lines and then the BGP session lines move above `Graphs`, and the sessions that are not up come first. On a wide terminal, about 150 columns, the facts (the lines from `kind` to `reach`) stand beside the graphs, and the alerts and the BGP sessions stand below both, at full width.
 
 The live state of a session comes from Prometheus. It is `up`, `down`, `idle`, `connect` or `active`, or `unknown` for any other value. When the environment sets its own `good` value for the BGP metric (see [The map of names](#the-map-of-names)), the state is `up` for that value and `not up` for any other. It is `—` when the metrics service has no value, or when the lab has no metrics service or its stack is down. It is `?` when the metrics service did not answer. The source of truth calls the up state `established`, so `established` and `up` mean the same. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓5`. While the focus is on the tabs, `j` and `k` move the overview by one line.
 
 When the live state is not the intended one, the line ends with `expected <state>`, and the whole line has a red background. This mark is not shown when the state is `?` or `—`, because those say nothing yet.
 
-The interfaces tab shows one row per interface from the source of truth. A row is yellow when its BGP session is not up, or when its admin state is up and its oper state is down. The last line counts the interfaces and the yellow rows, for example `4 interfaces  1 differs`. While the focus is on the tabs, `j` and `k` select the next or the previous row, and `>` marks the selected row. When the focus leaves the tabs, `>` is not shown. These are the columns:
+The interfaces tab shows one row per interface from the source of truth. A row is yellow when its BGP session is not up, or when its admin state is up and its oper state is down. The last line counts the interfaces and the yellow rows, for example `4 interfaces  1 differs`. While the focus is on the tabs, `j` and `k` select the next or the previous row, and `▌` marks the selected row. When the focus leaves the tabs, `▌` is not shown. These are the columns:
 
 | Column | What it shows |
 |---|---|
-| `NAME` | the name of the interface |
+| `INTERFACE` | the name of the interface |
 | `INTENT` | the state the source of truth wants for the interface, for example `up` or `down`; `—` when it does not say; from 100 columns |
 | `ADMIN` | the admin state from Prometheus, which says whether the interface is switched on in its configuration: `up` or `down`; `unknown` for another value; `—` when Prometheus has no value; `?` when the metrics service did not answer |
 | `OPER` | the oper state from Prometheus, which says whether the link really works; the same values as `ADMIN` |
@@ -335,11 +342,11 @@ The alerts box is still filled.
 
 ### The services workbench
 
-The services workbench is workbench `2`. The screen opens on it, except in an environment with a `nobs.toml`, which opens on the devices workbench, and in a lab with containerlab nodes, which opens on the lab workbench. It has two sides.
+The services workbench is workbench `2`. [The devices workbench](#the-devices-workbench) says which labs open on it. It has two sides.
 
 One screen shows one environment. Press `e` (environments) to open the chooser again and pick another one. In the chooser, `Esc` goes back to the environment you had.
 
-The left side is the list of the services of the environment. Its title says how many are up, for example `services 21 of 22 up`. `>` marks the selected service, and `j` and `k` move over the services. The list comes from `docker compose ps --all --format json`, and the defined services from `docker compose config --services`. A cell shows `—` when there is no value. When a name needs more room, columns leave in this order: `ROLE`, `AGE`, `PORT`, `HEALTH`, `STATE`. When `HEALTH` has left, a service whose health is worse than its state shows its health in place of its state, for example `degraded`, `down` or `http 503`. When `STATE` has left too, as at 60 columns with long names, a service that runs and has no bad health shows only its mark and its name. Every other service also shows one word, its health or its state, for example `down`. In this short form, `exited (1)` is written `exit 1`, and `http 503` is written `503`. On a row with a word, a long name is cut in the middle to make room for the word, for example `infr…ache` for `infrahub-cache`. On another row, a name is cut only when it is longer than the list is wide.
+The left side is the list of the services of the environment. Its title says how many are up, for example `services 21 of 22 up`. `▌` marks the selected service, and `j` and `k` move over the services. The list comes from `docker compose ps --all --format json`, and the defined services from `docker compose config --services`. A cell shows `—` when there is no value, but `ROLE` stays empty for a service whose role nobs does not know. When a name needs more room, columns leave in this order: `ROLE`, `AGE`, `PORT`, `HEALTH`, `STATE`. When `HEALTH` has left, a service whose health is worse than its state shows its health in place of its state, for example `degraded`, `down` or `http 503`. When `STATE` has left too, as at 60 columns with long names, a service that runs and has no bad health shows only its mark and its name. Every other service also shows one word, its health or its state, for example `down`. In this short form, `exited (1)` is written `exit 1`, and `http 503` is written `503`. On a row with a word, a long name is cut in the middle to make room for the word, for example `infr…ache` for `infrahub-cache`. On another row, a name is cut only when it is longer than the list is wide.
 
 | Column | What it shows |
 |---|---|
@@ -350,9 +357,9 @@ The left side is the list of the services of the environment. Its title says how
 | `AGE` | how long the container has run |
 | `ROLE` | the part the service plays in the environment, for example `metrics`, `logs`, `alerts`, `sot` or `simulator` |
 
-The right side shows the selected service, with tabs. The open tab is in capital letters. A tab that a service cannot have is not drawn.
+The right side shows the selected service, with tabs. The open tab is a filled block, as in the devices workbench. A tab that a service cannot have is not drawn.
 
-- `overview`: the image and its version, the state and since when, the health, the ports with the address to open, the role, the services it depends on, and the last lines of its log.
+- `overview`: the image and its version, the state and since when, the health, the ports with the address to open, the role, the services it depends on, and the last lines of its log. From about 173 columns, these log lines stand beside the other facts, not below them. When the rows do not fit, the blank rows leave first, then the oldest log lines, so the newest log line stays. When the pane is too low even for that, as at 60 by 15, its bottom border says how many rows are hidden, for example `↓2`.
 - `logs`: the log of the service (see below).
 - `terminal`: a shell inside the service, after you press `t` (see below).
 - `scenarios`: only on the simulator, the scenarios of Sonda (see [The Sonda tab](#the-sonda-tab)).
@@ -367,7 +374,7 @@ These keys act on the selected service. They are also rows of the action menu (`
 | `f` | open the logs tab and follow the log |
 | `t` | open a shell in the service, in the terminal tab: runs `nobs exec <service> sh` |
 
-For a chapter of a book lab, `b` and `t` run `nobs docker restart -s <chapter> <service>` and `nobs docker exec -s <chapter> <service> sh`. Opening a shell is a write action: when the environment's `nobs.toml` sets `write = "deny"` under `[actions]`, `t` shows `needs an environment that allows writes; its nobs.toml sets [actions] write = "deny"` and opens nothing. On `sonda only` and on an external host, `b` and `t` are not offered. In the terminal tab, `Ctrl-]` leaves the shell and keeps it open, `t` types in it again and `c` closes it.
+For a chapter of a book lab, `b` and `t` run `nobs docker restart -s <chapter> <service>` and `nobs docker exec -s <chapter> <service> sh`. Opening a shell is a write action: when the environment's `nobs.toml` sets `write = "deny"` under `[actions]`, `t` shows `needs an environment that allows writes; its nobs.toml sets [actions] write = "deny"` and opens nothing. On a labcli lab, on `sonda only` and on an external host, `b` and `t` are not offered. In the terminal tab, `Ctrl-]` leaves the shell and keeps it open, `t` types in it again and `c` closes it.
 
 The environment actions `u`, `d`, `X`, `R`, `p` and `s` act on every service. They work from any service row, and from the title row of the list: press `k` on the first service to select the title row. Their menu rows say so, for example `up: start every service of autocon5`. The `y/n` questions of `u`, `d` and `X` say so too, for example `Stop every service of autocon5? y/n`. `b` works on a service row only.
 
@@ -402,8 +409,8 @@ The sonda tab shows the scenarios of a running `sonda-server` (see [Sonda](#sond
 
 | Part | What it shows |
 |---|---|
-| top line | the server address; `refreshed <n>s ago`, the age of the last good answer, or `no answer yet`; the last error and its age, `(<n>s ago)`, when there is one. When the line is too short, whole parts leave: first `refreshed <n>s ago` or `no answer yet`, then the server address. An error that is still too long keeps its end and its age, for example `… refused (os error 61) (2s ago)`. With no error, a server address longer than the line ends in `…` |
-| left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; `>` marks the selected scenario |
+| top line | the server address, without the login when it holds one; `refreshed <n>s ago`, the age of the last good answer, or `no answer yet`; the last error and its age, `(<n>s ago)`, when there is one. When the line is too short, whole parts leave: first `refreshed <n>s ago` or `no answer yet`, then the server address. An error that is still too long keeps its end and its age, for example `… refused (os error 61) (2s ago)`. With no error, a server address longer than the line leaves too, and only `…` shows |
+| left table | the scenarios, with the columns `ID` (its first 8 characters), `NAME`, `STATE`, `ELAPSED` (the time since the scenario started, such as `12s`, `1m 37s` or `1h 2m`) and `DEGRADED`; `▌` marks the selected scenario |
 | right panel | the details of the selected scenario (`details` in the keys of `?`): first one line in words of what it plays, for example `plays srl1 ethernet-1/1: the usual values for 30s, then srl_interface_oper_state 2 for 10s`, or `plays a scenario nobs cannot read` for a shape nobs does not know; then what `nobs sonda stats` prints for it, as `field  value` lines sorted by name (a text value keeps its quotes, for example `state  "running"`), then what `nobs sonda show` prints for it; a line wider than the panel goes on in the next line, and a word wider than the panel goes on in pieces, so no letter is lost; when the panel has more lines than its room, its bottom border says how many lines are hidden, for example `↓2` |
 | bottom line | the keys of the tab, empty while the focus is on the services list, and without `j/k select` while the focus is on the right panel; or `load: <path>` while you type a path; or, for three seconds, the answer to a load or a delete |
 
@@ -416,7 +423,7 @@ A state is shown as the server sends it, for example `running`, `paused` or `fin
 | `j` or down arrow | with the focus on the tabs, select the next scenario |
 | `k` or up arrow | with the focus on the tabs, select the previous scenario |
 | `r` | ask the server for the list now |
-| `n` | ask for the path of a scenario file: type it, then press `Enter` to load it or `Esc` to cancel; `Backspace` removes the last character; when the rule asks first, `Enter` asks `load <path> into the simulator at <address>? y/n`: `y` loads it, any other key cancels |
+| `n` | ask for the path of a scenario file: type it, then press `Enter` to load it or `Esc` to cancel; `Backspace` removes the last character; when the rule of `nobs.toml` asks first (see [The rule](#the-rule)), `Enter` asks `load <path> into the simulator at <address>? y/n`, without the login of the address: `y` loads it, any other key cancels |
 | `d` | ask `delete <name>? y/n` about the selected scenario: `y` deletes it, any other key cancels |
 
 The key line, the first `?` (in the group `act`) and the action menu name `n`, `d` and `r`. `Enter` on a row of the menu does what the key does. With the focus on the tabs, at 60 columns:
@@ -435,7 +442,7 @@ When the server stops answering, or no reply comes within 10 seconds, the tab ke
 
 ### The lab workbench
 
-The lab workbench is workbench `3`. It exists in every lab with containerlab nodes: a book lab (see [Book lab](#book-lab)), a folder with `nobs_project.yml` (see [Project](#project)), and a labcli lab with a topology file, also one with only a topology (see [Where nobs runs from](#where-nobs-runs-from)). Such a lab opens on it. In an environment with a `nobs.toml` or a lab with only a compose file, the header shows the tabs `1 devices`, `2 services` and `3 observability`.
+The lab workbench is workbench `3`. It exists in every lab with containerlab nodes: a book lab (see [Book lab](#book-lab)), a folder with `nobs_project.yml` (see [Project](#project)), and a lab with a topology file, also one with only a topology or one with a `nobs.toml` (see [Where nobs runs from](#where-nobs-runs-from)). Such a lab opens on it. In a lab without containerlab nodes, for example an environment with a `nobs.toml` and no topology file, or a lab with only a compose file, the header shows the tabs `1 devices`, `2 services` and `3 observability`.
 
 In a book lab, at 60 by 15, it looks like this:
 
@@ -463,20 +470,19 @@ The left side has two boxes. The `nodes` box lists the nodes of the topology fil
 |---|---|---|
 | `running` | `●`, green | the container of the node runs |
 | another Docker state, for example `exited` | the mark and colour of that word (see [Colours](#colours)), for example `●` in red for `exited` | the container exists but does not run |
-| `—` | `○`, dim | the node has no container |
+| `absent` | `○`, dim | the node has no container |
 | `?` | `○`, dim | the last call failed, or no answer came yet |
 
-Under it, the `chapters` box lists the chapters of the lab, each with its state, as in the services workbench (see [The services workbench](#the-services-workbench)). A chapter counts only its own services. The workbench opens with the focus on the chapters. With the focus on the chapters, `j` and `k` move the selected chapter, which `>` marks. `→`, `l`, `Enter` or `Tab` moves the focus to the nodes. With the focus on the nodes, `j` and `k` move the selected node, and `>` marks it only then. The chapter keeps its `>`, and the action keys act on the selected chapter. A node row opens nothing, so going in on it says `nothing to open here`. The next `Tab` moves the focus to the overview on the right side, which then has the accent border (see [Colours](#colours)). With the focus on the overview, `j` and `k` move its text by one line, and the action keys still act on the selected chapter. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓1`. The next `Tab` moves the focus back to the chapters. `Shift-Tab` goes the other way. `←`, `h` or `Esc` moves the focus back one box.
+Under it, the `chapters` box lists the chapters of the lab, each with its state, as in the services workbench (see [The services workbench](#the-services-workbench)). A chapter counts only its own services. The workbench opens with the focus on the chapters. With the focus on the chapters, `j` and `k` move the selected chapter, which `▌` marks. `→`, `l`, `Enter` or `Tab` moves the focus to the nodes. With the focus on the nodes, `j` and `k` move the selected node, and `▌` marks it only then. The chapter keeps its `▌`, and the action keys act on the selected chapter. A node row opens nothing, so going in on it says `nothing to open here`. The next `Tab` moves the focus to the overview on the right side, which then has the accent border (see [Colours](#colours)). With the focus on the overview, `j` and `k` move its text by one line, and the action keys still act on the selected chapter. When the overview has more lines than its pane can show, its bottom border says how many lines are hidden, for example `↓1`. The next `Tab` moves the focus back to the chapters. `Shift-Tab` goes the other way. `←`, `h` or `Esc` moves the focus back one box.
 
-The right side shows the selected chapter on one tab, `OVERVIEW`:
+The right side shows the selected chapter on one tab, `Overview`. It has four parts, each with a bold heading:
 
-| Line | What it shows |
+| Part | What it shows |
 |---|---|
-| `topology` | the topology file, from the lab folder |
-| `project` | the Docker Compose project of the lab (see [Flags and variables](#flags-and-variables)) |
-| `nodes` | how many nodes run, for example `1 of 2 running`; `?` when the last `docker ps -a` failed |
-| `services` | how many of the services the chapter defines have a running container, for example `0 of 1 running` for a chapter that defines one service and has no container; `?` when not known yet, or when a call failed |
-| `last` | the last action on this chapter and how it ended, for example `lab deploy --sudo-no-prompt -s ch1  exit 0`; `—` when there was none |
+| `Chapter` | two lines: `topology`, the topology file, from the lab folder; and `project`, the Docker Compose project of the lab (see [Flags and variables](#flags-and-variables)) |
+| `Nodes` | how many nodes run, for example `1 of 2 running`, or `?` when the last `docker ps -a` failed; then one line for each node, with its name, its kind and its state |
+| `Services` | how many of the services the chapter defines have a running container, for example `0 of 1 running` for a chapter that defines one service and has no container; `?` when not known yet, or when a call failed |
+| `Last run` | the last action on this chapter and how it ended, for example `lab deploy --sudo-no-prompt -s ch1   exit 0`; `none` when there was none |
 
 At 60 and at 100 columns the key line is `Tab focus  j/k move  D deploy  X destroy  a actions  ? help`. The other actions are in the action menu (`a`) and in the help (`?`). `D`, `X`, `P`, `R`, `U`, `B` and `S` are actions (see [Actions](#actions)).
 
@@ -517,29 +523,29 @@ A folder with `nobs_project.yml`, or a lab with a topology file you wrote yourse
  nobs   project-two-node   1   2   3 lab   4    m○— l○— a○—
  project-two-node › lab  ·  topology …       ? help  q quit
 ╭ nodes 0 ────────────╮╭ project-two-node ─────────────────╮
-│ NAME  STATE         ││OVERVIEW                           │
+│  NAME  STATE        ││ Overview                          │
+│                     ││                                   │
+│                     ││ Lab                               │
 │                     ││ topology  containerlab/lab.clab.y…│
-│                     ││ nodes     0 of 0 running          │
 │                     ││ files     not rendered            │
-│                     ││ last      —                       │
 │                     ││                                   │
+│                     ││ Nodes   0 of 0 running            │
 │                     ││                                   │
-│                     ││                                   │
-│                     ││                                   │
+│                     ││ Last run   none                   │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  no action has run yet · a actions
  Tab focus  D deploy  X destroy  R render  a actions  ? help
 ```
 
-The overview has these lines:
+The overview has three parts, `Lab`, `Nodes` and `Last run`. The first three lines of this table stand under `Lab`:
 
 | Line | What it shows |
 |---|---|
 | `topology` | the topology file; in a folder with `nobs_project.yml` it is `containerlab/lab.clab.yml`, the file `nobs project render` writes |
 | `project` | the Docker Compose project, only when the lab has a project name (the `project` key of the `[services]` block of its `nobs.toml`) |
-| `nodes` | how many nodes run; `0 of 0 running` while the topology file is not written yet |
 | `files` | only in a folder with `nobs_project.yml`: whether the files under `containerlab/` are what `nobs project render` would write now |
-| `last` | the last action of the workbench and how it ended; `—` when there was none |
+| `Nodes` | how many nodes run, then one line for each node; `0 of 0 running` while the topology file is not written yet |
+| `Last run` | the last action of the workbench and how it ended; `none` when there was none |
 
 The `files` line counts the same files that `nobs project render --check` names (see [Project](#project)). The screen checks again every 5 seconds, after `r` and after each action. The check writes nothing.
 
@@ -566,9 +572,9 @@ The observability workbench has three views. The alerts view shows every alert o
 
 Above the views, four panels sum up the environment: `alerts`, `silences`, `metrics` and `logs`. A silence is a rule in Alertmanager that mutes matching alerts for a time. Each panel shows a number, for example `2 firing  1 silenced` or `0 active`, and under it a small graph of that number over the time window (see [Graphs and their history](#graphs-and-their-history)). The `firing` number counts every firing alert, silenced and inhibited ones included, the same alerts as its graph; `silenced` says how many of them are silenced. Before there is any history, a panel says `no data yet`. On a small screen, the four panels fold into one line, for example `alerts 2 firing · silences 0 · metrics — · logs —`.
 
-The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a filter, the count moves from the first row to the top border, for example `/BGP 3 of 6`: the filter shows 3 of the 6 lines. `following` or `paused` stays in the first row. The word `following` or `paused` also shows while the view has no lines. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this environment`, then `to add them, write the address in the lab's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the environment is down`. When the logs service does not answer, the view shows only `following` or `paused`, and the red line `logs: <error>  <n>s ago` shows above the pane.
+The logs view shows the Loki lines that name a device, without the RCA records. Each row shows the time in UTC, the name of the device and the text. nobs asks for the last 200 lines every 2 seconds, only while the logs view is open and follows, and keeps the last 2,000 lines. It uses the time window of the timeline tab (see `-` `+` in [Keys](#keys)). The first row says `all devices` and how many lines the view shows, for example `all devices   6 lines`, and at its right end `following` or `paused`. With a filter, the count moves from the first row to the top border, for example `/BGP 3 of 6`: the filter shows 3 of the 6 lines. `following` or `paused` stays in the first row. The word `following` or `paused` also shows while the view has no lines. `f` pauses the view and resumes it. While the view has no lines, the key line does not offer `f pause`, and `f` does nothing. While the view is paused, `>` marks one line, at first the newest. `j` and `k` move the mark, and `Enter` opens the device of the marked line in the devices workbench, on its logs tab. On a line of a device that is not in the lab, the key line does not offer `Enter`, and it does nothing. `/` filters the lines: type the text, then `Enter` keeps the filter and `Esc` clears it. When the lab has no logs service, the view shows the grey sentence `no logs in this environment`, then `to add them, write the address in the environment's .env:` and `  LOGS_URL=http://localhost:3001`. When the stack is down, it shows `the environment is down`. When the logs service does not answer, the view shows only `following` or `paused`, and the red line `logs: <error>  <n>s ago` shows above the pane.
 
-The metrics view reads the values that the screen already asks for the devices workbench and the history of the graphs, and it sends no request of its own. It has one row for each device, in the order of the devices list. `INTERFACES UP` takes the interfaces that the source of truth wants up and shows a bar and how many of them are up, for example `████░░░░░ 1/2`; an interface that the metrics service does not report, such as a loopback, is not counted. `BGP SESSIONS UP` shows a bar and how many intended sessions are established, as the overview tab of the device counts them, for example `2/3`. This column shows only when the metrics have BGP data (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)). `TRAFFIC IN` shows a small graph of the traffic into the device over the time window, and its title names the window, for example `TRAFFIC IN, LAST 30m`, or `TRAFFIC IN 30m` when the column is narrow. A dash means there is nothing to count or draw. Under the rows, a larger chart shows the marked device over the time window, titled `srl1 · traffic in, bit/s   last 30 minutes` when the device has traffic data in the window, else `srl1 · interfaces up   last 30 minutes`. When nobs does not know yet whether the stack is up, every cell shows a dash. A row with fewer up than wanted is yellow. When the metrics service answers but has no value for a device, its row says `no data`, in grey. `>` marks one device, at first the first row; `j` and `k` move the mark, `/` filters the devices by name, and `Enter` opens the marked device in the devices workbench, on its interfaces tab. When the lab has no metrics service, the view shows the grey sentence `no metrics in this environment`, then `to add them, write the address in the lab's .env:` and `  METRICS_URL=http://localhost:9090`. When the stack is down, it shows `the environment is down`. Before the first answer, the cells show `?`. When the metrics service does not answer, the cells show `?`, and the red line `metrics: <error>  <n>s ago` shows above the pane. When the lab has no device list, the view shows the same grey note as the devices list.
+The metrics view reads the values that the screen already asks for the devices workbench and the history of the graphs, and it sends no request of its own. It has one row for each device, in the order of the devices list. `INTERFACES UP` takes the interfaces that the source of truth wants up and shows a bar and how many of them are up, for example `████░░░░░ 1/2`; an interface that the metrics service does not report, such as a loopback, is not counted. `BGP SESSIONS UP` shows a bar and how many intended sessions are established, as the overview tab of the device counts them, for example `2/3`. This column shows only when the metrics have BGP data (see [What nobs finds in the metrics](#what-nobs-finds-in-the-metrics)). `TRAFFIC IN` shows a small graph of the traffic into the device over the time window, and its title names the window, for example `TRAFFIC IN, LAST 30m`, or `TRAFFIC IN 30m` when the column is narrow. A dash means there is nothing to count or draw. Under the rows, a larger chart shows the marked device over the time window, titled `srl1 · traffic in, bit/s   last 30 minutes` when the device has traffic data in the window, else `srl1 · interfaces up   last 30 minutes`. When nobs does not know yet whether the stack is up, `INTERFACES UP` shows `?` and `TRAFFIC IN` shows a dash. A bar is yellow when fewer are up than wanted, else green. When the metrics service answers but has no value for a device, its row says `no data`, in grey. `▌` marks one device, at first the first row; `j` and `k` move the mark, `/` filters the devices by name, and `Enter` opens the marked device in the devices workbench, on its interfaces tab. When the lab has no metrics service, the view shows the grey sentence `no metrics in this environment`, then `to add them, write the address in the environment's .env:` and `  METRICS_URL=http://localhost:9090`. When the stack is down, it shows `the environment is down`. Before the first answer, the cells show `?`. When the metrics service does not answer, the cells show `?`, and the red line `metrics: <error>  <n>s ago` shows above the pane. When the lab has no device list, the view shows the same grey note as the devices list.
 
 At 60 by 15 it looks like this:
 
@@ -590,7 +596,7 @@ At 60 by 15 it looks like this:
  Tab next view  [ ] view  a actions  ? help
 ```
 
-The top border names the three views, `alerts`, `logs` and `metrics`, with the open view in capital letters; after `alerts` it says how many alerts the table shows, for example `ALERTS 2  logs  metrics`. The bottom border says where the metrics, the logs and the alerts stand, for example `metrics ● ok  logs ● ok  alerts ● ok`; each is `● ok`, `○ —` or `○ ?`. The alerts table has five columns. When a name needs more room, the others leave in this order: `SINCE`, `SEVERITY`, `STATE`, `DEVICE`.
+The top border names the three views, `Alerts`, `Logs` and `Metrics`, with the open view as a filled block; after `Alerts` it says how many alerts the table shows, for example `Alerts 2  Logs  Metrics`. The bottom border says where the metrics, the logs and the alerts stand, for example `metrics ● ok  logs ● ok  alerts ● ok`; each is `● ok`, `—` or `○ ?`. The alerts table has five columns. When a name needs more room, the others leave in this order: `SINCE`, `SEVERITY`, `STATE`, `DEVICE`.
 
 | Column | What it shows |
 |---|---|
@@ -600,20 +606,20 @@ The top border names the three views, `alerts`, `logs` and `metrics`, with the o
 | `STATE` | `firing`, `silenced` or `inhibited`; a silenced or inhibited row is grey, as in the alerts box |
 | `SINCE` | how long ago the alert started |
 
-`>` marks the selected alert. The lower box shows it. Its top line names the alert and its device. Under it come the `summary` text of the alert, else its `description`, and then the line `started <time>   severity <severity>`. The first time you open the workbench, the newest alert is selected. From then on, when a new list of alerts comes, the selection stays on the same alert while it exists, also when you leave the workbench and come back.
+`▌` marks the selected alert. The lower box shows it. Its top line names the alert and its device. Under it come the `summary` text of the alert, else its `description`, then the line `started` with the time, and, when there is room, the line `severity`. The first time you open the workbench, the newest alert is selected. From then on, when a new list of alerts comes, the selection stays on the same alert while it exists, also when you leave the workbench and come back.
 
 The view follows the state of the alerts service:
 
 | State | Top | Inside |
 |---|---|---|
-| the lab has no alerts service | `ALERTS —` | the grey sentence `no alerts in this environment`, then `to add them, write the address in the lab's .env:` and `  ALERTS_URL=http://localhost:9093` |
-| the stack is down | `ALERTS —` | the grey sentence `the environment is down` |
-| nobs does not know yet whether the stack is up | `ALERTS —` | nothing |
-| the service runs, but no list has come yet or since `x` closed its error | `ALERTS ?` | the last list of alerts, or nothing before the first one |
-| the service answers with no alert | `ALERTS 0` | a grey `none` |
-| the service does not answer | `ALERTS ?` | nothing; the red line `alerts: <error>  <n>s ago` shows above the pane (see [Errors](#errors)) |
+| the lab has no alerts service | `Alerts —` | the grey sentence `no alerts in this environment`, then `to add them, write the address in the environment's .env:` and `  ALERTS_URL=http://localhost:9093` |
+| the stack is down | `Alerts —` | the grey sentence `the environment is down` |
+| nobs does not know yet whether the stack is up | `Alerts —` | nothing |
+| the service runs, but no list has come yet or since `x` closed its error | `Alerts ?` | the last list of alerts, or nothing before the first one |
+| the service answers with no alert | `Alerts 0` | a grey `none` |
+| the service does not answer | `Alerts ?` | nothing; the red line `alerts: <error>  <n>s ago` shows above the pane (see [Errors](#errors)) |
 
-When the table is not shown, the key line is `Tab next view  [ ] view  r refresh  a actions  ? help`.
+When the table is not shown, the key line at 60 columns is `Tab next view  [ ] view  - + time window  a actions  ? help`.
 
 | Key | What it does |
 |---|---|
@@ -631,7 +637,7 @@ The graphs of the observability workbench and of the device overview draw a hist
 
 ### What nobs finds in the metrics
 
-nobs asks the metrics service which kinds of data it has for the devices of the source of truth. Today the one kind is BGP sessions. A kind with data gets its column in the metrics view and its section in the device overview. A kind with no data gets nothing: no column, no empty section and no error. For example, in a lab without BGP, the metrics view has no `BGP SESSIONS UP` column, and the health of a device comes from its interfaces. `nobs environment show` lists what it found in its `found` row, interfaces included (see [The commands of an environment](#the-commands-of-an-environment)). nobs finds the data by the names in the map of names (see [The map of names](#the-map-of-names)).
+nobs asks the metrics service which kinds of data it has for the devices of the source of truth. The one kind is BGP sessions. A kind with data gets its column in the metrics view and its section in the device overview. A kind with no data gets nothing: no column, no empty section and no error. For example, in a lab without BGP, the metrics view has no `BGP SESSIONS UP` column, and the health of a device comes from its interfaces. `nobs environment show` lists what it found in its `found` row, interfaces included (see [The commands of an environment](#the-commands-of-an-environment)). nobs finds the data by the names in the map of names (see [The map of names](#the-map-of-names)).
 
 ### Actions
 
@@ -647,12 +653,12 @@ An action is a nobs command that the screen runs for you. This table lists every
 | `s` | the same as `u` | `nobs --environment <environment folder> status` | runs at once |
 | `b` | the services workbench, on a service row of an environment or a chapter | `nobs --environment <folder> restart <service>`; for a chapter, `nobs --environment <folder> docker restart -s <chapter> <service>` | asks `Restart <service>? y/n` |
 | `t` | the services workbench, on a service of an environment or a chapter, when the environment allows writes | `nobs --environment <folder> exec <service> sh`; for a chapter, `nobs --environment <folder> docker exec -s <chapter> <service> sh` | opens the shell in the terminal tab at once |
-| `m` | the devices workbench of an environment with a `nobs.toml`, with a device selected | `nobs --environment <environment folder> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `Set maintenance on <device>? y/n`, or `Clear maintenance on <device>? y/n` when the device is in maintenance |
-| `g` | the devices workbench, in a lab with containerlab nodes, with a device selected | `nobs --environment <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
+| `m` | the devices workbench of an environment with a `nobs.toml`, with a device selected; with `backend = "file"` the command fails, because a file cannot hold the flag | `nobs --environment <environment folder> maintenance -d <device> --state`, or `--clear` when the device is in maintenance | asks `Set maintenance on <device>? y/n`, or `Clear maintenance on <device>? y/n` when the device is in maintenance |
+| `g` | the devices workbench of a book lab or of a lab without a `nobs.toml`, with a device selected | `nobs --environment <lab folder> device fetch <device>` | asks for a missing login, then runs; a good answer goes to the Config tab |
 | `s` | the same as `g` | `nobs --environment <lab folder> device run <device> "<command>"` | asks on the key line for a missing login, then for the command; `Enter` runs it, `Esc` cancels |
-| `G` | the devices workbench, in a lab with containerlab nodes | `nobs --environment <lab folder> device check` | asks for a missing login, then runs; fills the `SYNC` column and the Config tab of every device that answered |
+| `G` | the devices workbench of a book lab or of a lab without a `nobs.toml` | `nobs --environment <lab folder> device check` | asks for a missing login, then runs; fills the `SYNC` column and the Config tab of every device that answered |
 | `P` | the same as `g`, when the device has an intended configuration, the text of `nobs device render` | `nobs --environment <lab folder> device push --yes <device>` | asks `Push the intended configuration (<n> lines, <k> missing) to <device>, which changes its running configuration? y/n`, with `, state not known` in place of `, <k> missing` when the last fetch failed, and neither when no fetch is known; after `y`, asks for a missing login, then runs; sends the intended configuration in one commit, then fetches the device again and fills its `SYNC` cell and Config tab |
-| `F` | the devices workbench, with a device selected, in the list or on any tab: over SSH in a lab with containerlab nodes, when the device's kind has a driver (see [Device](#device)), or in an environment with simulated devices; not on an interface whose role in the source of truth is `loopback`, where the key line shows `flap is not offered on a loopback interface` | over SSH, `nobs --environment <lab folder> device flap --yes <device> <interface>`, with `--delay` and `--count` when you change the form; in the simulator, `nobs --environment <environment folder> flap-interface --yes -d <device> -i <interface>` with `--up-duration`, `--down-duration` and `--duration` | opens a form in a box: the interface, the seconds down and the times; it shows 5 seconds and 1 time over SSH, 60 seconds and 2 times in the simulator; the interface is the selected row of the Interfaces tab, elsewhere `←` `→` choose it; `Tab` goes to the next field and `Esc` cancels; over SSH, `Enter` asks `Flap <interface> on <device>: down for <n> seconds, <k> times? y/n`, and `y` asks for a missing login, then runs; in the simulator, `Enter` runs at once, and asks this question only when the rule asks first; over SSH, on the row of an interface nobs refuses, such as `mgmt0` on SR Linux, no form opens and the key line shows why, for example `nobs: flap <device>: mgmt0 is the management interface` |
+| `F` | the devices workbench, with a device selected, in the list or on any tab: over SSH in a book lab or in a lab without a `nobs.toml`, when the device's kind has a driver (see [Device](#device)), or in an environment with simulated devices; not on an interface whose role in the source of truth is `loopback`, where pressing `F` only shows `flap is not offered on a loopback interface` on the key line | over SSH, `nobs --environment <lab folder> device flap --yes <device> <interface>`, with `--delay` and `--count` when you change the form; in the simulator, `nobs --environment <environment folder> flap-interface --yes -d <device> -i <interface>` with `--up-duration`, `--down-duration` and `--duration` | opens a form in a box: the interface, the seconds down and the times; it shows 5 seconds and 1 time over SSH, 60 seconds and 2 times in the simulator; the interface is the selected row of the Interfaces tab, elsewhere `←` `→` choose it; `Tab` goes to the next field and `Esc` cancels; over SSH, `Enter` asks `Flap <interface> on <device>: down for <n> seconds, <k> times? y/n`, and `y` asks for a missing login, then runs; in the simulator, `Enter` runs at once, and asks this question only when the rule asks first; over SSH, on the row of an interface nobs refuses, such as `mgmt0` on SR Linux, no form opens and the key line shows why, for example `nobs: flap <device>: mgmt0 is the management interface` |
 | `D` | the lab workbench, with a chapter selected | `nobs --environment <lab folder> lab deploy --sudo-no-prompt -s <chapter>` | asks `Deploy chapter <chapter>, which takes the other chapters' services down? y/n` |
 | `X` | the same as `D` | `nobs --environment <lab folder> lab destroy --sudo-no-prompt -s <chapter>` | asks `Destroy chapter <chapter>, which removes the chapter's volumes, every node and the other chapters' services? y/n` |
 | `P` | the lab workbench; it acts on the whole lab, so it needs no chapter | `nobs --environment <lab folder> lab purge --sudo-no-prompt` | asks `Purge the book lab <lab>, which takes every scenario down and removes their volumes? y/n` |
@@ -670,7 +676,7 @@ In the questions of `P` and `R`, a scenario is a chapter of the book lab, not a 
 
 The screen runs the same nobs program you started, as a separate program, with the same environment variables as the screen. It is the same command you would type yourself (see [The commands of an environment](#the-commands-of-an-environment), [sot load, sot schema and maintenance](#sot-load-sot-schema-and-maintenance) and [Book lab](#book-lab)). The key line shows the hint of an action, for example `u up`, only where the action works. It shows the hints in the order of the table, but it holds at most six hints, so most actions are not on it. A hint that does not fit is left out whole, never cut. The action menu (`a`) lists every action that works on the selected thing, and the second `?` lists every action of the workbench.
 
-Every action of the screen passes the rule of `nobs.toml` (see [Actions and the rule](#actions-and-the-rule)), and so do the loads and deletes of the Sonda tab. After its name, each row of the action menu says what the rule does with it: `read`, `write`, `write · asks first`, `write · blocked` or `write · denied by nobs.toml` (and the same words after `read` for a read). The order is the order of `nobs action list`: a denied row says `denied by nobs.toml`, then a row that cannot run here says `blocked`, with the reason in a dim line below it, and only then a row says `asks first`. A denied row has the deny text in a dim line below it. Its key runs nothing and shows the deny text. When the rule asks first, the screen asks `y/n` before it runs the action, also for an action that runs at once in the table. The two shells of `t` open the terminal at once; in the terminal, nobs asks the question of the rule before the shell starts.
+Every action of the screen passes the rule of `nobs.toml` (see [Actions and the rule](#actions-and-the-rule)), and so do the loads and deletes of the Sonda tab. After its name, each row of the action menu says what happens when you choose it: `write · runs at once`, `write · asks first`, `write · asks in a form` (the flap form), `write · cannot run here` or `write · denied` (and the same words after `read` for a read). A row shows only one of them: a denied row says `denied`, then a row that cannot run here says `cannot run here`, with the reason in a dim line below it, and only then a row says how it starts. A denied row has the deny text in a dim line below it. Its key runs nothing and shows the deny text. When the rule asks first, the screen asks `y/n` before it runs the action, also for an action that runs at once in the table. The two shells of `t` open the terminal at once; in the terminal, nobs asks the question of the rule before the shell starts.
 
 An action that asks in the table runs only after you say yes. One case is different: a simulated flap runs when you press `Enter` in its form, and asks only when the rule asks first. Under `write = "ask"`, every action that changes something asks. The box of the question shows the question, then the command in dim text, with only the name of its folder. For example, at 60 columns:
 
@@ -690,9 +696,9 @@ Only `y` runs the action. Any other key runs nothing, and the key line says `not
 
 Some keys refuse:
 
-- `u`, `d`, `X`, `R`, `p` or `s` in the services workbench, on a chapter, shows `<key> <hint> is for an environment with a nobs.toml; a chapter has its actions in the lab workbench`, for example `u up is for an environment with a nobs.toml; a chapter has its actions in the lab workbench`. On a labcli lab or on `sonda only`, it shows `<key> <hint> is for an environment with a nobs.toml`, for example `u up is for an environment with a nobs.toml`.
-- `m` does nothing in a book lab, nor when the device list is empty. `g` and `s` of the devices workbench do nothing in an environment with a `nobs.toml`.
-- Only one action runs at a time. While an action runs, a key that could start another action shows `one action at a time: <action> is running`, for example `one action at a time: packt up is running`. A key that cannot act here does what this list says, also while an action runs.
+- `u`, `d`, `X`, `R`, `p` or `s` in the services workbench, on a chapter, shows `<key> <hint> needs an environment with a nobs.toml; a chapter has its actions in the lab workbench`, for example `u up needs an environment with a nobs.toml; a chapter has its actions in the lab workbench`. On a labcli lab or on `sonda only`, it shows `<key> <hint> needs an environment with a nobs.toml`, for example `u up needs an environment with a nobs.toml`.
+- `m` does nothing in a book lab, nor when the device list is empty. `g`, `s`, `G`, `P` and `t` of the devices workbench start nothing in an environment with a `nobs.toml` that is not a book lab: the key line gives the reason, for example `needs a lab with nodes that nobs reaches over SSH`.
+- Only one action runs at a time. While an action runs, a key that could start another action shows `one action at a time: <action> is running`, for example `one action at a time: packt up is running`. Only `t` still works: it opens its shell in the terminal tab. A key that cannot act here does what this list says, also while an action runs.
 
 In the sonda tab, with the focus on the tabs or on the right panel, `d` does not take the stack down. It asks to delete the selected scenario (see [The Sonda tab](#the-sonda-tab)).
 
@@ -705,34 +711,37 @@ When the action starts, the run pane opens by itself, without the focus; `o` mov
 | `stopped` | yellow | you stopped it with Ctrl-C |
 | `not stopped` | red | you stopped it, but a program it started still runs (see below) |
 
-The pane starts with the command line, `$ nobs --environment <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. When the full text of a timeline row is open, the workbench keeps two rows of that text. `o` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane an action key runs nothing, and the key line says why, for example `g fetch: Esc back to the list first`. The pane holds only the lines of the last action. `o` opens the pane and gives it the focus, and a second `o` folds it. `Esc` folds it too and gives the focus back to the list. While the full text of a timeline row, a question or the flap form is open, `Esc` closes that first, and the title of the pane does not show `Esc fold`. The pane never takes the focus by itself. When an action ends with `exit 0` and the pane does not have the focus, the pane folds by itself 5 seconds later; after any other end it stays open. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
+The pane starts with the command line, `$ nobs --environment <folder> …`. A long command line wraps onto more than one row. Under it come the lines the action prints, as they come. A line that starts with `nobs:` is red. A long line, and a long command line, breaks between words; only a word longer than the row breaks at the row's end. The pane shows the whole command line, and under it the newest output, when the whole command line and the newest output line fit together. When they do not, the pane shows only the newest output rows, so the oldest line in view may show only its end. Without the focus, the pane gives way to the workbench: it takes only the rows the workbench does not need to show its selected row, and with fewer than 3 rows it folds to the one run line. When the full text of a timeline row is open, the pane without the focus also leaves room for two rows of that text. `o` moves the focus to the pane while it is open as a box, and the pane with the focus draws the accent border and grows to show all its rows, up to the whole middle of the screen. With the focus, `j`, `k` and the arrow keys scroll it one row at a time and the bottom border counts the hidden rows, for example `↑3 ↓12`. Scrolling up pauses the pane: the rows you read stay while new lines come. `f`, or a move to the last row, follows the newest line again. The pane keeps the last 2,000 lines of an action. With the focus in the pane an action key runs nothing, and the key line says why, for example `g fetch: Esc back to the list first`. The pane holds only the lines of the last action. `o` opens the pane and gives it the focus, and a second `o` folds it. `Esc` folds it too and gives the focus back to the list. While the full text of a timeline row, a question or the flap form is open, `Esc` closes that first, and the title of the pane does not show `Esc fold`. The pane never takes the focus by itself. When an action ends with `exit 0` and the pane does not have the focus, the pane folds by itself 5 seconds later; after any other end it stays open. To fold the pane is to close it back to the one run line. When the screen cannot start nobs, the pane shows `nobs: cannot run nobs: <error>` and ends with `exit 1`.
 
 An action that worked, at 100 columns:
 
 ```
-╭ run  packt up  exit 0  39s ──────────────────────────────────────────────────────────── Esc fold ╮
-│$ nobs --environment /home/me/ws/packt up --yes                                                   │
-│grafana                http://localhost:3000                                                      │
-│metrics (Prometheus)   http://localhost:9090                                                      │
-│logs (Loki)            http://localhost:3001                                                      │
-│alerts (Alertmanager)  http://localhost:9093                                                      │
-│sot (Infrahub)         http://localhost:8000                                                      │
-│flows (Prefect)        http://localhost:4200                                                      │
-│sonda                  http://localhost:8085                                                      │
+╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
+│$ nobs --environment /home/me/ws/autocon5 up --yes                                                │
+│ Container autocon5-grafana-1  Starting                                                           │
+│ Container autocon5-grafana-1  Started                                                            │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 An action that failed:
 
 ```
-╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  0s ─────────────────────────────────── Esc fold ╮
+╭ run  lab deploy --sudo-no-prompt -s ch1  exit 1  2s ─────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/book-lab lab deploy --yes --sudo-no-prompt -s ch1                   │
 │nobs: lab deploy: node containers already exist (clab-nobs-t-book-nobs-t-srl1,                    │
 │clab-nobs-t-book-nobs-t-srl2); run nobs lab destroy first                                         │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-When an action does not end with `exit 0`, its row gets the mark `!` in front: the stack, the device or the chapter. `P` on the lab workbench, and the keys of a lab without chapters, act on the whole lab, so they mark no row. `F` acts on an interface, but it marks the row of its device, and a flap on that device that ends with `exit 0` clears the mark. On the selected row, `!` takes the place of `>`. The mark stays until an action on that row ends with `exit 0`, or until `G` gets a good answer from that device. It lasts while the screen is open.
+When an action does not end with `exit 0`, its row gets the mark `!` in front: the stack, the device or the chapter. `P` on the lab workbench, and the keys of a lab without chapters, act on the whole lab, so they mark no row. `F` acts on an interface, but it marks the row of its device, and a flap on that device that ends with `exit 0` clears the mark. On the selected row, `!` takes the place of `▌`. The mark stays until an action on that row ends with `exit 0`, or until `G` gets a good answer from that device. It lasts while the screen is open.
 
 Ctrl-C while an action runs stops it. The title shows `stopping`. The screen starts each action in its own process group: a process group is a program together with every program it starts. The screen sends an interrupt to the whole group. If the group has not ended 5 seconds later, the screen kills it. When the whole group has ended, the title shows `stopped`. Ctrl-C when no action runs closes the screen. An interrupt sent to nobs from outside, for example with `kill -INT`, does not close the screen.
 
@@ -768,8 +777,9 @@ What you see:
 | a box | rounded corners and a dim border | rounded corners and a dim border |
 | the box with the focus | an accent border and an accent bold title | a bold border and a bold title |
 | the selected row | a filled surface and bold text | reverse and bold |
-| the open tab | accent, bold and underlined | bold and underlined |
-| the ` nobs ` mark and the open workbench | dark text on an accent block, bold | reverse |
+| the ` nobs ` mark | dark text on an accent block, bold | reverse |
+| the open tab | dark text on an accent block, bold | reverse, between `[` and `]` |
+| the open workbench | accent, bold and underlined | bold and underlined |
 | the environment block and the other workbenches | a dark grey block | plain |
 | a table header | bold and dim | bold and dim |
 | a key hint | the key in accent and bold, its words dim | the key in bold, its words dim |
@@ -796,28 +806,28 @@ With the UTF-8 marks, the screen adds an emoji where it carries meaning: `🔥` 
 | Key | What it does |
 |---|---|
 | `1` `2` `3` `4` | open the workbench whose number stands in front of its name; `3` is observability, or the lab workbench in a lab with containerlab nodes, where observability is `4` |
-| `Tab` `Shift-Tab` | open the next or the previous tab of the right side: in the services workbench `overview`, `logs` and `sonda`, when the tab line shows; in the devices workbench the tabs of the device, also from the device list; in the observability workbench the views `alerts`, `logs` and `metrics`; in the lab workbench, which has no tabs, move the focus from the chapters to the nodes, then to the overview, then back to the chapters (`Shift-Tab` goes the other way), and in a lab without chapters between the nodes and the overview; where there are no tabs, the key line says `no tabs here`; in a workbench with tabs, while the run pane has the focus, the key line says to fold the pane first |
+| `Tab` `Shift-Tab` | open the next or the previous tab of the right side: in the services workbench `overview`, `logs`, `terminal` (while a shell is open) and `scenarios`, when the tab line shows; in the devices workbench the tabs of the device, also from the device list; in the observability workbench the views `alerts`, `logs` and `metrics`; in the lab workbench, which has no tabs, move the focus from the chapters to the nodes, then to the overview, then back to the chapters (`Shift-Tab` goes the other way), and in a lab without chapters between the nodes and the overview; where there are no tabs, the key line says `no tabs here`; in a workbench with tabs, while the run pane has the focus, the key line says to fold the pane first |
 | `j` `k` and the arrow keys | move the selection: the service in the services list, the scenario in the sonda tab, the row in the chooser; in the devices workbench, the device in the list and then the alert in the alerts box, the row in the interfaces tab and the row in the timeline tab; in the lab workbench, the chapter or the node; in the observability workbench, the alert in the table, or the mark in the logs view; in the overview tab of a device, in the box of a timeline row, in the overview of the lab workbench and in the right panel of the sonda tab, move the text by one line; scroll a log and the Config tab; in a log that follows, the key that leaves the newest line pauses it first, and `f` follows again; a log with only one line keeps following; with the focus in the run pane, scroll it by one row |
 | `PgUp` `PgDn` | wherever `j` and `k` move, move one page: the rows the box shows, less one, so the last row you saw stays on the screen |
-| `[` `]` | open the previous or the next tab, like `Shift-Tab` and `Tab`, when the focus is on the tabs, or on the right panel of the sonda tab; the devices workbench has four tabs, six in a lab with containerlab nodes; in the observability workbench, open the previous or the next view |
-| `t` | in the devices workbench, in a lab with containerlab nodes: open the terminal tab of the selected device and type in it; on a closed session, connect again; in the services workbench, open a shell in the selected service |
+| `[` `]` | open the previous or the next tab, like `Shift-Tab` and `Tab`, when the focus is on the tabs, or on the right panel of the sonda tab; the devices workbench has four tabs, six in a book lab and in every lab without a `nobs.toml`; in the observability workbench, open the previous or the next view |
+| `t` | in the devices workbench of a book lab or of a lab without a `nobs.toml`: open the terminal tab of the selected device and type in it; on a closed session, connect again; in the services workbench, open a shell in the selected service |
 | `b` | in the services workbench, on a service row: ask to restart the service |
 | `→` `l` `Enter` | go in: in the list, move the focus to the tabs; in the overview tab, open the logs of the selected service; in the sonda tab, move the focus to the right panel; in the chooser, open the row; in the lab workbench, move the focus from the chapters to the nodes, and from the nodes nothing opens; in the devices workbench, on a device move the focus to the tabs and keep the tab that is shown, on an alert select its device and open the timeline tab, and in the timeline tab open the full text of the row; in the observability workbench, on an alert that names a device of the lab, open that device in the devices workbench, on its timeline tab; in the paused logs view, on a line of a device of the lab, open that device in the devices workbench, on its logs tab; where nothing opens, the key line says `nothing to open here`; a text or a filter you are typing keeps its own keys, and there `Enter` confirms it; in the flap form `Enter` confirms the form, and in a `y/n` question it answers no |
 | `/` | filter the devices by name, the alerts by name, device, severity or state, or the lines of the log or of the Config tab; while you type, `Enter` keeps the filter and `Esc` clears it; when the filter hides the selected device, the selection moves to the first row shown, and the right side follows; when the filter shows no row, the selection stays |
 | `r` | ask for new data now; in the sonda tab, ask the server for the list |
 | `n` | in the sonda tab, ask for the path of a scenario file |
-| `f` | pause the log, or follow it again; this works in the logs tab of the devices workbench and in the logs view of the observability workbench too; with the focus in the run pane, follow the newest line again |
+| `f` | on a service, open its logs tab; in a log, pause it or follow it again, also in the logs tab of the devices workbench and in the logs view of the observability workbench; with the focus in the run pane, follow the newest line again |
 | `-` `+` | in the overview tab, in the timeline tab and in the observability workbench, halve or double the time window, between 1 minute and 24 hours; the logs tab, the logs view and the graphs use the same window |
 | `u` `d` `X` `R` `p` `s` | in the services workbench of an environment with a `nobs.toml`: run `nobs up` at once, ask to run `nobs down`, `nobs destroy`, `nobs workshop reset` or `nobs workshop preflight`, or run `nobs status` at once; `down` removes the containers and keeps the volumes (see [Actions](#actions)); in the sonda tab, `d` asks to delete the selected scenario |
 | `m` | ask to set or clear the maintenance flag of the selected device |
-| `g` `s` `G` `P` `F` | in the devices workbench, in a lab with containerlab nodes: `g`, `s` and `G` ask for a missing login first; then `g` runs `nobs device fetch` on the selected device and opens the Config tab, `s` asks for a command on the key line and runs `nobs device run` on it, and `G` runs `nobs device check` on every device and fills the `SYNC` column; `P` asks a yes, then a missing login, and runs `nobs device push` on the selected device; `F` opens a form to flap an interface of the selected device, but not a loopback, then asks a yes and a missing login, and runs `nobs device flap`; in an environment with simulated devices, `F` opens the form too, and `Enter` runs `nobs flap-interface` (see [Actions](#actions)) |
+| `g` `s` `G` `P` `F` | in the devices workbench of a book lab or of a lab without a `nobs.toml`: `g`, `s` and `G` ask for a missing login first; then `g` runs `nobs device fetch` on the selected device and opens the Config tab, `s` asks for a command on the key line and runs `nobs device run` on it, and `G` runs `nobs device check` on every device and fills the `SYNC` column; `P` asks a yes, then a missing login, and runs `nobs device push` on the selected device; `F` opens a form to flap an interface of the selected device, but not a loopback, then asks a yes and a missing login, and runs `nobs device flap`; in an environment with simulated devices, `F` opens the form too, and `Enter` runs `nobs flap-interface` (see [Actions](#actions)) |
 | `v` `n` `N` | in the Config tab, when the lab has a template for the device's kind: switch the view; move to the next or the previous difference |
 | `D` `X` `P` `R` `U` `B` `S` | in the lab workbench: ask to deploy, destroy, prepare, update or rebuild the selected chapter, or to purge the whole lab; `S` shows the chapter at once (see [Actions](#actions)) |
 | `D` `X` `R` `S` | in the lab workbench of a lab without chapters: ask to deploy or destroy the nodes, write the files at once (only with `nobs_project.yml`), or show the nodes at once (see [A project folder or a hand-written topology](#a-project-folder-or-a-hand-written-topology)) |
 | `y` | answer yes to the open question; any other key answers no |
 | `o` | when the run pane is closed, open it and give it the focus; when it is open, give it the focus; when it has the focus, fold it and give the focus back to the list |
 | `a` or space | open the action menu of the selected thing (see [Moving around](#moving-around)) |
-| `x` | dismiss the red error line |
+| `x` | close the red error line |
 | `?` | show the keys that work now, in the groups `move`, `open` and `act`; a second `?` shows every key and action this lab can use, and a third `?` closes them; while they are open they cover the run pane too, a running action keeps going, and the pane is back when they close; when every key does not fit, `j`, `k`, the arrow keys, `PgUp` and `PgDn` scroll them, also after the terminal changes size, and the key line says `j/k more`; the bottom border counts the hidden rows |
 | `←` `h` `Esc` | go out: close the keys or the action menu, answer no to a `y/n` question or clear the filter you are typing; else close the full text of a timeline row; else fold the run pane, and give the focus back to the list if the pane had it; else close the logs, or move the focus back to the list; in the lab workbench, back one box; at the top the key line says `already at the top`; a question, the flap form or a filter you are typing keeps its own keys, and there `Esc` closes it |
 | `q` and Ctrl-C | close the screen and give the terminal back as it was; while an action runs, Ctrl-C stops it and `q` asks first; while a terminal session is open, `q` asks first and Ctrl-C closes it with the screen; while you type in the terminal tab, both go to the device |
@@ -826,11 +836,11 @@ While a question or a filter is open, `q` is typed or answers the question, and 
 
 ### Errors
 
-When a data call fails, the screen keeps the last good data and shows one red line under the dim line: `<source>: <error>  <n>s ago`. The source is `ps <stack>` when the container list of a stack fails, and `config <stack>` when the list of services it defines fails (in both cases the stack then shows `?`). When only `config <stack>` fails, the services table still shows the containers from the new `ps` answer, but not the rows with `—`, because nobs does not know which services the file defines. It is `docker logs` when the log call fails, and the error then starts with the name of the service. In the devices workbench the source is `sot`, `metrics`, `alerts`, `logs` or `flows`, the five kinds of data it asks for. In the lab workbench the source is `nodes` when `docker ps -a` or the topology file fails. A value whose source did not answer shows `?` and never its last value: `HLTH` and the live states show `?` when the metrics service failed, and `ALRT` shows `?` when the alerts service failed. Apart from that, the lists and lines already shown stay on the screen until the next answer. The error is the last line Docker wrote on stderr, or `exit <code>` when it wrote nothing, or `cannot run docker: <error>` when Docker cannot start, or `cannot read ps output: <error>`. The sonda tab shows its own errors on its top line. When a part of nobs that gathers data stops, the line reads `<part>: polling stopped  <n>s ago`, where the part is `ps`, `health`, `docker logs`, `sonda`, `poll`, `sot`, `metrics`, `alerts`, `logs`, `flows` or `nodes`. When more than one source fails, the line shows the one that failed first, with its newest error and age. It stays until that source answers again or you press `x`. Then the source that failed next shows. A `ps` or `config` line also goes away when the next call of the same kind for that stack works.
+When a data call fails, the screen keeps the last good data and shows one red line under the dim line: `<source>: <error>  <n>s ago`. The source is `ps <stack>` when the container list of a stack fails, and `config <stack>` when the list of services it defines fails (in both cases the stack then shows `?`). When only `config <stack>` fails, the services table still shows the containers from the new `ps` answer, but not the rows with `—`, because nobs does not know which services the file defines. It is `docker logs` when the log call fails, and the error then starts with the name of the service. In the devices workbench the source is `sot`, `metrics`, `alerts`, `logs` or `flows`, the five kinds of data it asks for. In the lab workbench the source is `nodes` when `docker ps -a` or the topology file fails. A value whose source did not answer shows `?` and never its last value: `HLTH` shows `unknown` and the live states show `?` when the metrics service failed, and `ALRT` shows `?` when the alerts service failed. Apart from that, the lists and lines already shown stay on the screen until the next answer. The error is the last line Docker wrote on stderr, or `exit <code>` when it wrote nothing, or `cannot run docker: <error>` when Docker cannot start, or `cannot read ps output: <error>`. The sonda tab shows its own errors on its top line. When a part of nobs that gathers data stops, the line reads `<part>: polling stopped  <n>s ago`, where the part is `ps`, `health`, `docker logs`, `sonda`, `poll`, `sot`, `metrics`, `alerts`, `logs`, `flows` or `nodes`. When more than one source fails, the line shows the one that failed first, with its newest error and age. It stays until that source answers again or you press `x`. Then the source that failed next shows. A `ps` or `config` line also goes away when the next call of the same kind for that stack works.
 
 ### Size
 
-The screen needs a terminal of at least 60 columns and 15 rows. A smaller terminal shows `terminal too small: needs 60 columns and 15 rows`, and only `q` and Ctrl-C work until you make it larger. A question that is open waits until then. While an action runs or a terminal session is open, `q` does nothing there. Below 80 columns the services list is 23 columns wide. From 80 columns it takes half the width plus 4 columns, or more when its columns need it, but it always leaves at least 50 columns for the right side. From 100 columns the layout is wider: the title of the right side shows the number of services, for example `1 service`, and the overview table adds the `AGE` column and writes `HEALTH` in full instead of `HLTH`. In the devices workbench, the device list grows from 23 to 42 columns and adds the `KIND` and `SYNC` columns. The alerts box puts the name of the alert before the device and adds the state and the age. The tab `ifaces` is written `interfaces`. When a list has no room for all its columns, other columns leave before a name is cut, so `KIND` can be missing at 100 columns, and `ALRT` at 60. Each row of the lists of devices, services, nodes and chapters always keeps the mark of its state; the word after it can be cut or leave. In the interfaces list, only the mark under `OPER` always stays: `INTENT`, `PEER`, `BGP` and `ADMIN` can leave, in this order. A line that does not fit ends at a whole word, followed by `…`. A key hint is never cut: the key line leaves out the hints that do not fit.
+The screen needs a terminal of at least 60 columns and 15 rows. A smaller terminal shows `terminal too small: needs 60 columns and 15 rows`, and only `q` and Ctrl-C work until you make it larger. A question that is open waits until then. While an action runs or a terminal session is open, `q` does nothing there. Below 80 columns the services list is 23 columns wide. From 80 columns it takes half the width plus 4 columns, so the right side has 36 columns at 80 and 46 at 100. On a screen wider than 108 columns, the list takes more when its columns need it, but it leaves at least 50 columns for the right side. From 100 columns the layout is wider: the services list has room for more columns, for example `AGE`. In the devices workbench, the device list grows from 23 to 42 columns and adds the `KIND` and `SYNC` columns. At about 150 columns, or more when the names are long, it is wide enough for all its columns (46 columns with short names), and its titles are `HEALTH` and `ALERTS` in place of `HLTH` and `ALRT`. The alerts box puts the name of the alert before the device and adds the state, and the age when there is room. The tab `Ifaces` is written `Interfaces`. When a list has no room for all its columns, other columns leave before a name is cut, so `KIND` can be missing at 100 columns, and `ALRT` at 60. Each row of the lists of devices, services, nodes and chapters always keeps the mark of its state; the word after it can be cut or leave. In the interfaces list, only the mark under `OPER` always stays: `INTENT`, `PEER`, `BGP` and `ADMIN` can leave, in this order. The dim line, the red error line, the run line and the top line of the Sonda tab are cut only between words, with `…` in place of the words that leave. Most other texts, such as a name, a value or a log line, are cut after the last letter that fits, followed by `…`, for example `expected est…`. A key hint is never cut: the key line leaves out the hints that do not fit.
 
 ### Exit codes
 
@@ -860,9 +870,9 @@ This is the test frame of the screen at 60 columns and 15 rows, with made-up dat
 │ ● alertmanager     ›││ state    running   since 41s      │
 │ ● infrahub     503 ›││ version  —                        │
 │ ● prefect          ›││ health   ● last result ok · /api/…│
-│ ● sonda            ›││                                   │
-│                     ││ Ports                             │
-╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
+│ ● sonda            ›││ Ports                             │
+│                     ││ 3000/tcp   http://localhost:3000  │
+╰─────────────────────╯╰────────────────────────────── ↓2 ─╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  a actions  ? help
 ```
@@ -1416,7 +1426,7 @@ With `backend = "file"`, three commands read the file of `path` again on each ru
 | `maintenance` | prints `nobs: this environment's source of truth is a file, which cannot hold the maintenance flag` on standard error and exits with 1; it sends nothing to Infrahub or Sonda |
 | `workshop evidence` | takes the device from the file and names it in its first block, for example `Source of truth (file devices.yml)`; when the file does not hold the device, it prints `Source of truth` and `device not found in the sot (file devices.yml).` as its first block, and ends with the policy hint `decision: stop`; exit code 0 |
 
-The backend changes only these three commands and the devices workbench of the screen. `nobs sot load`, `nobs sot schema`, `nobs workshop try-it`, `nobs workshop reset` and `nobs workshop preflight` still talk to Infrahub whatever the backend is. `status` and the `HEALTH` column of the screen still ask Infrahub whether it is up. The header of the screen shows the backend (see [The five parts of the screen](#the-five-parts-of-the-screen)).
+The backend changes these three commands, the `sot` and `found` rows of `nobs environment show`, and the devices that the screen shows. `nobs sot load`, `nobs sot schema`, `nobs workshop try-it`, `nobs workshop reset` and `nobs workshop preflight` still talk to Infrahub whatever the backend is. `status` and the `HEALTH` column of the screen still ask Infrahub whether it is up. On the devices workbench, the dim line of the screen shows the backend (see [The five parts of the screen](#the-five-parts-of-the-screen)).
 
 ### status
 

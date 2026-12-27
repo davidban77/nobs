@@ -7,9 +7,9 @@
 │  ● loki          running  ● down      3001  40s   ›││ state    running   since 41s               │
 │  ● alertmanager  running  ● ok        9093  40s   ›││ version  —                                 │
 │  ● infrahub      running  ● http 503  8000  38s   ›││ health   ● last result ok · /api/health    │
-│  ● prefect       running  ● ok        4200  37s   ›││                                            │
-│  ● sonda         running  ● ok        8085  36s   ›││ Ports                                      │
-╰────────────────────────────────────────────────────╯╰─────────────────────────────────────── ↓4 ─╯
+│  ● prefect       running  ● ok        4200  37s   ›││ Ports                                      │
+│  ● sonda         running  ● ok        8085  36s   ›││ 3000/tcp   http://localhost:3000           │
+╰────────────────────────────────────────────────────╯╰─────────────────────────────────────── ↓2 ─╯
 ╭ run  autocon5 up  exit 0  41s ───────────────────────────────────────────────────────── Esc fold ╮
 │$ nobs --environment /home/me/ws/autocon5 up --yes                                                │
 │ Container autocon5-grafana-1  Starting                                                           │
