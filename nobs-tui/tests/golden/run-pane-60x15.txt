@@ -6,7 +6,7 @@
 │ ● prometheus       ›█│ role     grafana                  │
 │ ● loki        down ›█│ state    running   since 41s      │
 │ ● alertmanager     ›█│ version  —                        │
-│ ● infrah… http 503 ›││ health   ● last result ok · /api/…│
+│ ● infrahub     503 ›││ health   ● last result ok · /api/…│
 ╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
 ╭ run  no action has run yet · a actions ──────── Esc fold ╮
 │                                                          │

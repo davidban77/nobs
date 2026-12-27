@@ -2,7 +2,7 @@
  autocon5 › observability › metrics          ? help  q quit
  alerts — · silences — · metrics — · logs —
 ╭ Alerts —  Logs   Metrics  ───────────────────────────────╮
-│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN, LAS…  │
+│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN 30m    │
 │▌○ srl1   ?             ?               —                ›│
 │ ○ srl2   ?             ?               —                ›│
 │ ○ srl3   ?             ?               —                ›│

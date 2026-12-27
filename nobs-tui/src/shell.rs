@@ -678,6 +678,10 @@ impl TypedText {
         Answer::Did(Vec::new())
     }
 
+    fn set(&self) -> Option<&str> {
+        self.text.as_deref().filter(|text| !text.is_empty())
+    }
+
     fn matches(&self, text: &str) -> bool {
         self.text
             .as_deref()
@@ -689,6 +693,19 @@ impl TypedText {
             .as_deref()
             .is_none_or(|filter| text.to_lowercase().contains(&filter.to_lowercase()))
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum MarkedBox {
+    DeviceList,
+    View,
+}
+
+#[derive(Default)]
+pub(crate) struct SetMark {
+    pub(crate) filter: Option<String>,
+    pub(crate) count: Option<String>,
+    pub(crate) window: Option<String>,
 }
 
 pub(crate) struct FlapForm {
@@ -2705,6 +2722,80 @@ impl Model {
             .and_then(|logs| logs.filter.text.as_deref())
     }
 
+    pub(crate) fn set_mark(&self, marked: MarkedBox) -> SetMark {
+        let devices = self.devices.len();
+        let (filter, (left, all), windowed) = match (marked, self.workbench, self.tab()) {
+            (MarkedBox::DeviceList, ..) => (
+                Some(&self.device_filter),
+                (self.visible_devices().len(), devices),
+                false,
+            ),
+            (_, Workbench::Devices, Tab::Overview | Tab::Timeline) => (None, (0, 0), true),
+            (_, Workbench::Devices, Tab::Logs) => (
+                Some(&self.device_logs.filter),
+                self.stream_count(&self.device_logs),
+                true,
+            ),
+            (_, Workbench::Devices, Tab::Config) => {
+                (Some(&self.config_filter), self.config_count(), false)
+            }
+            (_, Workbench::Services, Tab::Logs) => (
+                self.logs.as_ref().map(|logs| &logs.filter),
+                self.logs
+                    .as_ref()
+                    .map_or((0, 0), |logs| (logs.shown(), logs.lines.len())),
+                false,
+            ),
+            (_, Workbench::Observability, Tab::Logs) => (
+                Some(&self.lab_logs.filter),
+                self.stream_count(&self.lab_logs),
+                true,
+            ),
+            (_, Workbench::Observability, Tab::Metrics) => (
+                Some(&self.metrics_filter),
+                (
+                    self.visible_metric_devices().len(),
+                    if self.metrics_listed() { devices } else { 0 },
+                ),
+                true,
+            ),
+            (_, Workbench::Observability, _) => (
+                Some(&self.alert_filter),
+                (self.visible_alerts().len(), self.shown_alerts().len()),
+                false,
+            ),
+            _ => return SetMark::default(),
+        };
+        let noted = self.workbench == Workbench::Devices && self.device_note().is_some();
+        let filter = filter.and_then(TypedText::set);
+        SetMark {
+            filter: filter.map(|text| format!("/{text}")),
+            count: filter
+                .filter(|_| all > 0 && !noted)
+                .map(|_| format!("{left} of {all}")),
+            window: (windowed && self.window != WINDOW_MINUTES)
+                .then(|| format!("last {}", devices::window_text(self.window))),
+        }
+    }
+
+    fn stream_count(&self, stream: &LogStream) -> (usize, usize) {
+        if self.log_lines_shown() {
+            (stream.shown().len(), stream.lines.len())
+        } else {
+            (0, 0)
+        }
+    }
+
+    fn config_count(&self) -> (usize, usize) {
+        if let Some(view) = self.intended_view() {
+            let left = view.rows.iter().filter(|(mark, _)| *mark != '-').count();
+            return (left, view.lines);
+        }
+        self.config().map_or((0, 0), |(_, kept, shown, _)| {
+            (shown.len(), kept.map_or(0, |kept| kept.lines.len()))
+        })
+    }
+
     pub fn services(&self) -> &[Service] {
         &self.services
     }
@@ -3353,9 +3444,8 @@ impl Model {
             self.marked_lab_row(),
             self.lab_logs
                 .filter
-                .text
-                .is_some()
-                .then_some(self.lab_logs.lines.len()),
+                .set()
+                .map(|_| self.lab_logs.lines.len()),
         )
     }
 
@@ -3530,7 +3620,7 @@ impl Model {
 
     pub(crate) fn row_opens(&self, row: Cursor) -> Option<(usize, Tab)> {
         match row {
-            Cursor::Device(index) => Some((index, Tab::Overview)),
+            Cursor::Device(index) => Some((index, self.tab)),
             Cursor::Alert(at) => self
                 .alert_device(&self.shown_alerts()[at])
                 .map(|index| (index, Tab::Timeline)),
@@ -4126,6 +4216,7 @@ impl Model {
                 moved(self.selected.saturating_sub(1), &mut self.selected)
             }
             KeyCode::Char('a' | ' ') => moved(Some(0), &mut self.menu),
+            KeyCode::Char('x') => self.dismiss_error(),
             KeyCode::Char('?') => {
                 self.open_help();
                 Answer::Did(Vec::new())
@@ -4425,7 +4516,9 @@ impl Model {
                 .unwrap_or_else(|| self.first_focus()),
             _ => self.first_focus(),
         };
-        if self.run_pane() {
+        if self.workbench == Workbench::Devices && self.popup.is_some() {
+            Some(Out::Popup)
+        } else if self.run_pane() {
             Some(Out::Fold)
         } else if services && self.tab == Tab::Sonda && self.sonda.prompt() != &Prompt::None {
             Some(Out::Prompt)
@@ -4433,8 +4526,6 @@ impl Model {
             Some(Out::Logs)
         } else if services && self.focus == Focus::Lines {
             Some(Out::Focus(Focus::Tabs))
-        } else if self.workbench == Workbench::Devices && self.popup.is_some() {
-            Some(Out::Popup)
         } else {
             (out != self.focus).then_some(Out::Focus(out))
         }
@@ -10732,6 +10823,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn beside_the_run_pane_the_first_key_out_closes_the_entry_and_the_second_folds_the_pane() {
+        for outward in OUT_KEYS {
+            let mut model = on_alert_timeline();
+            code(&mut model, KeyCode::Enter);
+            model.run_pane = true;
+            code(&mut model, KeyCode::Enter);
+            assert!(model.popup(), "{outward:?}");
+            let line = key_line(&model, 60).concat();
+            assert!(line.contains("Esc close"), "{line}");
+
+            code(&mut model, outward);
+            assert_eq!((model.popup(), model.run_pane()), (false, true));
+            let line = key_line(&model, 60).concat();
+            assert!(line.contains("Esc fold"), "{line}");
+
+            code(&mut model, outward);
+            assert!(!model.run_pane(), "{outward:?}");
+            assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Timeline));
+        }
+    }
+
+    #[test]
     fn tab_and_shift_tab_change_the_detail_tab_on_devices_services_and_observability() {
         let mut model = devices_model(environment_located("infrahub"));
         let tabs = model.device_tabs();
@@ -10771,6 +10884,91 @@ pub(crate) mod tests {
         code(&mut model, KeyCode::BackTab);
         code(&mut model, KeyCode::BackTab);
         assert_eq!(model.tab(), Tab::Metrics);
+    }
+
+    #[test]
+    fn enter_on_a_device_row_opens_the_tab_that_is_shown() {
+        let environment: fn() -> Model = || devices_model(environment_located("infrahub"));
+        for build in [environment, lab_devices_model] {
+            for (turns, tab) in build().device_tabs().iter().enumerate() {
+                let mut model = build();
+                for _ in 0..turns {
+                    code(&mut model, KeyCode::Tab);
+                }
+                assert_eq!(model.tab(), *tab);
+
+                code(&mut model, KeyCode::Enter);
+
+                assert_eq!((model.focus(), model.tab()), (Focus::Tabs, *tab));
+            }
+        }
+
+        let mut model = on_alert_timeline();
+        code(&mut model, KeyCode::Tab);
+        assert_eq!(model.tab(), Tab::Interfaces);
+        code(&mut model, KeyCode::Enter);
+        assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Timeline));
+    }
+
+    #[test]
+    fn tab_in_the_run_pane_says_to_fold_it_first_where_there_are_tabs() {
+        let on = |mut model: Model, keys: &str| {
+            typed(&mut model, keys);
+            assert_eq!(model.focus(), Focus::Run);
+            model
+        };
+        let devices = || devices_model(environment_located("infrahub"));
+        for pressed in [KeyCode::Tab, KeyCode::BackTab] {
+            for keys in ["o", "2o", "3o"] {
+                let mut model = on(devices(), keys);
+                let shown = model.tab();
+
+                assert_eq!(code(&mut model, pressed), []);
+
+                let text = "Esc folds the run pane; then Tab changes the tab";
+                assert_eq!(model.notice(), Some(text), "{keys} {pressed:?}");
+                assert_eq!((model.focus(), model.tab()), (Focus::Run, shown));
+                code(&mut model, KeyCode::Esc);
+                code(&mut model, pressed);
+                assert_eq!(model.notice(), None, "{keys} {pressed:?}");
+                assert_ne!(model.tab(), shown, "{keys} {pressed:?}");
+            }
+
+            let mut tabless = opened(&["nobs-t-packt"]);
+            tabless.apply(listing(0, Ok(Vec::new())));
+            let mut tabless = on(tabless, "o");
+            code(&mut tabless, pressed);
+            assert_eq!(tabless.notice(), Some("no tabs here"), "{pressed:?}");
+
+            let mut lab = on(book_model(), "o");
+            let text = keymap::idle_text(&lab, pressed);
+            assert_eq!(text.as_deref(), Some("no tabs here"), "{pressed:?}");
+            code(&mut lab, pressed);
+            assert_eq!(lab.notice(), None, "{pressed:?}");
+            assert_ne!(lab.focus(), Focus::Run, "{pressed:?}");
+
+            let mut helped = on(devices(), "o");
+            ch(&mut helped, '?');
+            code(&mut helped, pressed);
+            let text = "Tab and Shift-Tab change the tab where there are tabs";
+            assert_eq!(helped.notice(), Some(text), "{pressed:?}");
+        }
+    }
+
+    #[test]
+    fn x_in_the_chooser_closes_the_error_line_and_leaves_the_chooser_open() {
+        let mut model = lab_devices_model();
+        ch(&mut model, 'e');
+        model.fail("a source", "refused".to_string());
+
+        assert_eq!(ch(&mut model, 'x'), []);
+        assert_eq!((model.error(), model.notice()), (None, None));
+        assert!(model.chooser());
+
+        assert_eq!(ch(&mut model, 'x'), []);
+        let text = "x closes the red error line when one shows";
+        assert_eq!(model.notice(), Some(text));
+        assert!(model.chooser());
     }
 
     #[test]
@@ -12655,13 +12853,17 @@ pub(crate) mod tests {
         ch(&mut model, '?');
         ch(&mut model, '?');
         assert!(model.help_all());
+        let keys = |model: &Model| -> Vec<String> {
+            crate::screen::help_text(model)
+                .iter()
+                .map(|line| line.split("  ").next().unwrap_or_default().to_string())
+                .collect()
+        };
 
-        let keys: Vec<String> = crate::screen::help_text(&model)
-            .iter()
-            .map(|line| line.split("  ").next().unwrap_or_default().to_string())
-            .collect();
+        assert_eq!(keys(&model), ["j/k", "→ l Enter", "q", "?"]);
 
-        assert_eq!(keys, ["j/k", "→ l Enter", "q", "?"]);
+        model.fail("a source", "refused".to_string());
+        assert_eq!(keys(&model), ["j/k", "→ l Enter", "q", "?", "x"]);
     }
 
     #[test]
@@ -12913,6 +13115,8 @@ pub(crate) mod tests {
         let mut model = lab_devices_model();
         ch(&mut model, 'g');
         code(&mut model, KeyCode::Enter);
+        assert_eq!(model.tab(), Tab::Config);
+        typed(&mut model, "[[");
         assert_eq!(model.tab(), Tab::Overview);
 
         assert_eq!(ch(&mut model, 'g'), []);
@@ -13140,6 +13344,8 @@ pub(crate) mod tests {
         assert!(model.run_pane());
 
         code(&mut model, KeyCode::Enter);
+        assert_eq!(model.tab(), Tab::Config);
+        typed(&mut model, "[[");
         assert_eq!(model.tab(), Tab::Overview);
         assert_eq!(ch(&mut model, 'g'), []);
         assert_eq!(model.tab(), Tab::Overview);
@@ -13169,8 +13375,6 @@ pub(crate) mod tests {
         let shown: Vec<&str> = lines.iter().map(String::as_str).collect();
         fetched(&mut model, &shown, FIRST_FETCH);
         code(&mut model, KeyCode::Enter);
-        ch(&mut model, ']');
-        ch(&mut model, ']');
         assert_eq!((model.focus(), model.tab()), (Focus::Tabs, Tab::Config));
         model
     }

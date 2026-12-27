@@ -1603,9 +1603,68 @@ fn the_devices_popup_frame_is_pinned() {
     });
 }
 
+fn entry_beside_the_run_pane() -> Shell {
+    let running = after(devices_model(), &[KeyCode::Char('2'), KeyCode::Char('u')]);
+    let to_the_entry = [
+        KeyCode::Char('1'),
+        KeyCode::Enter,
+        KeyCode::Char(']'),
+        KeyCode::Char(']'),
+        KeyCode::Enter,
+    ];
+    after(answered(running, 2), &to_the_entry)
+}
+
+#[test]
+fn the_entry_box_beside_the_run_pane_shows_two_rows_of_text() {
+    let model = entry_beside_the_run_pane();
+    assert!(model.popup() && model.run_pane());
+
+    let screen = lines(&render(model, 60, 15));
+
+    let row_of = |text: &str| {
+        screen
+            .iter()
+            .position(|row| row.contains(text))
+            .unwrap_or_else(|| panic!("no {text}\n{}", screen.join("\n")))
+    };
+    let text_rows = row_of("│   ╰─") - row_of("Esc close ╮") - 1;
+    assert_eq!(text_rows, 2, "{}", screen.join("\n"));
+    pinned(entry_beside_the_run_pane(), "devices-popup-pane", 60, 15);
+}
+
 #[test]
 fn the_devices_logs_frame_is_pinned() {
     golden("devices-logs", || on_tab(3));
+}
+
+#[test]
+fn the_paused_devices_logs_frame_is_pinned() {
+    pinned(paused(on_tab(3)), "devices-logs-paused", 60, 15);
+}
+
+#[test]
+fn at_60_columns_the_logs_row_shows_the_name_beside_following_and_paused() {
+    let of_a_service = || {
+        let keys = [KeyCode::Char('j'), KeyCode::Enter, KeyCode::Enter];
+        let mut model = after(model(false, false), &keys);
+        let logs = LOG_LINES.iter().map(|line| line.to_string()).collect();
+        model.apply(Update::Logs(0, "prometheus".to_string(), Ok(logs)));
+        model
+    };
+    let views = [
+        ("srl1  following", on_tab(3)),
+        ("srl1  paused", paused(on_tab(3))),
+        ("prometheus  following", of_a_service()),
+        ("prometheus  paused", paused(of_a_service())),
+    ];
+    for (status, model) in views {
+        let screen = lines(&render(model, 60, 15));
+
+        let end = format!(" {status}│");
+        assert!(screen[3].ends_with(&end), "{}", screen.join("\n"));
+        assert!(screen[3].contains(" Logs "), "{}", screen.join("\n"));
+    }
 }
 
 #[test]
@@ -3877,26 +3936,32 @@ fn the_newest_line_is_at_the_top_with_its_device_in_front() {
     );
 }
 
-fn logs_header(filter: Option<&str>) -> String {
+fn logs_top(filter: Option<&str>) -> Vec<String> {
     let mut model = observability_logs();
     if let Some(text) = filter {
-        press(&mut model, KeyCode::Char('/'));
-        for typed in text.chars() {
-            press(&mut model, KeyCode::Char(typed));
-        }
-        press(&mut model, KeyCode::Enter);
+        model = with_filter(model, text);
     }
-    lines(&render(model, 100, 30))[7].clone()
+    lines(&render(model, 100, 30))[6..8].to_vec()
+}
+
+fn logs_header(filter: Option<&str>) -> String {
+    logs_top(filter)[1].clone()
+}
+
+fn with_filter(model: Shell, text: &str) -> Shell {
+    let mut keys = vec![KeyCode::Char('/')];
+    keys.extend(text.chars().map(KeyCode::Char));
+    keys.push(KeyCode::Enter);
+    after(model, &keys)
 }
 
 #[test]
 fn a_kept_filter_that_keeps_every_line_says_how_many_of_how_many() {
-    let header = logs_header(Some("e"));
+    let top = logs_top(Some("e"));
 
-    assert!(
-        header.starts_with("│ all devices   6 of 6 lines "),
-        "{header}"
-    );
+    assert!(top[0].ends_with("─ /e 6 of 6 ╮"), "{top:#?}");
+    assert!(top[1].starts_with("│ all devices  "), "{top:#?}");
+    assert!(!top[1].contains("line"), "{top:#?}");
 }
 
 #[test]
@@ -3904,6 +3969,271 @@ fn with_no_filter_kept_the_header_says_how_many_lines() {
     let header = logs_header(None);
 
     assert!(header.starts_with("│ all devices   6 lines "), "{header}");
+}
+
+const MARK_SIZES: [(u16, u16); 4] = [(60, 15), (80, 24), (100, 30), (150, 40)];
+
+struct MarkedView {
+    name: &'static str,
+    build: fn() -> Shell,
+    window_keys: &'static str,
+    filter: &'static str,
+    mark: &'static str,
+}
+
+fn marked_views() -> Vec<MarkedView> {
+    let view = |name, build, window_keys, filter, mark| MarkedView {
+        name,
+        build,
+        window_keys,
+        filter,
+        mark,
+    };
+    vec![
+        view("devices", devices_model, "", "srl1", "/srl1 1 of 2"),
+        view("overview", || on_tab(0), "-", "", "last 15m"),
+        view("timeline", || on_tab(2), "-", "", "last 15m"),
+        view(
+            "device logs",
+            || on_tab(3),
+            "[-]",
+            "BGP",
+            "/BGP 4 of 5  last 15m",
+        ),
+        view("config", config_shown, "", "entry 1", "/entry 1 11 of 41"),
+        view(
+            "intended config",
+            intended_differs,
+            "",
+            "address",
+            "/address 1 of 6",
+        ),
+        view(
+            "service logs",
+            || logs_model(false),
+            "",
+            "ring",
+            "/ring 2 of 4",
+        ),
+        view("alerts", observability, "-", "firing", "/firing 1 of 2"),
+        view(
+            "metrics",
+            observability_metrics,
+            "-",
+            "srl1",
+            "/srl1 1 of 4  last 15m",
+        ),
+        view(
+            "lab logs",
+            observability_logs,
+            "-",
+            "BGP",
+            "/BGP 3 of 6  last 15m",
+        ),
+    ]
+}
+
+fn with_keys(model: Shell, keys: &str) -> Shell {
+    let keys: Vec<KeyCode> = keys.chars().map(KeyCode::Char).collect();
+    after(model, &keys)
+}
+
+#[test]
+fn a_kept_filter_and_a_changed_window_stand_in_the_top_border_of_their_box() {
+    let mut failures = Vec::new();
+    for view in marked_views() {
+        for (width, height) in MARK_SIZES {
+            let mut model = with_keys((view.build)(), view.window_keys);
+            if !view.filter.is_empty() {
+                model = with_filter(model, view.filter);
+            }
+            let mark = if view.name == "devices" && width < 100 {
+                "/srl1"
+            } else {
+                view.mark
+            };
+
+            let screen = lines(&render(model, width, height)).join("\n");
+
+            if !screen.contains(&format!("─ {mark} ╮")) {
+                failures.push(format!("{} {width}x{height}\n{screen}", view.name));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn with_no_filter_and_the_default_window_no_top_border_has_a_mark() {
+    let mut failures = Vec::new();
+    for view in marked_views() {
+        for (width, height) in MARK_SIZES {
+            let screen = lines(&render((view.build)(), width, height)).join("\n");
+
+            assert!(screen.contains("─╮"), "{screen}");
+            if screen.contains(" ╮") {
+                failures.push(format!("{} {width}x{height}\n{screen}", view.name));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn a_changed_window_leaves_no_mark_on_the_alerts_box() {
+    for (width, height) in MARK_SIZES {
+        let model = with_keys(observability(), "-");
+        assert_eq!((model.tab(), model.window()), (Tab::Alerts, 15));
+
+        let screen = lines(&render(model, width, height)).join("\n");
+
+        assert!(!screen.contains(" ╮"), "{screen}");
+    }
+}
+
+#[test]
+fn a_kept_filter_has_no_count_while_its_view_draws_no_rows() {
+    type Case = (
+        &'static str,
+        fn() -> Shell,
+        &'static str,
+        &'static str,
+        fn(Shell) -> Shell,
+    );
+    let no_devices: fn(Shell) -> Shell = |mut model| {
+        model.apply(Update::Devices(Ok(Vec::new())));
+        assert!(model.source_note().is_some());
+        model
+    };
+    let cases: [Case; 5] = [
+        (
+            "device logs",
+            || on_tab(3),
+            "BGP",
+            "BGP neighbor",
+            |mut model| {
+                let refused = Err("refused".to_string());
+                model.apply(Update::DeviceLogs("srl1".to_string(), refused));
+                model
+            },
+        ),
+        (
+            "device logs, no devices",
+            || on_tab(3),
+            "BGP",
+            "BGP neighbor",
+            no_devices,
+        ),
+        (
+            "lab logs",
+            observability_logs,
+            "BGP",
+            "BGP neighbor",
+            |mut model| {
+                model.apply(Update::LabLogs(Err("refused".to_string())));
+                model
+            },
+        ),
+        (
+            "metrics",
+            observability_metrics,
+            "srl1",
+            "INTERFACES UP",
+            stack_down,
+        ),
+        (
+            "config",
+            config_shown,
+            "entry 1",
+            "ipv4 entry 1",
+            no_devices,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, build, filter, row, change) in cases {
+        let drawn = |model| lines(&render(model, 100, 30)).join("\n");
+        let filtered = || with_filter(build(), filter);
+        let before = drawn(filtered());
+        assert!(before.contains(row), "{name}\n{before}");
+        assert!(
+            before.contains(&format!("─ /{filter} ")),
+            "{name}\n{before}"
+        );
+        assert!(
+            !before.contains(&format!("─ /{filter} ╮")),
+            "{name}\n{before}"
+        );
+
+        let after = drawn(change(filtered()));
+
+        assert!(!after.contains(row), "{name}\n{after}");
+        if !after.contains(&format!("─ /{filter} ╮")) {
+            failures.push(format!("{name}\n{after}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+fn marked_border(name: &str, filter: &str, width: u16, height: u16) -> String {
+    let mut model = devices_model();
+    let mut devices = model.devices().to_vec();
+    devices[0].name = name.to_string();
+    model.apply(Update::Devices(Ok(devices)));
+    model.apply(Update::DeviceLogs(name.to_string(), Ok(device_logs())));
+    let model = with_filter(with_keys(after(model, &[KeyCode::Enter]), "]]-]"), filter);
+    assert_eq!(model.tab(), Tab::Logs);
+    lines(&render(model, width, height))[2].clone()
+}
+
+#[test]
+fn a_mark_with_little_room_loses_its_count_then_the_end_of_its_filter() {
+    let whole = marked_border("srl1", "BGP", 60, 15);
+    let uncounted = marked_border("srl1", "neighbor 10.1", 60, 15);
+    let cut = marked_border("srl1", "neighbor 10.1.99.2", 60, 15);
+    let wide_letters = marked_border("srl1", "界界界界界界界界界", 60, 15);
+
+    assert!(
+        whole.ends_with("╭ srl1 ────── /BGP 4 of 5  last 15m ╮"),
+        "{whole}"
+    );
+    assert!(
+        uncounted.ends_with("╭ srl1 ─── /neighbor 10.1  last 15m ╮"),
+        "{uncounted}"
+    );
+    assert!(
+        cut.ends_with("╭ srl1 ─ /neighbor 10.1.…  last 15m ╮"),
+        "{cut}"
+    );
+    assert!(wide_letters.contains("…  last 15m ╮"), "{wide_letters}");
+}
+
+#[test]
+fn a_long_filter_beside_a_long_name_keeps_the_window_whole() {
+    let name = "nobs-t-a-device-whose-name-is-longer-than-every-box-of-the-screen-at-150-columns-and-then-some-more";
+    for (width, height) in MARK_SIZES {
+        let border = marked_border(name, &"neighbor ".repeat(20), width, height);
+
+        assert!(border.contains("╭ nobs-t-a-device-"), "{border}");
+        assert!(border.contains("─ /"), "{border}");
+        assert!(border.ends_with("…  last 15m ╮"), "{border}");
+    }
+}
+
+#[test]
+fn a_traffic_title_that_does_not_fit_its_column_loses_a_word_before_it_is_cut() {
+    let title = |width, height| {
+        let model = with_keys(observability_metrics(), "-");
+        lines(&render(model, width, height)).join("\n")
+    };
+
+    let narrow = title(60, 15);
+    let wide = title(100, 30);
+
+    assert!(
+        narrow.contains("BGP SESSIONS UP TRAFFIC IN 15m "),
+        "{narrow}"
+    );
+    assert!(wide.contains("TRAFFIC IN, LAST 15m "), "{wide}");
 }
 
 #[test]

@@ -3,7 +3,7 @@
  metrics: refused  2s ago
  alerts 2 firing · silences 0 · metrics ? · logs —
 ╭ Alerts 2  Logs   Metrics  ───────────────────────────────╮
-│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN, LAS…  │
+│   DEVICE INTERFACES UP BGP SESSIONS UP TRAFFIC IN 30m    │
 │▌○ srl1   ?             ?               —                ›│
 │ ○ srl2   ?             ?               —                ›│
 │ ○ srl3   ?             ?               —                ›│

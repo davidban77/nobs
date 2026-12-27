@@ -33,8 +33,8 @@ use crate::keymap::{self, Group, Hint, Place};
 use crate::run::End;
 use crate::shell::{
     absent, kind_text, major_minor, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry,
-    Model, Reach, Run, RunMeasure, RunState, StackKind, StackState, Tab, Workbench, EXTERNAL,
-    NO_BREAK, OBSERVABILITY_TABS, RUNNING,
+    MarkedBox, Model, Reach, Run, RunMeasure, RunState, SetMark, StackKind, StackState, Tab,
+    Workbench, EXTERNAL, NO_BREAK, OBSERVABILITY_TABS, RUNNING,
 };
 use crate::theme::{fitting, state, text_width, Emoji, Mark, Role, Theme};
 use crate::view;
@@ -58,12 +58,15 @@ const TAB_GAP_LEAST: u16 = 9;
 const TERMINAL_LEAST: u16 = 2;
 const NODES_LEAST: u16 = 4;
 const ALERTS_LEAST: u16 = 2;
+const ENTRY_LEAST: u16 = 6;
 const BORDERS: u16 = 2;
 const PANELS_WIDE: u16 = 80;
 const PANELS_TALL: u16 = 24;
 const PANEL_HEIGHT: u16 = 4;
 const GRAPH_LEAST: u16 = 7;
 const GRAPH_MOST: u16 = 8;
+const MARK_SPARE: usize = 3;
+const CUT_FILTER_LEAST: usize = 2;
 const LAST_WIDTH: usize = 6;
 const SPARK_WIDTH: usize = 24;
 
@@ -339,6 +342,7 @@ fn workbench_least(model: &Model) -> u16 {
     };
     let tab_rows = match (model.workbench(), model.tab()) {
         (Workbench::Lab, _) => 1,
+        (Workbench::Devices, Tab::Timeline) if model.popup() => ENTRY_LEAST,
         (Workbench::Services, Tab::Overview) | (_, Tab::Timeline | Tab::Config) => 2,
         (_, Tab::Overview | Tab::Logs | Tab::Alerts | Tab::Metrics | Tab::Terminal) => 1,
         (_, Tab::Interfaces) => 3,
@@ -363,6 +367,46 @@ fn right(frame: &mut Frame, area: Rect, line: Line<'_>, margin: u16) {
         .min(area.width.saturating_sub(margin));
     let x = area.right().saturating_sub(margin + width);
     frame.render_widget(Paragraph::new(line), Rect::new(x, area.y, width, 1));
+}
+
+fn mark_text(mark: &SetMark, room: usize) -> String {
+    let window = mark.window.as_deref().unwrap_or_default();
+    let Some(filter) = &mark.filter else {
+        return window.to_string();
+    };
+    let gap = if window.is_empty() { "" } else { "  " };
+    let end = format!("{gap}{window}");
+    if let Some(count) = &mark.count {
+        let whole = format!("{filter} {count}{end}");
+        if text_width(&whole) <= room {
+            return whole;
+        }
+    }
+    let left = room.saturating_sub(text_width(&end)).max(CUT_FILTER_LEAST);
+    format!(
+        "{}{end}",
+        fitted(vec![(filter.clone(), Style::new())], left)
+    )
+}
+
+fn marked_box(
+    frame: &mut Frame,
+    area: Rect,
+    block: Block,
+    title: impl Into<Line<'static>>,
+    mark: &SetMark,
+) {
+    let title = title.into();
+    let least = text_width(&mark_text(mark, 0));
+    if least == 0 {
+        frame.render_widget(block.title_top(title), area);
+        return;
+    }
+    let free = usize::from(area.width.saturating_sub(BORDERS)).saturating_sub(MARK_SPARE);
+    let title = cut_line(title, free.saturating_sub(least));
+    let text = mark_text(mark, free.saturating_sub(title.width()));
+    frame.render_widget(block.title_top(title), area);
+    right(frame, area, Line::from(format!(" {text} ")), 1);
 }
 
 pub(crate) const OPENS_WIDTH: usize = 2;
@@ -562,6 +606,11 @@ fn column_gap(columns: &[Column], opens: usize, width: usize) -> usize {
     }
 }
 
+fn grow_room(columns: &[Column], opens: usize, width: usize) -> usize {
+    let gap = column_gap(columns, opens, width);
+    width.saturating_sub(gap + opens + fixed_width(columns, gap))
+}
+
 fn kept_widths(columns: &[Column], rows: &[TableRow], width: usize) -> Vec<Option<usize>> {
     let name = rows
         .iter()
@@ -618,7 +667,12 @@ fn cut_line(line: Line<'static>, width: usize) -> Line<'static> {
 }
 
 fn with_word(name: Line<'static>, word: Line<'static>, width: usize) -> Line<'static> {
-    let mut line = cut_line(name, width.saturating_sub(word.width() + 1));
+    let over = (name.width() + 1 + word.width()).saturating_sub(width);
+    let mut line = name;
+    if let Some(name) = line.spans.last_mut() {
+        let room = name.width().saturating_sub(over);
+        name.content = cut_middle(&name.content, room).into();
+    }
     let gap = width.saturating_sub(line.width() + word.width());
     line.spans.push(Span::raw(" ".repeat(gap)));
     line.spans.extend(line_spans(word));
@@ -660,7 +714,7 @@ pub(crate) fn table(
             .retain(|_| kept.next().is_some_and(Option::is_some));
     }
     let gap = column_gap(&columns, opens, usize::from(area.width));
-    let free = usize::from(area.width).saturating_sub(gap + opens + fixed_width(&columns, gap));
+    let free = grow_room(&columns, opens, usize::from(area.width));
     let grown: Vec<usize> = columns
         .iter()
         .enumerate()
@@ -1236,9 +1290,10 @@ fn service_cells(model: &Model) -> Vec<[String; 6]> {
         .services()
         .iter()
         .map(|service| {
+            let [state, _] = state_texts(service);
             [
                 service.name.clone(),
-                state_text(service),
+                state,
                 service_health(service).1.to_string(),
                 service.port.clone().unwrap_or("—".to_string()),
                 service.age.as_deref().map_or("—".to_string(), short_age),
@@ -1265,7 +1320,7 @@ fn chip_width(text: &str) -> usize {
 fn say_without_health(
     columns: &mut Vec<Column>,
     rows: &mut [TableRow],
-    words: &[(&str, Role)],
+    words: &[(&str, String, Role)],
     width: usize,
     theme: Theme,
 ) {
@@ -1275,9 +1330,9 @@ fn say_without_health(
     columns.truncate(2);
     columns[1].width = words
         .iter()
-        .map(|(word, _)| text_width(word))
+        .map(|(word, ..)| text_width(word))
         .fold(text_width(&columns[1].title), usize::max);
-    for (row, (word, role)) in rows.iter_mut().zip(words) {
+    for (row, (word, _, role)) in rows.iter_mut().zip(words) {
         let style = match row.style {
             Some(_) => Style::new(),
             None => theme.role(*role),
@@ -1289,7 +1344,7 @@ fn say_without_health(
         return;
     }
     columns.truncate(1);
-    for (row, (_, role)) in rows.iter_mut().zip(words) {
+    for (row, (.., role)) in rows.iter_mut().zip(words) {
         if *role == Role::Good {
             row.cells.truncate(1);
         }
@@ -1303,9 +1358,10 @@ fn say_without_health(
         .fold(columns[0].width, usize::max);
     let opens = opens_width(rows);
     let free = width.saturating_sub(column_gap(columns, opens, width) + opens);
-    for row in rows {
-        if let [name, word] = row.cells.as_slice() {
-            row.cells = vec![with_word(name.clone(), word.clone(), free)];
+    for (row, (_, short, _)) in rows.iter_mut().zip(words) {
+        if let [name, long] = row.cells.as_slice() {
+            let short = Line::styled(short.clone(), long.style);
+            row.cells = vec![with_word(name.clone(), short, free)];
         }
     }
 }
@@ -1341,15 +1397,20 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             },
         })
         .collect();
-    let words: Vec<(&str, Role)> = services
+    let words: Vec<(&str, String, Role)> = services
         .iter()
         .zip(&cells)
         .zip(&healths)
         .map(|((service, row), (health_word, _))| {
             let shown = state(&service.state).role;
             match attention([shown, state(health_word).role]) {
-                Some(role) if role != shown => (row[2].as_str(), role),
-                _ => (row[1].as_str(), shown),
+                Some(role) if role != shown => {
+                    (row[2].as_str(), short_health(&row[2]).to_string(), role)
+                }
+                _ => {
+                    let [_, short] = state_texts(service);
+                    (row[1].as_str(), short, shown)
+                }
             }
         })
         .collect();
@@ -1364,7 +1425,8 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
             let health = state(health_word);
             let mut cells = vec![Line::from(vec![
                 Span::styled(theme.glyph(shown.mark), theme.role(shown.role)),
-                Span::raw(format!(" {}", row[0])),
+                Span::raw(" "),
+                Span::raw(row[0].clone()),
             ])];
             for (column, text) in row.iter().cloned().enumerate().skip(1) {
                 cells.push(match column {
@@ -1378,7 +1440,7 @@ fn service_rows(frame: &mut Frame, area: Rect, model: &Model) {
                 _ if index == at && !model.title_row() => None,
                 Some(role) => {
                     for line in &mut cells {
-                        *line = Line::from(line.to_string());
+                        *line = line.spans.iter().map(|span| span.content.clone()).collect();
                     }
                     Some(theme.chip(role))
                 }
@@ -1432,7 +1494,8 @@ fn short_age(age: &str) -> String {
 }
 
 fn detail_box(frame: &mut Frame, area: Rect, model: &Model, wide: bool, title: String) -> Rect {
-    frame.render_widget(boxed(model, Holder::Pane).title_top(title), area);
+    let mark = model.set_mark(MarkedBox::View);
+    marked_box(frame, area, boxed(model, Holder::Pane), title, &mark);
     let [tab_row, content] = tab_content(area);
     if model.tab_line_shown() {
         tabs(frame, tab_row, model, wide);
@@ -1538,10 +1601,20 @@ fn tabs(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
             plain
         }
     };
-    let line = line_in(width);
     let line = match logs {
-        Some((_, mode)) if status(&line).is_none() => line_in(width.saturating_sub(mode.len() + 2)),
-        _ => line,
+        None => line_in(width),
+        Some((name, mode)) => {
+            let beside = |status: usize| width.saturating_sub(status + 2);
+            let line_with = |status: usize| {
+                [width, beside(status)]
+                    .into_iter()
+                    .map(line_in)
+                    .find(|line| line.width() <= beside(status))
+            };
+            line_with(name.chars().count() + 2 + mode.len())
+                .or_else(|| line_with(mode.len()))
+                .unwrap_or_else(|| line_in(beside(mode.len())))
+        }
     };
     let status = status(&line);
     frame.render_widget(Paragraph::new(line), area);
@@ -1705,11 +1778,17 @@ pub(crate) fn link(buffer: &mut Buffer, x: u16, y: u16, text: &str, url: &str) {
     }
 }
 
-fn state_text(service: &crate::shell::Service) -> String {
+fn state_texts(service: &crate::shell::Service) -> [String; 2] {
     match service.exit_code {
-        Some(code) if service.state == "exited" => format!("exited ({code})"),
-        _ => service.state.clone(),
+        Some(code) if service.state == "exited" => {
+            [format!("exited ({code})"), format!("exit {code}")]
+        }
+        _ => [service.state.clone(), service.state.clone()],
     }
+}
+
+fn short_health(word: &str) -> &str {
+    word.strip_prefix("http ").unwrap_or(word)
 }
 
 fn attention(roles: [Role; 2]) -> Option<Role> {
@@ -1749,8 +1828,9 @@ fn service_lines(model: &Model, width: usize) -> (Vec<Line<'static>>, Vec<Link>)
         .and_then(|row| model.version(row.service))
         .or(tag)
         .unwrap_or("—");
+    let [state_text, _] = state_texts(service);
     let mut state_parts = vec![(
-        format!(" {} ", state_text(service)),
+        format!(" {state_text} "),
         theme.chip(state(&service.state).role),
     )];
     if let Some(age) = service.age.as_deref() {
@@ -2151,9 +2231,11 @@ fn devices(frame: &mut Frame, area: Rect, model: &Model) {
 fn device_list(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
     let visible = model.visible_devices();
     let focused = holder(model) == Holder::Devices;
-    let block = framed(model.theme(), focused).title_top(format!(" devices {} ", visible.len()));
+    let block = framed(model.theme(), focused);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let title = format!(" devices {} ", visible.len());
+    let mark = model.set_mark(MarkedBox::DeviceList);
+    marked_box(frame, area, block, title, &mark);
     let [list, separator, alerts] = list_and_box(inner);
     let first = match model.device_note() {
         Some(note) => {
@@ -2781,11 +2863,9 @@ fn observability(frame: &mut Frame, area: Rect, model: &Model) {
     }
     bottom.push(Span::raw(" "));
     let bottom = Line::from(bottom);
-    let block = framed(model.theme(), focused)
-        .title_top(Line::from(top))
-        .title_bottom(bottom);
+    let block = framed(model.theme(), focused).title_bottom(bottom);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    marked_box(frame, area, block, top, &model.set_mark(MarkedBox::View));
     match model.tab() {
         Tab::Logs => logs_view(frame, inner, model),
         Tab::Metrics => metrics_view(frame, inner, model),
@@ -2828,7 +2908,9 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
         .iter()
         .map(|row| row.name.chars().count())
         .fold("DEVICE".len(), usize::max);
-    let traffic = format!("TRAFFIC IN, LAST {}", devices::window_text(window));
+    let last = devices::window_text(window);
+    let traffic = format!("TRAFFIC IN, LAST {last}");
+    let short_traffic = format!("TRAFFIC IN {last}");
     let used = GUTTER
         + MARK_WIDTH
         + name_width
@@ -2849,12 +2931,12 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
     let traffic_width = traffic.chars().count().max(spark_width + 1 + LAST_WIDTH);
     columns.push(Column {
         grow: true,
-        ..column(traffic, traffic_width)
+        ..column(traffic.clone(), traffic_width)
     });
     let history = model.history();
     let now = model.wall_seconds();
     let at = model.marked_metrics_row();
-    let lines = rows
+    let lines: Vec<TableRow> = rows
         .iter()
         .map(|row| {
             let health = state(row.health.text());
@@ -2902,6 +2984,12 @@ fn metrics_view(frame: &mut Frame, area: Rect, model: &Model) {
             }
         })
         .collect();
+    let room = grow_room(&columns, opens_width(&lines), usize::from(area.width));
+    if text_width(&traffic) > room && text_width(&short_traffic) <= room {
+        if let Some(column) = columns.last_mut() {
+            column.title = short_traffic;
+        }
+    }
     table(
         frame,
         table_area,
@@ -2983,15 +3071,12 @@ fn lab_log_rows(frame: &mut Frame, area: Rect, model: &Model) {
     }
     let (lines, _, marked, held) = model.lab_logs();
     let [header, rows_area] = header_and_rows(area);
-    let count = match held {
-        Some(held) => format!("{} of {}", lines.len(), counted(held, "line")),
-        None => counted(lines.len(), "line"),
+    let title = match held {
+        Some(_) => " all devices".to_string(),
+        None => format!(" all devices   {}", counted(lines.len(), "line")),
     };
     let width = usize::from(area.width);
-    frame.render_widget(
-        Paragraph::new(fit(&format!(" all devices   {count}"), width)),
-        header,
-    );
+    frame.render_widget(Paragraph::new(fit(&title, width)), header);
     let pad = lines
         .iter()
         .map(|(_, device, _)| device.chars().count())
@@ -4190,15 +4275,22 @@ fn intended_pane(
 }
 
 fn cut_middle(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    if count <= width {
+    if text_width(text) <= width {
         return text.to_string();
     }
     let kept = width.saturating_sub(1);
-    let head = kept / 2;
-    let start: String = text.chars().take(head).collect();
-    let end: String = text.chars().skip(count - (kept - head)).collect();
-    format!("{start}…{end}")
+    let start = fitting(text, kept / 2);
+    let mut left = kept - text_width(start);
+    let mut end = text.len();
+    for (at, letter) in text.char_indices().rev() {
+        let size = text_width(letter.encode_utf8(&mut [0; 4]));
+        if size > left {
+            break;
+        }
+        left -= size;
+        end = at;
+    }
+    format!("{start}…{}", &text[end..])
 }
 
 pub(crate) fn header_and_rows(area: Rect) -> [Rect; 2] {
@@ -4366,6 +4458,7 @@ const NOTHING_RAN: &str = " run  no action has run yet · a actions";
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
     let opens = model.run().is_some() || !model.untested().is_empty();
     let hint = match (model.run_pane(), opens) {
+        (true, _) if model.popup() => Line::raw(""),
         (true, _) => hints_line(&[keymap::FOLDS], model.theme()),
         (false, true) => hints_line(&[keymap::OPENS_PANE], model.theme()),
         (false, false) => Line::raw(""),
@@ -4379,7 +4472,11 @@ fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = title_hint(keymap::FOLDS, model.theme());
+    let hint = if model.popup() {
+        Line::raw("")
+    } else {
+        title_hint(keymap::FOLDS, model.theme())
+    };
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 2);
     let mut title = run_title(model, before_hint);
     title.push(Span::raw(" "));
@@ -6908,9 +7005,9 @@ pub(crate) mod tests {
         key(&mut model, KeyCode::Tab);
         assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1");
         key(&mut model, KeyCode::Enter);
-        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › overview");
-        key(&mut model, KeyCode::Tab);
         assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › interfaces");
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(trail_of(&model), "nobs-t-one › devices › srl1 › timeline");
 
         let mut model = popup_of(timeline_of(3));
         assert_eq!(
@@ -8278,6 +8375,7 @@ pub(crate) mod tests {
             (|| services_log_of(forty_lines()), vec![]),
             (config_tab, vec![]),
             (|| sonda_of(10), vec![]),
+            (boxed_entry, vec![]),
         ];
         let panes: [Build; 2] = [|| rich(Some(false)), || rich(Some(true))];
         for pane in panes {
@@ -8793,6 +8891,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn while_an_entry_box_is_open_the_run_pane_and_the_run_line_do_not_say_esc_fold() {
+        let pane: Build = || moved(moved(boxed_entry(), 'm', 1), 'y', 1);
+        let line: Build = || with_an_error_and_the_run_pane(boxed_entry());
+        for (build, start) in [(pane, "╭ run  "), (line, " run  ")] {
+            let mut model = build();
+            let rows = settled(&mut model, 60, 15);
+            let run = row_with(&rows, " run  ");
+            assert!((model.popup(), model.run_pane()) == (true, true), "{run}");
+            assert!(run.starts_with(start), "{run}");
+            assert!(!run.contains("Esc fold"), "{run}");
+
+            code(&mut model, KeyCode::Esc);
+
+            let rows = settled(&mut model, 60, 15);
+            let run = row_with(&rows, " run  ");
+            assert!((model.popup(), model.run_pane()) == (false, true), "{run}");
+            assert!(run.contains("Esc fold"), "{run}");
+        }
+    }
+
+    #[test]
+    fn the_key_line_of_a_device_overview_names_the_window_and_not_the_brackets() {
+        for build in [devices_bench as Build, lab_devices_model] {
+            let mut model = build();
+            focus_tabs(&mut model);
+            assert_eq!(Place::of(&model), Place::DeviceOverview);
+
+            let line = key_line(&model, 100).concat();
+            assert!(line.contains("  - + window  "), "{line}");
+            for width in [60, 100] {
+                let line = key_line(&model, width).concat();
+                assert!(!line.contains("[ ] tab"), "{line}");
+            }
+
+            press(&mut model, '?');
+            let screen = settled(&mut model, 60, 15).join("\n");
+            assert!(screen.contains("  - + window"), "{screen}");
+        }
+    }
+
+    #[test]
     fn the_key_line_and_the_help_name_tab_and_j_k_for_each_lab_focus_and_the_device_tabs() {
         let lab_line = " Tab focus  j/k move  D deploy  X destroy  a actions  ? help";
         assert_eq!(key_line(&lab_bench(2), 100), [lab_line], "chapters");
@@ -8800,9 +8939,8 @@ pub(crate) mod tests {
         assert_eq!(lab.focus(), Focus::Tabs);
         assert_eq!(key_line(&lab, 100), [lab_line], "nodes");
 
-        let tab_line = " Tab next tab  [ ] tab  Esc back  ";
         for (tab, start) in [
-            (Tab::Overview, tab_line),
+            (Tab::Overview, " Tab next tab  Esc back  - + window  "),
             (
                 Tab::Interfaces,
                 " Tab next tab  Esc back  j/k move  F flap  ",
@@ -9609,11 +9747,52 @@ pub(crate) mod tests {
                 "● grafana          ›│",
                 "● infrahub-server  ›│",
                 "● loki    degraded ›│",
-                "● pr… exited (137) ›│",
+                "● pro…eus exit 137 ›│",
             ] {
                 assert!(row_with(&rows, expected).starts_with('│'));
             }
         }
+    }
+
+    #[test]
+    fn stopped_services_of_one_family_draw_different_names_at_60_columns() {
+        let names = [
+            "infrahub-cache",
+            "infrahub-database",
+            "infrahub-message-queue",
+            "infrahub-server",
+            "infrahub-task-manager",
+            "infrahub-task-worker",
+        ];
+        let stopped = names.map(|name| nobs_core::lab::Service {
+            exit_code: Some(2),
+            ..row(name, "exited")
+        });
+        for emoji in [false, true] {
+            let mut model = opened("packt");
+            model.apply(listing(0, Ok(stopped.to_vec())));
+            model.set_theme(theme().with_emoji(emoji));
+
+            let rows = drawn(&mut model, 60, 15);
+
+            for expected in [
+                "● infr…ache exit 2 ›│",
+                "● infr…base exit 2 ›│",
+                "● infr…ueue exit 2 ›│",
+                "● infr…rver exit 2 ›│",
+                "● infr…ager exit 2 ›│",
+                "● infr…rker exit 2 ›│",
+            ] {
+                assert!(row_with(&rows, expected).starts_with('│'));
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_is_cut_in_the_middle_by_the_cells_it_takes() {
+        assert_eq!(cut_middle("infrahub-server", 15), "infrahub-server");
+        assert_eq!(cut_middle("infrahub-server", 10), "infr…erver");
+        assert_eq!(cut_middle("日本語日本語", 7), "日…本語");
     }
 
     fn services_listed(services: &[(&str, &str, &str)]) -> Model {
@@ -9687,7 +9866,7 @@ pub(crate) mod tests {
             ("infrahub", "external", "down"),
             ("nautobot-server", "external", "http 503"),
         ]);
-        let expected = ["SERVICE", "○ infrahub down ›", "○ nautob… http 503 ›"];
+        let expected = ["SERVICE", "○ infrahub down ›", "○ nauto…server 503 ›"];
         assert_services_rows(&mut long, (60, 15), &expected);
     }
 
@@ -9708,8 +9887,15 @@ pub(crate) mod tests {
             model.set_theme(theme().with_emoji(emoji));
             for width in 60..=150 {
                 let rows = left_pane(&drawn(&mut model, width, 24));
-                let health_drawn = row_with(&rows, "SERVICE").contains("HEALTH");
+                let titles = row_with(&rows, "SERVICE");
+                let health_drawn = titles.contains("HEALTH");
+                let state_drawn = titles.contains("STATE");
                 for (name, _, _, word) in &services[1..] {
+                    let word = match *word {
+                        "http 503" if !state_drawn => " 503",
+                        "exited (137)" if !state_drawn => "exit 137",
+                        word => word,
+                    };
                     let start = &name[..2];
                     let row = rows
                         .iter()
@@ -9725,7 +9911,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_word_of_a_services_row_has_the_colour_of_the_row_or_its_own_when_selected() {
-        for names in [["db", "sot"], ["alertmanager", "infrahub-server"]] {
+        for (names, word) in [
+            (["db", "sot"], "http 503"),
+            (["alertmanager", "infrahub-server"], "503"),
+        ] {
             for depth in DEPTHS {
                 let theme = Theme::new(depth);
                 let mut model = services_listed(&[
@@ -9739,7 +9928,7 @@ pub(crate) mod tests {
                 let selected = cell_style(&buffer, "degraded ›│");
                 assert!(shows(selected, theme.warning()), "{depth:?} {selected:?}");
                 assert!(shows(selected, theme.selected_row()), "{depth:?}");
-                let painted = cell_style(&buffer, "http 503 ›│");
+                let painted = cell_style(&buffer, &format!("{word} ›│"));
                 assert!(shows(painted, theme.chip(Role::Warning)), "{depth:?}");
                 assert_eq!(painted, cell_style(&buffer, &names[1][..3]), "{depth:?}");
             }
@@ -10754,6 +10943,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_full_help_names_the_time_window_when_only_metrics_exist() {
+        let entries = shown(only(Service::Metrics), Workbench::Devices);
+
+        assert!(
+            entries.contains(&"- +  time window".to_string()),
+            "{entries:?}"
+        );
+    }
+
+    #[test]
     fn each_entry_of_the_work_list_is_listed_only_in_a_lab_that_has_its_thing() {
         use Workbench::{Devices, Lab, Observability, Services};
         let cases: [(Workbench, &str, Build, Build); 39] = [
@@ -10788,7 +10987,7 @@ pub(crate) mod tests {
                 alerts_only,
                 no_services,
             ),
-            (Devices, "- +  timeline window", environment, no_services),
+            (Devices, "- +  time window", environment, no_services),
             (Devices, "f  follow/pause logs", environment, no_services),
             (
                 Devices,
