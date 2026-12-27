@@ -11,10 +11,11 @@
 │  ● sonda         running  ● ok        8085  36s   ›││                                            │
 │                                                    ││ Ports                                      │
 │                                                    ││ 9090/tcp   http://localhost:9090           │
-│                                                    ││                                            │
-│                                                    ││ Last lines                                 │
-│                                                    ││ no lines yet                               │
-│                                                    ││                                            │
+│         ╭ question ───────────────────────────────────────────────────────────────────╮          │
+│         │ Destroy every service of autocon5, which removes the environment's volumes? │          │
+│         │ y/n                                                                         │          │
+│         │ nobs --environment autocon5 destroy --yes                                   │          │
+│         ╰─────────────────────────────────────────────────────────────────────────────╯          │
 │                                                    ││                                            │
 │                                                    ││                                            │
 │                                                    ││                                            │
@@ -26,5 +27,4 @@
 │                                                    ││                                            │
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
  run  no action has run yet · a actions
- Destroy every service of autocon5, which removes the environment's volumes? y/n
- nobs --environment autocon5 destroy --yes
+ y yes  Esc no

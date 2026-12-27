@@ -421,6 +421,7 @@ pub(crate) const SOURCE_DEVICE: &str = "needs a device listed in the source of t
 pub(crate) const LAB_NODES: &str = "needs a lab with nodes that nobs reaches over SSH";
 pub(crate) const INTENDED: &str = "needs intended config for this device from the source of truth";
 pub(crate) const DRIVER: &str = "needs a device of a kind nobs has a driver for";
+pub(crate) const LOOPBACK: &str = "flap is not offered on a loopback interface";
 pub(crate) const CHAPTER: &str = "needs a chapter of a book lab";
 pub(crate) const LAB_FOLDER: &str = "needs an environment folder that nobs found";
 pub(crate) const SCENARIO: &str = "needs a scenario selected in the list";
@@ -436,11 +437,18 @@ pub(crate) fn need_text(action: &Action, target: Option<&Target>, model: &Model)
         Row::Device if environment => SOURCE_DEVICE,
         Row::Device => ENVIRONMENT,
         Row::Node if lab && action.ask == Ask::Push && target.is_some() => INTENDED,
+        Row::Interface if lab && target.is_some_and(|target| on_loopback(target, model)) => {
+            LOOPBACK
+        }
         Row::Interface if lab => DRIVER,
         Row::Node | Row::Interface | Row::EveryNode => LAB_NODES,
         Row::Chapter => CHAPTER,
         Row::Lab(_) => LAB_FOLDER,
     }
+}
+
+fn on_loopback(target: &Target, model: &Model) -> bool {
+    matches!(target, Target::Interface { device, interface } if model.is_loopback(device, interface))
 }
 
 pub(crate) fn fits(action: &Action, model: &Model) -> bool {
@@ -546,6 +554,7 @@ pub(crate) fn pieces(
             let args = words.chain([vec![OsString::from(name)]]).collect();
             (lab.dir.clone().into(), args)
         }
+        (Row::Interface, target) if on_loopback(target, model) => return None,
         (Row::Interface, Target::Interface { device, interface }) if simulated(model) => {
             let lab = model
                 .located()

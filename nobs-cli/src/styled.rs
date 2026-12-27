@@ -1067,10 +1067,10 @@ mod tests {
         assert_eq!(
             plain(&styled),
             [
-                "╭─ flap · srl1 ethernet-1/1 · 1 BGP session ──────────────────────────────────────────────────────────╮",
-                "│ ✓  srl1 ethernet-1/1        goes down for 60s, up for 30s, again and again for 4m, in the simulator │",
-                "│ ✓  the session to 10.1.2.2  follows                                                                 │",
-                "╰─────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+                "╭─ flap · srl1 ethernet-1/1 · 1 BGP session ────────────────────────────────────────────────────────────────╮",
+                "│ ✓  srl1 ethernet-1/1        is up for 30s, then down for 60s, in turn until 4m are over, in the simulator │",
+                "│ ✓  the session to 10.1.2.2  follows                                                                       │",
+                "╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
                 "flap started; ends in about 4m",
             ]
             .join("\n")
@@ -1078,7 +1078,7 @@ mod tests {
         let out = crate::flap_story(&flap, None);
         assert_eq!(
             out,
-            "srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator\nthe session to 10.1.2.2 follows\nflap started; ends in about 4m"
+            "srl1 ethernet-1/1 is up for 30s, then down for 60s, in turn until 4m are over, in the simulator\nthe session to 10.1.2.2 follows\nflap started; ends in about 4m"
         );
     }
 

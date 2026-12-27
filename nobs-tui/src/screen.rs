@@ -72,6 +72,7 @@ const SPARK_WIDTH: usize = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Holder {
+    Question,
     Chooser,
     Keys,
     Menu,
@@ -88,6 +89,13 @@ enum Holder {
 }
 
 fn holder(model: &Model) -> Holder {
+    if open_box(model).is_some() {
+        return Holder::Question;
+    }
+    holder_behind(model)
+}
+
+fn holder_behind(model: &Model) -> Holder {
     if model.help() {
         return Holder::Keys;
     }
@@ -148,6 +156,15 @@ fn clear(frame: &mut Frame, area: Rect, theme: Theme) {
     frame.buffer_mut().set_style(area, theme.base());
 }
 
+fn centred(area: Rect, width: u16, height: u16) -> Rect {
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}
+
 pub fn draw(frame: &mut Frame, model: &Model) {
     let area = frame.area();
     let theme = model.theme();
@@ -167,7 +184,8 @@ pub fn draw(frame: &mut Frame, model: &Model) {
         let line = format!("{head}{}{age}", cut_words(text, room, Keep::End));
         frame.render_widget(Paragraph::new(line).style(theme.bad()), error_row);
     }
-    workbench(frame, body, model);
+    let mut links = Vec::new();
+    workbench(frame, body, model, &mut links);
     match bottom.height {
         0 => {}
         1 => run_line(frame, bottom, model),
@@ -181,6 +199,14 @@ pub fn draw(frame: &mut Frame, model: &Model) {
     if let Some(row) = model.menu() {
         let area = if bottom.height > 1 { both } else { body };
         action_menu(frame, area, model, row);
+    }
+    if let Some(open) = open_box(model) {
+        draw_open_box(frame, both, model, open);
+    }
+    for (x, y, text, url) in links {
+        if stands(frame.buffer_mut(), x, y, &text) {
+            link(frame.buffer_mut(), x, y, &text, &url);
+        }
     }
 }
 
@@ -285,7 +311,7 @@ pub(crate) fn shown_rows(model: &Model, area: Rect) -> usize {
     match holder(model) {
         Holder::Chooser => table_room(Block::bordered().inner(chooser_layout(model, body).0)),
         Holder::Keys => usize::from(help_layout(model, body.union(bottom)).room),
-        Holder::Menu => 1,
+        Holder::Question | Holder::Menu => 1,
         Holder::Entry => inside(popup_area(device_content(model, body))),
         Holder::Services => table_room(Block::bordered().inner(service_panes(model, body)[0])),
         Holder::Chapters => inside(lab_panes(model, device_panes(model, body)[0])[1]),
@@ -1119,7 +1145,7 @@ fn switch_keys(model: &Model) -> String {
         .join(" ")
 }
 
-fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
+fn workbench(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.chooser() {
         chooser(frame, area, model);
         return;
@@ -1127,7 +1153,7 @@ fn workbench(frame: &mut Frame, area: Rect, model: &Model) {
     match model.workbench() {
         Workbench::Devices => devices(frame, area, model),
         Workbench::Lab => lab(frame, area, model),
-        Workbench::Services => services(frame, area, model),
+        Workbench::Services => services(frame, area, model, links),
         Workbench::Observability => observability(frame, area, model),
     }
 }
@@ -1163,14 +1189,14 @@ pub(crate) fn marked_width<const N: usize, S: AsRef<str>>(rows: &[[S; N]], colum
         .unwrap_or(0)
 }
 
-fn services(frame: &mut Frame, area: Rect, model: &Model) {
+fn services(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.tab() == Tab::Terminal {
-        detail(frame, area, model, area.width >= WIDE);
+        detail(frame, area, model, area.width >= WIDE, links);
         return;
     }
     let [left, right] = service_panes(model, area);
     service_list(frame, left, model);
-    detail(frame, right, model, area.width >= WIDE);
+    detail(frame, right, model, area.width >= WIDE, links);
 }
 
 fn panes(area: Rect, left_width: u16) -> [Rect; 2] {
@@ -1503,7 +1529,7 @@ fn detail_box(frame: &mut Frame, area: Rect, model: &Model, wide: bool, title: S
     content
 }
 
-fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
+fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool, links: &mut Vec<Link>) {
     let selected = model.services().get(model.selected_service());
     let title = selected.map_or_else(
         || " services ".to_string(),
@@ -1516,19 +1542,21 @@ fn detail(frame: &mut Frame, area: Rect, model: &Model, wide: bool) {
         | Tab::Config
         | Tab::Timeline
         | Tab::Alerts
-        | Tab::Metrics => service_overview(frame, content, model),
+        | Tab::Metrics => service_overview(frame, content, model, links),
         Tab::Terminal => terminal_pane(frame, content, model),
         Tab::Logs => logs(frame, content, model),
         Tab::Sonda => {
+            let part = |holder| match holder {
+                Holder::Sonda(part) => Some(part),
+                _ => None,
+            };
             view::draw_in(
                 frame,
                 content,
                 model.sonda(),
                 model.now(),
-                match holder(model) {
-                    Holder::Sonda(part) => Some(part),
-                    _ => None,
-                },
+                part(holder(model)),
+                part(holder_behind(model)),
                 model.theme(),
             );
             if let Some(sentence) = model.absent_sentence(Service::Sonda) {
@@ -1736,8 +1764,8 @@ fn tab_window(titles: &[&str], open: usize, width: usize) -> (usize, usize) {
 
 type Link = (u16, u16, String, String);
 
-fn service_overview(frame: &mut Frame, area: Rect, model: &Model) {
-    let (lines, links) = service_lines(model, usize::from(area.width));
+fn service_overview(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
+    let (lines, found) = service_lines(model, usize::from(area.width));
     let total = lines.len();
     frame.render_widget(Paragraph::new(lines), area);
     rows_mark(
@@ -1750,17 +1778,18 @@ fn service_overview(frame: &mut Frame, area: Rect, model: &Model) {
     if !model.links() {
         return;
     }
-    for (column, row, text, url) in links {
+    for (column, row, text, url) in found {
         if row < area.height {
-            link(
-                frame.buffer_mut(),
-                area.x + column,
-                area.y + row,
-                &text,
-                &url,
-            );
+            links.push((area.x + column, area.y + row, text, url));
         }
     }
+}
+
+fn stands(buffer: &Buffer, x: u16, y: u16, text: &str) -> bool {
+    let width = u16::try_from(text_width(text)).unwrap_or(u16::MAX);
+    let mut whole = Buffer::empty(Rect::new(x, y, width, 1));
+    whole.set_string(x, y, text, Style::new());
+    (x..x + width).all(|x| buffer[(x, y)].symbol() == whole[(x, y)].symbol())
 }
 
 pub(crate) fn link(buffer: &mut Buffer, x: u16, y: u16, text: &str, url: &str) {
@@ -4455,10 +4484,14 @@ fn run_title(model: &Model, before_hint: usize) -> Vec<Span<'static>> {
 
 const NOTHING_RAN: &str = " run  no action has run yet · a actions";
 
+fn esc_folds(model: &Model) -> bool {
+    !model.popup() && open_box(model).is_none()
+}
+
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
     let opens = model.run().is_some() || !model.untested().is_empty();
     let hint = match (model.run_pane(), opens) {
-        (true, _) if model.popup() => Line::raw(""),
+        (true, _) if !esc_folds(model) => Line::raw(""),
         (true, _) => hints_line(&[keymap::FOLDS], model.theme()),
         (false, true) => hints_line(&[keymap::OPENS_PANE], model.theme()),
         (false, false) => Line::raw(""),
@@ -4472,10 +4505,10 @@ fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
 }
 
 fn run_pane(frame: &mut Frame, area: Rect, model: &Model) {
-    let hint = if model.popup() {
-        Line::raw("")
-    } else {
+    let hint = if esc_folds(model) {
         title_hint(keymap::FOLDS, model.theme())
+    } else {
+        Line::raw("")
     };
     let before_hint = usize::from(area.width).saturating_sub(hint.width() + 2);
     let mut title = run_title(model, before_hint);
@@ -4860,6 +4893,10 @@ pub(crate) fn key_line(model: &Model, width: usize) -> Vec<String> {
 
 fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     let theme = model.theme();
+    let refused = model.notice().is_some() && model.open_question().is_none();
+    if let Some(open) = open_box(model).filter(|_| !refused) {
+        return vec![whole_hints(&open.keys, width, theme)];
+    }
     if let Some(entry) = model.login_entry() {
         let (label, text, next) = match entry {
             LoginEntry::User { text, next } => {
@@ -4883,31 +4920,6 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     if let Some(text) = model.typed_filter() {
         return entry_line("filter", text, keymap::FILTER_ENTRY, width, theme);
     }
-    if let Some(form) = model.flap_form() {
-        return flap_form_lines(form, width, theme);
-    }
-    if let Some(question) = model.question() {
-        let mut lines: Vec<Line<'static>> = question
-            .text()
-            .split('\n')
-            .flat_map(|line| wrapped(&format!(" {line}"), width))
-            .map(|row| match row.strip_suffix("y/n") {
-                Some(text) => Line::from(vec![
-                    Span::raw(text.to_string()),
-                    Span::styled("y/n", theme.key()),
-                ]),
-                None => Line::from(row),
-            })
-            .collect();
-        if let Some(command) = question.command() {
-            lines.extend(
-                wrapped(&format!(" {command}"), width)
-                    .into_iter()
-                    .map(|row| Line::styled(row, theme.dim())),
-            );
-        }
-        return lines;
-    }
     if let Some(notice) = model.notice() {
         return wrapped(&format!(" {notice}"), width)
             .into_iter()
@@ -4926,6 +4938,110 @@ fn key_lines(model: &Model, width: usize) -> Vec<Line<'static>> {
     }
     hints.extend(ending);
     vec![whole_hints(&hints, width, theme)]
+}
+
+const QUESTION_MOST: u16 = 80;
+
+struct OpenBox<'a> {
+    title: &'static str,
+    text: Vec<Line<'static>>,
+    command: Option<&'a str>,
+    keys: Vec<String>,
+}
+
+fn open_box(model: &Model) -> Option<OpenBox<'_>> {
+    let theme = model.theme();
+    if let Some((text, command)) = model.open_question() {
+        let text = text
+            .split('\n')
+            .map(|line| match line.strip_suffix("y/n") {
+                Some(text) => Line::from(vec![
+                    Span::raw(text.to_string()),
+                    Span::styled("y/n", theme.key()),
+                ]),
+                None => Line::from(line.to_string()),
+            })
+            .collect();
+        return Some(OpenBox {
+            title: " question ",
+            text,
+            command,
+            keys: keymap::QUESTION_LINE.map(Hint::text).to_vec(),
+        });
+    }
+    model.flap_form().map(|form| OpenBox {
+        title: " flap ",
+        text: vec![flap_text(form, theme)],
+        command: None,
+        keys: keymap::flap_line(form.picks()),
+    })
+}
+
+fn wrapped_line(line: &Line, width: usize) -> Vec<Line<'static>> {
+    let mut letters = line
+        .spans
+        .iter()
+        .flat_map(|span| span.content.chars().map(|letter| (letter, span.style)));
+    let mut style_of = |shown: char| {
+        letters
+            .find(|(letter, _)| *letter == shown || (*letter == NO_BREAK && shown == ' '))
+            .map_or(Style::new(), |(_, style)| style)
+    };
+    wrapped(&line.to_string(), width)
+        .iter()
+        .map(|row| {
+            let mut spans: Vec<Span> = Vec::new();
+            for shown in row.chars() {
+                let style = style_of(shown);
+                match spans.last_mut().filter(|span| span.style == style) {
+                    Some(span) => span.content.to_mut().push(shown),
+                    None => spans.push(Span::styled(shown.to_string(), style)),
+                }
+            }
+            Line::from(spans)
+        })
+        .collect()
+}
+
+fn draw_open_box(frame: &mut Frame, area: Rect, model: &Model, open: OpenBox) {
+    let theme = model.theme();
+    let most = area.width.saturating_sub(4).min(QUESTION_MOST);
+    let width = usize::from(most.saturating_sub(BORDERS + 1));
+    let room = usize::from(area.height.saturating_sub(BORDERS));
+    let mut lines: Vec<Line> = open
+        .text
+        .iter()
+        .flat_map(|line| wrapped_line(line, width))
+        .collect();
+    if lines.len() > room {
+        lines.truncate(room);
+        let mut last = lines.pop().unwrap_or_default();
+        last.push_span("…");
+        lines.push(cut_line(last, width));
+    }
+    let command = open
+        .command
+        .map_or(Vec::new(), |command| wrapped(command, width));
+    if lines.len() + command.len() <= room {
+        lines.extend(
+            command
+                .into_iter()
+                .map(|row| Line::styled(row, theme.dim())),
+        );
+    }
+    let longest = lines.iter().map(Line::width).max().unwrap_or(0);
+    let popup = centred(
+        area,
+        u16::try_from(longest + 4).unwrap_or(u16::MAX).min(most),
+        u16::try_from(lines.len() + usize::from(BORDERS))
+            .unwrap_or(u16::MAX)
+            .min(area.height),
+    );
+    clear(frame, popup, theme);
+    let block = boxed(model, Holder::Question)
+        .title_top(open.title)
+        .padding(Padding::left(1));
+    frame.render_widget(Paragraph::new(lines).block(block), popup);
 }
 
 fn key_hints(model: &Model, wide: bool) -> (Vec<String>, Vec<String>) {
@@ -5078,7 +5194,7 @@ fn entry_line(
     rows
 }
 
-fn flap_form_lines(form: &FlapForm, width: usize, theme: Theme) -> Vec<Line<'static>> {
+fn flap_text(form: &FlapForm, theme: Theme) -> Line<'static> {
     let [(interface, on_interface), (down, on_down), (times, on_times)] = form.fields();
     let field = |text: &str, chosen: bool| {
         let style = if chosen {
@@ -5093,17 +5209,15 @@ fn flap_form_lines(form: &FlapForm, width: usize, theme: Theme) -> Vec<Line<'sta
     } else {
         Span::raw(interface.to_string())
     };
-    let first = Line::from(vec![
-        Span::raw(" Flap "),
+    Line::from(vec![
+        Span::raw("Flap "),
         interface,
         Span::raw(format!(" on {}: down for ", form.device())),
         field(down, on_down),
         Span::raw(" seconds, "),
         field(times, on_times),
         Span::raw(" times"),
-    ]);
-    let keys = keymap::flap_line(form.picks());
-    vec![first, whole_hints(&keys, width, theme)]
+    ])
 }
 
 pub(crate) fn help_entries(model: &Model) -> Vec<(String, &'static str)> {
@@ -5145,12 +5259,7 @@ fn help_layout(model: &Model, body: Rect) -> HelpLayout {
     let note_height = note_rows + 1;
     let fits = rows + note_rows + 2 <= body.height;
     let height = body.height.min(rows + 2 + note_height);
-    let popup = Rect::new(
-        body.x + (body.width - width) / 2,
-        body.y + (body.height - height) / 2,
-        width,
-        height,
-    );
+    let popup = centred(body, width, height);
     let inner = Block::bordered().inner(popup);
     let (room, note_row) = if fits {
         let note_row = (rows + 1)
@@ -5195,12 +5304,7 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         let height = u16::try_from(lines.len() + 2 + usize::from(padded))
             .unwrap_or(u16::MAX)
             .min(area.height);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
+        let popup = centred(area, width, height);
         clear(frame, area, model.theme());
         let mut block = boxed(model, Holder::Keys)
             .title_top(format!(" keys  {name} workbench "))
@@ -5309,8 +5413,8 @@ pub(crate) mod tests {
     use crate::shell::tests::{
         alert, answer_to, book_model, code, compare, defined, devices_model, environment_located,
         every_key, every_service_up, filtered, fixture, from_the_source_service, lab_devices_model,
-        listing, more_states, nodes_model, peer_samples, row, sonda_rows, sonda_tab, stack, start,
-        with_an_error_and_the_run_pane, Scene,
+        lab_devices_that_ask, listing, more_states, nodes_model, peer_samples, row, sonda_rows,
+        sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane, Scene,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -5891,11 +5995,6 @@ pub(crate) mod tests {
         Vec::new()
     }
 
-    fn gave_way(model: &Model, width: u16, height: u16) -> bool {
-        let (_, [_, _, _, body, _, _]) = regions(model, Rect::new(0, 0, width, height));
-        body.height < workbench_least(model)
-    }
-
     fn pane_inside(rows: &[String]) -> Option<Vec<String>> {
         let top = rows.iter().position(|row| row.starts_with("╭ run"))?;
         let inside = rows[top + 1..]
@@ -5933,22 +6032,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn every_frame_of_the_walk_shows_the_selected_row_a_row_of_every_other_list_and_the_key_line_or_gives_way_to_a_question(
-    ) {
-        let mut given_way = Vec::new();
+    fn every_frame_of_the_walk_shows_the_selected_row_a_row_of_every_other_list_and_the_key_line() {
         for walked in walk() {
             let Walked {
                 label,
                 selected,
                 shown,
-                buffer,
-                model,
+                mut buffer,
+                mut model,
                 width,
                 height,
-                rows,
-            } = &walked;
+                mut rows,
+            } = walked;
             let screen = rows.join("\n");
-            let keys: Vec<String> = key_line(model, usize::from(*width))
+            let keys: Vec<String> = key_line(&model, usize::from(width))
                 .iter()
                 .map(|row| row.trim_end().to_string())
                 .collect();
@@ -5958,12 +6055,13 @@ pub(crate) mod tests {
                 keys[..],
                 "{label}\n{screen}"
             );
-            if gave_way(model, *width, *height) {
-                assert!(model.question().is_some(), "{label}\n{screen}");
-                assert!(model.error().is_some(), "{label}\n{screen}");
-                given_way.push(label.clone());
-                continue;
+            if model.question().is_some() {
+                code(&mut model, KeyCode::Esc);
+                model.clear_notice();
+                buffer = drawn_buffer(&mut model, width, height);
+                rows = rows_of(&buffer);
             }
+            let screen = rows.join("\n");
             let narrow = selected.replacen("▌ ", "▌", 1);
             assert!(
                 rows.iter()
@@ -5971,14 +6069,13 @@ pub(crate) mod tests {
                 "{label}\n{screen}"
             );
             for (title, row, focused) in shown {
-                let inside = boxed(buffer, title, *focused);
+                let inside = boxed(&buffer, title, focused);
                 assert!(
                     inside.iter().any(|line| line.contains(row)),
                     "{label}: {row} in{title}\n{screen}"
                 );
             }
         }
-        assert_eq!(given_way, Vec::<String>::new());
     }
 
     #[test]
@@ -6103,14 +6200,14 @@ pub(crate) mod tests {
         for Walked {
             label,
             model,
-            width,
+            buffer,
             ..
         } in walk()
         {
             let Some(question) = model.question() else {
                 continue;
             };
-            let rows = key_line(&model, usize::from(width));
+            let rows = boxed(&buffer, " question ", true);
             let joined: Vec<&str> = rows.iter().map(|row| row.trim()).collect();
 
             let asked = [question.text()]
@@ -6186,7 +6283,9 @@ pub(crate) mod tests {
                     lab_bench(1)
                 };
                 press(&mut model, key);
-                let question = key_line(&model, width);
+                let columns = u16::try_from(width).unwrap();
+                let question = boxed(&drawn_buffer(&mut model, columns, 30), " question ", true);
+                let question_room = (width - 4).min(80) - 3;
                 press(&mut model, 'y');
                 let run = model.run().unwrap();
                 let short = |pair: &&str| match pair.strip_prefix("--environment ") {
@@ -6199,7 +6298,7 @@ pub(crate) mod tests {
                 let asked: Vec<String> = pairs.iter().map(short).collect();
                 let ran: Vec<String> = pairs.iter().map(|pair| pair.to_string()).collect();
                 for (rows, room, pairs) in [
-                    (question, width, asked),
+                    (question, question_room, asked),
                     (command_rows(run, width - 2), width - 2, ran),
                 ] {
                     for pair in &pairs {
@@ -7617,6 +7716,7 @@ pub(crate) mod tests {
     #[test]
     fn the_run_line_hint_says_what_o_does_now() {
         let mut folded_open = 0;
+        let mut under_a_box = 0;
         for Walked {
             label, model, rows, ..
         } in walk()
@@ -7626,6 +7726,11 @@ pub(crate) mod tests {
                 continue;
             };
             let screen = rows.join("\n");
+            if model.run_pane() && open_box(&model).is_some() {
+                under_a_box += 1;
+                assert!(!run_line.contains("Esc fold"), "{label}\n{screen}");
+                continue;
+            }
             let hint = if model.run_pane() {
                 "Esc fold"
             } else {
@@ -7636,6 +7741,7 @@ pub(crate) mod tests {
             assert!(run_line.ends_with(hint), "{label}\n{screen}");
         }
         assert!(folded_open > 0);
+        assert!(under_a_box > 0);
     }
 
     #[test]
@@ -8912,6 +9018,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn while_a_question_or_the_flap_form_is_open_the_run_pane_and_the_run_line_do_not_say_esc_fold()
+    {
+        let services: Build = || {
+            let mut model = services_bench();
+            open_tab(&mut model, Tab::Sonda);
+            model
+        };
+        let (pane, line) = ("╭ run  ", " run  ");
+        let cases = [
+            ("question", services, "X", line),
+            ("simulator load", sonda_that_asks, LOAD_KEYS, line),
+            ("simulator delete", sonda_that_asks, "d", line),
+            ("flap form", flappable, "F", pane),
+        ];
+        for (name, build, keys, narrow) in cases {
+            for (width, height, start) in [(100, 30, pane), (60, 15, narrow)] {
+                let mut model = with_an_error_and_the_run_pane(build());
+                let run = |model: &mut Model| {
+                    let rows = settled(model, width, height);
+                    let run = row_with(&rows, " run  ").to_string();
+                    assert!(run.starts_with(start), "{name}: {run}");
+                    run
+                };
+                let before = run(&mut model);
+                assert!(before.contains("Esc fold"), "{name}: {before}");
+
+                press_all(&mut model, keys);
+
+                assert!(open_box(&model).is_some(), "{name}");
+                let open = run(&mut model);
+                assert!(!open.contains("Esc fold"), "{name}: {open}");
+
+                code(&mut model, KeyCode::Esc);
+
+                assert!(open_box(&model).is_none(), "{name}");
+                assert_eq!(run(&mut model), before, "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn the_key_line_of_a_device_overview_names_the_window_and_not_the_brackets() {
         for build in [devices_bench as Build, lab_devices_model] {
             let mut model = build();
@@ -10178,7 +10325,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_question_or_the_filter_leaves_the_double_border_on_the_box_that_had_it() {
+    fn an_answered_question_or_the_filter_leaves_the_double_border_on_the_box_that_had_it() {
         let cases: [(Build, char, Option<&str>, &str); 2] = [
             (services_bench, 'X', None, "services"),
             (devices_bench, 'm', Some("srl"), "devices"),
@@ -10187,6 +10334,9 @@ pub(crate) mod tests {
             let mut asked = build();
             press(&mut asked, question);
             assert!(asked.question().is_some(), "{title}");
+            let buffer = drawn_buffer(&mut asked, 60, 15);
+            assert_eq!(doubles(&buffer), ["question"], "{title}");
+            code(&mut asked, KeyCode::Esc);
             let mut models = vec![build(), asked];
             if let Some(filter) = filter {
                 let mut filtered = build();
@@ -13635,30 +13785,34 @@ pub(crate) mod tests {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
-    fn open_to_answer(model: &Model) -> Vec<String> {
+    const QUESTION: Option<&str> = Some(" question ");
+
+    fn open_to_answer(model: &Model) -> Vec<(Option<&'static str>, String)> {
         let login = model.login_entry().map(|entry| match entry {
             LoginEntry::User { .. } => "user for the devices:".to_string(),
             LoginEntry::Password { user, .. } => format!("password for {user}:"),
         });
         let prompt = match model.sonda().prompt() {
             data::Prompt::None => None,
-            data::Prompt::Path(path) => Some(format!("load: {path}")),
-            data::Prompt::Load(path) => Some(format!("load {path} into the simulator")),
-            data::Prompt::Delete(_) => Some("? y/n".to_string()),
+            data::Prompt::Path(path) => Some((None, format!("load: {path}"))),
+            data::Prompt::Load(path) => Some((QUESTION, format!("load {path} into the simulator"))),
+            data::Prompt::Delete(_) => Some((QUESTION, "? y/n".to_string())),
         };
+        let entry = model.entry().map(|(device, _)| format!("run on {device}:"));
+        let filter = model.typed_filter().map(|text| format!("filter: {text}"));
         [
-            model.question().map(|question| question.text()),
+            model.question().map(|question| (QUESTION, question.text())),
             model
                 .flap_form()
-                .map(|form| format!("on {}: down for", form.device())),
-            model.entry().map(|(device, _)| format!("run on {device}:")),
-            model.typed_filter().map(|text| format!("filter: {text}")),
-            login,
+                .map(|form| (Some(" flap "), format!("on {}: down for", form.device()))),
+            entry.map(|text| (None, text)),
+            filter.map(|text| (None, text)),
+            login.map(|text| (None, text)),
             prompt,
         ]
         .into_iter()
         .flatten()
-        .map(|text| one_spaced(&text))
+        .map(|(title, text)| (title, one_spaced(&text)))
         .collect()
     }
 
@@ -13698,11 +13852,15 @@ pub(crate) mod tests {
                         model = under(down);
                     }
                     let answer = answer_to(&mut model, KeyEvent::from(pressed));
-                    for text in open_to_answer(&model) {
+                    for (title, text) in open_to_answer(&model) {
                         answered += 1;
                         let (width, height) = state.size;
-                        let screen = settled(&mut model, width, height).join(" ");
-                        if !one_spaced(&screen).contains(&text) {
+                        let buffer = settled_buffer(&mut model, width, height);
+                        let rows = match title {
+                            Some(title) => boxed(&buffer, title, true),
+                            None => rows_of(&buffer),
+                        };
+                        if !one_spaced(&rows.join(" ")).contains(&text) {
                             hidden.push(format!("{} {opening} {pressed:?}: {text}", state.name));
                         }
                     }
@@ -13850,7 +14008,8 @@ pub(crate) mod tests {
             assert_eq!(code(&mut model, KeyCode::Esc), [], "{name}");
 
             assert!(!model.quit(), "{name}");
-            let rows = settled(&mut model, 100, 30).join(" ");
+            let buffer = settled_buffer(&mut model, 100, 30);
+            let rows = boxed(&buffer, " question ", true).join(" ");
             assert!(one_spaced(&rows).contains(&asked), "{name}: {rows}");
             assert_ne!(press_all(&mut model, "y"), [], "{name}");
         }
@@ -13875,6 +14034,348 @@ pub(crate) mod tests {
         settled(&mut model, 60, 14);
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(handle(&mut model, ctrl_c), [Command::Stop]);
+    }
+
+    const LOAD_KEYS: &str = "nq.yml\n";
+
+    fn asked() -> [(&'static str, Build, &'static str); 10] {
+        [
+            ("destroy", services_bench, "X"),
+            ("maintenance", devices_bench, "m"),
+            ("push", || config_differs("set / a b on\n"), "P"),
+            ("flap", flappable, "F\n"),
+            ("run", lab_devices_that_ask, "sshow version\n"),
+            ("quit in a run", || running_with(&[]), "q"),
+            ("quit with a session", || session(false), "q"),
+            (
+                "quit in a run with a session",
+                || moved(session(false), 'g', 1),
+                "q",
+            ),
+            ("simulator load", sonda_that_asks, LOAD_KEYS),
+            ("simulator delete", sonda_that_asks, "d"),
+        ]
+    }
+
+    #[test]
+    fn every_question_shows_whole_in_one_box_and_the_help_or_the_menu_under_it_comes_back() {
+        for (name, build, keys) in asked() {
+            for opening in ["", "?", "??", "a"] {
+                if !opening.is_empty() && keys != "q" {
+                    continue;
+                }
+                for (width, height) in [(60, 15), (80, 24), (100, 30), (150, 40)] {
+                    let mut model = build();
+                    settled(&mut model, width, height);
+                    press_all(&mut model, opening);
+                    let layers = |model: &Model| (model.help(), model.help_all(), model.menu());
+                    let open = layers(&model);
+                    press_all(&mut model, keys);
+                    let (text, command) = model.open_question().unwrap();
+                    let whole = one_spaced(&format!("{text} {}", command.unwrap_or_default()));
+
+                    let buffer = settled_buffer(&mut model, width, height);
+
+                    let label = format!("{name} {opening} {width}x{height}");
+                    let screen = rows_of(&buffer).join("\n");
+                    let inside = boxed(&buffer, " question ", true);
+                    assert_eq!(one_spaced(&inside.join(" ")), whole, "{label}\n{screen}");
+                    code(&mut model, KeyCode::Esc);
+                    assert_eq!(model.open_question(), None, "{label}");
+                    assert_eq!(layers(&model), open, "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_question_or_the_flap_form_leaves_every_pane_its_size() {
+        let form: (&str, Build, &str) = ("flap form", flappable, "F");
+        for (name, build, keys) in asked().into_iter().chain([form]) {
+            for (width, height) in [(60, 15), (80, 24), (100, 30), (150, 40)] {
+                let area = Rect::new(0, 0, width, height);
+                let sizes = |model: &mut Model| {
+                    settled(model, width, height);
+                    let (_, panes) = regions(model, area);
+                    let run = run_view(model, area).map(|run| (run.overflow, run.cut_rows));
+                    (panes, terminal_size(model, area), run)
+                };
+                let mut model = build();
+                let before = sizes(&mut model);
+                press_all(&mut model, keys);
+                let open = model.open_question().is_some() || model.flap_form().is_some();
+                assert!(open, "{name}");
+
+                assert_eq!(sizes(&mut model), before, "{name} {width}x{height}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_simulator_question_stands_in_the_box_over_an_unchanged_view() {
+        let details: Build = || tabbed(sonda_that_asks(), 1);
+        let load = "load q.yml into the simulator at http://localhost:8080? y/n";
+        for (keys, text) in [(LOAD_KEYS, load), ("d", "delete cpu? y/n")] {
+            for (part, build) in [("list", sonda_that_asks as Build), ("details", details)] {
+                for (width, height) in [(60, 15), (80, 24), (100, 30), (150, 40)] {
+                    let mut model = build();
+                    let before = settled(&mut model, width, height);
+                    press_all(&mut model, keys);
+
+                    let buffer = settled_buffer(&mut model, width, height);
+
+                    let rows = rows_of(&buffer);
+                    let label = format!("{keys:?} {part} {width}x{height}\n{}", rows.join("\n"));
+                    let inside = boxed(&buffer, " question ", true).join(" ");
+                    assert_eq!(one_spaced(&inside), text, "{label}");
+                    assert_eq!(rows.last().unwrap(), " y yes  Esc no", "{label}");
+                    assert_eq!(doubles(&buffer), ["question"], "{label}");
+                    let bottom = before.iter().rposition(|row| row.contains("q quit"));
+                    let bottom = bottom.unwrap();
+                    assert!(before[bottom].contains("r refresh"), "{label}");
+                    assert_eq!(rows[bottom], before[bottom], "{label}");
+                    code(&mut model, KeyCode::Esc);
+                    assert_eq!(settled(&mut model, width, height), before, "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_flap_form_stands_whole_in_a_box_with_its_keys_on_the_key_line() {
+        let picking: Build = || devices_model(environment_located("infrahub"));
+        let own = "Flap ethernet-1/1 on nobs-t-srl1: down for [5] seconds, [1] times";
+        let picked = "Flap [ethernet-1/1] on srl1: down for [60] seconds, [2] times";
+        let own_keys = " Tab next  Enter run  Esc cancel";
+        let picked_keys = " Tab next  ←/→ interface  Enter run  Esc cancel";
+        let cases = [
+            (flappable as Build, own, own_keys, ["[5]", "[1]"]),
+            (picking, picked, picked_keys, ["[ethernet-1/1]", "[60]"]),
+        ];
+        for (build, text, keys, [first, second]) in cases {
+            for (width, height) in [(60, 15), (80, 24), (100, 30), (150, 40)] {
+                let mut model = build();
+                settled(&mut model, width, height);
+                press_all(&mut model, "F");
+
+                let buffer = settled_buffer(&mut model, width, height);
+
+                let rows = rows_of(&buffer);
+                let label = format!("{width}x{height}\n{}", rows.join("\n"));
+                let inside = boxed(&buffer, " flap ", true);
+                assert_eq!(one_spaced(&inside.join(" ")), text, "{label}");
+                assert_eq!(inside.len(), if width == 60 { 2 } else { 1 }, "{label}");
+                assert_eq!(rows.last().unwrap(), keys, "{label}");
+                assert_eq!(doubles(&buffer), ["flap"], "{label}");
+                let styles = |buffer: &Buffer| [first, second].map(|at| cell_style(buffer, at));
+                let [chosen, other] = styles(&buffer);
+                let bar = theme().selected_row().add_modifier;
+                assert!(chosen.add_modifier.contains(bar), "{label}");
+                assert_ne!(chosen, other, "{label}");
+                assert_ne!(other, cell_style(&buffer, "Flap "), "{label}");
+                code(&mut model, KeyCode::Tab);
+                let after = styles(&settled_buffer(&mut model, width, height));
+                assert_eq!(after, [other, chosen], "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_value_of_the_flap_form_shows_its_reason_until_the_next_key() {
+        let picking: Build = || devices_model(environment_located("infrahub"));
+        let long: Build = || {
+            let mut model = lab_devices_model();
+            let mut devices = model.devices().to_vec();
+            devices[0].name = "nobs-t-srl1-in-a-long-row".to_string();
+            model.apply(Update::Nodes(Ok(vec![NodeRow {
+                name: devices[0].name.clone(),
+                kind: "nokia_srlinux".to_string(),
+                state: Some("running".to_string()),
+            }])));
+            model.apply(Update::Devices(Ok(devices)));
+            model
+        };
+        let own_keys = " Tab next  Enter run  Esc cancel";
+        let picked_keys = " Tab next  ←/→ interface  Enter run  Esc cancel";
+        let cases = [
+            (flappable as Build, "nobs-t-srl1", own_keys),
+            (long, "nobs-t-srl1-in-a-long-row", own_keys),
+            (picking, "srl1", picked_keys),
+        ];
+        let next_keys = [
+            KeyCode::Char('7'),
+            KeyCode::Backspace,
+            KeyCode::Tab,
+            KeyCode::Left,
+            KeyCode::Right,
+        ];
+        for (build, device, keys) in cases {
+            let reason = format!("nobs: flap {device}: the delay must be 1 to 300 seconds");
+            for (width, height) in [(60, 15), (80, 24), (100, 30), (150, 40)] {
+                for next in next_keys {
+                    let mut model = build();
+                    settled(&mut model, width, height);
+                    press_all(&mut model, "z");
+                    assert!(model.notice().is_some(), "{device}");
+                    press_all(&mut model, "F");
+                    let label = format!("{device} {width}x{height} {next:?}");
+                    let opened = settled(&mut model, width, height);
+                    assert_eq!(opened.last().unwrap(), keys, "{label}");
+                    if model.flap_form().unwrap().picks() {
+                        code(&mut model, KeyCode::Tab);
+                    }
+                    code(&mut model, KeyCode::Backspace);
+                    code(&mut model, KeyCode::Backspace);
+
+                    assert_eq!(press_all(&mut model, "0\n"), [], "{label}");
+
+                    let buffer = settled_buffer(&mut model, width, height);
+                    let rows = rows_of(&buffer);
+                    let taken = if reason.len() < usize::from(width) {
+                        1
+                    } else {
+                        2
+                    };
+                    let last = rows[rows.len() - taken..].join(" ");
+                    assert_eq!(one_spaced(&last), reason, "{label}\n{}", rows.join("\n"));
+                    let inside = one_spaced(&boxed(&buffer, " flap ", true).join(" "));
+                    assert!(inside.starts_with("Flap "), "{label}: {inside}");
+                    let end = format!("on {device}: down for [0] seconds, [");
+                    assert!(inside.contains(&end), "{label}: {inside}");
+                    assert!(inside.ends_with("] times"), "{label}: {inside}");
+
+                    code(&mut model, next);
+
+                    let after = settled(&mut model, width, height);
+                    assert_eq!(after.last().unwrap(), keys, "{label}");
+                    assert!(model.flap_form().is_some(), "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_question_that_needs_more_rows_than_the_box_has_ends_with_a_mark() {
+        let parts: Vec<String> = (1..=90).map(|part| format!("part-{part:02}")).collect();
+        for (name, full) in [(parts.join(" "), false), ("x".repeat(800), true)] {
+            let mut model = Model::new(start(vec![Stack {
+                name,
+                ..stack("a", &[])
+            }]));
+            press_all(&mut model, "\nX");
+            let text = one_spaced(&model.question().unwrap().text());
+
+            let buffer = settled_buffer(&mut model, 60, 15);
+
+            let rows = rows_of(&buffer);
+            let screen = rows.join("\n");
+            let inside = boxed(&buffer, " question ", true);
+            let last = inside.last().unwrap().trim_start();
+            assert!(last.trim_end().ends_with('…'), "{screen}");
+            assert_eq!(text_width(last) == 53, full, "{screen}");
+            let shown = one_spaced(&inside.join(" "));
+            let kept = shown.strip_suffix('…').unwrap().replace(' ', "");
+            assert!(text.replace(' ', "").starts_with(&kept), "{screen}");
+            assert_eq!(rows.last().unwrap(), " y yes  Esc no", "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_link_under_a_box_is_not_written_and_a_link_beside_it_is() {
+        let link_rows = |keys: &str| {
+            let mut model = opened("nobs-t-packt");
+            let mut web = row("web", "running");
+            web.publishers = (9010..9030)
+                .map(|port| nobs_core::lab::Publisher {
+                    url: None,
+                    published_port: Some(port),
+                    target_port: None,
+                    protocol: None,
+                })
+                .collect();
+            model.apply(listing(0, Ok(vec![web])));
+            model.set_links(true);
+            press_all(&mut model, keys);
+            settled(&mut model, 210, 40);
+            let mut terminal = Terminal::new(TestBackend::new(210, 40)).unwrap();
+            let buffer = terminal.draw(|frame| draw(frame, &model)).unwrap().buffer;
+            let mut whole = 0;
+            let mut cut = 0;
+            for y in 0..40 {
+                let cells = || (0..210).map(|x| &buffer[(x, y)]);
+                let row: String = cells().map(|cell| cell.symbol()).collect();
+                let skipped = cells()
+                    .filter(|cell| cell.diff_option == CellDiffOption::Skip)
+                    .count();
+                match row.split_once("\x1b\\") {
+                    Some((_, shown)) => {
+                        let (text, rest) = shown.split_once("\x1b]8;;\x1b\\").unwrap();
+                        assert!(rest.starts_with(&text[1..]), "{keys}: {row}");
+                        assert_eq!(skipped, text.len() - 1, "{keys}: {row}");
+                        whole += 1;
+                    }
+                    None => {
+                        assert_eq!(skipped, 0, "{keys}: {row}");
+                        cut += usize::from(row.contains("http") || row.contains("host:90"));
+                    }
+                }
+            }
+            (whole, cut)
+        };
+
+        assert_eq!(link_rows(""), (20, 0));
+        for keys in ["d", "a"] {
+            let (whole, cut) = link_rows(keys);
+            assert!(whole > 0 && cut > 0, "{keys}: {whole} {cut}");
+        }
+        assert_eq!(link_rows("?"), (0, 0));
+    }
+
+    #[test]
+    fn a_question_too_long_for_the_box_keeps_its_text_whole_and_drops_its_command() {
+        let parts: Vec<String> = (1..=48).map(|part| format!("part-{part:02}")).collect();
+        let mut model = Model::new(start(vec![Stack {
+            name: parts.join(" "),
+            ..stack("a", &[])
+        }]));
+        press_all(&mut model, "\nX");
+        let question = model.question().unwrap();
+        let text = one_spaced(&question.text());
+        let command = one_spaced(question.command().unwrap());
+
+        for (width, height, shown) in [
+            (60, 15, text.clone()),
+            (100, 30, format!("{text} {command}")),
+        ] {
+            let buffer = settled_buffer(&mut model, width, height);
+            let inside = boxed(&buffer, " question ", true);
+            let screen = rows_of(&buffer).join("\n");
+            assert_eq!(one_spaced(&inside.join(" ")), shown, "{screen}");
+        }
+    }
+
+    #[test]
+    fn with_a_question_open_the_key_line_says_yes_and_no_and_only_its_box_has_the_focus() {
+        for (name, build, keys) in asked() {
+            for opening in ["", "?", "a"] {
+                if !opening.is_empty() && keys != "q" {
+                    continue;
+                }
+                for (width, height) in [(60, 15), (100, 30)] {
+                    let mut model = build();
+                    settled(&mut model, width, height);
+                    press_all(&mut model, opening);
+                    press_all(&mut model, keys);
+
+                    let buffer = settled_buffer(&mut model, width, height);
+
+                    let rows = rows_of(&buffer);
+                    let screen = rows.join("\n");
+                    assert_eq!(rows.last().unwrap(), " y yes  Esc no", "{name}\n{screen}");
+                    assert_eq!(doubles(&buffer), ["question"], "{name}\n{screen}");
+                }
+            }
+        }
     }
 
     fn settled_rows(model: &mut Model, (width, height): (u16, u16)) -> Vec<String> {

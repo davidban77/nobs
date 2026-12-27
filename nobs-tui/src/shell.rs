@@ -35,7 +35,7 @@ use nobs_core::actions::{self as core_actions, On, Verdict};
 
 use crate::actions::{
     allowed, fits, flat, need_text, pair, pieces, question, simulated, verdict, Action, Allowed,
-    Ask, HandsBack, Row, Target, ACTIONS, EXEC, SAVE, SCENARIO, YES,
+    Ask, HandsBack, Row, Target, ACTIONS, EXEC, FLAP_SIMULATED, SAVE, SCENARIO, YES,
 };
 use crate::book;
 use crate::data::{self, Prompt};
@@ -570,9 +570,9 @@ impl Question {
                 };
                 let names = sessions.join(", ");
                 if *action {
-                    format!("an action is running and {open}: {names}\nstop it, close them and quit?   y / n")
+                    format!("an action is running and {open}: {names}\nstop it, close them and quit? y/n")
                 } else {
-                    format!("{open}: {names}\nquit and close them?   y / n")
+                    format!("{open}: {names}\nquit and close them? y/n")
                 }
             }
         }
@@ -716,10 +716,6 @@ pub(crate) struct FlapForm {
     times: String,
     field: usize,
     login: Login,
-}
-
-fn typed(entry: &core_actions::Action) -> String {
-    format!("type nobs {}", entry.commands[0].join(" "))
 }
 
 fn simulated_flap() -> (u64, u32) {
@@ -1974,15 +1970,7 @@ impl Model {
                 let Target::Interface { device, interface } = target else {
                     return Vec::new();
                 };
-                let flap = device::Flap {
-                    interface: &interface,
-                    delay: Duration::from_secs(device::FLAP_DELAY),
-                    count: device::FLAP_COUNT,
-                };
-                if let Some(unfit) = self
-                    .driver(&device)
-                    .and_then(|driver| device::unfit(driver, &flap))
-                {
+                if let Some(unfit) = self.unfit(&device, &interface) {
                     self.notice = Some(device::unfit_line(&device, &unfit));
                     return Vec::new();
                 }
@@ -1994,7 +1982,7 @@ impl Model {
                 let interfaces = if self.on_interface_row() {
                     vec![interface]
                 } else {
-                    self.interfaces().into_iter().map(|row| row.name).collect()
+                    self.flap_choices(&device)
                 };
                 self.flap = Some(FlapForm {
                     device,
@@ -2323,16 +2311,14 @@ impl Model {
             Row::Interface if !self.device_drawn() => None,
             Row::Interface => {
                 let device = self.selected_device()?.name.clone();
-                let row = if self.on_interface_row() {
-                    self.interface_row()
+                let mut rows = self.interfaces().into_iter().map(|row| row.name);
+                let interface = if self.on_interface_row() {
+                    rows.nth(self.interface_row())
                 } else {
-                    0
-                };
-                let interface = self.interfaces().into_iter().nth(row)?;
-                Some(Target::Interface {
-                    device,
-                    interface: interface.name,
-                })
+                    let first = self.flap_choices(&device).into_iter().next();
+                    first.or_else(|| rows.next())
+                }?;
+                Some(Target::Interface { device, interface })
             }
             Row::Chapter => self.selected_chapter().map(Target::Chapter),
             Row::Lab(_) | Row::EveryNode => Some(Target::Lab),
@@ -2344,6 +2330,31 @@ impl Model {
             && self.tab == Tab::Interfaces
             && self.focus == Focus::Tabs
             && !self.interfaces().is_empty()
+    }
+
+    pub(crate) fn is_loopback(&self, device: &str, interface: &str) -> bool {
+        self.devices
+            .iter()
+            .filter(|known| known.name == device)
+            .flat_map(|known| &known.interfaces)
+            .any(|known| known.name == interface && known.role.as_deref() == Some("loopback"))
+    }
+
+    fn flap_choices(&self, device: &str) -> Vec<String> {
+        self.interfaces()
+            .into_iter()
+            .map(|row| row.name)
+            .filter(|name| !self.is_loopback(device, name) && self.unfit(device, name).is_none())
+            .collect()
+    }
+
+    fn unfit(&self, name: &str, interface: &str) -> Option<device::Unfit> {
+        let flap = device::Flap {
+            interface,
+            delay: Duration::from_secs(device::FLAP_DELAY),
+            count: device::FLAP_COUNT,
+        };
+        device::unfit(self.driver(name)?, &flap)
     }
 
     pub(crate) fn flap_form(&self) -> Option<&FlapForm> {
@@ -2428,14 +2439,12 @@ impl Model {
             return Answer::Said(need_text(action, Some(&target), self).to_string());
         };
         if simulated(self) {
-            if (down, times) != simulated_flap() {
-                let up = cascade::seconds(cascade::FLAP_UP).unwrap_or(0.0) as u64;
-                args.extend([
-                    pair("--up-duration", cascade::FLAP_UP.to_string()),
-                    pair("--down-duration", format!("{down}s")),
-                    pair("--duration", format!("{}s", (down + up) * u64::from(times))),
-                ]);
-            }
+            let up = cascade::seconds(cascade::FLAP_UP).unwrap_or(0.0) as u64;
+            args.extend([
+                pair("--up-duration", cascade::FLAP_UP.to_string()),
+                pair("--down-duration", format!("{down}s")),
+                pair("--duration", format!("{}s", (down + up) * u64::from(times))),
+            ]);
         } else {
             if down != device::FLAP_DELAY {
                 args.push(pair("--delay", down.to_string()));
@@ -2454,7 +2463,7 @@ impl Model {
             command: shown_command(&args),
             args,
             target,
-            login: Some(form.login),
+            login: (!simulated(self)).then_some(form.login),
             hands_back: action.hands_back,
             allowed,
         });
@@ -2914,8 +2923,17 @@ impl Model {
             hands_back: HandsBack::Nothing,
             login: false,
         };
-        let reason = self.denied(&action).unwrap_or_else(|| typed(entry));
+        let reason = self.denied(&action).unwrap_or_else(|| self.typed(entry));
         (action, Some(reason))
+    }
+
+    fn typed(&self, entry: &core_actions::Action) -> String {
+        let command = if entry.commands.contains(&FLAP_SIMULATED) && simulated(self) {
+            FLAP_SIMULATED
+        } else {
+            entry.commands[0]
+        };
+        format!("type nobs {}", command.join(" "))
     }
 
     pub(crate) fn menu_typed(&self, action: &Action) -> Option<String> {
@@ -2926,7 +2944,7 @@ impl Model {
             .iter()
             .flat_map(|on| core_actions::ACTIONS.iter().filter(|entry| entry.on == *on))
             .find(|entry| entry.name == action.name)
-            .map(typed)
+            .map(|entry| self.typed(entry))
     }
 
     pub(crate) fn menu_words(&self, action: &Action) -> String {
@@ -3895,6 +3913,14 @@ impl Model {
         self.question.as_ref()
     }
 
+    pub(crate) fn open_question(&self) -> Option<(String, Option<&str>)> {
+        if let Some(question) = &self.question {
+            return Some((question.text(), question.command()));
+        }
+        let text = self.sonda.question().filter(|_| self.prompting())?;
+        Some((text, None))
+    }
+
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
@@ -4339,7 +4365,7 @@ impl Model {
             return logs.filter.type_key(key.code);
         }
         let sonda_keys = self.sonda_place();
-        if self.prompting() && key.code != KeyCode::Esc {
+        if self.prompting() && (key.code != KeyCode::Esc || self.sonda.question().is_some()) {
             return self.sonda_key(key);
         }
         if self.focus != Focus::Run {
@@ -7833,6 +7859,21 @@ pub(crate) mod tests {
 
     pub(crate) fn lab_devices_model() -> Model {
         lab_model("book-lab", "book-lab/containerlab/lab_vars.yml")
+    }
+
+    pub(crate) fn lab_devices_that_ask() -> Model {
+        let mut model = lab_devices_model();
+        let actions = &mut model.environment.as_mut().unwrap().actions;
+        actions.write = nobs_core::environment::Allow::Ask;
+        actions.written = true;
+        model
+    }
+
+    pub(crate) fn sonda_that_asks() -> Model {
+        let mut model = sonda_tab();
+        sonda_rows(&mut model);
+        model.stacks[0].environment = Some(written(nobs_core::environment::Allow::Ask));
+        model
     }
 
     fn lab_model(folder: &str, lab_vars: &str) -> Model {
@@ -11834,6 +11875,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn esc_says_no_to_a_simulator_question_and_leaves_the_run_pane_open() {
+        let mut model = sonda_that_asks();
+        model.run_pane = true;
+        ch(&mut model, 'd');
+        assert!(model.open_question().is_some());
+
+        assert_eq!(code(&mut model, KeyCode::Esc), []);
+
+        assert_eq!(model.open_question(), None);
+        assert!(model.run_pane());
+    }
+
+    #[test]
     fn a_denied_sonda_load_or_delete_shows_the_rule_and_sends_nothing() {
         let mut model = sonda_tab();
         sonda_rows(&mut model);
@@ -14305,7 +14359,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_flap_form_in_the_simulator_shows_the_command_defaults_and_sends_only_changed_fields() {
+    fn the_flap_form_in_the_simulator_always_sends_the_three_durations_of_what_it_shows() {
         let mut model = devices_model(environment_located("infrahub"));
         ch(&mut model, 'F');
         let fields: Vec<String> = model
@@ -14326,14 +14380,28 @@ pub(crate) mod tests {
             "-i".to_string(),
             "ethernet-1/1".to_string(),
         ];
-        let run = |args: Vec<String>| Command::Run {
-            program: PathBuf::from("/bin/nobs"),
-            args: os(&args.iter().map(String::as_str).collect::<Vec<_>>()),
-            login: Login::default(),
-            allowed: granted(),
+        let run = |duration: &str| {
+            let flags = [
+                "--up-duration",
+                "30s",
+                "--down-duration",
+                "60s",
+                "--duration",
+                duration,
+            ];
+            Command::Run {
+                program: PathBuf::from("/bin/nobs"),
+                args: os(&base
+                    .iter()
+                    .map(String::as_str)
+                    .chain(flags)
+                    .collect::<Vec<_>>()),
+                login: Login::default(),
+                allowed: granted(),
+            }
         };
 
-        assert_eq!(code(&mut model, KeyCode::Enter), [run(base.to_vec())]);
+        assert_eq!(code(&mut model, KeyCode::Enter), [run("180s")]);
 
         let mut changed = devices_model(environment_located("infrahub"));
         ch(&mut changed, 'F');
@@ -14341,19 +14409,7 @@ pub(crate) mod tests {
         code(&mut changed, KeyCode::Tab);
         code(&mut changed, KeyCode::Backspace);
         ch(&mut changed, '3');
-        let mut flags = base.to_vec();
-        flags.extend(
-            [
-                "--up-duration",
-                "30s",
-                "--down-duration",
-                "60s",
-                "--duration",
-                "270s",
-            ]
-            .map(String::from),
-        );
-        assert_eq!(code(&mut changed, KeyCode::Enter), [run(flags)]);
+        assert_eq!(code(&mut changed, KeyCode::Enter), [run("270s")]);
     }
 
     #[test]
@@ -14527,6 +14583,168 @@ pub(crate) mod tests {
             assert_eq!(model.question(), None, "{name}");
             assert!(model.run().is_none(), "{name}");
             assert!(model.login_entry().is_none(), "{name}");
+        }
+    }
+
+    const PEER: Option<&str> = Some("peer");
+    const LOOPBACK: Option<&str> = Some("loopback");
+    const NO_LOOPBACK: &str = "flap is not offered on a loopback interface";
+
+    fn simulated_and_ssh(interfaces: &[(&str, Option<&str>)]) -> [(&'static str, Model); 2] {
+        [
+            ("simulated", devices_model(environment_located("infrahub"))),
+            ("ssh", lab_devices_model()),
+        ]
+        .map(|(way, mut model)| {
+            let mut devices = model.devices().to_vec();
+            for device in &mut devices {
+                let template = device.interfaces[0].clone();
+                device.interfaces = interfaces
+                    .iter()
+                    .map(|(name, role)| nobs_core::sot::Interface {
+                        name: name.to_string(),
+                        role: role.map(str::to_string),
+                        ..template.clone()
+                    })
+                    .collect();
+            }
+            model.apply(Update::Devices(Ok(devices)));
+            model.apply(nodes(&[SRL1, SRL2]));
+            (way, model)
+        })
+    }
+
+    #[test]
+    fn f_on_a_loopback_row_opens_no_form_and_gives_the_reason_in_the_notice_and_the_menu() {
+        for (way, model) in simulated_and_ssh(&[(PORT, PEER), ("system0", LOOPBACK)]) {
+            let mut model = on_interfaces(model);
+            assert!(ready_in_menu(&model, 'F'), "{way}");
+            assert!(key_line(&model, 200).concat().contains("F flap"), "{way}");
+            ch(&mut model, 'j');
+
+            assert!(!key_line(&model, 200).concat().contains("F flap"), "{way}");
+            let rows = model.menu_rows();
+            let (action, reason) = rows.iter().find(|(action, _)| action.key == 'F').unwrap();
+            assert_eq!(reason.as_deref(), Some(NO_LOOPBACK), "{way}");
+            assert_eq!(
+                crate::actions::menu_word(action, reason.is_some(), &model),
+                "cannot run here",
+                "{way}"
+            );
+            let command = match way {
+                "simulated" => "type nobs flap-interface",
+                _ => "type nobs device flap",
+            };
+            assert_eq!(model.menu_typed(action).as_deref(), Some(command), "{way}");
+            assert_eq!(ch(&mut model, 'F'), [], "{way}");
+            assert!(model.flap_form().is_none(), "{way}");
+            assert_eq!(model.notice(), Some(NO_LOOPBACK), "{way}");
+        }
+    }
+
+    #[test]
+    fn the_flap_form_from_the_device_list_never_reaches_a_loopback() {
+        let interfaces = [
+            ("system0", LOOPBACK),
+            (PORT, PEER),
+            ("lo0", LOOPBACK),
+            (SECOND_PORT, PEER),
+        ];
+        for (way, mut model) in simulated_and_ssh(&interfaces) {
+            assert_eq!(ch(&mut model, 'F'), [], "{way}");
+            let mut reached = vec![model.flap_form().expect(way).interface().to_string()];
+            for pressed in [KeyCode::Right, KeyCode::Right, KeyCode::Left, KeyCode::Left] {
+                code(&mut model, pressed);
+                reached.push(model.flap_form().unwrap().interface().to_string());
+            }
+            assert_eq!(
+                reached,
+                [PORT, SECOND_PORT, SECOND_PORT, PORT, PORT],
+                "{way}"
+            );
+        }
+        for (way, mut model) in simulated_and_ssh(&[("system0", LOOPBACK)]) {
+            assert_eq!(ch(&mut model, 'F'), [], "{way}");
+            assert!(model.flap_form().is_none(), "{way}");
+            assert_eq!(model.notice(), Some(NO_LOOPBACK), "{way}");
+        }
+    }
+
+    #[test]
+    fn the_flap_form_from_the_device_list_never_reaches_an_interface_the_driver_refuses() {
+        let interfaces = [
+            ("mgmt0", None),
+            (PORT, PEER),
+            ("ethernet-1/1 x", PEER),
+            (SECOND_PORT, PEER),
+        ];
+        let reached = |model: &mut Model| {
+            assert_eq!(ch(model, 'F'), []);
+            let mut reached = vec![model.flap_form().unwrap().interface().to_string()];
+            for pressed in [KeyCode::Right, KeyCode::Right, KeyCode::Left, KeyCode::Left] {
+                code(model, pressed);
+                reached.push(model.flap_form().unwrap().interface().to_string());
+            }
+            reached
+        };
+        let fit = [PORT, SECOND_PORT, SECOND_PORT, PORT, PORT];
+        let [(_, mut simulated), (_, mut ssh)] = simulated_and_ssh(&interfaces);
+        assert_eq!(reached(&mut ssh), fit);
+        assert_eq!(
+            reached(&mut simulated),
+            ["mgmt0", PORT, "ethernet-1/1 x", PORT, "mgmt0"]
+        );
+        let [(_, mut known), _] = simulated_and_ssh(&interfaces);
+        known.apply(nodes(&["srl1"]));
+        assert_eq!(reached(&mut known), fit);
+
+        let [_, (_, mut none)] = simulated_and_ssh(&[("mgmt0", None), ("ethernet-1/1 x", PEER)]);
+        assert_eq!(ch(&mut none, 'F'), []);
+        assert!(none.flap_form().is_none());
+        assert_eq!(
+            none.notice(),
+            Some("nobs: flap nobs-t-srl1: mgmt0 is the management interface")
+        );
+    }
+
+    #[test]
+    fn y_on_a_simulated_flap_the_rule_asks_for_runs_it_at_once_without_a_login() {
+        let mut model = devices_model(environment_located("infrahub"));
+        model.lookup = finding(None, None);
+        model.environment = Some(written(nobs_core::environment::Allow::Ask));
+        flap_asked(&mut model);
+        assert_eq!(
+            asked_text(&model),
+            "Flap ethernet-1/1 on srl1: down for 60 seconds, 2 times? y/n"
+        );
+
+        let commands = ch(&mut model, 'y');
+
+        assert!(model.login_entry().is_none());
+        assert!(
+            matches!(&commands[..], [Command::Run { login, .. }] if *login == Login::default()),
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn a_question_keeps_its_keys_on_the_last_row_when_a_notice_is_set() {
+        let mut model = on_interfaces(lab_devices_model());
+        flap_asked(&mut model);
+        model.notice = Some("a notice".to_string());
+
+        assert_eq!(key_line(&model, 60), [" y yes  Esc no"]);
+    }
+
+    #[test]
+    fn an_interface_named_lo0_with_no_role_is_still_offered() {
+        for (way, model) in simulated_and_ssh(&[("lo0", None)]) {
+            let mut model = on_interfaces(model);
+            assert!(ready_in_menu(&model, 'F'), "{way}");
+
+            assert_eq!(ch(&mut model, 'F'), [], "{way}");
+
+            assert_eq!(model.flap_form().expect(way).interface(), "lo0");
         }
     }
 
@@ -16484,7 +16702,7 @@ pub(crate) mod tests {
         assert_eq!(ch(&mut one, 'q'), []);
         assert_eq!(
             one.question().unwrap().text(),
-            "1 terminal session is open: nobs-t-srl1\nquit and close them?   y / n"
+            "1 terminal session is open: nobs-t-srl1\nquit and close them? y/n"
         );
         assert_eq!(ch(&mut one, 'n'), []);
         assert!(!one.quit());
@@ -16502,7 +16720,7 @@ pub(crate) mod tests {
         ch(&mut two, 'q');
         assert_eq!(
             two.question().unwrap().text(),
-            "2 terminal sessions are open: nobs-t-srl1, nobs-t-srl2\nquit and close them?   y / n"
+            "2 terminal sessions are open: nobs-t-srl1, nobs-t-srl2\nquit and close them? y/n"
         );
         assert_eq!(
             ch(&mut two, 'y'),
@@ -16524,7 +16742,7 @@ pub(crate) mod tests {
         ch(&mut acting, 'q');
         assert_eq!(
             acting.question().unwrap().text(),
-            "an action is running and 1 terminal session is open: nobs-t-srl1\nstop it, close them and quit?   y / n"
+            "an action is running and 1 terminal session is open: nobs-t-srl1\nstop it, close them and quit? y/n"
         );
         assert_eq!(
             ch(&mut acting, 'y'),

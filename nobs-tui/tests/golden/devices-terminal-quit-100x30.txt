@@ -11,9 +11,10 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
+│                           ╭ question ───────────────────────────────╮                            │
+│                           │ 1 terminal session is open: nobs-t-srl1 │                            │
+│                           │ quit and close them? y/n                │                            │
+│                           ╰─────────────────────────────────────────╯                            │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
@@ -26,5 +27,4 @@
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions
- 1 terminal session is open: nobs-t-srl1
- quit and close them?   y / n
+ y yes  Esc no

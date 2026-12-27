@@ -50,6 +50,7 @@ fn the_first_update_of_the_poller_draws_the_fixture_scenario_and_its_stats() {
                 &model,
                 now,
                 Some(Part::Scenarios),
+                Some(Part::Scenarios),
                 Theme::new(Depth::Ansi16),
             )
         })

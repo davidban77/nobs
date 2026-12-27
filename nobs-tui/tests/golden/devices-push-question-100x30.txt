@@ -11,10 +11,11 @@
 │                                        ││ no metrics in this environment                         │
 │                                        ││                                                        │
 │                                        ││ Alerts                                                 │
-│                                        ││ —                                                      │
-│                                        ││                                                        │
-│                                        ││                                                        │
-│                                        ││                                                        │
+│          ╭ question ──────────────────────────────────────────────────────────────────╮          │
+│          │ Push the intended configuration (6 lines, 2 missing) to nobs-t-srl2, which │          │
+│          │ changes its running configuration? y/n                                     │          │
+│          │ nobs --environment nobs-t-project device push --yes nobs-t-srl2            │          │
+│          ╰────────────────────────────────────────────────────────────────────────────╯          │
 │                                        ││                                                        │
 │                                        ││                                                        │
 ├ alerts — ──────────────────────────────┤│                                                        │
@@ -23,8 +24,7 @@
 │                                        ││                                                        │
 │                                        ││                                                        │
 │                                        ││                                                        │
+│                                        ││                                                        │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions
- Push the intended configuration (6 lines, 2 missing) to nobs-t-srl2, which changes its running
-configuration? y/n
- nobs --environment nobs-t-project device push --yes nobs-t-srl2
+ y yes  Esc no

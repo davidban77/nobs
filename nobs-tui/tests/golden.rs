@@ -809,6 +809,25 @@ fn lines(buffer: &Buffer) -> Vec<String> {
         .collect()
 }
 
+fn question_rows(screen: &[String]) -> Vec<String> {
+    let title = "╭ question ";
+    let top = screen
+        .iter()
+        .position(|line| line.contains(title))
+        .unwrap_or_else(|| panic!("no question in\n{}", screen.join("\n")));
+    let left = screen[top].split(title).next().unwrap().chars().count();
+    let right = |line: &str, edge| line.chars().skip(left).position(|letter| letter == edge);
+    let width = right(&screen[top], '╮').unwrap();
+    screen[top + 1..]
+        .iter()
+        .take_while(|line| right(line, '╰') != Some(0))
+        .map(|line| {
+            let inside: String = line.chars().skip(left + 1).take(width - 1).collect();
+            inside.trim().to_string()
+        })
+        .collect()
+}
+
 fn mismatch(name: &str, width: u16, height: u16, actual: &[String]) -> Option<String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/golden/{name}-{width}x{height}.txt"));
@@ -1571,7 +1590,7 @@ fn the_question_shows_its_yes_and_no_keys_in_the_accent() {
     press(&mut model, KeyCode::Char('j'));
     press(&mut model, KeyCode::Char('X'));
     let buffer = render(model, 100, 30);
-    let keys = position(&buffer, "volumes?", "y/n");
+    let keys = position(&buffer, "│ y/n", "y/n");
     assert!(is_key(&buffer, keys));
 }
 
@@ -3265,12 +3284,7 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
         press(&mut running, KeyCode::Char('y'));
 
         let asked = lines(&render(asking(), 100, 30));
-        let start = asked
-            .iter()
-            .position(|line| line.starts_with(&format!(" {}", &clause[..6])))
-            .unwrap();
-        let rows: Vec<&str> = asked[start..].iter().map(|line| line.trim()).collect();
-        let question = rows.join(" ");
+        let question = question_rows(&asked).join(" ");
         let pane = lines(&render(running, 100, 30)).join("\n");
 
         assert!(
@@ -3521,7 +3535,7 @@ fn the_run_pane_grows_past_half_only_up_to_each_workbench_minimum() {
 }
 
 #[test]
-fn a_long_question_wraps_whole_onto_the_bottom_rows() {
+fn a_long_question_wraps_whole_inside_its_box() {
     golden("question-long", long_question);
 }
 
@@ -3544,6 +3558,14 @@ fn the_question_frame_is_pinned() {
     press(&mut model, KeyCode::Char('X'));
 
     pinned(model, "question", 100, 30);
+}
+
+#[test]
+fn a_question_over_an_open_run_pane_frame_is_pinned() {
+    let mut model = ran(None, false);
+    press(&mut model, KeyCode::Char('q'));
+
+    pinned(model, "question-run-pane", 60, 15);
 }
 
 fn services_model() -> Shell {
@@ -3591,15 +3613,10 @@ fn the_longest_question_of_the_table_shows_whole_at_60_by_15() {
     let longest = ACTIONS.iter().map(asked).max_by_key(length).unwrap();
     let question = longest.question().unwrap();
     let text = format!("{} {}", question.text(), question.command().unwrap());
-    let first = text.split_whitespace().next();
 
     let screen = lines(&render(longest, 60, 15));
 
-    let start = screen
-        .iter()
-        .rposition(|line| line.split_whitespace().next() == first)
-        .unwrap();
-    let shown = &screen[start..];
+    let shown = question_rows(&screen);
     let squeezed = |text: &str| text.split_whitespace().collect::<String>();
     assert!(text.contains("? y/n"), "{text}");
     assert_eq!(
@@ -5610,7 +5627,7 @@ fn draw_in_draws_inside_its_area_and_nowhere_else() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
 
     terminal
-        .draw(|frame| view::draw_in(frame, area, &sonda, at, None, theme()))
+        .draw(|frame| view::draw_in(frame, area, &sonda, at, None, None, theme()))
         .unwrap();
 
     let buffer = terminal.backend().buffer();

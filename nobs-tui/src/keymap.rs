@@ -217,8 +217,13 @@ const CLOSE: Key = Key {
     idle: Idle::Text("c closes a terminal session in the terminal tab"),
 };
 
-const YES: Watched = Watched {
+const YES: Key = Key {
     codes: &[KeyCode::Char('y')],
+    shown: "y",
+    short: Some("y"),
+    full: "y",
+    word: "yes",
+    group: Group::Act,
     idle: Idle::Text("y answers a question"),
 };
 
@@ -383,7 +388,7 @@ pub(crate) const KEYS: [Watched; 22] = [
     watched(&WINDOW),
     watched(&ERROR),
     watched(&CLOSE),
-    YES,
+    watched(&YES),
     watched(&DELETE),
     watched(&DIGITS),
     watched(&ENVIRONMENTS),
@@ -504,6 +509,7 @@ pub(crate) const FILTER_ENTRY: [Hint; 2] = [says(&ENTER, "keep"), says(&ESC, "cl
 pub(crate) const LAST_ENTRY: [Hint; 2] = [RUNS, CANCELS];
 pub(crate) const NEXT_ENTRY: [Hint; 2] = [says(&ENTER, "next"), CANCELS];
 pub(crate) const MENU_LINE: [Hint; 3] = [SELECTS, RUNS, CLOSES];
+pub(crate) const QUESTION_LINE: [Hint; 2] = [own(&YES), says(&ESC, "no")];
 
 fn now<const N: usize>(hints: [(bool, Hint); N]) -> Vec<Hint> {
     hints
