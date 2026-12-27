@@ -6,7 +6,7 @@
 │ ● prometheus       ›││ http://localhost:8085             │
 │ ● loki        down ›││ ╭──────────────────╮╭────────────╮│
 │ ● alertmanager     ›││ │ NAME STATE       ││plays a     ││
-│ ● infrah… http 503 ›││ │▌cpu  ● running  ›││scenario    ││
+│ ● infrahub     503 ›││ │▌cpu  ● running  ›││scenario    ││
 │ ● prefect          ›││ │                  ││nobs cannot ││
 │▌● sonda-server     ›││ ╰──────────────────╯╰─────── ↓7 ─╯│
 │                     ││ q quit  r refresh  n load         │

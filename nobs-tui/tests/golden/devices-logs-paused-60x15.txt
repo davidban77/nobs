@@ -1,0 +1,15 @@
+ nobs   autocon5   1 devices   2   3 ▲1            m● l● a●
+ autocon5 › devices › srl1 › logs            ? help  q quit
+╭ devices 2 ──────────╮╭ srl1 ─────────────────────────────╮
+│   NAME HLTH         ││‹ Timeline   Logs      srl1  paused│
+│▌  srl1 ● degraded  ›││                                   │
+│ ● srl2 ● ok        ›││ 13:41:17  chassis|1044|8|00012|Te…│
+│                     ││ 13:41:17  BGP neighbor 10.1.7.2: …│
+│                     ││ 13:41:07  BGP neighbor 10.1.99.2:…│
+│                     ││ 13:40:57  BGP neighbor 10.1.7.2: …│
+├ alerts 2 ───────────┤│ 13:40:27  BGP neighbor 10.1.99.2:…│
+│ ▲ srl1  BgpSessio… ›││                                   │
+│ ▲ srl1  BgpSessio… ›││                                   │
+╰─────────────────────╯╰───────────────────────────────────╯
+ run  no action has run yet · a actions
+ [ ] tab  Esc back to list  f follow  a actions  ? help

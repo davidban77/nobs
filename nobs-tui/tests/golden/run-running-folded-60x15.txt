@@ -6,7 +6,7 @@
 │ ● prometheus       ›││ image    —                        │
 │ ● loki        down ›││ role     grafana                  │
 │ ● alertmanager     ›││ state    running   since 41s      │
-│ ● infrah… http 503 ›││ version  —                        │
+│ ● infrahub     503 ›││ version  —                        │
 │ ● prefect          ›││ health   ● last result ok · /api/…│
 │ ● sonda            ›││                                   │
 │                     ││ Ports                             │

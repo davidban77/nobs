@@ -4,7 +4,7 @@ use nobs_core::status::Service;
 
 use crate::actions::{self, arguments, Action, ACTIONS, NODE_DEVICE};
 use crate::shell::{
-    workbench_place, works_on, Command, Focus, Model, Need, Tab, Workbench, SONDA_ACTIONS,
+    workbench_place, works_on, Command, Cursor, Focus, Model, Need, Tab, Workbench, SONDA_ACTIONS,
 };
 use crate::terminal::{State, SHELL};
 
@@ -398,7 +398,30 @@ pub(crate) fn key(code: KeyCode) -> Option<Watched> {
     KEYS.into_iter().find(|key| key.codes.contains(&code))
 }
 
+fn waits_for_enter(model: &Model, code: KeyCode) -> bool {
+    let has_row = |place| rows(place, model, true).iter().any(|row| row.has_key(code));
+    Place::of(model) == Place::Devices
+        && !model.layer_open()
+        && matches!(model.drawn_cursor(), Some(Cursor::Device(_)))
+        && !has_row(Place::Devices)
+        && has_row(Place::with_focus(model, Focus::Tabs))
+}
+
+fn tabs_under_the_run_pane(model: &Model) -> bool {
+    model.focus() == Focus::Run
+        && match model.workbench() {
+            Workbench::Devices | Workbench::Observability => true,
+            Workbench::Services => model.services_list_tabs(),
+            Workbench::Lab => false,
+        }
+}
+
 pub(crate) fn idle_text(model: &Model, code: KeyCode) -> Option<String> {
+    if let KeyCode::Char(typed) = code {
+        if waits_for_enter(model, code) {
+            return Some(format!("to use {typed} in this tab, press Enter first"));
+        }
+    }
     let idle = key(code).map(|key| key.idle);
     if let Some(Idle::Text(text)) = idle {
         return Some(text.to_string());
@@ -407,6 +430,8 @@ pub(crate) fn idle_text(model: &Model, code: KeyCode) -> Option<String> {
         let tabs = model.focus() == Focus::List && model.services_list_tabs();
         let text = if model.layer_open() || tabs {
             "Tab and Shift-Tab change the tab where there are tabs"
+        } else if tabs_under_the_run_pane(model) {
+            "Esc folds the run pane; then Tab changes the tab"
         } else {
             "no tabs here"
         };
@@ -467,6 +492,7 @@ const NEXT_VIEW: Hint = says(&TAB, "next view");
 const RUNS: Hint = says(&ENTER, "run");
 const DETAILS: Hint = says(&ENTER, "details");
 const OPENS_DEVICE: Hint = says(&ENTER, "open the device");
+const TIME_WINDOW: Hint = says(&WINDOW, "time window");
 const CANCELS: Hint = says(&ESC, "cancel");
 pub(crate) const CLOSES: Hint = says(&ESC, "close");
 pub(crate) const FOLDS: Hint = says(&ESC, "fold");
@@ -587,10 +613,11 @@ const HELP_DEVICES: [Listed; 15] = [
     templated(says(&VIEW, "intended or running config")),
     templated(own(&DIFFERENCE)),
     listed_with(
-        says(&WINDOW, "timeline window"),
+        TIME_WINDOW,
         &[Need::AnyOf(&[
             Need::Service(Service::Alerts),
             Need::Service(Service::Logs),
+            Need::Service(Service::Metrics),
             Need::Service(Service::Flows),
         ])],
     ),
@@ -670,6 +697,7 @@ pub(crate) fn full_help(model: &Model, digits: String) -> Vec<(String, &'static 
         return HELP_CHOOSER
             .into_iter()
             .chain(back)
+            .chain(model.error().map(|_| own(&ERROR)))
             .filter_map(|hint| Some((hint.key.short?.to_string(), hint.word)))
             .collect();
     }
@@ -729,6 +757,13 @@ impl Row {
         match (&self.source, &other.source) {
             (Source::Key(key), Source::Key(other)) => key.codes == other.codes,
             _ => false,
+        }
+    }
+
+    fn has_key(&self, code: KeyCode) -> bool {
+        match self.source {
+            Source::Key(key) => key.codes.contains(&code),
+            Source::Action(action) => KeyCode::Char(action.key) == code,
         }
     }
 
@@ -794,10 +829,14 @@ pub(crate) enum Place {
 
 impl Place {
     pub(crate) fn of(model: &Model) -> Place {
+        Place::with_focus(model, model.focus())
+    }
+
+    fn with_focus(model: &Model, focus: Focus) -> Place {
         if model.chooser() {
             return Place::Chooser;
         }
-        match (model.workbench(), model.focus(), model.tab()) {
+        match (model.workbench(), focus, model.tab()) {
             (_, Focus::Run, _) => Place::Run,
             (Workbench::Lab, ..) => Place::Lab,
             (Workbench::Observability, _, Tab::Logs) => Place::LabLogs,
@@ -833,12 +872,15 @@ impl Place {
 
 pub(crate) fn rows(place: Place, model: &Model, wide: bool) -> Vec<Row> {
     let mut rows: Vec<Row> = match place {
-        Place::Chooser => vec![
+        Place::Chooser => [
             worded(&MOVE, SELECTS.word, true),
             named(&ENTER, true),
             way_back(model, ESC.word, model.chooser_reopened()),
             named(&QUIT, true),
-        ],
+        ]
+        .into_iter()
+        .chain(model.error().map(|_| named(&ERROR, false)))
+        .collect(),
         Place::Run => vec![
             worded(&MOVE, SCROLLS.word, model.run_can_scroll()),
             named(&PAUSE, model.run_can_follow()),
@@ -941,9 +983,9 @@ pub(crate) fn rows(place: Place, model: &Model, wide: bool) -> Vec<Row> {
         .chain(offered(model))
         .chain([terminal(model)])
         .collect(),
-        Place::DeviceOverview => device_tab(model, model.overview_can_scroll(), true)
+        Place::DeviceOverview => device_tab(model, model.overview_can_scroll(), false)
             .into_iter()
-            .chain([named(&WINDOW, false)])
+            .chain([named(&WINDOW, true)])
             .chain(offered(model))
             .chain([terminal(model)])
             .collect(),
@@ -971,7 +1013,7 @@ pub(crate) fn rows(place: Place, model: &Model, wide: bool) -> Vec<Row> {
         .collect(),
         Place::TimelineEntry => [
             named(&MOVE, model.popup_can_scroll()),
-            esc(model, CLOSES.word),
+            way_back(model, CLOSES.word, true),
             named(&WINDOW, false),
             named(&BRACKETS, false),
             named(&TERMINAL, false),
@@ -1155,7 +1197,7 @@ fn pane(model: &Model, filters: bool, scrolls: bool) -> [Row; 4] {
 fn observability(model: &Model, view: Vec<Row>) -> Vec<Row> {
     [
         worded(&TAB, NEXT_VIEW.word, true),
-        worded(&WINDOW, "time window", true),
+        worded(&WINDOW, TIME_WINDOW.word, true),
     ]
     .into_iter()
     .chain(view)
@@ -1192,8 +1234,9 @@ mod tests {
     use crate::screen::tests::compared_states;
     use crate::screen::{help_text, key_line};
     use crate::shell::tests::{
-        alert, answer_to, chooser, code, devices_model, environment_located, every_service_up,
-        fixture, lab_devices_model, nodes_model, sonda_tab, with_an_error_and_the_run_pane, Scene,
+        alert, answer_to, chooser, code, devices_model, environment_located, every_key,
+        every_service_up, fixture, lab_devices_model, nodes_model, sonda_tab,
+        with_an_error_and_the_run_pane, Scene,
     };
     use crate::shell::Update;
 
@@ -1281,7 +1324,7 @@ mod tests {
                 devices,
                 "\n]]]",
                 ["- + window"; 2],
-                "- +  timeline window",
+                "- +  time window",
             ),
             (
                 Place::TimelineEntry,
@@ -1799,6 +1842,65 @@ mod tests {
     }
 
     #[test]
+    fn in_the_device_list_a_key_of_the_shown_tab_says_to_press_enter_first() {
+        let environment: fn() -> Model = || devices_model(environment_located("infrahub"));
+        let after = |build: fn() -> Model, keys: &[KeyCode]| {
+            let mut model = build();
+            for pressed in keys {
+                code(&mut model, *pressed);
+            }
+            model
+        };
+        let keys_of = |tab| match tab {
+            Tab::Overview | Tab::Timeline => "[]-+",
+            Tab::Interfaces => "[]",
+            Tab::Logs => "[]f",
+            Tab::Config => "[]nNv",
+            other => panic!("{other:?}"),
+        };
+        for build in [environment, lab_devices_model] {
+            let tabs = build().device_tabs();
+            let in_list = tabs.iter().filter(|tab| **tab != Tab::Terminal);
+            for (turns, tab) in in_list.enumerate() {
+                let shown = || after(build, &vec![KeyCode::Tab; turns]);
+                assert_eq!((shown().focus(), shown().tab()), (Focus::List, *tab));
+                let mut entered = String::new();
+                for pressed in every_key() {
+                    let answer = answer_to(&mut shown(), KeyEvent::from(pressed));
+                    if !matches!(answer, Answer::Idle) {
+                        continue;
+                    }
+                    let mut model = shown();
+                    code(&mut model, pressed);
+                    let notice = model.notice().unwrap();
+                    if let KeyCode::Char(typed) = pressed {
+                        if notice == format!("to use {typed} in this tab, press Enter first") {
+                            entered.push(typed);
+                            continue;
+                        }
+                    }
+                    assert!(!notice.contains("Enter"), "{tab:?} {pressed:?}: {notice}");
+                    if let Some(Idle::Text(text)) = key(pressed).map(|key| key.idle) {
+                        assert_eq!(notice, text, "{tab:?} {pressed:?}");
+                    }
+                }
+                assert_eq!(entered, keys_of(*tab), "{tab:?}");
+            }
+        }
+
+        let alert_row = [KeyCode::Char('j'); 2];
+        let menu = [KeyCode::Char('a')];
+        let chooser = [KeyCode::Char('e')];
+        let help = [KeyCode::Char('?')];
+        for keys in [&alert_row[..], &menu, &chooser, &help] {
+            let mut model = after(environment, keys);
+            code(&mut model, KeyCode::Char('-'));
+            let text = "- + change the time window of the timeline and the graphs";
+            assert_eq!(model.notice(), Some(text), "{keys:?}");
+        }
+    }
+
+    #[test]
     fn a_key_that_cannot_work_gives_the_text_of_its_key() {
         let first_chooser: fn() -> Model = || chooser(&["nobs-t-packt"]);
         let empty_chooser: fn() -> Model = || chooser(&[]);
@@ -1818,12 +1920,10 @@ mod tests {
         let open = "nothing to open here";
         let top = "already at the top";
         let tab = "Tab and Shift-Tab change the tab where there are tabs";
-        let brackets = "[ ] change the tab where there are tabs";
         let filter = "/ filters the devices, the alerts or a log";
         let pause = "f pauses or follows a log or the run pane";
         let difference = "n N find differences in the Config tab; n loads in Sonda";
         let view = "v switches the view of the Config tab";
-        let window = "- + change the time window of the timeline and the graphs";
         let error = "x closes the red error line when one shows";
         let close = "c closes a terminal session in the terminal tab";
         let yes = "y answers a question";
@@ -1843,15 +1943,35 @@ mod tests {
             ("chooser", first_chooser, KeyCode::Esc, top),
             ("chooser", first_chooser, KeyCode::Tab, tab),
             ("chooser", first_chooser, KeyCode::BackTab, tab),
-            ("devices", devices, KeyCode::Char('['), brackets),
-            ("devices", devices, KeyCode::Char(']'), brackets),
+            (
+                "devices",
+                devices,
+                KeyCode::Char('['),
+                "to use [ in this tab, press Enter first",
+            ),
+            (
+                "devices",
+                devices,
+                KeyCode::Char(']'),
+                "to use ] in this tab, press Enter first",
+            ),
             ("chooser", first_chooser, KeyCode::Char('/'), filter),
             ("devices", devices, KeyCode::Char('f'), pause),
             ("devices", devices, KeyCode::Char('n'), difference),
             ("devices", devices, KeyCode::Char('N'), difference),
             ("devices", devices, KeyCode::Char('v'), view),
-            ("devices", devices, KeyCode::Char('-'), window),
-            ("devices", devices, KeyCode::Char('+'), window),
+            (
+                "devices",
+                devices,
+                KeyCode::Char('-'),
+                "to use - in this tab, press Enter first",
+            ),
+            (
+                "devices",
+                devices,
+                KeyCode::Char('+'),
+                "to use + in this tab, press Enter first",
+            ),
             ("devices", devices, KeyCode::Char('x'), error),
             ("chooser", first_chooser, KeyCode::Char('x'), error),
             ("devices", devices, KeyCode::Char('c'), close),

@@ -6,7 +6,7 @@
 │ ● prometheus       ›││ 13:42:03  level=info msg="line 26"│
 │▌● loki        down ›││ 13:42:03  level=info msg="line 27"│
 │ ● alertmanager     ›││ 13:42:03  level=info msg="line 28"│
-│ ● infrah… http 503 ›││ 13:42:03  level=info msg="line 29"│
+│ ● infrahub     503 ›││ 13:42:03  level=info msg="line 29"│
 │ ● prefect          ›││ 13:42:03  level=info msg="line 30"│
 │ ● sonda            ›││ 13:42:03  level=info msg="line 31"│
 │                     ││ 13:42:03  level=info msg="line 32"│
