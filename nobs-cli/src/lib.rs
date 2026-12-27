@@ -6271,8 +6271,8 @@ fn flap_story(flap: &SimulatedFlap, paint: Option<Paint>) -> String {
         name: format!("{} {}", flap.device, flap.interface),
         status: Status::Ok,
         detail: format!(
-            "goes down for {}, up for {}, again and again for {}, in the simulator",
-            flap.down, flap.up, flap.duration
+            "is up for {}, then down for {}, in turn until {} are over, in the simulator",
+            flap.up, flap.down, flap.duration
         ),
     }];
     checks.extend(flap.peers.iter().map(|peer| Check {

@@ -208,6 +208,24 @@ impl Model {
         &self.prompt
     }
 
+    pub(crate) fn question(&self) -> Option<String> {
+        match &self.prompt {
+            Prompt::None | Prompt::Path(_) => None,
+            Prompt::Load(path) => Some(format!(
+                "load {path} into the simulator at {}? y/n",
+                self.server
+            )),
+            Prompt::Delete(id) => {
+                let name = self
+                    .rows
+                    .iter()
+                    .find(|row| &row.id == id)
+                    .map_or(id.as_str(), |row| row.name.as_str());
+                Some(format!("delete {name}? y/n"))
+            }
+        }
+    }
+
     pub fn ask_before_load(&mut self, asks: bool) {
         self.asks_before_load = asks;
     }

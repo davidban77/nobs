@@ -2,14 +2,14 @@
  … devices › nobs-t-srl1 › interfaces        ? help  q quit
 ╭ devices 2 ──────────╮╭ nobs-t-srl1 ──────────────────────╮
 │   NAME        HLTH  ││Overview   Ifaces   Config ›       │
-│▌  nobs-t-srl1 —    ›││   INTERFACE     ADMIN  OPER  BGP  │
-│   nobs-t-srl2 —    ›││ ▌ ethernet-1/1  —      —     —    │
-│                     ││                                   │
-│                     ││                                   │
-├ alerts — ───────────┤│                                   │
+│▌  nobs-t-srl1 —    ›││                                   │
+│   nobs-t-srl2 —    ›││   INTERFACE     ADMIN  OPER  BGP  │
+│    ╭ flap ──────────────────────────────────────────╮    │
+│    │ Flap ethernet-1/1 on nobs-t-srl1: down for [5] │    │
+│    │ seconds, [1] times                             │    │
+├ ale╰────────────────────────────────────────────────╯    │
 │no alerts in this en…││                                   │
 │                     ││ 1 interface  0 differs            │
 ╰─────────────────────╯╰───────────────────────────────────╯
  run  no action has run yet · a actions
- Flap ethernet-1/1 on nobs-t-srl1: down for [5] seconds, [1]
  Tab next  Enter run  Esc cancel

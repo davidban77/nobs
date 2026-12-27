@@ -28,9 +28,9 @@ pub fn draw_in(
     model: &Model,
     now: Instant,
     focus: Option<Part>,
+    behind: Option<Part>,
     theme: Theme,
 ) {
-    let details_focused = focus == Some(Part::Details);
     let [top, left, right, bottom] = panes(area);
     frame.render_widget(
         Paragraph::new(top_line(model, now, usize::from(top.width), theme)),
@@ -40,7 +40,7 @@ pub fn draw_in(
     let rows = block.inner(left);
     frame.render_widget(block, left);
     scenarios(frame, rows, model, theme);
-    let block = framed(theme, details_focused);
+    let block = framed(theme, focus == Some(Part::Details));
     let inner = block.inner(right);
     frame.render_widget(block, right);
     let mut lines = details_lines(model, inner.width);
@@ -62,7 +62,7 @@ pub fn draw_in(
             model,
             now,
             usize::from(bottom.width),
-            details_focused,
+            behind == Some(Part::Details),
             theme,
         )),
         bottom,
@@ -269,19 +269,7 @@ fn bottom_line(
 ) -> Line<'static> {
     match model.prompt() {
         Prompt::Path(path) => Line::from(format!("load: {path}")),
-        Prompt::Load(path) => Line::from(format!(
-            "load {path} into the simulator at {}? y/n",
-            model.server()
-        )),
-        Prompt::Delete(id) => {
-            let name = model
-                .rows()
-                .iter()
-                .find(|row| &row.id == id)
-                .map_or(id.as_str(), |row| row.name.as_str());
-            Line::from(format!("delete {name}? y/n"))
-        }
-        Prompt::None => match model.status(now) {
+        Prompt::None | Prompt::Load(_) | Prompt::Delete(_) => match model.status(now) {
             Some(status) => Line::from(status.to_string()),
             None => {
                 let steps = !details_focused && model.can_step();
@@ -350,6 +338,7 @@ mod tests {
                     frame.area(),
                     model,
                     now,
+                    Some(Part::Scenarios),
                     Some(Part::Scenarios),
                     theme(),
                 )
@@ -584,20 +573,21 @@ mod tests {
     }
 
     #[test]
-    fn the_bottom_line_holds_the_delete_question_with_the_name() {
+    fn the_delete_question_holds_the_name_and_leaves_the_view_as_it_was() {
         let now = Instant::now();
         let mut model = model(now);
+        let before = screen(&model, now, 100, 30);
         press(&mut model, KeyCode::Char('d'));
 
-        let lines = screen(&model, now, 100, 30);
-
-        assert!(lines[29].starts_with("delete name-0? y/n"), "{}", lines[29]);
+        assert_eq!(model.question().unwrap(), "delete name-0? y/n");
+        assert_eq!(screen(&model, now, 100, 30), before);
     }
 
     #[test]
-    fn the_bottom_line_holds_the_load_question_with_the_file_and_the_simulator() {
+    fn the_load_question_holds_the_file_and_the_simulator_and_leaves_the_view_as_it_was() {
         let now = Instant::now();
         let mut model = model(now);
+        let before = screen(&model, now, 100, 30);
         model.ask_before_load(true);
         press(&mut model, KeyCode::Char('n'));
         for typed in "a.yaml".chars() {
@@ -605,10 +595,9 @@ mod tests {
         }
         press(&mut model, KeyCode::Enter);
 
-        let lines = screen(&model, now, 100, 30);
-
-        let question = format!("load a.yaml into the simulator at {}? y/n", model.server());
-        assert!(lines[29].starts_with(&question), "{}", lines[29]);
+        let question = format!("load a.yaml into the simulator at {SERVER}? y/n");
+        assert_eq!(model.question().unwrap(), question);
+        assert_eq!(screen(&model, now, 100, 30), before);
     }
 
     #[test]

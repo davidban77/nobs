@@ -2,14 +2,14 @@
  … devices › nobs-t-srl1 › terminal          ? help  q quit
 ╭ nobs-t-srl1 ─────────────────────────────────────────────╮
 │‹ Ifaces  Config  Timeline  Logs   Terminal      connected│
-│ A:nobs-t-x@nobs-t-srl1# show version                     │
-│ Hostname             : nobs-t-srl1                       │
-│ Software Version     : v26.3.3                           │
-│ A:nobs-t-x@nobs-t-srl1#                                  │
 │                                                          │
+│ A:nobs-t-x@nobs-t-srl1# show version                     │
+│ Hostna╭ question ───────────────────────────────╮        │
+│ Softwa│ 1 terminal session is open: nobs-t-srl1 │        │
+│ A:nobs│ quit and close them? y/n                │        │
+│       ╰─────────────────────────────────────────╯        │
 │                                                          │
 │                                                          │
 ╰──────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions
- 1 terminal session is open: nobs-t-srl1
- quit and close them?   y / n
+ y yes  Esc no

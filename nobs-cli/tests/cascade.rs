@@ -142,7 +142,7 @@ fn flap_interface_posts_the_interface_cascade_and_one_bgp_cascade_per_peer_and_s
 }
 
 const FLAP_STORY: &str =
-    "srl1 ethernet-1/1 goes down for 60s, up for 30s, again and again for 4m, in the simulator\n\
+    "srl1 ethernet-1/1 is up for 30s, then down for 60s, in turn until 4m are over, in the simulator\n\
      the session to 10.1.2.2 follows\n\
      flap started; ends in about 4m\n";
 
