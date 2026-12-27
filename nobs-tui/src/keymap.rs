@@ -202,7 +202,7 @@ const ERROR: Key = Key {
     shown: "x",
     short: Some("x"),
     full: "x",
-    word: "dismiss the error",
+    word: "close the error",
     group: Group::Act,
     idle: Idle::Text("x closes the red error line when one shows"),
 };

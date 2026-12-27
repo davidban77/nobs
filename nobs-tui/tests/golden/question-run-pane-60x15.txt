@@ -7,7 +7,7 @@
 │ ● lo╭ question ───────────────────────────────────╮      │
 │ ● al│ an action is running: stop it and quit? y/n │      │
 │ ● in╰─────────────────────────────────────────────╯/api/…│
-╰─────────────────────╯╰────────────────────────────── ↓6 ─╯
+╰─────────────────────╯╰────────────────────────────── ↓4 ─╯
 ╭ run  autocon5 up  running 2s ────────────────────────────╮
 │$ nobs --environment /home/me/ws/autocon5 up --yes        │
 │ Container autocon5-grafana-1  Started                    │

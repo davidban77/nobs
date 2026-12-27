@@ -3892,7 +3892,7 @@ impl Model {
             (None, Some(stack)) if stack.kind != StackKind::Sonda => {
                 (stack.name.clone(), kind_text(stack.kind))
             }
-            (None, _) => return ("sonda only", self.sonda.server().to_string()),
+            (None, _) => return ("sonda only", status::without_login(self.sonda.server())),
         };
         (kind, name)
     }
@@ -12215,6 +12215,73 @@ pub(crate) mod tests {
     pub(crate) fn from_the_source_service(mut model: Model) -> Model {
         model.source_service = Some(status::Service::Sot);
         model
+    }
+
+    pub(crate) fn rename(model: &mut Model, name: fn(&str) -> String) {
+        let put = |text: &mut String| *text = name(text);
+        let put_path = |path: &mut PathBuf| *path = PathBuf::from(name(&path.to_string_lossy()));
+        let labels = |labels: &mut BTreeMap<String, String>| {
+            for key in ["device", "alertname"] {
+                labels.get_mut(key).into_iter().for_each(put);
+            }
+        };
+
+        if let Some(lab) = &mut model.lab {
+            put_path(&mut lab.dir);
+            if let Kind::Environment(environment) = &mut lab.kind {
+                put(&mut environment.name);
+            }
+        }
+        model.topology.iter_mut().for_each(put_path);
+        for stack in &mut model.stacks {
+            put(&mut stack.name);
+            put_path(&mut stack.path);
+        }
+        let sonda = status::row(status::Service::Sonda).compose;
+        for shown in model.services.iter_mut().filter(|row| row.name != sonda) {
+            put(&mut shown.name);
+        }
+        if let Some(logs) = &mut model.logs {
+            put(&mut logs.service);
+        }
+        for row in model.sonda.rows_mut() {
+            put(&mut row.name);
+        }
+        for device in &mut model.devices {
+            put(&mut device.name);
+            for fact in [&mut device.kind, &mut device.site, &mut device.role] {
+                fact.iter_mut().for_each(put);
+            }
+            for session in &mut device.sessions {
+                put(&mut session.peer);
+                session.afi_safi.iter_mut().for_each(put);
+            }
+        }
+        for node in &mut model.nodes {
+            put(&mut node.name);
+            put(&mut node.kind);
+        }
+        for sample in model.metrics.iter_mut().flatten() {
+            labels(&mut sample.labels);
+        }
+        for alert in &mut model.alerts {
+            labels(&mut alert.labels);
+        }
+        model.device_filter.text.iter_mut().for_each(put);
+        for held in model
+            .device_logs
+            .lines
+            .iter_mut()
+            .chain(&mut model.lab_logs.lines)
+        {
+            put(&mut held.device);
+        }
+        if let Some(Target::Device(device)) = model.asked.as_mut().map(|asked| &mut asked.target) {
+            put(device);
+        }
+        if let Some(flap) = &mut model.flap {
+            put(&mut flap.device);
+        }
     }
 
     #[derive(Debug, PartialEq)]

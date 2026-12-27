@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use nobs_core::sonda::{check_runnable, scenario_rows, Reply, ScenarioRow, Sonda};
+use nobs_core::status::without_login;
 
 use crate::actions::Allowed;
 
@@ -180,6 +181,11 @@ impl Model {
         &self.rows
     }
 
+    #[cfg(test)]
+    pub(crate) fn rows_mut(&mut self) -> &mut [ScenarioRow] {
+        &mut self.rows
+    }
+
     pub fn selected(&self) -> Option<&ScenarioRow> {
         self.selected.and_then(|index| self.rows.get(index))
     }
@@ -213,7 +219,7 @@ impl Model {
             Prompt::None | Prompt::Path(_) => None,
             Prompt::Load(path) => Some(format!(
                 "load {path} into the simulator at {}? y/n",
-                self.server
+                without_login(&self.server)
             )),
             Prompt::Delete(id) => {
                 let name = self

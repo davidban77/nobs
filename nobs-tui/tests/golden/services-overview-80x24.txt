@@ -8,17 +8,17 @@
 │ ● alertmanager    running    ● ok       ›││ state    running   since 41s     │
 │ ● infrahub-server running    ● degraded ›││ version  2.52.0                  │
 │ ● prefect-server  running    ● ok       ›││ health   ● last result ok · /-/r…│
-│ ● sonda-server    running    ● ok       ›││                                  │
-│ ● telegraf        exited (1) —          ›││ Ports                            │
-│                                          ││ 9090 → 9090/tcp   http://localho…│
-│                                          ││                                  │
+│ ● sonda-server    running    ● ok       ›││ Ports                            │
+│ ● telegraf        exited (1) —          ›││ 9090 → 9090/tcp   http://localho…│
 │                                          ││ Depends on                       │
 │                                          ││ ● alertmanager   ● loki          │
-│                                          ││                                  │
 │                                          ││ Last lines                       │
-│                                          ││ level=info ts=13:41:57           │
-│                                          ││ msg="Starting Prometheus Server" │
 │                                          ││ level=info ts=13:41:59 msg="TSDB │
-╰──────────────────────────────────────────╯╰───────────────────────────── ↓4 ─╯
+│                                          ││ started"                         │
+│                                          ││ level=info ts=13:42:00           │
+│                                          ││ msg="Server is ready to receive  │
+│                                          ││ web requests."                   │
+│                                          ││                                  │
+╰──────────────────────────────────────────╯╰──────────────────────────────────╯
  run  no action has run yet · a actions
  Tab next tab  Enter open  j/k move  e environments  a actions  ? help
