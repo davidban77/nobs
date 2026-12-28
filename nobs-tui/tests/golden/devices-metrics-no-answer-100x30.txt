@@ -1,0 +1,30 @@
+ nobs   environment autocon5   1 devices   2 services   3 obs ▲1                 m○? l● a● 13:42:07
+ autocon5 › devices › srl1  ·  Infrahub · 2 devices                                  ? help  q quit
+ metrics: refused  2s ago
+╭ devices 2 ─────────────────────────────╮╭ srl1 ──────────────────────────────────────────────────╮
+│   NAME KIND HLTH      SYNC   ALRT      ││ Overview   Interfaces 4  Timeline 11  Logs             │
+│▌  srl1 —    ○ unknown —       ▲ 1     ›││                                                        │
+│ ● srl2 —    ○ unknown —               ›││ kind         —    site  lab        role  edge          │
+│                                        ││ maintenance  no   sot   infrahub   seen  2s ago        │
+│                                        ││ reach        ssh                                       │
+│                                        ││                                                        │
+│                                        ││ Alerts                                                 │
+│                                        ││ ▲ BgpSessionNotUp 10.1.99.2    warning …               │
+│                                        ││                                                        │
+│                                        ││ BGP sessions   3 intended   3 ?                        │
+│                                        ││ ○ 10.1.2.2   ipv4-unicast  ?                           │
+│                                        ││ ○ 10.1.7.2   ipv4-unicast  ?                           │
+│                                        ││ ○ 10.1.99.2  ipv4-unicast  ?                           │
+│                                        ││                                                        │
+│                                        ││ Graphs                                         last 30m│
+│                                        ││ interfaces up     ?   no data yet                      │
+│                                        ││ BGP sessions up   ?   no data yet                      │
+├ alerts 2 ──────────────────────────────┤│                                                        │
+│  ▲ BgpSessionNotUp  srl1  firing      ›││                                                        │
+│  ▲ BgpSessionNotUp  srl1  silenced    ›││                                                        │
+│                                        ││                                                        │
+│                                        ││                                                        │
+│                                        ││                                                        │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ run  no action has run yet · a actions
+ Tab next tab  Enter open  j/k move  / filter  a actions  ? help

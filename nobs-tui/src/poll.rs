@@ -1038,6 +1038,7 @@ fn external_rows(stack: &Stack, server: Option<&str>) -> Vec<lab::Service> {
 }
 
 fn address_port(address: &str) -> Option<String> {
+    let address = status::without_login(address);
     let host = address.split("://").last()?.split('/').next()?;
     let (_, port) = host.rsplit_once(':')?;
     port.parse::<u16>().ok().map(|port| port.to_string())
@@ -1109,6 +1110,45 @@ mod tests {
         );
         assert_eq!(address_port("http://[::1]:3100").as_deref(), Some("3100"));
         assert_eq!(address_port("https://grafana.example/"), None);
+    }
+
+    #[test]
+    fn the_port_of_an_address_is_never_a_part_of_its_login() {
+        let cases = [
+            ("http://nobs-t-x:12/nobs-t-not-a-secret@host", None),
+            (
+                "http://nobs-t-x:nobs-t-not/-a-secret@host:8080/x",
+                Some("8080"),
+            ),
+            (
+                "http://nobs-t-x:nobs-t-not?-a-secret@host:8080/x",
+                Some("8080"),
+            ),
+            (
+                "http://nobs-t-x:nobs-t-not#-a-secret@host:8080/x",
+                Some("8080"),
+            ),
+            ("http://nobs-t-x:nobs-t-not@-a/-secret@host/x", None),
+            ("http://nobs-t-x:nobs-t-not@-a:12/-secret@host", None),
+            ("http://nobs-t/-x:nobs-t-not-a-secret@host", None),
+            ("nobs-t-x:nobs-t-not://-a-secret@host", None),
+            ("//nobs-t-x:nobs-t-not-a-secret@host/", None),
+            (
+                "http://nobs-t-x:nobs-t-not-a-secret@h:3000/path?q=a@b",
+                None,
+            ),
+            ("http://host/x?mail=a@b", None),
+            ("http://host/a@b", None),
+            ("http://[::1]:8080/x", Some("8080")),
+            ("host:/x", None),
+            ("host:99999", None),
+            ("http://host:8080/users/@me", None),
+            ("http://host/x?t=10:30&mail=a@b", None),
+            ("http://[::1]/a@b", None),
+        ];
+        for (given, port) in cases {
+            assert_eq!(address_port(given).as_deref(), port, "{given}");
+        }
     }
 
     #[test]

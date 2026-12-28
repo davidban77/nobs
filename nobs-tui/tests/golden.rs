@@ -1873,6 +1873,15 @@ fn the_devices_frame_is_pinned() {
 }
 
 #[test]
+fn the_devices_frame_without_an_answer_of_the_metrics_service_is_pinned() {
+    golden("devices-metrics-no-answer", || {
+        let mut model = devices_model();
+        model.apply(Update::Metrics(Err("refused".to_string())));
+        model
+    });
+}
+
+#[test]
 fn the_devices_action_menu_frame_is_pinned() {
     golden("action-menu", || {
         let mut model = devices_model();
@@ -5399,6 +5408,87 @@ fn the_bgp_cell_of_a_row_is_the_overview_count_of_that_device() {
         .find(|line| line.starts_with("│▌ ● srl1 "))
         .unwrap();
     assert!(row.contains("░░░░ 2/3 "), "{row}");
+}
+
+#[test]
+fn the_overview_keeps_the_down_session_in_sight_beside_one_that_was_not_read() {
+    let mut samples = metrics();
+    samples.retain(|sample| {
+        sample.labels["device"] != "srl1"
+            || sample
+                .labels
+                .get("peer_address")
+                .is_none_or(|peer| peer == "10.1.2.2")
+    });
+    samples.push(session_sample("srl1", "10.1.7.2", 2.0));
+
+    for (width, height) in [(80, 24), (100, 30)] {
+        let mut model = devices_model();
+        model.apply(Update::Metrics(Ok(samples.clone())));
+        let screen = lines(&render(model, width, height)).join("\n");
+
+        assert!(
+            screen.contains("││ BGP sessions   3 intended   1 —   1 down … "),
+            "{width}x{height}\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn a_stopped_stack_shows_the_sessions_of_an_earlier_answer_as_not_read() {
+    let (_, screen) = graph_rows(stack_down(devices_model()));
+
+    let row = graph_row(&screen, "BGP sessions").unwrap();
+    assert!(
+        row.trim_end_matches(['│', ' '])
+            .ends_with("│ BGP sessions   3 intended   3 —"),
+        "{row}"
+    );
+}
+
+#[test]
+fn the_session_count_of_a_device_without_a_bgp_value_is_a_dash_and_without_an_answer_a_question_mark(
+) {
+    let without = |left_out: fn(&Sample) -> bool| -> Result<Vec<Sample>, String> {
+        Ok(metrics()
+            .into_iter()
+            .filter(|sample| sample.labels["device"] != "srl1" || !left_out(sample))
+            .collect())
+    };
+    let no_bgp = without(|sample| sample.labels["__name__"] == "bgp_oper_state");
+    let no_series = without(|_| true);
+    let one_missing = without(|sample| {
+        sample
+            .labels
+            .get("peer_address")
+            .is_some_and(|peer| peer == "10.1.99.2")
+    });
+    let no_answer = Err("refused".to_string());
+
+    for (samples, graph, cell) in [
+        (no_bgp, "—", "2/2  — "),
+        (no_series, "—", "no data "),
+        (one_missing, "2 of 3", " 2/3 "),
+        (no_answer, "?", "?              ? "),
+    ] {
+        let mut overview = devices_model();
+        overview.apply(Update::Metrics(samples.clone()));
+        let (_, screen) = graph_rows(overview);
+        let graphed = graph_row(&screen, "BGP sessions up").unwrap();
+
+        let mut view = after(observability(), &[KeyCode::Char('[')]);
+        view.apply(Update::Metrics(samples));
+        let screen = lines(&render(view, 100, 30));
+        let listed = screen
+            .iter()
+            .find(|line| line.starts_with('│') && line.contains(" srl1 "))
+            .unwrap();
+        let shown = [
+            graphed.contains(&format!("│ BGP sessions up   {graph} ")),
+            listed.contains(cell),
+        ];
+        assert_eq!(shown, [true; 2], "{graph}, {cell}\n{graphed}\n{listed}");
+    }
 }
 
 fn steps(first: f64, then: f64) -> Vec<(i64, f64)> {
