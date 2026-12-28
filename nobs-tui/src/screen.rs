@@ -3675,7 +3675,7 @@ fn overview_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'stati
         && metrics == Reach::Answers
         && states
             .iter()
-            .any(|(_, state)| !matches!(state.as_str(), "up" | "?" | "—"));
+            .any(|(_, state)| state != "up" && devices::session_read(state));
     let alerts_first = not_good || (latest.is_some() && alerts_answer(model));
     let (mut lines, below) = match side {
         Some(right) => {
@@ -3733,6 +3733,7 @@ fn graph_rows(model: &Model, name: &str) -> Vec<(String, String, Series)> {
     }
     graphs.extend(model.found().iter().map(|kind| {
         let pair = row.as_ref().and_then(|row| match kind {
+            names::Kind::Bgp if row.no_data => Some((0, 0)),
             names::Kind::Bgp => row.sessions,
         });
         (
@@ -3808,21 +3809,30 @@ fn session_lines(
     width: usize,
     theme: Theme,
 ) -> Vec<Line<'static>> {
-    let (established, intended) = devices::sessions_up(states);
-    let down = intended - established;
-    let mut lines = vec![whole_parts(
-        vec![
-            vec![(title.to_string(), theme.heading())],
-            vec![(format!("{intended} intended"), theme.dim())],
-            vec![(format!("{established} established"), theme.good())],
-            vec![(
-                format!("{down} down"),
-                if down > 0 { theme.bad() } else { theme.dim() },
-            )],
-        ],
-        "   ",
-        width,
-    )];
+    let (established, down, unread) = devices::session_counts(states);
+    let mark = states
+        .iter()
+        .map(|(_, shown)| shown)
+        .find(|shown| !devices::session_read(shown));
+    let mut pieces = vec![
+        vec![(title.to_string(), theme.heading())],
+        vec![(format!("{} intended", states.len()), theme.dim())],
+    ];
+    let down_style = if down > 0 { theme.bad() } else { theme.dim() };
+    let mut read = vec![
+        (established, "established", theme.good()),
+        (down, "down", down_style),
+    ];
+    if let Some(mark) = mark {
+        pieces.push(vec![(format!("{unread} {mark}"), theme.dim())]);
+        read.retain(|(count, ..)| *count > 0);
+        read.reverse();
+    }
+    pieces.extend(
+        read.into_iter()
+            .map(|(count, word, style)| vec![(format!("{count} {word}"), style)]),
+    );
+    let mut lines = vec![whole_parts(pieces, "   ", width)];
     let peer = states
         .iter()
         .map(|(session, _)| text_width(&session.peer))
@@ -3843,7 +3853,7 @@ fn session_lines(
             } else {
                 expected
             };
-            (wanted != shown && shown != "?" && shown != "—").then(|| expected.to_string())
+            (wanted != shown && devices::session_read(shown)).then(|| expected.to_string())
         })
         .collect();
     let note = |expected: &String| format!("  expected {expected}");
@@ -13655,6 +13665,101 @@ pub(crate) mod tests {
         assert!(row(34).contains("evpn"), "{}", row(34));
         assert!(!row(33).contains("evpn"), "{}", row(33));
         assert!(row(33).contains("expected 日本"), "{}", row(33));
+    }
+
+    fn lines_of_sessions(words: [&str; 3], width: usize) -> Vec<Line<'static>> {
+        let states: Vec<(Session, String)> = devices_bench().devices()[0]
+            .sessions
+            .iter()
+            .cloned()
+            .zip(words.map(String::from))
+            .collect();
+        session_lines(&states, "BGP sessions", width, theme())
+    }
+
+    #[test]
+    fn the_session_line_counts_the_sessions_not_read_apart_from_the_down_ones() {
+        let no_answer = "BGP sessions   3 intended   3 ?";
+        let no_value = "BGP sessions   3 intended   3 —";
+        let cut = "BGP sessions   3 intended   1 — …";
+        let two_up = "BGP sessions   3 intended   1 —   2 established";
+        let one_down = "BGP sessions   3 intended   1 —   1 down …";
+        let cases = [
+            (["?", "?", "?"], [no_answer; 3]),
+            (["—", "—", "—"], [no_value; 3]),
+            (["—", "up", "up"], [cut, two_up, two_up]),
+            (["—", "idle", "up"], [cut, one_down, one_down]),
+        ];
+
+        for (words, shown) in cases {
+            let lines = [34, 54, 55].map(|width| lines_of_sessions(words, width)[0].to_string());
+            assert_eq!(lines, shown, "{words:?}");
+        }
+        let line = |words| lines_of_sessions(words, 56)[0].to_string();
+        assert_eq!(
+            line(["—", "idle", "up"]),
+            "BGP sessions   3 intended   1 —   1 down   1 established"
+        );
+        assert_eq!(
+            line(["—", "idle", "idle"]),
+            "BGP sessions   3 intended   1 —   2 down"
+        );
+        let part = lines_of_sessions(["?", "?", "?"], 55)[0].spans[4].clone();
+        assert_eq!(part, Span::styled("3 ?", theme().dim()));
+    }
+
+    #[test]
+    fn a_session_line_with_every_session_read_shows_the_established_and_the_down_ones() {
+        let line = |words| lines_of_sessions(words, 55)[0].to_string();
+
+        assert_eq!(
+            line(["up", "up", "up"]),
+            "BGP sessions   3 intended   3 established   0 down"
+        );
+        assert_eq!(
+            line(["down", "down", "down"]),
+            "BGP sessions   3 intended   0 established   3 down"
+        );
+        assert_eq!(
+            line(["unknown", "up", "up"]),
+            "BGP sessions   3 intended   2 established   1 down"
+        );
+    }
+
+    #[test]
+    fn a_session_that_was_not_read_has_no_red_row_and_no_expected_note() {
+        for word in ["?", "—"] {
+            let lines = lines_of_sessions([word, "up", "up"], 55);
+
+            let row = lines[1].to_string();
+            assert!(row.ends_with(word), "{row}");
+            assert_eq!(lines[1].style, Style::new(), "{row}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_is_down_has_a_red_row_and_counts_in_the_down_part() {
+        let lines = lines_of_sessions(["down", "up", "up"], 55);
+
+        assert_eq!(
+            lines[0].to_string(),
+            "BGP sessions   3 intended   2 established   1 down"
+        );
+        assert_eq!(lines[0].spans[6], Span::styled("1 down", theme().bad()));
+        let row = lines[1].to_string();
+        assert!(row.contains("down  expected established"), "{row}");
+        assert_eq!(lines[1].style, theme().attention(Role::Bad), "{row}");
+    }
+
+    #[test]
+    fn without_any_answer_of_the_metrics_service_the_overview_has_no_bgp_block() {
+        let mut model = unanswered(devices_model(environment_located("infrahub")));
+
+        let screen = drawn(&mut model, 100, 30).join("\n");
+
+        assert!(screen.contains("│ Graphs "), "{screen}");
+        assert!(!screen.contains("intended"), "{screen}");
+        assert!(!screen.contains("10.1.2.2"), "{screen}");
     }
 
     fn unanswered(mut model: Model) -> Model {

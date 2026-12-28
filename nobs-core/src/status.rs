@@ -152,17 +152,21 @@ pub fn address(service: Service, flags: &[Option<&str>], places: &[Place<'_>]) -
 }
 
 pub fn without_login(address: &str) -> String {
-    let start = match address.find("://") {
-        Some(at) => at + 3,
-        None if address.starts_with("//") => 2,
-        None => 0,
-    };
-    let end = address[start..]
-        .find(['/', '?', '#'])
-        .map_or(address.len(), |at| start + at);
-    match address[start..end].rfind('@') {
-        Some(at) => format!("{}{}", &address[..start], &address[start + at + 1..]),
-        None => address.to_string(),
+    let start = ["http://", "https://", "//"]
+        .iter()
+        .find(|scheme| {
+            address
+                .get(..scheme.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        })
+        .map_or(0, |scheme| scheme.len());
+    let (scheme, rest) = address.split_at(start);
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest.rsplit_once('@') {
+        Some((login, shown)) if login.contains(':') || rest[..host_end].contains('@') => {
+            format!("{scheme}{shown}")
+        }
+        _ => address.to_string(),
     }
 }
 
@@ -538,7 +542,7 @@ mod tests {
         let cases = [
             (
                 "http://nobs-t-x:nobs-t-not-a-secret@nobs-t-host:3000/path?q=a@b",
-                "http://nobs-t-host:3000/path?q=a@b",
+                "http://b",
             ),
             ("https://nobs-t-x@nobs-t-host", "https://nobs-t-host"),
             (
@@ -560,6 +564,53 @@ mod tests {
             without_login("//nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1/"),
             "//127.0.0.1:1/"
         );
+    }
+
+    #[test]
+    fn an_address_is_shown_without_a_login_that_holds_a_raw_delimiter() {
+        let cases = [
+            (
+                "http://nobs-t-x:nobs-t-not/-a-secret@host:8080/x",
+                "http://host:8080/x",
+            ),
+            (
+                "http://nobs-t-x:nobs-t-not?-a-secret@host:8080/x",
+                "http://host:8080/x",
+            ),
+            (
+                "http://nobs-t-x:nobs-t-not#-a-secret@host:8080/x",
+                "http://host:8080/x",
+            ),
+            ("HTTPS://nobs-t-x:nobs-t-not/-a-secret@host", "HTTPS://host"),
+            ("http://nobs-t-x:12/nobs-t-not-a-secret@host", "http://host"),
+            (
+                "http://nobs-t-x:nobs-t-not@-a/-secret@host/x",
+                "http://host/x",
+            ),
+            (
+                "http://nobs-t-x:nobs-t-not@-a:12/-secret@host",
+                "http://host",
+            ),
+            ("http://nobs-t/-x:nobs-t-not-a-secret@host", "http://host"),
+            ("nobs-t-x:nobs-t-not://-a-secret@host", "host"),
+            ("//nobs-t-x:nobs-t-not-a-secret@host/", "//host/"),
+            (
+                "http://nobs-t-x:nobs-t-not-a-secret@h:3000/path?q=a@b",
+                "http://b",
+            ),
+            ("http://host/x?mail=a@b", "http://host/x?mail=a@b"),
+            ("http://host/a@b", "http://host/a@b"),
+            ("http://[::1]:8080/x", "http://[::1]:8080/x"),
+            ("host:/x", "host:/x"),
+            ("host:99999", "host:99999"),
+            ("http://host:8080/users/@me", "http://me"),
+            ("http://host/x?t=10:30&mail=a@b", "http://b"),
+            ("http://[::1]/a@b", "http://b"),
+        ];
+        for (given, shown) in cases {
+            assert_eq!(without_login(given), shown, "{given}");
+            assert_eq!(without_login(shown), shown, "{given}");
+        }
     }
 
     #[test]

@@ -170,9 +170,26 @@ fn session_word(names: &Names, value: Option<f64>) -> String {
     }
 }
 
+pub fn session_read(state: &str) -> bool {
+    !matches!(state, UNKNOWN | DASH)
+}
+
+pub fn session_counts(states: &[(Session, String)]) -> (usize, usize, usize) {
+    let up = states.iter().filter(|(_, state)| state == "up").count();
+    let read = states
+        .iter()
+        .filter(|(_, state)| session_read(state))
+        .count();
+    (up, read - up, states.len() - read)
+}
+
 pub fn sessions_up(states: &[(Session, String)]) -> (usize, usize) {
-    let established = states.iter().filter(|(_, state)| state == "up").count();
-    (established, states.len())
+    let (up, _, unread) = session_counts(states);
+    if unread == states.len() {
+        (0, 0)
+    } else {
+        (up, states.len())
+    }
 }
 
 pub fn metrics_row(
@@ -381,7 +398,7 @@ pub fn join(
                     .get(&session.peer)
                     .map_or(DASH.to_string(), |value| session_word(names, Some(*value))),
             };
-            let differs = !matches!(bgp.as_str(), "up" | UNKNOWN | DASH | "")
+            let differs = (session_read(&bgp) && !matches!(bgp.as_str(), "up" | ""))
                 || (admin == "up" && oper == "down");
             Row {
                 name: interface.name.clone(),
@@ -712,6 +729,23 @@ mod tests {
         assert_eq!(sessions_up(&states), (1, 3));
         let words: Vec<&str> = unanswered.iter().map(|(_, state)| state.as_str()).collect();
         assert_eq!(words, ["?", "?", "?"]);
+    }
+
+    #[test]
+    fn the_session_counts_are_up_read_and_not_up_and_not_read() {
+        let counts = |words: &[&str]| {
+            let states: Vec<(Session, String)> = words
+                .iter()
+                .map(|word| (session("10.1.2.2"), word.to_string()))
+                .collect();
+            session_counts(&states)
+        };
+
+        assert_eq!(counts(&["?", "?", "?"]), (0, 0, 3));
+        assert_eq!(counts(&["—", "—", "—"]), (0, 0, 3));
+        assert_eq!(counts(&["—", "up", "up"]), (2, 0, 1));
+        assert_eq!(counts(&["—", "idle", "up"]), (1, 1, 1));
+        assert_eq!(counts(&["unknown", "not up", "up"]), (1, 2, 0));
     }
 
     #[test]

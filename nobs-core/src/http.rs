@@ -29,7 +29,13 @@ pub fn read(
     })
     .map_err(|error| {
         let shown = without_login(url);
-        let error = error.to_string().replace(url, &shown);
+        let delimiters = |text: &str| text.matches(['/', '?', '#']).count();
+        let error = if delimiters(url) > delimiters(&shown) {
+            "the address cannot be read".to_string()
+        } else {
+            let printed = url.split('#').next().unwrap_or(url);
+            error.to_string().replace(printed, &without_login(printed))
+        };
         format!("cannot reach {shown}: {error}")
     })
 }
@@ -90,6 +96,67 @@ mod tests {
         assert!(!error.contains("nobs-t-x"), "{error}");
         assert!(!error.contains("nobs-t-not-a-secret"), "{error}");
         assert!(error.contains("127.0.0.1:1"), "{error}");
+    }
+
+    #[test]
+    fn an_error_of_read_holds_no_part_of_a_login_with_a_raw_delimiter() {
+        let mut seen = Vec::new();
+        for scheme in ["http://", "//", ""] {
+            for delimiter in ['/', '?', '#'] {
+                let url = format!("{scheme}nobs-t-x:nobs:t-not{delimiter}-a-secret@127.0.0.1:1/");
+                let refused = url.parse::<ureq::http::Uri>().is_err();
+                assert!(refused || scheme == "//", "{url}");
+                let library = agent(WAIT).get(&url).call().unwrap_err().to_string();
+                let error = get(&url, WAIT).unwrap_err();
+                seen.push((url, library, error));
+            }
+        }
+        for (_, _, error) in &seen {
+            for part in ["nobs-t-x", "nobs:t-not", "-a-secret"] {
+                assert!(!error.contains(part), "{seen:#?}");
+            }
+            assert!(error.contains("127.0.0.1:1"), "{seen:#?}");
+        }
+    }
+
+    #[test]
+    fn an_error_of_read_holds_no_login_when_a_hash_or_a_question_mark_follows_the_host() {
+        let seen = ["/#x", "#x", "/?x"].map(|end| {
+            let url = format!("//nobs-t-x:nobs-t-not-a-secret@127.0.0.1:1{end}");
+            get(&url, WAIT).unwrap_err()
+        });
+        for error in &seen {
+            assert!(!error.contains("nobs-t-x"), "{seen:#?}");
+            assert!(!error.contains("nobs-t-not-a-secret"), "{seen:#?}");
+            assert!(error.contains("127.0.0.1:1"), "{seen:#?}");
+            assert!(!error.contains("the address cannot be read"), "{seen:#?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_call_to_a_login_read_as_a_host_shows_no_part_of_the_login() {
+        let url = "http://nobs-t-x:12/nobs-t-not-a-secret@127.0.0.1";
+        let failures = [
+            ureq::Error::HostNotFound,
+            ureq::Error::ConnectionFailed,
+            ureq::Error::BadUri("nobs-t-x:12".to_string()),
+        ];
+        for failure in failures {
+            assert_eq!(
+                read(url, Err(failure)),
+                Err("cannot reach http://127.0.0.1: the address cannot be read".to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_call_to_a_login_without_a_raw_delimiter_keeps_the_reason() {
+        let url = "http://nobs-t-x:nobs-t-not-a-secret@127.0.0.1/x";
+
+        assert_eq!(
+            read(url, Err(ureq::Error::HostNotFound)),
+            Err("cannot reach http://127.0.0.1/x: host not found".to_string())
+        );
     }
 
     #[test]
