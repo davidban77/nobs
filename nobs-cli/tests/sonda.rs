@@ -286,7 +286,7 @@ fn tui_help_names_the_two_flags_and_says_what_the_screen_is() {
     for text in [
         "--server",
         "--api-key",
-        "screen with the scenarios of a running sonda-server",
+        "its row sonda only lists the scenarios of a running sonda-server",
     ] {
         assert!(help.contains(text), "{text}\n{help}");
     }

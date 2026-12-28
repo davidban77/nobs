@@ -448,12 +448,19 @@ fn on_tab(presses: usize) -> Shell {
     model
 }
 
-fn without_a_device() -> Shell {
+fn autocon5() -> Located {
     let dir = PathBuf::from(ENV_DIR);
     let mut lab = locate(&dir, Some(&dir)).unwrap();
     lab.dir = PathBuf::from("/home/me/ws/autocon5");
     if let Kind::Environment(environment) = &mut lab.kind {
         environment.name = "autocon5".to_string();
+    }
+    lab
+}
+
+fn without_a_device() -> Shell {
+    let mut lab = autocon5();
+    if let Kind::Environment(environment) = &mut lab.kind {
         environment.sot.backend = Backend::File {
             path: PathBuf::from("lab_vars.yml"),
         };
@@ -881,6 +888,15 @@ fn position(buffer: &Buffer, anchor: &str, needle: &str) -> (u16, u16) {
 #[test]
 fn the_chooser_frame_is_pinned() {
     golden("chooser", || model(true, false));
+}
+
+#[test]
+fn the_reopened_chooser_frame_is_pinned() {
+    golden("chooser-reopened", || {
+        let mut model = model_with(false, false, None, Some(autocon5()));
+        press(&mut model, KeyCode::Char('e'));
+        model
+    });
 }
 
 #[test]
@@ -2781,18 +2797,16 @@ fn stack_down(mut model: Shell) -> Shell {
 }
 
 fn environment_unpolled() -> Shell {
-    let dir = PathBuf::from(ENV_DIR);
-    let mut lab = locate(&dir, Some(&dir)).unwrap();
-    lab.dir = PathBuf::from("/home/me/ws/autocon5");
-    if let Kind::Environment(environment) = &mut lab.kind {
-        environment.name = "autocon5".to_string();
-    }
     let source = lab_vars_source(Path::new(ENV_ONE));
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(source)),
         source_service: Some(status::Service::Sot),
-        ..begin(Some(lab), vec![stack("autocon5", &[])], Workbench::Devices)
+        ..begin(
+            Some(autocon5()),
+            vec![stack("autocon5", &[])],
+            Workbench::Devices,
+        )
     });
     model.tick(Instant::now(), clock(), (80, 24));
     model

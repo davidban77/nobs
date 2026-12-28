@@ -606,10 +606,7 @@ pub(crate) fn pieces(
 
 pub(crate) fn verdict(action: &Action, model: &Model) -> Verdict {
     let environment = match action.row {
-        Row::Stack | Row::Service => model
-            .stacks()
-            .get(model.selected_stack())
-            .and_then(|stack| stack.environment.as_ref()),
+        Row::Stack | Row::Service => model.selected_environment(),
         _ => model.environment(),
     };
     table::rule_over(environment, action.entry(), !simulated(model))

@@ -974,7 +974,12 @@ const PIECE_GAP: &str = " · ";
 
 fn switcher(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.chooser() {
-        frame.render_widget(Paragraph::new(" choose an environment, or q to quit"), area);
+        let text = if model.chooser_reopened() {
+            " choose an environment, or q to quit"
+        } else {
+            " no environment in this folder: choose one, or q to quit"
+        };
+        frame.render_widget(Paragraph::new(text), area);
         return;
     }
     let keys = hints_line(&keymap::SWITCHER, model.theme());
@@ -1107,7 +1112,8 @@ fn behind(model: &Model) -> Vec<String> {
         }
         Workbench::Services => {
             let mut pieces = vec!["services".to_string()];
-            if let Some(environment) = environment {
+            let own = environment.filter(|_| model.in_lab_folder(model.selected_stack()));
+            if let Some(environment) = model.selected_environment().or(own) {
                 pieces.push(match environment.services.host {
                     Host::Compose { .. } => "compose".to_string(),
                     Host::External => "external".to_string(),
@@ -4475,6 +4481,16 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
         },
         column("STATE", state_width.max("STATE".len())),
     ];
+    let inside =
+        columns.iter().map(|column| column.width + 2).sum::<usize>() + OPENS_WIDTH + GROW_SPARE;
+    let width = u16::try_from(inside + 2)
+        .unwrap_or(u16::MAX)
+        .min(area.width);
+    let place_room = grow_room(
+        &columns,
+        OPENS_WIDTH,
+        usize::from(width.saturating_sub(BORDERS)),
+    );
     let rows: Vec<TableRow> = stacks
         .iter()
         .zip(places)
@@ -4487,7 +4503,7 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
                 vec![
                     name,
                     Line::styled(kind_text(stack.kind), theme.dim()),
-                    Line::from(place),
+                    Line::from(cut_middle(&place, place_room)),
                     Line::from(stack_marked(model.stack_state(index), theme)),
                 ]
             };
@@ -4498,11 +4514,6 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
             }
         })
         .collect();
-    let inside =
-        columns.iter().map(|column| column.width + 2).sum::<usize>() + OPENS_WIDTH + GROW_SPARE;
-    let width = u16::try_from(inside + 2)
-        .unwrap_or(u16::MAX)
-        .min(area.width);
     let height = u16::try_from(rows.len() + 3)
         .unwrap_or(u16::MAX)
         .min(area.height);
@@ -5367,7 +5378,11 @@ pub(crate) fn help_overflow(model: &Model, area: Rect) -> usize {
 }
 
 fn help(frame: &mut Frame, area: Rect, model: &Model) {
-    let name = model.workbench().title(true);
+    let title = if model.chooser() {
+        " keys  chooser ".to_string()
+    } else {
+        format!(" keys  {} workbench ", model.workbench().title(true))
+    };
     if !model.help_all() {
         let lines = help_now(model, usize::from(area.height.saturating_sub(2)));
         let padded = lines.len() + 3 <= usize::from(area.height);
@@ -5382,7 +5397,7 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         let popup = centred(area, width, height);
         clear(frame, area, model.theme());
         let mut block = boxed(model, Holder::Keys)
-            .title_top(format!(" keys  {name} workbench "))
+            .title_top(title)
             .padding(Padding::top(u16::from(padded)));
         if !model.chooser() {
             block = block.title_bottom(
@@ -5417,7 +5432,7 @@ fn help(frame: &mut Frame, area: Rect, model: &Model) {
         note_row,
     } = help_layout(model, area);
     clear(frame, area, model.theme());
-    let block = boxed(model, Holder::Keys).title_top(format!(" keys  {name} workbench "));
+    let block = boxed(model, Holder::Keys).title_top(title);
     frame.render_widget(block, popup);
     let column = |x: u16, y: u16, width: u16, height: u16| {
         Rect::new(inner.x + x, inner.y + y, width, height).intersection(inner)
@@ -5486,11 +5501,11 @@ pub(crate) mod tests {
     use crate::data;
     use crate::keymap::Answer;
     use crate::shell::tests::{
-        alert, answer_to, book_model, code, compare, defined, devices_model, environment_located,
-        every_key, every_service_up, filtered, fixture, from_the_source_service, lab_devices_model,
-        lab_devices_that_ask, listing, more_states, nodes_model, peer_samples, rename, row,
-        sonda_rows, sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane,
-        Scene,
+        alert, answer_to, book_model, code, compare, defined, devices_model, devices_model_of,
+        environment_located, every_key, every_service_up, filtered, fixture,
+        from_the_source_service, lab_devices_model, lab_devices_that_ask, listing, more_states,
+        nodes_model, peer_samples, pick_stack, rename, row, sonda_rows, sonda_tab, sonda_that_asks,
+        stack, start, with_an_error_and_the_run_pane, Scene,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -6664,7 +6679,48 @@ pub(crate) mod tests {
         model.apply(Update::Services(0, names(13), Ok(Vec::new())));
         let screen = drawn(&mut model, 60, 15);
 
-        assert!(row_with(&screen, "│▌packt").contains("… ● down 0/13"));
+        assert!(row_with(&screen, "│▌packt").contains("…y for screen ● down 0/13"));
+    }
+
+    #[test]
+    fn two_long_folders_with_the_same_start_keep_their_ends_in_the_chooser() {
+        let long = |name: &str| Stack {
+            path: PathBuf::from(
+                "/Users/nobs-t/projects/nobs/target/workshop-run/workshops/workshops",
+            )
+            .join(name),
+            ..stack(name, &[])
+        };
+        let address = format!("http://nobs-t-sonda:8080/{}end", "long/".repeat(12));
+        let sonda = Stack {
+            kind: StackKind::Sonda,
+            ..stack("sonda only", &[("SONDA_SERVER_URL", &address)])
+        };
+        let mut model = Model::new(start(vec![long("packt"), long("autocon5"), sonda]));
+        for index in [0, 1] {
+            model.apply(Update::Services(index, names(13), Ok(Vec::new())));
+        }
+        for (width, height) in SIZES {
+            let screen = drawn(&mut model, width, height);
+            let shown = screen.join("\n");
+            let place = |name: &str| {
+                let row = row_with(&screen, name);
+                let (_, rest) = row.split_once(" environment ").unwrap();
+                let (place, state) = rest.split_once('●').unwrap();
+                assert!(state.starts_with(" down 0/13 "), "{shown}");
+                place.trim().to_string()
+            };
+            let (packt, autocon5) = (place("packt "), place("autocon5 "));
+
+            assert_ne!(packt, autocon5, "{shown}");
+            for (place, end) in [(packt, "/packt"), (autocon5, "/autocon5")] {
+                assert!(place.starts_with("/Users/"), "{shown}");
+                assert!(place.contains('…') && place.ends_with(end), "{shown}");
+            }
+            let sonda = row_with(&screen, " sonda only ");
+            let cut = sonda[sonda.find("http://").unwrap()..].split(' ').next();
+            assert!(cut.unwrap().ends_with('…'), "{shown}");
+        }
     }
 
     #[test]
@@ -7053,13 +7109,89 @@ pub(crate) mod tests {
         assert_eq!(short.last().unwrap().content, "●");
     }
 
-    fn environment_model(settings: &str) -> Model {
+    fn located_with(settings: &str) -> Located {
         let environment =
             nobs_core::environment::read_environment(settings, "nobs-t-folder").unwrap();
-        devices_model(Located {
+        Located {
             dir: fixture("env-one"),
             kind: nobs_core::locate::Kind::Environment(environment),
-        })
+        }
+    }
+
+    fn environment_model(settings: &str) -> Model {
+        let lab = located_with(settings);
+        let own = Stack {
+            path: lab.dir.clone(),
+            ..stack("a", &[])
+        };
+        devices_model_of(lab, vec![own])
+    }
+
+    #[test]
+    fn the_services_dim_line_says_how_the_services_of_the_picked_environment_run() {
+        let hosted = |host: &str| {
+            located_with(&format!(
+                "[sot]\nbackend = \"infrahub\"\n[services]\nhost = \"{host}\"\n"
+            ))
+        };
+        for (own, other) in [("compose", "external"), ("external", "compose")] {
+            let lab = hosted(own);
+            let stacks = vec![
+                Stack {
+                    path: lab.dir.clone(),
+                    environment: Some(lab.environment()),
+                    ..stack("one", &[])
+                },
+                Stack {
+                    environment: Some(hosted(other).environment()),
+                    ..stack("two", &[])
+                },
+            ];
+            let mut model = devices_model_of(lab, stacks);
+
+            for (row, word) in [('k', own), ('j', other), ('k', own)] {
+                pick_stack(&mut model, row);
+                press(&mut model, '2');
+
+                assert_eq!(behind(&model)[1], word, "started in {own}, picked {word}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_services_dim_line_gives_a_picked_stack_of_another_folder_no_word_of_the_start() {
+        for own in ["compose", "external"] {
+            let lab = located_with(&format!(
+                "[sot]\nbackend = \"infrahub\"\n[services]\nhost = \"{own}\"\n"
+            ));
+            let stacks = vec![
+                Stack {
+                    path: lab.dir.clone(),
+                    ..stack("one", &[])
+                },
+                stack("two", &[]),
+            ];
+            let mut model = devices_model_of(lab, stacks);
+
+            for (row, word) in [('k', Some(own)), ('j', None), ('k', Some(own))] {
+                pick_stack(&mut model, row);
+                press(&mut model, '2');
+
+                let pieces = behind(&model);
+                let shown = pieces
+                    .iter()
+                    .map(String::as_str)
+                    .find(|piece| ["compose", "external"].contains(piece));
+                assert_eq!(shown, word, "started in {own}, pressed {row}: {pieces:?}");
+            }
+        }
+        let mut book = book_model();
+        for row in ['j', 'k'] {
+            pick_stack(&mut book, row);
+            press(&mut book, '2');
+
+            assert_eq!(behind(&book)[1], "compose", "a chapter, pressed {row}");
+        }
     }
 
     fn behind_each(mut model: Model) -> Vec<String> {
@@ -7303,8 +7435,58 @@ pub(crate) mod tests {
         assert!(trail(&model).is_empty());
         assert_eq!(
             drawn(&mut model, 100, 30)[1],
+            " no environment in this folder: choose one, or q to quit"
+        );
+    }
+
+    #[test]
+    fn only_the_first_chooser_says_that_this_folder_has_no_environment() {
+        let mut first = chooser_of_three();
+        let mut reopened = opened("a");
+        press(&mut reopened, 'e');
+        assert!(reopened.chooser_reopened());
+
+        assert_eq!(
+            drawn(&mut first, 60, 15)[1],
+            " no environment in this folder: choose one, or q to quit"
+        );
+        assert_eq!(
+            drawn(&mut reopened, 60, 15)[1],
             " choose an environment, or q to quit"
         );
+    }
+
+    #[test]
+    fn the_keys_box_names_the_chooser_or_the_workbench_it_is_over() {
+        let reopened = || {
+            let mut model = opened("a");
+            press(&mut model, 'e');
+            assert!(model.chooser_reopened());
+            model
+        };
+        let devices = || devices_model(environment_located("infrahub"));
+        let cases: [(&dyn Fn() -> Model, &str); 4] = [
+            (&chooser_of_three, " keys  chooser "),
+            (&reopened, " keys  chooser "),
+            (&|| opened("a"), " keys  services workbench "),
+            (&devices, " keys  devices workbench "),
+        ];
+        for (build, title) in cases {
+            for (width, height) in SIZES {
+                let mut model = build();
+                for all in [false, true] {
+                    press(&mut model, '?');
+                    assert!(model.help());
+                    assert_eq!(model.help_all(), all);
+                    let screen = drawn(&mut model, width, height);
+                    let top = row_with(&screen, " keys  ");
+                    assert!(
+                        top.contains(&format!("╭{title}─")),
+                        "{title:?} at {width}x{height}, all keys {all}: {top}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

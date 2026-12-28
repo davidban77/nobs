@@ -3844,11 +3844,15 @@ impl Model {
     }
 
     pub fn environment(&self) -> Option<&Environment> {
-        self.environment.as_ref().or_else(|| {
-            self.stacks
-                .get(self.selected)
-                .and_then(|stack| stack.environment.as_ref())
-        })
+        self.environment
+            .as_ref()
+            .or_else(|| self.selected_environment())
+    }
+
+    pub(crate) fn selected_environment(&self) -> Option<&Environment> {
+        self.stacks
+            .get(self.selected)
+            .and_then(|stack| stack.environment.as_ref())
     }
 
     pub fn names(&self) -> Names {
@@ -3882,12 +3886,24 @@ impl Model {
         }
     }
 
+    pub(crate) fn in_lab_folder(&self, index: usize) -> bool {
+        let dir = self.lab.as_ref().map(|lab| &lab.dir);
+        self.stacks
+            .get(index)
+            .is_none_or(|stack| Some(&stack.path) == dir)
+    }
+
     pub fn place(&self) -> (&'static str, String) {
-        if self.chooser {
+        if self.chooser && self.chooser_back.is_none() {
             return ("no environment here", String::new());
         }
-        let stack = self.stacks.get(self.selected);
-        let (name, kind) = match (&self.lab, stack) {
+        let picked = self.chooser_back.unwrap_or(self.selected);
+        let stack = self.stacks.get(picked);
+        let lab = self
+            .lab
+            .as_ref()
+            .filter(|_| self.workbench != Workbench::Services || self.in_lab_folder(picked));
+        let (name, kind) = match (lab, stack) {
             (Some(lab), _) => located_name(lab),
             (None, Some(stack)) if stack.kind != StackKind::Sonda => {
                 (stack.name.clone(), kind_text(stack.kind))
@@ -7687,10 +7703,7 @@ pub(crate) mod tests {
         });
         pick_stack(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
-        assert_eq!(
-            place_and_sot(&model),
-            "environment nobs-t-one  sot infrahub"
-        );
+        assert_eq!(place_and_sot(&model), "environment other  sot infrahub");
 
         let mut plain = stack("autocon5", &[("INFRAHUB_ADDRESS", "  ")]);
         plain.path = fixture("book-lab");
@@ -7737,9 +7750,128 @@ pub(crate) mod tests {
         );
     }
 
-    fn place_and_sot(model: &Model) -> String {
+    fn place_on_each_workbench(model: &mut Model) -> Vec<(Workbench, String)> {
+        ['1', '2', '3', '4']
+            .map(|key| {
+                ch(model, key);
+                (model.workbench(), place_text(model))
+            })
+            .to_vec()
+    }
+
+    fn place_text(model: &Model) -> String {
         let (label, name) = model.place();
-        format!("{label} {name}  sot {}", model.sot())
+        format!("{label} {name}")
+    }
+
+    #[test]
+    fn after_a_pick_only_the_services_workbench_names_the_picked_stack() {
+        let mut model = started_in_one();
+        model.nodes_from = Some(Nodes::Topology);
+        let one = "environment nobs-t-one";
+
+        for (row, picked) in [
+            ('j', "environment other"),
+            ('j', "sonda only http://localhost:8080"),
+            ('k', "environment other"),
+            ('k', one),
+        ] {
+            pick_stack(&mut model, row);
+
+            assert_eq!(
+                place_on_each_workbench(&mut model),
+                [
+                    (Workbench::Devices, one.to_string()),
+                    (Workbench::Services, picked.to_string()),
+                    (Workbench::Lab, one.to_string()),
+                    (Workbench::Observability, one.to_string()),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_reopened_chooser_keeps_the_header_it_was_opened_from() {
+        let sonda_start = || {
+            let mut model = Model::new(start(vec![stack("a", &[]), sonda_stack()]));
+            ch(&mut model, 'j');
+            code(&mut model, KeyCode::Enter);
+            model
+        };
+        let picked = || {
+            let mut model = started_in_one();
+            ch(&mut model, '2');
+            pick_stack(&mut model, 'j');
+            model
+        };
+        for (mut model, place) in [
+            (started_in_one(), "environment nobs-t-one"),
+            (picked(), "environment other"),
+            (opened(&["a", "b"]), "environment a"),
+            (sonda_start(), "sonda only http://localhost:8080"),
+        ] {
+            assert_eq!(place_text(&model), place);
+
+            for key in ['e', 'j', 'k', 'k'] {
+                ch(&mut model, key);
+
+                assert!(model.chooser_reopened());
+                assert_eq!(place_text(&model), place, "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_chapter_of_a_book_lab_keeps_the_lab_in_the_header() {
+        let mut model = book_model();
+        assert_eq!(model.chapters(), [0, 1]);
+
+        for (row, chapter) in [('j', 1), ('k', 0)] {
+            pick_stack(&mut model, row);
+
+            assert_eq!(model.selected_stack(), chapter);
+            for (workbench, place) in place_on_each_workbench(&mut model) {
+                assert_eq!(place, "book lab book-lab", "{chapter} {workbench:?}");
+            }
+        }
+    }
+
+    fn book_lab_with(stacks: Vec<Stack>) -> Model {
+        let dir = fixture("book-lab");
+        let located = locate(&dir, Some(&dir)).unwrap();
+        Model::new(Start {
+            nodes: located.nodes(),
+            topology: Some(located.topology()),
+            lab: Some(located),
+            chooser: false,
+            ..start(stacks)
+        })
+    }
+
+    #[test]
+    fn a_book_lab_without_chapters_leaves_the_services_header_to_the_other_environment() {
+        let mut model = book_lab_with(vec![stack("other", &[])]);
+
+        for (workbench, place) in place_on_each_workbench(&mut model) {
+            let named = match workbench {
+                Workbench::Services => "environment other",
+                _ => "book lab book-lab",
+            };
+            assert_eq!(place, named, "{workbench:?}");
+        }
+    }
+
+    #[test]
+    fn a_lab_without_any_stack_keeps_its_own_name_in_the_header() {
+        let mut model = book_lab_with(Vec::new());
+
+        for (workbench, place) in place_on_each_workbench(&mut model) {
+            assert_eq!(place, "book lab book-lab", "{workbench:?} without a stack");
+        }
+    }
+
+    fn place_and_sot(model: &Model) -> String {
+        format!("{}  sot {}", place_text(model), model.sot())
     }
 
     #[test]
@@ -7837,6 +7969,39 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn devices_model(lab: Located) -> Model {
+        devices_model_of(lab, vec![stack("a", &[])])
+    }
+
+    fn started_in_one() -> Model {
+        let lab = environment_located("infrahub");
+        let own = Stack {
+            path: lab.dir.clone(),
+            ..stack("one", &[])
+        };
+        devices_model_of(lab, vec![own, stack("other", &[]), sonda_stack()])
+    }
+
+    #[test]
+    fn a_pick_keeps_the_devices_of_the_start_environment_and_asks_no_source_and_no_metrics() {
+        let names = |devices: &[Device]| -> Vec<String> {
+            devices.iter().map(|device| device.name.clone()).collect()
+        };
+        let mut model = started_in_one();
+        model.ask_changes();
+
+        let sent = pick_stack(&mut model, 'j');
+        let asked = model.ask_changes();
+
+        assert_eq!(model.selected_stack(), 1);
+        assert_eq!(sent, [Command::SelectStack(1)]);
+        assert_eq!(asked, []);
+        assert_eq!(
+            names(model.devices()),
+            names(&environment_source().devices().unwrap())
+        );
+    }
+
+    pub(crate) fn devices_model_of(lab: Located, stacks: Vec<Stack>) -> Model {
         let source = environment_source();
         let mut model = Model::new(Start {
             nodes: lab.nodes(),
@@ -7845,7 +8010,7 @@ pub(crate) mod tests {
             source: Some(source.clone()),
             home: Workbench::Devices,
             chooser: false,
-            ..start(vec![stack("a", &[])])
+            ..start(stacks)
         });
         model.apply(every_service_up(0));
         model.apply(Update::Devices(Ok(source.devices().unwrap())));
@@ -8140,6 +8305,10 @@ pub(crate) mod tests {
     #[test]
     fn the_sot_word_is_the_backend_of_every_folder_and_none_without_a_data_file() {
         let header = |located: Located, source: Option<Arc<dyn SourceOfTruth>>| {
+            let own = Stack {
+                path: located.dir.clone(),
+                ..stack("autocon5", &[])
+            };
             let model = Model::new(Start {
                 nodes: located.nodes(),
                 topology: Some(located.topology()),
@@ -8147,7 +8316,7 @@ pub(crate) mod tests {
                 lab: Some(located),
                 source,
                 chooser: false,
-                ..start(vec![stack("autocon5", &[])])
+                ..start(vec![own])
             });
             place_and_sot(&model)
         };
