@@ -447,6 +447,9 @@ pub(crate) fn idle_text(model: &Model, code: KeyCode) -> Option<String> {
     };
     Some(match idle {
         Some(Idle::InSonda(text)) if model.sonda_place() && !model.layer_open() => text.to_string(),
+        Some(Idle::Workbench) if model.chooser() => {
+            "choose an environment first; a number opens a workbench".to_string()
+        }
         Some(Idle::Workbench) => {
             let workbenches = model.workbenches();
             let open = workbench_place(code)
@@ -1907,6 +1910,41 @@ mod tests {
     }
 
     #[test]
+    fn a_number_in_the_chooser_says_to_choose_an_environment_first() {
+        let first: fn() -> Model = || chooser(&["nobs-t-packt"]);
+        let reopened: fn() -> Model = || {
+            let mut model = lab_devices_model();
+            code(&mut model, KeyCode::Char('e'));
+            model
+        };
+        for (state, build, is_reopened) in [("first", first, false), ("reopened", reopened, true)] {
+            for layer in [None, Some('?'), Some('a')] {
+                let mut model = build();
+                if let Some(opens) = layer {
+                    code(&mut model, KeyCode::Char(opens));
+                }
+                for number in '1'..='9' {
+                    code(&mut model, KeyCode::Char(number));
+
+                    assert_eq!(
+                        model.notice(),
+                        Some("choose an environment first; a number opens a workbench"),
+                        "{state} {layer:?} {number}"
+                    );
+                    assert!(model.chooser(), "{state} {layer:?} {number}");
+                    assert_eq!(model.chooser_reopened(), is_reopened, "{state}");
+                    assert_eq!(model.help(), layer == Some('?'), "{state} {number}");
+                    assert_eq!(
+                        model.menu().is_some(),
+                        layer == Some('a'),
+                        "{state} {number}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_key_that_cannot_work_gives_the_text_of_its_key() {
         let first_chooser: fn() -> Model = || chooser(&["nobs-t-packt"]);
         let empty_chooser: fn() -> Model = || chooser(&[]);
@@ -2011,7 +2049,7 @@ mod tests {
                 "chooser",
                 first_chooser,
                 KeyCode::Char('2'),
-                "the workbenches are 1 to 3",
+                "choose an environment first; a number opens a workbench",
             ),
             (
                 "chooser",
