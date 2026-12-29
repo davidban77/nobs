@@ -619,7 +619,7 @@ mod tests {
     const DOCKER_DOWN: &str = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock";
 
     #[derive(Default)]
-    struct Scripted {
+    pub(crate) struct Scripted {
         calls: Mutex<Vec<(String, Vec<OsString>)>>,
         answers: Mutex<VecDeque<Output>>,
         sleep: Duration,
@@ -658,12 +658,12 @@ mod tests {
     }
 
     impl Scripted {
-        fn calls(&self) -> Vec<(String, Vec<OsString>)> {
+        pub(crate) fn calls(&self) -> Vec<(String, Vec<OsString>)> {
             self.calls.lock().unwrap().clone()
         }
     }
 
-    fn scripted(answers: Vec<Output>) -> Arc<Scripted> {
+    pub(crate) fn scripted(answers: Vec<Output>) -> Arc<Scripted> {
         Arc::new(Scripted {
             answers: Mutex::new(answers.into()),
             ..Scripted::default()
@@ -704,6 +704,7 @@ mod tests {
                 .collect(),
             shows_sonda: false,
             environment: None,
+            refused: None,
         }
     }
 

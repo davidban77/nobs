@@ -112,7 +112,7 @@ const UNKNOWN: State = State {
     role: Role::Dim,
 };
 
-const STATES: [(&str, Mark, Role); 33] = [
+const STATES: [(&str, Mark, Role); 34] = [
     ("ok", Mark::Dot, Role::Good),
     ("up", Mark::Dot, Role::Good),
     ("running", Mark::Dot, Role::Good),
@@ -136,6 +136,7 @@ const STATES: [(&str, Mark, Role); 33] = [
     ("failed", Mark::Dot, Role::Bad),
     ("exited", Mark::Dot, Role::Bad),
     ("dead", Mark::Dot, Role::Bad),
+    ("refused", Mark::Dot, Role::Bad),
     ("firing", Mark::Triangle, Role::Bad),
     ("critical", Mark::Triangle, Role::Bad),
     ("warning", Mark::Triangle, Role::Warning),

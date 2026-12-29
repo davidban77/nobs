@@ -439,7 +439,7 @@ fn health(
             next = None;
             continue;
         }
-        if let Some(stack) = stacks.get(selected) {
+        if let Some(stack) = stacks.get(selected).filter(|stack| stack.refused.is_none()) {
             if out
                 .send(Update::Health(selected, probe(stack, server, &asked)))
                 .is_err()
@@ -1068,7 +1068,10 @@ mod tests {
     use super::*;
     use nobs_core::environment::Host;
 
-    use crate::shell::tests::{environment_located, environment_source, stack, start};
+    use crate::shell::tests::{
+        environment_located, environment_source, fixture, refused_stack, stack, start,
+    };
+    use crate::tests::scripted;
 
     fn lab_start(nodes: Option<Nodes>, topology: Option<PathBuf>) -> Start {
         Start {
@@ -1100,6 +1103,64 @@ mod tests {
         assert!(rows.iter().all(|row| row.state == EXTERNAL));
         let sonda = rows.iter().find(|row| row.name == "sonda-server").unwrap();
         assert_eq!(sonda.port.as_deref(), Some("8085"));
+    }
+
+    #[test]
+    fn a_refused_row_is_never_polled() {
+        let composed = |stack| Stack {
+            compose: fixture("env-one/docker-compose.yml"),
+            ..stack
+        };
+        let stacks = [refused_stack("old-lab"), stack("packt", &[])].map(composed);
+        let runner = scripted(Vec::new());
+        let (commands, inbox) = mpsc::channel();
+        let (out, updates) = mpsc::channel();
+        commands.send(Command::Quit).unwrap();
+
+        assert!(ps(runner.as_ref(), &stacks, None, &inbox, &out));
+
+        let answered: Vec<usize> = updates
+            .try_iter()
+            .map(|update| match update {
+                Update::Services(index, ..) => index,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(answered, [1]);
+        let calls = runner.calls();
+        assert_eq!(calls.len(), 2);
+        assert!(
+            calls
+                .iter()
+                .all(|(_, args)| args.contains(&OsString::from("packt"))),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_row_is_never_asked_for_its_health() {
+        let stacks = [refused_stack("old-lab"), stack("packt", &[])];
+        let (commands, inbox) = mpsc::channel();
+        let (out, updates) = mpsc::channel();
+        for command in [
+            Command::Ask(Service::Sonda, true),
+            Command::Refresh,
+            Command::SelectStack(1),
+            Command::Quit,
+        ] {
+            commands.send(command).unwrap();
+        }
+
+        assert!(health(&stacks, 0, Some("http://127.0.0.1:1"), &inbox, &out));
+
+        let answered: Vec<usize> = updates
+            .try_iter()
+            .map(|update| match update {
+                Update::Health(index, _) => index,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(answered, [1]);
     }
 
     #[test]

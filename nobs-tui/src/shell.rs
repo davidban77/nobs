@@ -20,7 +20,7 @@ use nobs_core::env::{read_env, EnvPairs};
 use nobs_core::environment::{Backend, Environment, Host};
 use nobs_core::intended::{self, compare, missing, Checked, Failure};
 use nobs_core::lab;
-use nobs_core::locate::{locate, Kind, Located, Nodes};
+use nobs_core::locate::{locate, Found, Kind, Located, Nodes, FILE};
 use nobs_core::loki::Line;
 use nobs_core::names::{self, Names};
 use nobs_core::prefect::FlowRun;
@@ -268,6 +268,7 @@ pub struct Stack {
     pub env: EnvPairs,
     pub shows_sonda: bool,
     pub environment: Option<Environment>,
+    pub refused: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +277,7 @@ pub enum StackState {
     Up { running: usize, total: usize },
     Down { total: usize },
     Failed,
+    Refused,
 }
 
 impl StackState {
@@ -284,13 +286,14 @@ impl StackState {
             StackState::Unknown | StackState::Failed => "?".to_string(),
             StackState::Up { running, total } => format!("up {running}/{total}"),
             StackState::Down { total } => format!("down 0/{total}"),
+            StackState::Refused => "refused".to_string(),
         }
     }
 
     pub fn total(&self) -> Option<usize> {
         match self {
             StackState::Up { total, .. } | StackState::Down { total } => Some(*total),
-            StackState::Unknown | StackState::Failed => None,
+            StackState::Unknown | StackState::Failed | StackState::Refused => None,
         }
     }
 
@@ -1057,7 +1060,13 @@ impl Model {
             files: None,
             environment: lab.as_ref().map(Located::environment),
             lab,
-            states: vec![StackState::Unknown; stacks.len()],
+            states: stacks
+                .iter()
+                .map(|stack| match stack.refused {
+                    Some(_) => StackState::Refused,
+                    None => StackState::Unknown,
+                })
+                .collect(),
             defined: vec![None; stacks.len()],
             urls,
             asks: Vec::new(),
@@ -1221,6 +1230,9 @@ impl Model {
     }
 
     pub fn reach(&self, service: status::Service) -> Reach {
+        if self.lab.is_none() && self.on_refused_row() {
+            return Reach::NotInLab;
+        }
         self.reach_in(
             service,
             |index| self.lab.is_some() || index == self.selected,
@@ -1297,7 +1309,7 @@ impl Model {
             Need::EnvironmentStack => self
                 .stacks
                 .iter()
-                .any(|stack| stack.kind == StackKind::Environment),
+                .any(|stack| stack.kind == StackKind::Environment && stack.refused.is_none()),
             Need::InfrahubSource => matches!(
                 self.lab.as_ref().map(|lab| &lab.kind),
                 Some(Kind::Environment(environment))
@@ -3565,11 +3577,15 @@ impl Model {
     pub(crate) fn tab_line_shown(&self) -> bool {
         self.workbench != Workbench::Services
             || self.stacks.is_empty()
-            || self.states.iter().any(|state| state.total() != Some(0))
+            || self
+                .stacks
+                .iter()
+                .zip(&self.states)
+                .any(|(stack, state)| stack.refused.is_none() && state.total() != Some(0))
     }
 
     pub(crate) fn stack_drawn(&self) -> Option<usize> {
-        (self.selected < self.stacks.len()).then_some(self.selected)
+        (self.selected < self.stacks.len() && !self.on_refused_row()).then_some(self.selected)
     }
 
     fn stack_actions_reach(&self) -> bool {
@@ -3890,12 +3906,16 @@ impl Model {
         let dir = self.lab.as_ref().map(|lab| &lab.dir);
         self.stacks
             .get(index)
-            .is_none_or(|stack| Some(&stack.path) == dir)
+            .is_none_or(|stack| stack.refused.is_some() || Some(&stack.path) == dir)
     }
 
     pub fn place(&self) -> (&'static str, String) {
         if self.chooser && self.chooser_back.is_none() {
-            return ("no environment here", String::new());
+            let label = match held(&self.stacks) {
+                Held::Readable | Held::OnlyRefused => "no environment open",
+                Held::NoEnvironment => "no environment here",
+            };
+            return (label, String::new());
         }
         let picked = self.chooser_back.unwrap_or(self.selected);
         let stack = self.stacks.get(picked);
@@ -4276,6 +4296,14 @@ impl Model {
                 let Some(stack) = self.stacks.get(index) else {
                     return Answer::Idle;
                 };
+                if let Some(reason) = &stack.refused {
+                    let file = stack.path.join(FILE);
+                    return Answer::Said(format!(
+                        "{} not opened: {}: {reason}",
+                        stack.name,
+                        file.display()
+                    ));
+                }
                 let tab = if stack.kind == StackKind::Sonda {
                     Tab::Sonda
                 } else {
@@ -5159,8 +5187,14 @@ impl Model {
         Answer::changed((self.tab, self.focus) != before)
     }
 
+    pub(crate) fn on_refused_row(&self) -> bool {
+        self.stacks
+            .get(self.selected)
+            .is_some_and(|stack| stack.refused.is_some())
+    }
+
     fn keep_service(&mut self) -> Vec<Command> {
-        if self.workbench != Workbench::Services {
+        if self.workbench != Workbench::Services || self.on_refused_row() {
             return Vec::new();
         }
         let tabs = self.service_tabs();
@@ -5424,13 +5458,15 @@ fn row_press(code: KeyCode) -> Option<KeyEvent> {
     Some(KeyEvent::new(KeyCode::Char(row), KeyModifiers::NONE))
 }
 
-pub fn stacks(
-    lab: Option<&Located>,
-    environments: Vec<(String, String, PathBuf)>,
-) -> Result<Vec<Stack>, String> {
-    let environments = environments
-        .into_iter()
-        .map(|(name, _, dir)| environment_stack(name, dir));
+pub fn stacks(lab: Option<&Located>, environments: Vec<Found>) -> Result<Vec<Stack>, String> {
+    let environments = environments.into_iter().map(|found| match found {
+        Found::Readable { name, folder, .. } => environment_stack(name, folder),
+        Found::Refused {
+            name,
+            folder,
+            reason,
+        } => refused_row(name, folder, reason),
+    });
     match lab {
         Some(lab) if matches!(lab.kind, Kind::BookLab(_)) => {
             let mut stacks = book_stacks(lab)?;
@@ -5457,6 +5493,7 @@ pub fn sonda_only(here: &Path) -> Result<Stack, String> {
         env: read_env(here)?,
         shows_sonda: true,
         environment: None,
+        refused: None,
     })
 }
 
@@ -5479,6 +5516,38 @@ fn environment_stack(name: String, dir: PathBuf) -> Stack {
         name,
         path: dir,
         shows_sonda: false,
+        refused: None,
+    }
+}
+
+fn refused_row(name: String, dir: PathBuf, reason: String) -> Stack {
+    Stack {
+        name,
+        kind: StackKind::Environment,
+        compose: dir.join("docker-compose.yml"),
+        path: dir,
+        project: None,
+        env: EnvPairs::default(),
+        shows_sonda: false,
+        environment: None,
+        refused: Some(reason),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    Readable,
+    OnlyRefused,
+    NoEnvironment,
+}
+
+pub fn held(stacks: &[Stack]) -> Held {
+    if stacks.iter().any(watched) {
+        Held::Readable
+    } else if stacks.iter().any(|stack| stack.refused.is_some()) {
+        Held::OnlyRefused
+    } else {
+        Held::NoEnvironment
     }
 }
 
@@ -5496,6 +5565,7 @@ fn book_stacks(lab: &Located) -> Result<Vec<Stack>, String> {
             env: env.clone(),
             shows_sonda: false,
             environment: Some(lab.environment()),
+            refused: None,
         })
         .collect())
 }
@@ -5510,6 +5580,7 @@ fn lab_stack(lab: &Located) -> Result<Stack, String> {
         env: read_env(&lab.dir)?,
         shows_sonda: false,
         environment: Some(lab.environment()),
+        refused: None,
     })
 }
 
@@ -5562,7 +5633,7 @@ pub(crate) fn sonda_url(flag: Option<&str>, stack: Option<&Stack>) -> String {
 }
 
 pub(crate) fn watched(stack: &Stack) -> bool {
-    stack.kind != StackKind::Sonda
+    stack.kind != StackKind::Sonda && stack.refused.is_none()
 }
 
 fn service_session(service: &str) -> String {
@@ -5702,6 +5773,16 @@ pub(crate) mod tests {
                 .collect(),
             shows_sonda: false,
             environment: None,
+            refused: None,
+        }
+    }
+
+    pub(crate) const REASON: &str = "kind: no longer used; nobs.toml now describes an environment";
+
+    pub(crate) fn refused_stack(name: &str) -> Stack {
+        Stack {
+            refused: Some(REASON.to_string()),
+            ..stack(name, &[])
         }
     }
 
@@ -5757,7 +5838,7 @@ pub(crate) mod tests {
         Model::new(start(stacks))
     }
 
-    fn sonda_stack() -> Stack {
+    pub(crate) fn sonda_stack() -> Stack {
         sonda_only(Path::new("/nonexistent-sonda-folder")).unwrap()
     }
 
@@ -6997,17 +7078,21 @@ pub(crate) mod tests {
         assert_eq!(model.services(), []);
     }
 
+    fn readable(name: &str, title: &str, folder: PathBuf) -> Found {
+        Found::Readable {
+            name: name.to_string(),
+            title: title.to_string(),
+            folder,
+        }
+    }
+
     #[test]
     fn the_book_lab_gives_one_stack_per_chapter_then_the_environments() {
         let dir = fixture("book-lab");
         let located = locate(&dir, Some(&dir)).unwrap();
         let one = fixture("env-one");
 
-        let stacks = stacks(
-            Some(&located),
-            vec![("one".to_string(), "One".to_string(), one.clone())],
-        )
-        .unwrap();
+        let stacks = stacks(Some(&located), vec![readable("one", "One", one.clone())]).unwrap();
 
         let names: Vec<&str> = stacks.iter().map(|stack| stack.name.as_str()).collect();
         assert_eq!(names, ["ch1", "ch2", "one"]);
@@ -7033,8 +7118,8 @@ pub(crate) mod tests {
         let stacks = stacks(
             None,
             vec![
-                ("b".to_string(), "B".to_string(), bare.clone()),
-                ("a".to_string(), "A".to_string(), one.clone()),
+                readable("b", "B", bare.clone()),
+                readable("a", "A", one.clone()),
             ],
         )
         .unwrap();
@@ -7053,15 +7138,112 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_refused_environment_becomes_a_row_with_its_reason_and_its_env_is_not_read() {
+        let old = Scratch::new("refused-env", "NOBS_T_KEY=nobs-t-not-a-secret\n");
+        let book = fixture("book-lab");
+        let located = locate(&book, Some(&book)).unwrap();
+        for (lab, before) in [
+            (None, &["one"][..]),
+            (Some(&located), &["ch1", "ch2", "one"]),
+        ] {
+            let found = vec![
+                readable("one", "One", fixture("env-one")),
+                Found::Refused {
+                    name: "old-lab".to_string(),
+                    folder: old.0.clone(),
+                    reason: REASON.to_string(),
+                },
+            ];
+
+            let stacks = stacks(lab, found).unwrap();
+
+            let names: Vec<&str> = stacks.iter().map(|stack| stack.name.as_str()).collect();
+            assert_eq!(names, [before, &["old-lab"]].concat());
+            let (refused, others) = stacks.split_last().unwrap();
+            assert!(others.iter().all(|stack| stack.refused.is_none()));
+            assert_eq!(refused.refused.as_deref(), Some(REASON));
+            assert_eq!(refused.kind, StackKind::Environment);
+            assert_eq!(refused.path, old.0);
+            assert_eq!(refused.env, EnvPairs::default());
+        }
+    }
+
+    #[test]
+    fn a_refused_row_counts_nowhere_as_an_environment_with_services() {
+        let refused = || refused_stack("old-lab");
+        let set = || Urls {
+            set: vec![status::Service::Metrics, status::Service::Sonda],
+            ..Urls::defaults()
+        };
+
+        let mut alone = Model::new(Start {
+            urls: set(),
+            ..start(vec![refused(), sonda_stack()])
+        });
+        assert!(!alone.has(&[Need::EnvironmentStack]));
+        assert!(!alone.has(&[Need::ComposeServices]));
+        assert_eq!(alone.reach(status::Service::Metrics), Reach::NotInLab);
+        assert_eq!(alone.ask_changes(), []);
+
+        let lab = environment_located("infrahub");
+        let own = Stack {
+            path: lab.dir.clone(),
+            ..stack("one", &[])
+        };
+        let mut model = devices_model_of(lab, vec![own, refused()]);
+        ch(&mut model, '2');
+        assert_eq!(model.workbench(), Workbench::Services);
+        model.apply(listing(0, Ok(Vec::new())));
+        assert_eq!(model.reach(status::Service::Metrics), Reach::NotInLab);
+        assert!(!model.tab_line_shown());
+        assert!(!model.has(&[Need::ComposeServices]));
+    }
+
+    #[test]
+    fn the_cursor_on_a_refused_row_leaves_the_open_tab_and_its_logs() {
+        let mut model = Model::new(start(vec![stack("one", &[]), refused_stack("old-lab")]));
+        code(&mut model, KeyCode::Enter);
+        with_services(&mut model, &["loki"]);
+        code(&mut model, KeyCode::Enter);
+        ch(&mut model, ']');
+        assert_eq!(model.tab(), Tab::Logs);
+
+        let sent = [ch(&mut model, 'e'), ch(&mut model, 'j')].concat();
+        code(&mut model, KeyCode::Esc);
+
+        assert_eq!(sent, []);
+        assert_eq!(model.tab(), Tab::Logs);
+        assert!(model.logs_open());
+    }
+
+    #[test]
+    fn the_cursor_on_a_refused_row_starts_nothing_from_an_open_external_environment() {
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let external = Stack {
+            environment: Some(environment),
+            ..stack("ext", &[])
+        };
+        let mut model = Model::new(start(vec![external, refused_stack("old-lab")]));
+        code(&mut model, KeyCode::Enter);
+        model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
+        assert_eq!(model.workbench(), Workbench::Services);
+        assert_eq!(model.services().len(), 1);
+        assert!(!model.logs_open());
+
+        let sent = [ch(&mut model, 'e'), ch(&mut model, 'j')].concat();
+
+        assert_eq!(model.selected_stack(), 1);
+        assert_eq!(sent, []);
+        assert!(!model.logs_open());
+    }
+
+    #[test]
     fn an_environment_located_lab_still_lists_the_environments() {
         let one = fixture("env-one");
         let located = locate(&one, Some(&one)).unwrap();
 
-        let stacks = stacks(
-            Some(&located),
-            vec![("a".to_string(), "A".to_string(), one.clone())],
-        )
-        .unwrap();
+        let stacks = stacks(Some(&located), vec![readable("a", "A", one.clone())]).unwrap();
 
         assert_eq!(stacks.len(), 1);
         assert_eq!(stacks[0].kind, StackKind::Environment);
@@ -7072,11 +7254,7 @@ pub(crate) mod tests {
         let dir = fixture("labcli-example");
         let located = locate(&dir, Some(&dir)).unwrap();
 
-        let stacks = stacks(
-            Some(&located),
-            vec![("a".to_string(), "A".to_string(), dir.clone())],
-        )
-        .unwrap();
+        let stacks = stacks(Some(&located), vec![readable("a", "A", dir.clone())]).unwrap();
 
         assert_eq!(stacks.len(), 1);
         assert_eq!(stacks[0].name, "labcli-example");
@@ -7093,11 +7271,7 @@ pub(crate) mod tests {
 
         let stacks = stacks(
             Some(&located),
-            vec![(
-                "labcli-yaml".to_string(),
-                "labcli-yaml".to_string(),
-                dir.clone(),
-            )],
+            vec![readable("labcli-yaml", "labcli-yaml", dir.clone())],
         )
         .unwrap();
 
@@ -7138,7 +7312,7 @@ pub(crate) mod tests {
         let error = stacks(Some(&located), vec![]).unwrap_err();
         assert!(error.contains("empty key"), "{error}");
 
-        let environments = vec![("w".to_string(), "W".to_string(), bad.0.clone())];
+        let environments = vec![readable("w", "W", bad.0.clone())];
         let stacks = stacks(None, environments).unwrap();
         assert_eq!(stacks[0].env, EnvPairs::default());
 
@@ -7156,11 +7330,8 @@ pub(crate) mod tests {
         let located = locate(&copy.0, Some(&copy.0)).unwrap();
         assert!(matches!(located.kind, Kind::Environment(_)));
 
-        let error = stacks(
-            Some(&located),
-            vec![("one".to_string(), "One".to_string(), copy.0.clone())],
-        )
-        .unwrap_err();
+        let error =
+            stacks(Some(&located), vec![readable("one", "One", copy.0.clone())]).unwrap_err();
 
         assert!(error.ends_with("line 1: empty key"), "{error}");
     }
@@ -7725,10 +7896,7 @@ pub(crate) mod tests {
         });
         assert_eq!(place_and_sot(&model), "book lab book-lab  sot file");
 
-        let chosen = stacks(
-            None,
-            vec![("lab".into(), "Lab".into(), fixture("device-lab"))],
-        );
+        let chosen = stacks(None, vec![readable("lab", "Lab", fixture("device-lab"))]);
         let model = Model::new(Start {
             chooser: false,
             ..start(chosen.unwrap())
@@ -7737,7 +7905,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             chooser(&["a"]).place(),
-            ("no environment here", String::new())
+            ("no environment open", String::new())
         );
 
         let model = Model::new(Start {
@@ -7858,6 +8026,34 @@ pub(crate) mod tests {
                 _ => "book lab book-lab",
             };
             assert_eq!(place, named, "{workbench:?}");
+        }
+    }
+
+    #[test]
+    fn a_book_lab_without_chapters_does_not_open_a_refused_environment() {
+        let stack_actions = || ACTIONS.iter().filter(|action| action.row == Row::Stack);
+        let mut readable = book_lab_with(vec![stack("other", &[])]);
+        ch(&mut readable, '2');
+        assert_eq!(readable.stack_drawn(), Some(0));
+        for action in stack_actions() {
+            assert!(offered(action, &readable), "{}", action.key);
+        }
+        assert_eq!(
+            ch(&mut readable, 'u'),
+            [nobs(&["--environment", "/ws/other", "up", "--yes"])]
+        );
+
+        let mut model = book_lab_with(vec![refused_stack("old-lab")]);
+        for (workbench, place) in place_on_each_workbench(&mut model) {
+            assert_eq!(place, "book lab book-lab", "{workbench:?}");
+        }
+        ch(&mut model, '2');
+        assert_eq!(model.stack_drawn(), None);
+        for action in stack_actions() {
+            assert!(!offered(action, &model), "{}", action.key);
+            assert_eq!(ch(&mut model, action.key), [], "{}", action.key);
+            assert_eq!(model.question(), None, "{}", action.key);
+            assert!(model.run().is_none(), "{}", action.key);
         }
     }
 

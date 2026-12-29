@@ -510,6 +510,34 @@ fn environment_list_finds_a_folder_with_a_new_nobs_toml_and_names_it_after_the_f
 }
 
 #[test]
+fn environment_list_prints_a_refused_folder_with_exit_0() {
+    let bare = Bare::new("environment-list-refused");
+    for (folder, text) in [
+        ("old-lab", "kind = \"lab\"\n"),
+        (
+            "packt",
+            "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+        ),
+    ] {
+        fs::create_dir_all(bare.0.join(folder)).unwrap();
+        fs::write(bare.0.join(folder).join("nobs.toml"), text).unwrap();
+    }
+    let here = enter(&bare.0);
+
+    let output = binary(&["environment", "list"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!(
+            "packt  packt  {here}/packt\n\
+             old-lab  refused: kind: no longer used; nobs.toml now describes an environment  {here}/old-lab\n",
+            here = here.display()
+        )
+    );
+}
+
+#[test]
 fn environment_list_from_inside_an_environment_lists_it_once() {
     let here = enter(&fixture_path("env-one/sub"));
 

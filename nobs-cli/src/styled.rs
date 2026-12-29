@@ -73,7 +73,18 @@ pub struct Frame<'a> {
     pub closing: Option<String>,
 }
 
+const NARROWED_FIRST_TO: usize = 20;
+
 pub fn table<const N: usize>(paint: Option<Paint>, frame: Frame, lines: &[[String; N]]) -> String {
+    table_narrowing(paint, frame, lines, None)
+}
+
+pub fn table_narrowing<const N: usize>(
+    paint: Option<Paint>,
+    frame: Frame,
+    lines: &[[String; N]],
+    first: Option<usize>,
+) -> String {
     let Some(paint) = paint else {
         return crate::pad_lines(lines);
     };
@@ -95,7 +106,7 @@ pub fn table<const N: usize>(paint: Option<Paint>, frame: Frame, lines: &[[Strin
                 .collect()
         })
         .collect();
-    boxed(paint, &frame, rows)
+    boxed(paint, &frame, rows, first)
 }
 
 pub fn checks(
@@ -132,7 +143,7 @@ pub fn checks(
         links: &[],
         closing,
     };
-    boxed(paint, &frame, rows)
+    boxed(paint, &frame, rows, None)
 }
 
 struct Cell {
@@ -192,7 +203,7 @@ fn painted(start: &str, text: &str) -> String {
     }
 }
 
-fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
+fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>, first: Option<usize>) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut widths: Vec<usize> = (0..columns)
         .map(|column| {
@@ -206,13 +217,16 @@ fn boxed(paint: Paint, frame: &Frame, rows: Vec<Vec<Cell>>) -> String {
     let room = paint.width.saturating_sub(4);
     let gaps = 2 * columns.saturating_sub(1);
     while widths.iter().sum::<usize>() + gaps > room {
-        let Some(widest) = (0..columns)
+        let widest = (0..columns)
             .filter(|column| !frame.states.contains(column) && widths[*column] > 1)
-            .max_by_key(|column| widths[*column])
+            .max_by_key(|column| widths[*column]);
+        let Some(narrowed) = first
+            .filter(|column| widths[*column] > NARROWED_FIRST_TO)
+            .or(widest)
         else {
             break;
         };
-        widths[widest] -= 1;
+        widths[narrowed] -= 1;
     }
     let ellipsis = if paint.ascii { "~" } else { "…" };
     let title = cut(
@@ -321,6 +335,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use nobs_core::alertmanager::{Alert, Silence};
+    use nobs_core::locate::Found;
     use nobs_core::sonda::ScenarioRow;
     use nobs_core::sot::Device;
     use nobs_core::status::{Probe, Service, State as Probed, Target};
@@ -1201,16 +1216,16 @@ mod tests {
     #[test]
     fn the_environment_list_is_a_box_with_a_header() {
         let found = [
-            (
-                "packt".to_string(),
-                "Packt workshop".to_string(),
-                PathBuf::from("/labs/packt"),
-            ),
-            (
-                "book".to_string(),
-                "Book lab".to_string(),
-                PathBuf::from("/labs/book"),
-            ),
+            Found::Readable {
+                name: "packt".to_string(),
+                title: "Packt workshop".to_string(),
+                folder: PathBuf::from("/labs/packt"),
+            },
+            Found::Readable {
+                name: "book".to_string(),
+                title: "Book lab".to_string(),
+                folder: PathBuf::from("/labs/book"),
+            },
         ];
         let out = crate::environments_box(COLOUR.unwrap(), &found);
         assert_eq!(
@@ -1221,6 +1236,89 @@ mod tests {
                 "│ packt  Packt workshop  /labs/packt │",
                 "│ book   Book lab        /labs/book  │",
                 "╰────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn the_environment_list_folds_the_reason_of_a_refused_folder_in_the_title_column() {
+        let found = [
+            Found::Readable {
+                name: "autocon5".to_string(),
+                title: "Autocon5".to_string(),
+                folder: PathBuf::from("/home/me/ws/autocon5"),
+            },
+            Found::Readable {
+                name: "packt".to_string(),
+                title: "Packt workshop".to_string(),
+                folder: PathBuf::from("/home/me/ws/packt"),
+            },
+            Found::Refused {
+                name: "old-lab".to_string(),
+                folder: PathBuf::from("/home/me/ws/old-lab"),
+                reason: "kind: no longer used; nobs.toml now describes an environment".to_string(),
+            },
+        ];
+        let out = crate::environments_box(at(60).unwrap(), &found);
+        assert_eq!(
+            fits(&out, 60),
+            [
+                "╭─ environments ───────────────────────────────────────────╮",
+                "│ NAME      TITLE                     FOLDER               │",
+                "│ autocon5  Autocon5                  /home/me/ws/autocon5 │",
+                "│ packt     Packt workshop            /home/me/ws/packt    │",
+                "│ old-lab   refused: kind: no longer  /home/me/ws/old-lab  │",
+                "│           used; nobs.toml now                            │",
+                "│           describes an environment                       │",
+                "╰──────────────────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn the_environment_list_narrows_the_title_to_20_cells_before_it_cuts_a_folder() {
+        let found = [
+            Found::Readable {
+                name: "leaf-spine".to_string(),
+                title: "Leaf and spine".to_string(),
+                folder: PathBuf::from("/home/me/workshops/lab-notes/leaf-spine"),
+            },
+            Found::Refused {
+                name: "broken-lab".to_string(),
+                folder: PathBuf::from("/home/me/workshops/lab-notes/broken-lab"),
+                reason: "kind: no longer used; nobs.toml now describes an environment".to_string(),
+            },
+        ];
+        let out = crate::environments_box(at(80).unwrap(), &found);
+        assert_eq!(
+            fits(&out, 80),
+            [
+                "╭─ environments ───────────────────────────────────────────────────────────────╮",
+                "│ NAME        TITLE                    FOLDER                                  │",
+                "│ leaf-spine  Leaf and spine           /home/me/workshops/lab-notes/leaf-spine │",
+                "│ broken-lab  refused: kind: no        /home/me/workshops/lab-notes/broken-lab │",
+                "│             longer used; nobs.toml                                           │",
+                "│             now describes an                                                 │",
+                "│             environment                                                      │",
+                "╰──────────────────────────────────────────────────────────────────────────────╯",
+            ]
+            .join("\n")
+        );
+        let out = crate::environments_box(at(60).unwrap(), &found);
+        assert_eq!(
+            fits(&out, 60),
+            [
+                "╭─ environments ───────────────────────────────────────────╮",
+                "│ NAME        TITLE                 FOLDER                 │",
+                "│ leaf-spine  Leaf and spine        /home/me/workshops/la… │",
+                "│ broken-lab  refused: kind: no     /home/me/workshops/la… │",
+                "│             longer used;                                 │",
+                "│             nobs.toml now                                │",
+                "│             describes an                                 │",
+                "│             environment                                  │",
+                "╰──────────────────────────────────────────────────────────╯",
             ]
             .join("\n")
         );

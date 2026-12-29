@@ -32,7 +32,9 @@ use nobs_core::intended::{self, intended, Failure};
 use nobs_core::lab::{self, TopologyNode, WaitError};
 use nobs_core::lab_vars;
 use nobs_core::layers;
-use nobs_core::locate::{find_environments, locate, Kind, LocateError, Located, Nodes, FILE};
+use nobs_core::locate::{
+    find_environments, locate, Found, Kind, LocateError, Located, Nodes, FILE,
+};
 use nobs_core::loki::{self, Loki};
 use nobs_core::names::{self, Names};
 use nobs_core::nautobot::{Error as NautobotError, Load, Nautobot, Outcome};
@@ -2505,10 +2507,7 @@ fn in_current_folder(arm: impl FnOnce(&Path) -> i32) -> i32 {
     }
 }
 
-fn environment_list(
-    here: &Path,
-    given: Option<&Path>,
-) -> Result<Vec<(String, String, PathBuf)>, String> {
+fn environment_list(here: &Path, given: Option<&Path>) -> Result<Vec<Found>, String> {
     if let Some(error) = bad_settings_upward(here) {
         return Err(error.to_string());
     }
@@ -2517,12 +2516,16 @@ fn environment_list(
         Ok(Located {
             dir,
             kind: Kind::Environment(environment) | Kind::BookLab(Some(environment)),
-        }) => found.push((environment.name, environment.title, here.join(dir))),
+        }) => found.push(Found::Readable {
+            name: environment.name,
+            title: environment.title,
+            folder: here.join(dir),
+        }),
         Ok(_) | Err(LocateError::NotFound) => {}
         Err(error) => return Err(error.to_string()),
     }
     found.sort();
-    found.dedup_by(|a, b| a.2 == b.2);
+    found.dedup_by(|a, b| a.folder() == b.folder());
     Ok(found)
 }
 
@@ -2534,8 +2537,8 @@ fn list_environments(given: Option<&Path>) -> i32 {
                     println!("{}", environments_box(paint, &found))
                 }
                 _ => {
-                    for (name, title, folder) in found {
-                        println!("{}", environment_line(&name, &title, &folder));
+                    for environment in &found {
+                        println!("{}", environment_line(environment));
                     }
                 }
             }
@@ -2812,13 +2815,18 @@ fn run_setup(
             let _ = writeln!(out, "{}", environments_box(paint, &environments));
         }
         _ => {
-            for (name, title, folder) in &environments {
-                let _ = writeln!(out, "{}", environment_line(name, title, folder));
+            for environment in &environments {
+                let _ = writeln!(out, "{}", environment_line(environment));
             }
         }
     }
     let closing = if environments.is_empty() {
         "no environment found here or below, so no .env was created"
+    } else if environments
+        .iter()
+        .all(|environment| matches!(environment, Found::Refused { .. }))
+    {
+        "no environment here that nobs can read, so no .env was created"
     } else {
         "no environment here, so no .env was created; run nobs setup -e <folder> to create one"
     };
@@ -2826,17 +2834,21 @@ fn run_setup(
     0
 }
 
-fn environment_line(name: &str, title: &str, folder: &Path) -> String {
-    format!("{name}  {title}  {}", folder.display())
+fn environment_row(found: &Found) -> [String; 3] {
+    let (name, title) = match found {
+        Found::Readable { name, title, .. } => (name, title.clone()),
+        Found::Refused { name, reason, .. } => (name, format!("refused: {reason}")),
+    };
+    [name.clone(), title, found.folder().display().to_string()]
 }
 
-fn environments_box(paint: Paint, found: &[(String, String, PathBuf)]) -> String {
+fn environment_line(found: &Found) -> String {
+    environment_row(found).join("  ")
+}
+
+fn environments_box(paint: Paint, found: &[Found]) -> String {
     let mut lines = vec![["NAME", "TITLE", "FOLDER"].map(String::from)];
-    lines.extend(
-        found.iter().map(|(name, title, folder)| {
-            [name.clone(), title.clone(), folder.display().to_string()]
-        }),
-    );
+    lines.extend(found.iter().map(environment_row));
     let frame = Frame {
         title: &["environments"],
         header: true,
@@ -2844,7 +2856,7 @@ fn environments_box(paint: Paint, found: &[(String, String, PathBuf)]) -> String
         links: &[],
         closing: None,
     };
-    styled::table(Some(paint), frame, &lines)
+    styled::table_narrowing(Some(paint), frame, &lines, Some(1))
 }
 
 fn bootstrap_and_say(dir: &Path, say_kept: bool, out: &mut dyn Write) -> Option<i32> {
@@ -2869,7 +2881,13 @@ fn guard(located: &Located, here: &Path, given: Option<&Path>, runner: &dyn Runn
             return Some(1);
         }
     };
-    for (_, title, dir) in environments {
+    for environment in environments {
+        let Found::Readable {
+            title, folder: dir, ..
+        } = environment
+        else {
+            continue;
+        };
         let Some(project) = locate(here, Some(&dir))
             .ok()
             .and_then(|other| other.project().map(str::to_string))
@@ -6936,6 +6954,15 @@ impl<R: Runner + Send + Sync> nobs_tui::Asker for SudoValidate<R> {
     }
 }
 
+fn nothing_opened(stacks: &[nobs_tui::Stack]) -> String {
+    use nobs_tui::shell::{held, Held};
+    match held(stacks) {
+        Held::Readable => "no environment chosen".to_string(),
+        Held::OnlyRefused => "no environment found that nobs can read".to_string(),
+        Held::NoEnvironment => LocateError::NotFound.to_string(),
+    }
+}
+
 fn open_screen(given_dir: Option<&Path>, flags: SondaFlags) -> i32 {
     in_current_folder(|here| {
         let start = match screen_start(here, given_dir, flags) {
@@ -6946,6 +6973,7 @@ fn open_screen(given_dir: Option<&Path>, flags: SondaFlags) -> i32 {
             }
         };
         let runner = std::sync::Arc::new(nobs_core::runner::CapturedRunner);
+        let nothing_opened = nothing_opened(&start.stacks);
         match nobs_tui::run(
             start,
             runner,
@@ -6954,7 +6982,7 @@ fn open_screen(given_dir: Option<&Path>, flags: SondaFlags) -> i32 {
             std::sync::Arc::new(SudoValidate(nobs_core::runner::RealRunner)),
         ) {
             Ok(1) => {
-                eprintln!("nobs: {}", LocateError::NotFound);
+                eprintln!("nobs: {nothing_opened}");
                 1
             }
             Ok(code) => code,
@@ -8145,6 +8173,48 @@ mod tests {
     }
 
     #[test]
+    fn setup_lists_a_refused_folder_and_its_last_line_says_what_nobs_can_read() {
+        let scratch = Scratch::new("setup-refused");
+        let host = closed_host();
+        let setup = || {
+            let mut out = Vec::new();
+            let code = run_setup(&passing(), &scratch.0, None, &[&host], &mut out);
+            assert_eq!(code, 0);
+            String::from_utf8(out).unwrap()
+        };
+        let root = scratch.0.display();
+        let refused = format!(
+            "old-lab  refused: kind: no longer used; nobs.toml now describes an environment  {root}/old-lab\n"
+        );
+
+        assert_eq!(
+            setup(),
+            "no environment found here or below, so no .env was created\n"
+        );
+
+        fs::create_dir(scratch.0.join("old-lab")).unwrap();
+        fs::write(scratch.0.join("old-lab/nobs.toml"), "kind = \"lab\"\n").unwrap();
+        assert_eq!(
+            setup(),
+            format!("{refused}no environment here that nobs can read, so no .env was created\n")
+        );
+
+        fs::create_dir(scratch.0.join("packt")).unwrap();
+        fs::write(
+            scratch.0.join("packt/nobs.toml"),
+            "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            setup(),
+            format!(
+                "packt  packt  {root}/packt\n{refused}\
+                 no environment here, so no .env was created; run nobs setup -e <folder> to create one\n"
+            )
+        );
+    }
+
+    #[test]
     fn setup_inside_an_environment_creates_the_env_file_of_that_environment_alone() {
         let scratch = two_environments("setup-inside");
         let host = closed_host();
@@ -8273,6 +8343,26 @@ mod tests {
             ]
         );
         assert!(start.chooser);
+    }
+
+    #[test]
+    fn the_message_after_q_says_what_the_list_held() {
+        let here = Scratch::new("screen-after-q");
+        let message = || nothing_opened(&screen_start(&here.0, None, flags(None)).unwrap().stacks);
+
+        assert_eq!(message(), "no environment found from here");
+
+        fs::create_dir(here.0.join("old-lab")).unwrap();
+        fs::write(here.0.join("old-lab/nobs.toml"), "kind = \"lab\"\n").unwrap();
+        assert_eq!(message(), "no environment found that nobs can read");
+
+        fs::create_dir(here.0.join("packt")).unwrap();
+        fs::write(
+            here.0.join("packt/nobs.toml"),
+            "[sot]\nbackend = \"file\"\npath = \"devices.yml\"\n",
+        )
+        .unwrap();
+        assert_eq!(message(), "no environment chosen");
     }
 
     #[test]

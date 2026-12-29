@@ -499,6 +499,7 @@ const FOCUSES: Hint = says(&TAB, "focus");
 const NEXT_VIEW: Hint = says(&TAB, "next view");
 const RUNS: Hint = says(&ENTER, "run");
 const DETAILS: Hint = says(&ENTER, "details");
+const SAYS_WHY: Hint = says(&ENTER, "why");
 const OPENS_DEVICE: Hint = says(&ENTER, "open the device");
 const TIME_WINDOW: Hint = says(&WINDOW, "time window");
 const CANCELS: Hint = says(&ESC, "cancel");
@@ -883,7 +884,15 @@ pub(crate) fn rows(place: Place, model: &Model, wide: bool) -> Vec<Row> {
     let mut rows: Vec<Row> = match place {
         Place::Chooser => [
             worded(&MOVE, SELECTS.word, true),
-            named(&ENTER, true),
+            worded(
+                &ENTER,
+                if model.on_refused_row() {
+                    SAYS_WHY.word
+                } else {
+                    ENTER.word
+                },
+                true,
+            ),
             way_back(model, ESC.word, model.chooser_reopened()),
             named(&QUIT, true),
         ]
