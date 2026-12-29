@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -52,7 +53,19 @@ struct Source {
     commands: Sender<Command>,
 }
 
+struct Inbox {
+    commands: Receiver<Command>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Inbox {
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+}
+
 pub struct Pollers {
+    stopped: Arc<AtomicBool>,
     ps: Source,
     health: Source,
     logs: Source,
@@ -138,50 +151,52 @@ impl Pollers {
         lab: Option<LabFiles>,
     ) -> (Pollers, Receiver<Update>) {
         let (updates, out) = mpsc::channel();
+        let stopped = Arc::new(AtomicBool::new(false));
         let stacks: Arc<[Stack]> = stacks.into();
         let nodes = lab.as_ref().map(|lab| {
             let (runner, topology) = (Arc::clone(&runner), lab.topology.clone());
-            spawn("nodes", &updates, move |inbox, out| {
+            spawn("nodes", &updates, &stopped, move |inbox, out| {
                 every(NODES_PERIOD, false, inbox, out, || {
                     Update::Nodes(nodes(runner.as_ref(), &topology))
                 })
             })
         });
         let files = lab.as_ref().and_then(|lab| lab.project.clone()).map(|dir| {
-            spawn("files", &updates, move |inbox, out| {
+            spawn("files", &updates, &stopped, move |inbox, out| {
                 every(FILES_PERIOD, false, inbox, out, || {
                     Update::Files(project::rendered(&dir))
                 })
             })
         });
         let intended = lab.map(|lab| {
-            spawn("intended", &updates, move |inbox, out| {
+            spawn("intended", &updates, &stopped, move |inbox, out| {
                 every(FILES_PERIOD, false, inbox, out, || intended_texts(&lab))
             })
         });
         let ps = {
             let (runner, stacks) = (Arc::clone(&runner), Arc::clone(&stacks));
             let server = sonda.server.clone();
-            spawn("ps", &updates, move |inbox, out| {
+            spawn("ps", &updates, &stopped, move |inbox, out| {
                 ps(runner.as_ref(), &stacks, server.as_deref(), inbox, out)
             })
         };
         let health = {
             let stacks = Arc::clone(&stacks);
             let server = sonda.server.clone();
-            spawn("health", &updates, move |inbox, out| {
+            spawn("health", &updates, &stopped, move |inbox, out| {
                 health(&stacks, selected, server.as_deref(), inbox, out)
             })
         };
         let logs = {
             let stacks = Arc::clone(&stacks);
-            spawn(DOCKER_LOGS, &updates, move |inbox, out| {
+            spawn(DOCKER_LOGS, &updates, &stopped, move |inbox, out| {
                 logs(runner.as_ref(), &stacks, inbox, out)
             })
         };
         let sonda = spawn(
             status::row(Service::Sonda).word,
             &updates,
+            &stopped,
             move |inbox, out| forward_sonda(&stacks, selected, &sonda, inbox, out),
         );
         let alertmanager = urls.as_ref().map(|(urls, _)| {
@@ -189,14 +204,18 @@ impl Pollers {
             spawn(
                 status::row(Service::Alerts).word,
                 &updates,
+                &stopped,
                 move |inbox, out| {
                     let mut versioned = false;
                     every(ALERTS_PERIOD, true, inbox, out, || {
                         let silences = client.silences().map_err(|error| error.to_string());
+                        if inbox.stopped() {
+                            return Update::Silences(silences);
+                        }
                         let _ = out.send(Update::Silences(silences));
                         let alerts = client.alerts(true, true).map_err(|error| error.to_string());
                         if alerts.is_ok() {
-                            version_once(&mut versioned, Service::Alerts, out, || {
+                            version_once(&mut versioned, Service::Alerts, inbox, out, || {
                                 client.version().ok()
                             });
                         }
@@ -211,6 +230,7 @@ impl Pollers {
             spawn(
                 status::row(Service::Sot).word,
                 &updates,
+                &stopped,
                 move |inbox, out| {
                     every(SOT_PERIOD, source_service.is_some(), inbox, out, || {
                         Update::Devices(source.devices().map_err(|error| error.to_string()))
@@ -224,12 +244,13 @@ impl Pollers {
             spawn(
                 status::row(Service::Metrics).word,
                 &updates,
+                &stopped,
                 move |inbox, out| {
                     let mut versioned = false;
                     every(METRICS_PERIOD, true, inbox, out, || {
                         let samples = client.samples(&query).map_err(|error| error.to_string());
                         if samples.is_ok() {
-                            version_once(&mut versioned, Service::Metrics, out, || {
+                            version_once(&mut versioned, Service::Metrics, inbox, out, || {
                                 client.version().ok()
                             });
                         }
@@ -244,13 +265,14 @@ impl Pollers {
             spawn(
                 status::row(Service::Logs).word,
                 &updates,
+                &stopped,
                 move |inbox, out| device_logs(&client, &device, inbox, out),
             )
         });
         let history = with_source.as_ref().map(|((urls, names), _)| {
             let (prometheus, loki) = (Prometheus::new(&urls.prometheus), Loki::new(&urls.loki));
             let names = names.clone();
-            spawn("history", &updates, move |inbox, out| {
+            spawn("history", &updates, &stopped, move |inbox, out| {
                 history(&prometheus, &loki, &names, inbox, out)
             })
         });
@@ -259,11 +281,13 @@ impl Pollers {
             spawn(
                 status::row(Service::Flows).word,
                 &updates,
+                &stopped,
                 move |inbox, out| flows(&client, inbox, out),
             )
         });
         (
             Pollers {
+                stopped,
                 ps,
                 health,
                 logs,
@@ -283,6 +307,9 @@ impl Pollers {
     }
 
     pub fn send(&self, command: Command) {
+        if command == Command::Quit {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
         let (services, devices): (&[&Source], &[&Option<Source>]) = match command {
             Command::Quit | Command::Refresh | Command::AskSudo(_) => (
                 &[&self.ps, &self.health, &self.logs, &self.sonda],
@@ -336,9 +363,14 @@ impl Pollers {
 fn spawn(
     name: &'static str,
     updates: &Sender<Update>,
-    work: impl FnOnce(&Receiver<Command>, &Sender<Update>) -> bool + Send + 'static,
+    stopped: &Arc<AtomicBool>,
+    work: impl FnOnce(&Inbox, &Sender<Update>) -> bool + Send + 'static,
 ) -> Source {
-    let (commands, inbox) = mpsc::channel();
+    let (commands, received) = mpsc::channel();
+    let inbox = Inbox {
+        commands: received,
+        stopped: Arc::clone(stopped),
+    };
     let mut guard = Guard {
         source: name,
         updates: updates.clone(),
@@ -352,13 +384,17 @@ fn spawn(
     Source { commands }
 }
 
-fn wait(inbox: &Receiver<Command>, until: Option<Instant>) -> Wake {
-    wake(inbox, data::receive(inbox, until))
+fn wait(inbox: &Inbox, until: Option<Instant>) -> Wake {
+    let woken = wake(inbox, data::receive(&inbox.commands, until));
+    if inbox.stopped() {
+        return Wake::Stop;
+    }
+    woken
 }
 
-fn wake(inbox: &Receiver<Command>, received: Result<Command, RecvTimeoutError>) -> Wake {
+fn wake(inbox: &Inbox, received: Result<Command, RecvTimeoutError>) -> Wake {
     match received {
-        Ok(Command::AskSudo(_)) => wait(inbox, None),
+        Ok(Command::AskSudo(_)) => wake(inbox, data::receive(&inbox.commands, None)),
         Ok(Command::Quit) | Err(RecvTimeoutError::Disconnected) => Wake::Stop,
         Ok(command) => Wake::Command(command),
         Err(RecvTimeoutError::Timeout) => Wake::Timeout,
@@ -369,7 +405,7 @@ fn ps(
     runner: &dyn Runner,
     stacks: &[Stack],
     server: Option<&str>,
-    inbox: &Receiver<Command>,
+    inbox: &Inbox,
     out: &Sender<Update>,
 ) -> bool {
     loop {
@@ -378,6 +414,9 @@ fn ps(
             .enumerate()
             .filter(|(_, stack)| watched(stack))
         {
+            if inbox.stopped() {
+                return true;
+            }
             let (defined, listed) = if external(stack) {
                 (Ok(Vec::new()), Ok(external_rows(stack, server)))
             } else if stack.compose.is_file() {
@@ -415,7 +454,7 @@ fn health(
     stacks: &[Stack],
     mut selected: usize,
     server: Option<&str>,
-    inbox: &Receiver<Command>,
+    inbox: &Inbox,
     out: &Sender<Update>,
 ) -> bool {
     let mut asked: Vec<Service> = Vec::new();
@@ -440,10 +479,8 @@ fn health(
             continue;
         }
         if let Some(stack) = stacks.get(selected).filter(|stack| stack.refused.is_none()) {
-            if out
-                .send(Update::Health(selected, probe(stack, server, &asked)))
-                .is_err()
-            {
+            let list = probe(stack, server, &asked, inbox);
+            if inbox.stopped() || out.send(Update::Health(selected, list)).is_err() {
                 return true;
             }
         }
@@ -451,12 +488,7 @@ fn health(
     }
 }
 
-fn logs(
-    runner: &dyn Runner,
-    stacks: &[Stack],
-    inbox: &Receiver<Command>,
-    out: &Sender<Update>,
-) -> bool {
+fn logs(runner: &dyn Runner, stacks: &[Stack], inbox: &Inbox, out: &Sender<Update>) -> bool {
     let mut tail: Option<Tail> = None;
     let mut next = None;
     loop {
@@ -506,7 +538,7 @@ fn logs(
 fn every(
     period: Duration,
     gated: bool,
-    inbox: &Receiver<Command>,
+    inbox: &Inbox,
     out: &Sender<Update>,
     mut poll: impl FnMut() -> Update,
 ) -> bool {
@@ -533,10 +565,11 @@ fn every(
 fn version_once(
     versioned: &mut bool,
     service: Service,
+    inbox: &Inbox,
     out: &Sender<Update>,
     ask: impl FnOnce() -> Option<String>,
 ) {
-    if *versioned {
+    if *versioned || inbox.stopped() {
         return;
     }
     if let Some(version) = ask() {
@@ -545,12 +578,7 @@ fn version_once(
     }
 }
 
-fn device_logs(
-    client: &Loki,
-    label: &str,
-    inbox: &Receiver<Command>,
-    out: &Sender<Update>,
-) -> bool {
+fn device_logs(client: &Loki, label: &str, inbox: &Inbox, out: &Sender<Update>) -> bool {
     let mut versioned = false;
     let mut device: Option<String> = None;
     let mut tab = Tab::Overview;
@@ -610,11 +638,14 @@ fn device_logs(
                 )
                 .map_err(|error| error.to_string());
             if lines.is_ok() {
-                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+                version_once(&mut versioned, Service::Logs, inbox, out, || {
+                    client.version().ok()
+                });
             }
             if out
                 .send(Update::DeviceLogs(name.to_string(), lines))
                 .is_err()
+                || inbox.stopped()
             {
                 return true;
             }
@@ -622,7 +653,7 @@ fn device_logs(
                 let rcas = client
                     .query_range(&rca_selector(Some(name)), window, DEVICE_LOG_LIMIT, now)
                     .map_err(|error| error.to_string());
-                if out.send(Update::Rcas(name.to_string(), rcas)).is_err() {
+                if out.send(Update::Rcas(name.to_string(), rcas)).is_err() || inbox.stopped() {
                     return true;
                 }
             }
@@ -637,7 +668,9 @@ fn device_logs(
                 )
                 .map_err(|error| error.to_string());
             if lines.is_ok() {
-                version_once(&mut versioned, Service::Logs, out, || client.version().ok());
+                version_once(&mut versioned, Service::Logs, inbox, out, || {
+                    client.version().ok()
+                });
             }
             if out.send(Update::LabLogs(lines)).is_err() {
                 return true;
@@ -647,7 +680,7 @@ fn device_logs(
     }
 }
 
-fn flows(client: &Prefect, inbox: &Receiver<Command>, out: &Sender<Update>) -> bool {
+fn flows(client: &Prefect, inbox: &Inbox, out: &Sender<Update>) -> bool {
     let mut timeline = false;
     let mut asked = false;
     let mut next = None;
@@ -683,7 +716,7 @@ fn history(
     prometheus: &Prometheus,
     loki: &Loki,
     names: &Names,
-    inbox: &Receiver<Command>,
+    inbox: &Inbox,
     out: &Sender<Update>,
 ) -> bool {
     let mut window = WINDOW_MINUTES;
@@ -709,8 +742,9 @@ fn history(
             names,
             window,
             now,
+            inbox,
         );
-        if out.send(Update::History(answers)).is_err() {
+        if inbox.stopped() || out.send(Update::History(answers)).is_err() {
             return true;
         }
         next = Some(Instant::now() + HISTORY_PERIOD);
@@ -723,6 +757,7 @@ fn ranges(
     names: &Names,
     window: u64,
     now: i64,
+    inbox: &Inbox,
 ) -> Result<Vec<(Key, Points)>, String> {
     let span = window.saturating_mul(60);
     let start = window_start(now, window);
@@ -765,7 +800,8 @@ fn ranges(
     let mut answers: Vec<(Series, bool, Result<Vec<prometheus::Series>, String>)> = prometheus
         .into_iter()
         .flat_map(|client| {
-            asked.iter().map(move |(series, per_device, query)| {
+            let going = asked.iter().take_while(|_| !inbox.stopped());
+            going.map(move |(series, per_device, query)| {
                 let answer = client.range(query, start, now, step);
                 (
                     *series,
@@ -775,7 +811,7 @@ fn ranges(
             })
         })
         .collect();
-    if let Some(client) = loki {
+    if let Some(client) = loki.filter(|_| !inbox.stopped()) {
         let query = format!(r#"sum(count_over_time({{{device}=~".+", ai_rca!="true"}}[{step}s]))"#);
         let answer = client.metric_range(&query, start, now, step);
         answers.push((
@@ -827,13 +863,13 @@ fn forward_sonda(
     stacks: &[Stack],
     mut selected: usize,
     target: &SondaTarget,
-    inbox: &Receiver<Command>,
+    inbox: &Inbox,
     out: &Sender<Update>,
 ) -> bool {
     let mut sonda: Option<(data::Poller, Receiver<data::Update>, Receiver<data::Note>)> = None;
     loop {
         let until = sonda.is_some().then(|| Instant::now() + FORWARD_WAIT);
-        let received = data::receive(inbox, until);
+        let received = data::receive(&inbox.commands, until);
         if let (Ok(Command::AskSudo(_)), Some((poller, ..))) = (&received, &sonda) {
             poller.send(data::Command::Pause);
         }
@@ -859,14 +895,14 @@ fn forward_sonda(
                 selected = index;
                 if let Some((poller, ..)) = sonda.take() {
                     poller.send(data::Command::Stop);
-                    sonda = Some(start_sonda(stacks, selected, target));
+                    sonda = Some(start_sonda(stacks, selected, target, inbox));
                 }
             }
             Wake::Command(Command::Ask(_, on)) => {
                 if let Some((poller, ..)) = sonda.take() {
                     poller.send(data::Command::Stop);
                 }
-                sonda = on.then(|| start_sonda(stacks, selected, target));
+                sonda = on.then(|| start_sonda(stacks, selected, target, inbox));
             }
             Wake::Command(_) => {}
         }
@@ -876,18 +912,14 @@ fn forward_sonda(
         loop {
             match updates.try_recv() {
                 Ok(update) => {
-                    if out.send(Update::Sonda(update)).is_err() {
-                        return true;
-                    }
+                    let _ = out.send(Update::Sonda(update));
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return false,
+                Err(TryRecvError::Disconnected) => return inbox.stopped(),
             }
         }
         for note in notes.try_iter() {
-            if out.send(Update::Note(note)).is_err() {
-                return true;
-            }
+            let _ = out.send(Update::Note(note));
         }
     }
 }
@@ -896,6 +928,7 @@ fn start_sonda(
     stacks: &[Stack],
     index: usize,
     target: &SondaTarget,
+    inbox: &Inbox,
 ) -> (data::Poller, Receiver<data::Update>, Receiver<data::Note>) {
     let stack = stacks.get(index);
     let key = target.api_key.clone().or_else(|| {
@@ -904,7 +937,7 @@ fn start_sonda(
             .map(str::to_string)
     });
     let client = Sonda::new(sonda_url(target.server.as_deref(), stack)).api_key(key);
-    data::Poller::start(client, crate::PERIOD)
+    data::Poller::start_under(Arc::clone(&inbox.stopped), client, crate::PERIOD)
 }
 
 fn compose_of(stack: &Stack) -> Compose {
@@ -1044,12 +1077,13 @@ fn address_port(address: &str) -> Option<String> {
     port.parse::<u16>().ok().map(|port| port.to_string())
 }
 
-fn probe(stack: &Stack, server: Option<&str>, asked: &[Service]) -> Vec<Health> {
+fn probe(stack: &Stack, server: Option<&str>, asked: &[Service], inbox: &Inbox) -> Vec<Health> {
     let urls = stack_urls(stack, server, &|name| std::env::var(name).ok());
     SERVICES
         .iter()
         .zip(status::targets(&urls))
         .filter(|(row, _)| asked.contains(&row.service))
+        .take_while(|_| !inbox.stopped())
         .map(|(row, target)| Health {
             service: row.compose.to_string(),
             state: match status::probe(&target).state {
@@ -1068,6 +1102,8 @@ mod tests {
     use super::*;
     use nobs_core::environment::Host;
 
+    use crate::actions::granted;
+    use crate::data::tests::{Held, TWO};
     use crate::shell::tests::{
         environment_located, environment_source, fixture, refused_stack, stack, start,
     };
@@ -1105,6 +1141,299 @@ mod tests {
         assert_eq!(sonda.port.as_deref(), Some("8085"));
     }
 
+    const NOTHING_FOUND: &str =
+        r#"{"status":"success","data":{"resultType":"streams","result":[]}}"#;
+    const GRAPH: &str = "GET /api/v1/query_range";
+    const SAMPLES: &str = "GET /api/v1/query?";
+    const LOKI: &str = "GET /loki/api/v1/query_range";
+
+    fn of(source: &Option<Source>) -> &Source {
+        source.as_ref().unwrap()
+    }
+
+    fn nothing_follows_quit(
+        source: fn(&Pollers) -> &Source,
+        asked: &[Command],
+        queued: &[Command],
+        held: &'static str,
+        reply: &'static str,
+    ) {
+        let server = Held::start(held, reply);
+        let env: Vec<(&str, &str)> = SERVICES
+            .iter()
+            .filter_map(|row| Some((row.setting?, server.url.as_str())))
+            .collect();
+        let stack = stack("one", &env);
+        let urls = stack_urls(&stack, None, &|_| None);
+        let (pollers, updates) = Pollers::start(
+            scripted(Vec::new()),
+            vec![stack],
+            0,
+            SondaTarget {
+                server: None,
+                api_key: None,
+            },
+            Some((environment_source(), None)),
+            Some((urls, Names::default())),
+            None,
+        );
+        let tell = |commands: &[Command]| {
+            for command in commands {
+                source(&pollers).commands.send(command.clone()).unwrap();
+            }
+        };
+        tell(asked);
+        server.wait();
+        let _ = updates.try_iter().count();
+        tell(queued);
+        pollers.send(Command::Quit);
+        server.release();
+        let mut late = Vec::new();
+        let end = loop {
+            match updates.recv_timeout(Duration::from_secs(10)) {
+                Ok(Update::Stopped(source)) => late.push(source),
+                Ok(Update::History(_)) => late.push("history".to_string()),
+                Ok(Update::Health(..)) => late.push("health".to_string()),
+                Ok(Update::Sonda(_)) => late.push("sonda".to_string()),
+                Ok(_) => {}
+                Err(end) => break end,
+            }
+        };
+        assert_eq!(end, RecvTimeoutError::Disconnected, "{held}");
+        assert_eq!(server.after_the_held(), [""; 0], "{held}");
+        assert_eq!(late, [""; 0], "{held}");
+    }
+
+    #[test]
+    fn the_graph_queries_stop_between_two_requests() {
+        let asked = [
+            Command::Ask(Service::Logs, true),
+            Command::Ask(Service::Metrics, true),
+        ];
+
+        nothing_follows_quit(|all| of(&all.history), &asked, &[], GRAPH, NOTHING_FOUND);
+    }
+
+    #[test]
+    fn a_refresh_in_the_queue_before_quit_starts_no_request() {
+        let asked = [Command::Ask(Service::Metrics, true)];
+        let queued = [Command::Refresh];
+
+        nothing_follows_quit(|all| of(&all.prometheus), &asked, &queued, SAMPLES, "");
+    }
+
+    #[test]
+    fn each_round_stops_between_two_requests() {
+        type Case<'a> = (
+            fn(&Pollers) -> &Source,
+            &'a [Command],
+            &'static str,
+            &'static str,
+        );
+        let ask = |service| Command::Ask(service, true);
+        let device = [
+            Command::SelectDevice("srl1".to_string()),
+            Command::OpenTab(Tab::Timeline),
+            Command::FollowLab(true),
+            ask(Service::Logs),
+        ];
+        let lab = [Command::FollowLab(true), ask(Service::Logs)];
+        let cases: [Case; 9] = [
+            (
+                |all| of(&all.alertmanager),
+                &[ask(Service::Alerts)],
+                "GET /api/v2/silences",
+                "[]",
+            ),
+            (
+                |all| of(&all.alertmanager),
+                &[ask(Service::Alerts)],
+                "GET /api/v2/alerts",
+                "[]",
+            ),
+            (
+                |all| of(&all.prometheus),
+                &[ask(Service::Metrics)],
+                SAMPLES,
+                r#"{"status":"success","data":{"resultType":"vector","result":[]}}"#,
+            ),
+            (|all| of(&all.loki), &device, LOKI, NOTHING_FOUND),
+            (
+                |all| of(&all.loki),
+                &device,
+                "GET /loki/api/v1/query_range?query=%7Bsource",
+                NOTHING_FOUND,
+            ),
+            (|all| of(&all.loki), &lab, LOKI, NOTHING_FOUND),
+            (
+                |all| &all.sonda,
+                &[ask(Service::Sonda)],
+                "GET /scenarios",
+                TWO,
+            ),
+            (
+                |all| &all.sonda,
+                &[ask(Service::Sonda)],
+                "GET /scenarios/a1",
+                TWO,
+            ),
+            (
+                |all| &all.health,
+                &[ask(Service::Logs), ask(Service::Metrics)],
+                "GET /-/ready",
+                "",
+            ),
+        ];
+        for (source, asked, held, reply) in cases {
+            nothing_follows_quit(source, asked, &[], held, reply);
+        }
+    }
+
+    fn inbox() -> (Sender<Command>, Inbox) {
+        let (sender, commands) = mpsc::channel();
+        let stopped = Arc::default();
+        (sender, Inbox { commands, stopped })
+    }
+
+    #[test]
+    fn the_sonda_poller_stops_by_the_flag_before_any_command_reaches_it() {
+        let server = Held::start("GET /scenarios", TWO);
+        let (_commands, inbox) = inbox();
+        let target = SondaTarget {
+            server: Some(server.url.clone()),
+            api_key: None,
+        };
+        let (poller, updates, _notes) = start_sonda(&[], 0, &target, &inbox);
+        server.wait();
+        inbox.stopped.store(true, Ordering::SeqCst);
+        drop(poller);
+        server.release();
+
+        let end = updates.recv_timeout(Duration::from_secs(10)).unwrap_err();
+
+        assert_eq!(end, RecvTimeoutError::Disconnected);
+        assert_eq!(server.after_the_held(), [""; 0]);
+    }
+
+    const CHANGES: [&str; 2] = ["POST /scenarios HTTP/1.1", "DELETE /scenarios/a1 HTTP/1.1"];
+
+    fn load() -> data::Command {
+        let file = fixture("sonda/hello.yaml").to_str().unwrap().to_string();
+        data::Command::Load(file, granted())
+    }
+
+    fn delete() -> data::Command {
+        data::Command::Delete("a1".to_string(), granted())
+    }
+
+    fn wait_until(done: impl Fn() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < limit);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn forwarder(server: &Held, out: Sender<Update>) -> (Sender<Command>, Arc<AtomicBool>) {
+        let (commands, inbox) = inbox();
+        let stopped = Arc::clone(&inbox.stopped);
+        let target = SondaTarget {
+            server: Some(server.url.clone()),
+            api_key: None,
+        };
+        commands.send(Command::Ask(Service::Sonda, true)).unwrap();
+        thread::spawn(move || forward_sonda(&[], 0, &target, &inbox, &out));
+        server.wait();
+        (commands, stopped)
+    }
+
+    fn queue_and_quit(commands: &Sender<Command>) {
+        for command in [
+            Command::Refresh,
+            Command::Sonda(load()),
+            Command::Sonda(delete()),
+            Command::Quit,
+        ] {
+            commands.send(command).unwrap();
+        }
+    }
+
+    #[test]
+    fn after_the_stop_the_sonda_poller_sends_only_a_load_and_a_delete_until_its_own_stop() {
+        let server = Held::start("GET /scenarios", TWO);
+        let (_commands, inbox) = inbox();
+        let target = SondaTarget {
+            server: Some(server.url.clone()),
+            api_key: None,
+        };
+        let (poller, updates, _notes) = start_sonda(&[], 0, &target, &inbox);
+        server.wait();
+        poller.send(data::Command::Refresh);
+        poller.send(load());
+        inbox.stopped.store(true, Ordering::SeqCst);
+        server.release();
+
+        let waiting = updates
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap_err();
+        poller.send(delete());
+        poller.send(data::Command::Stop);
+        let end = updates.recv_timeout(Duration::from_secs(10)).unwrap_err();
+
+        assert_eq!(waiting, RecvTimeoutError::Timeout);
+        assert_eq!(end, RecvTimeoutError::Disconnected);
+        assert_eq!(server.after_the_held(), CHANGES);
+    }
+
+    #[test]
+    fn a_load_and_a_delete_still_with_the_forwarder_at_the_stop_are_sent_and_nothing_else() {
+        let server = Held::start("GET /scenarios", TWO);
+        let (out, _updates) = mpsc::channel();
+        let (commands, stopped) = forwarder(&server, out);
+        stopped.store(true, Ordering::SeqCst);
+        queue_and_quit(&commands);
+        server.release();
+
+        wait_until(|| Arc::strong_count(&stopped) == 1);
+
+        assert_eq!(server.after_the_held(), CHANGES);
+    }
+
+    #[test]
+    fn an_answer_nobody_reads_does_not_lose_a_load_and_a_delete() {
+        let server = Held::start("GET /scenarios/a1/stats", TWO);
+        let (out, updates) = mpsc::channel();
+        drop(updates);
+        let (commands, stopped) = forwarder(&server, out);
+        server.release();
+        wait_until(|| !server.after_the_held().is_empty());
+        stopped.store(true, Ordering::SeqCst);
+        queue_and_quit(&commands);
+
+        wait_until(|| Arc::strong_count(&stopped) == 1);
+
+        let mut sent = server.after_the_held();
+        sent.retain(|line| !line.starts_with("GET "));
+        assert_eq!(sent, CHANGES);
+    }
+
+    #[test]
+    fn docker_is_not_run_for_a_row_after_the_stop() {
+        let row = Stack {
+            compose: fixture("env-one/docker-compose.yml"),
+            ..stack("packt", &[])
+        };
+        let runner = scripted(Vec::new());
+        let (_commands, inbox) = inbox();
+        let (out, updates) = mpsc::channel();
+        inbox.stopped.store(true, Ordering::SeqCst);
+
+        assert!(ps(runner.as_ref(), &[row], None, &inbox, &out));
+
+        assert_eq!(updates.try_iter().count(), 0);
+        assert_eq!(runner.calls(), []);
+    }
+
     #[test]
     fn a_refused_row_is_never_polled() {
         let composed = |stack| Stack {
@@ -1113,7 +1442,7 @@ mod tests {
         };
         let stacks = [refused_stack("old-lab"), stack("packt", &[])].map(composed);
         let runner = scripted(Vec::new());
-        let (commands, inbox) = mpsc::channel();
+        let (commands, inbox) = inbox();
         let (out, updates) = mpsc::channel();
         commands.send(Command::Quit).unwrap();
 
@@ -1140,7 +1469,7 @@ mod tests {
     #[test]
     fn a_refused_row_is_never_asked_for_its_health() {
         let stacks = [refused_stack("old-lab"), stack("packt", &[])];
-        let (commands, inbox) = mpsc::channel();
+        let (commands, inbox) = inbox();
         let (out, updates) = mpsc::channel();
         for command in [
             Command::Ask(Service::Sonda, true),

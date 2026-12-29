@@ -1196,7 +1196,7 @@ pub struct StatusFlags {
     sonda_url: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct SondaFlags {
     #[arg(
         long,
@@ -6840,13 +6840,21 @@ fn screen_start(
     given_dir: Option<&Path>,
     flags: SondaFlags,
 ) -> Result<nobs_tui::Start, String> {
-    screen_start_with(here, given_dir, flags, &|name| std::env::var(name).ok())
+    screen_start_with(here, given_dir, flags, None, &|name| {
+        std::env::var(name).ok()
+    })
+}
+
+struct Picked<'a> {
+    row: &'a nobs_tui::Stack,
+    first_lab: Option<&'a Located>,
 }
 
 fn screen_start_with(
     here: &Path,
     given_dir: Option<&Path>,
     flags: SondaFlags,
+    picked: Option<Picked<'_>>,
     process: &dyn Fn(&str) -> Option<String>,
 ) -> Result<nobs_tui::Start, String> {
     let program = std::env::current_exe()
@@ -6856,14 +6864,22 @@ fn screen_start_with(
         api_key: given(flags.api_key).or_else(|| given(process("SONDA_API_KEY"))),
     };
     let home = nobs_tui::Workbench::Services;
-    match locate(here, given_dir) {
+    let found = match &picked {
+        Some(picked) if picked.row.kind == nobs_tui::StackKind::Sonda => Err(LocateError::NotFound),
+        Some(picked) => locate(here, Some(&picked.row.path)),
+        None => locate(here, given_dir),
+    };
+    match found {
         Ok(located) => {
             let located = Located {
                 dir: here.join(&located.dir),
                 ..located
             };
             let environments = environment_list(here, given_dir)?;
-            let stacks = nobs_tui::shell::stacks(Some(&located), environments)?;
+            let stacks = match &picked {
+                Some(picked) => picked_rows(here, &located, picked.first_lab, environments)?,
+                None => nobs_tui::shell::stacks(Some(&located), environments)?,
+            };
             let lab_env = stacks
                 .iter()
                 .find(|stack| stack.path == located.dir)
@@ -6937,13 +6953,46 @@ fn screen_start_with(
                 source_service: None,
                 backend: None,
                 urls: Urls::from_lookup(&[process]),
-                chooser: true,
+                chooser: picked.is_none(),
                 program,
                 login: std::sync::Arc::new(|_| None),
             })
         }
         Err(error) => Err(error.to_string()),
     }
+}
+
+fn picked_start(
+    here: &Path,
+    given_dir: Option<&Path>,
+    flags: SondaFlags,
+    first_lab: Option<&Located>,
+    row: &nobs_tui::Stack,
+    process: &dyn Fn(&str) -> Option<String>,
+) -> Result<nobs_tui::Start, String> {
+    let picked = Picked { row, first_lab };
+    screen_start_with(here, given_dir, flags, Some(picked), process)
+}
+
+fn picked_rows(
+    here: &Path,
+    lab: &Located,
+    first_lab: Option<&Located>,
+    environments: Vec<Found>,
+) -> Result<Vec<nobs_tui::Stack>, String> {
+    use nobs_tui::shell::{sonda_only, stacks};
+    let mut rows = stacks(Some(lab), Vec::new())?;
+    match first_lab {
+        Some(first) if matches!(first.kind, Kind::BookLab(_)) && first.dir != lab.dir => {
+            rows.extend(stacks(Some(first), Vec::new())?);
+        }
+        _ => {}
+    }
+    rows.extend(stacks(None, environments)?);
+    if first_lab.is_none() {
+        rows.push(sonda_only(here)?);
+    }
+    Ok(rows)
 }
 
 struct SudoValidate<R: Runner>(R);
@@ -6965,7 +7014,7 @@ fn nothing_opened(stacks: &[nobs_tui::Stack]) -> String {
 
 fn open_screen(given_dir: Option<&Path>, flags: SondaFlags) -> i32 {
     in_current_folder(|here| {
-        let start = match screen_start(here, given_dir, flags) {
+        let start = match screen_start(here, given_dir, flags.clone()) {
             Ok(start) => start,
             Err(message) => {
                 eprintln!("nobs: {message}");
@@ -6974,8 +7023,16 @@ fn open_screen(given_dir: Option<&Path>, flags: SondaFlags) -> i32 {
         };
         let runner = std::sync::Arc::new(nobs_core::runner::CapturedRunner);
         let nothing_opened = nothing_opened(&start.stacks);
+        let first_lab = start.lab.clone();
+        let opener = |row: &nobs_tui::Stack| {
+            let first_lab = first_lab.as_ref();
+            picked_start(here, given_dir, flags.clone(), first_lab, row, &|name| {
+                std::env::var(name).ok()
+            })
+        };
         match nobs_tui::run(
             start,
+            &opener,
             runner,
             std::sync::Arc::new(nobs_tui::Processes),
             std::sync::Arc::new(nobs_tui::Ptys),
@@ -8438,7 +8495,7 @@ mod tests {
             false,
             Some("INFRAHUB_API_TOKEN=nobs-t-token\nINFRAHUB_ADDRESS=http://127.0.0.1:1\n"),
         );
-        let start = screen_start_with(&infrahub.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&infrahub.0, None, flags(None), None, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source.is_some());
         assert!(start.source_error.is_none());
@@ -8446,7 +8503,7 @@ mod tests {
         assert_eq!(nobs_tui::Shell::new(start).sot(), "infrahub");
 
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
-        let start = screen_start_with(&book, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&book, None, flags(None), None, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
         let names: Vec<_> = start
@@ -8462,7 +8519,7 @@ mod tests {
         assert_eq!(nobs_tui::Shell::new(start).sot(), "file");
 
         let file = environment_scratch("screen-home-file", true, None);
-        let start = screen_start_with(&file.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&file.0, None, flags(None), None, &|_| None).unwrap();
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source_error.is_none());
         assert!(start.source_service.is_none());
@@ -8490,7 +8547,7 @@ mod tests {
         )
         .unwrap();
         let home = |dir: &Path| {
-            screen_start_with(dir, None, flags(None), &|_| None)
+            screen_start_with(dir, None, flags(None), None, &|_| None)
                 .unwrap()
                 .home
         };
@@ -8518,7 +8575,7 @@ mod tests {
         .unwrap();
         let project = fixtures.join("project-two-node");
         let start = |dir: &Path| {
-            let start = screen_start_with(dir, None, flags(None), &|_| None).unwrap();
+            let start = screen_start_with(dir, None, flags(None), None, &|_| None).unwrap();
             (start.nodes, start.topology)
         };
 
@@ -8593,7 +8650,7 @@ mod tests {
                     .map(|(_, value)| value.to_string())
             };
 
-            let start = screen_start_with(&lab.0, None, flags(None), &process).unwrap();
+            let start = screen_start_with(&lab.0, None, flags(None), None, &process).unwrap();
 
             assert_eq!(start.urls.prometheus, NEW, "{name}");
             assert!(start.urls.is_set(Service::Metrics), "{name}");
@@ -8626,7 +8683,7 @@ mod tests {
             ],
         );
 
-        let start = screen_start_with(&lab.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&lab.0, None, flags(None), None, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
@@ -8704,7 +8761,7 @@ mod tests {
             lab.0.join("templates/srl.j2"),
         )
         .unwrap();
-        let start = screen_start_with(&lab.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&lab.0, None, flags(None), None, &|_| None).unwrap();
         let located = start.lab.clone().unwrap();
         let command = |name: &str| {
             let (topology, nodes) = device_nodes(&located).unwrap();
@@ -8771,7 +8828,7 @@ mod tests {
         let with_file = environment_scratch("screen-intended-file", true, None);
         let book = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/book-lab");
         let files = |dir: &Path| {
-            let start = screen_start_with(dir, None, flags(None), &|_| None).unwrap();
+            let start = screen_start_with(dir, None, flags(None), None, &|_| None).unwrap();
             nobs_tui::poll::LabFiles::of(&start).is_some()
         };
 
@@ -8786,7 +8843,7 @@ mod tests {
             &[("expected/lab.clab.yml", "lab.clab.yml")],
         );
         let reach = |server| {
-            let start = screen_start_with(&lab.0, None, flags(server), &|_| None).unwrap();
+            let start = screen_start_with(&lab.0, None, flags(server), None, &|_| None).unwrap();
             let mut shell = nobs_tui::Shell::new(start);
             shell.apply(nobs_tui::Update::Services(
                 0,
@@ -8807,7 +8864,7 @@ mod tests {
             &[("expected/lab.clab.yml", "lab.clab.yml")],
         );
 
-        let start = screen_start_with(&lab.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&lab.0, None, flags(None), None, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
@@ -8836,7 +8893,7 @@ mod tests {
         fs::write(&path, broken).unwrap();
         let error = nobs_core::project::read(broken).unwrap_err();
 
-        let start = screen_start_with(&lab.0, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&lab.0, None, flags(None), None, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Lab);
         assert!(start.source_error.is_none());
@@ -8891,7 +8948,7 @@ mod tests {
                 fs::read_to_string(&path).unwrap_err().to_string()
             };
             let words = format!("{}: {error}", path.display());
-            let start = screen_start_with(dir, None, flags(None), &|_| None).unwrap();
+            let start = screen_start_with(dir, None, flags(None), None, &|_| None).unwrap();
             assert_eq!(start.home, home, "{dir:?}");
             let source = start.source.clone().unwrap();
             let mut shell = nobs_tui::Shell::new(start);
@@ -8923,7 +8980,7 @@ mod tests {
     fn an_environment_without_a_token_opens_with_the_source_error_and_no_source() {
         let here = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/env-one");
 
-        let start = screen_start_with(&here, None, flags(None), &|_| None).unwrap();
+        let start = screen_start_with(&here, None, flags(None), None, &|_| None).unwrap();
 
         assert_eq!(start.home, nobs_tui::Workbench::Devices);
         assert!(start.source.is_none());
@@ -8938,6 +8995,207 @@ mod tests {
 
         let error = screen_start(&here.0, None, flags(None)).unwrap_err();
         assert!(error.ends_with("line 1: empty key"), "{error}");
+    }
+
+    fn five_environments(name: &str) -> Scratch {
+        let root = Scratch::new(name);
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let vars = fs::read_to_string(fixtures.join("env-one/lab_vars.yml")).unwrap();
+        let file = "[sot]\nbackend = \"file\"\npath = \"lab_vars.yml\"\n";
+        let external = format!("{file}[services]\nhost = \"external\"\n");
+        let infrahub = "[sot]\nbackend = \"infrahub\"\n";
+        for (folder, settings, port) in [
+            ("infrahub", Some(infrahub), 1),
+            ("file", Some(file), 2),
+            ("external", Some(external.as_str()), 3),
+            ("book", Some(file), 4),
+            ("plain/book", None, 5),
+        ] {
+            let dir = root.0.join(folder);
+            fs::create_dir_all(&dir).unwrap();
+            if let Some(settings) = settings {
+                fs::write(dir.join("nobs.toml"), settings).unwrap();
+            }
+            fs::write(dir.join("lab_vars.yml"), &vars).unwrap();
+            let env: String = SERVICES
+                .iter()
+                .filter_map(|row| row.setting)
+                .map(|setting| format!("{setting}=http://127.0.0.1:{port}\n"))
+                .collect();
+            let login = format!(
+                "INFRAHUB_API_TOKEN=nobs-t-{port}\n{}=nobs-t-user-{port}\n{}=nobs-t-pass-{port}\n",
+                device::USER,
+                device::PASSWORD
+            );
+            fs::write(dir.join(".env"), env + &login).unwrap();
+        }
+        for (folder, chapters) in [("book", ["b1", "b2"]), ("plain/book", ["p1", "p2"])] {
+            let dir = root.0.join(folder);
+            fs::create_dir_all(dir.join("containerlab")).unwrap();
+            fs::write(dir.join("containerlab/lab.yml"), "").unwrap();
+            for chapter in chapters {
+                let chapter = dir.join("chapters").join(chapter);
+                fs::create_dir_all(&chapter).unwrap();
+                fs::write(chapter.join("docker-compose.yml"), "services: {}\n").unwrap();
+            }
+        }
+        root
+    }
+
+    fn picked_from(
+        first: &nobs_tui::Start,
+        (here, given_dir): (&Path, Option<&Path>),
+        row: &nobs_tui::Stack,
+    ) -> Result<nobs_tui::Start, String> {
+        let first_lab = first.lab.as_ref();
+        picked_start(here, given_dir, flags(None), first_lab, row, &|_| None)
+    }
+
+    fn all_but_the_rows(start: nobs_tui::Start) -> (String, Vec<Option<String>>, String) {
+        let login = [device::USER, device::PASSWORD]
+            .map(|name| (start.login)(name))
+            .to_vec();
+        let source = start.source.as_ref().map(|source| {
+            source
+                .devices()
+                .map(|devices| devices.into_iter().map(|device| device.name).collect())
+                .map_err(|error| error.to_string())
+        });
+        let source: Option<Result<Vec<String>, String>> = source;
+        let shown = nobs_tui::Start {
+            stacks: Vec::new(),
+            ..start
+        };
+        (format!("{shown:?}"), login, format!("{source:?}"))
+    }
+
+    fn row_named<'a>(start: &'a nobs_tui::Start, name: &str) -> &'a nobs_tui::Stack {
+        start.stacks.iter().find(|row| row.name == name).unwrap()
+    }
+
+    fn row_names(start: &nobs_tui::Start) -> Vec<&str> {
+        start.stacks.iter().map(|row| row.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_pick_gives_the_start_of_that_folder() {
+        let root = five_environments("screen-pick");
+        let root = &root.0;
+        let plain = root.join("plain/book");
+        let file = root.join("file");
+        let environments = ["book", "external", "file", "infrahub"];
+        let from = |here: &Path, given: Option<&Path>| {
+            screen_start_with(here, given, flags(None), None, &|_| None).unwrap()
+        };
+        for (here, given, last) in [
+            (root.as_path(), None, &["sonda only"][..]),
+            (root, Some(file.as_path()), &[]),
+            (root, Some(plain.as_path()), &[]),
+        ] {
+            let first = from(here, given);
+            let own: &[&str] = match given {
+                Some(dir) if dir == plain => &["p1", "p2"],
+                _ => &[],
+            };
+            assert_eq!(first.chooser, given.is_none());
+            for name in environments {
+                let row = row_named(&first, name);
+                let opened = picked_from(&first, (here, given), row).unwrap();
+
+                let chapters: &[&str] = if name == "book" { &["b1", "b2"] } else { &[] };
+                assert_eq!(
+                    row_names(&opened),
+                    [chapters, own, &environments, last].concat(),
+                    "{given:?} {name}"
+                );
+                assert_eq!(
+                    all_but_the_rows(opened),
+                    all_but_the_rows(from(&root.join(name), None)),
+                    "{given:?} {name}"
+                );
+            }
+        }
+
+        let begin = (root.as_path(), Some(plain.as_path()));
+        let first = from(root, begin.1);
+        let away = picked_from(&first, begin, row_named(&first, "file")).unwrap();
+        let back = picked_from(&first, begin, row_named(&away, "p2")).unwrap();
+        assert_eq!(back.stacks, first.stacks);
+        assert_eq!(all_but_the_rows(back), all_but_the_rows(first));
+    }
+
+    #[test]
+    fn a_pick_takes_the_server_flag_and_the_process_variables_like_a_start_there() {
+        let root = five_environments("screen-pick-flags");
+        let first = screen_start_with(&root.0, None, flags(None), None, &|_| None).unwrap();
+        let row = row_named(&first, "file");
+        let given = "http://127.0.0.1:71";
+        let of_the_file = "http://127.0.0.1:2";
+        for (server, variable, sonda, metrics) in [
+            (Some(given), None, Some(given), of_the_file),
+            (None, Some("SONDA_SERVER_URL"), Some(given), of_the_file),
+            (None, Some("METRICS_URL"), None, given),
+        ] {
+            let process = |name: &str| (variable == Some(name)).then(|| given.to_string());
+
+            let opened = picked_start(&root.0, None, flags(server), None, row, &process).unwrap();
+
+            assert_eq!(opened.sonda.server.as_deref(), sonda, "{variable:?}");
+            assert_eq!(opened.urls.prometheus, metrics, "{variable:?}");
+            let there = root.0.join("file");
+            let there = screen_start_with(&there, None, flags(server), None, &process).unwrap();
+            assert_eq!(opened.sonda.server, there.sonda.server, "{variable:?}");
+            assert_eq!(
+                all_but_the_rows(opened),
+                all_but_the_rows(there),
+                "{variable:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pick_of_sonda_only_is_a_start_with_no_lab_on_its_scenarios() {
+        let root = five_environments("screen-pick-sonda");
+        fs::write(root.0.join(".env"), "SONDA_SERVER_URL=http://127.0.0.1:9\n").unwrap();
+        let begin = (root.0.as_path(), None);
+        let first = screen_start_with(&root.0, None, flags(None), None, &|_| None).unwrap();
+        let away = picked_from(&first, begin, row_named(&first, "file")).unwrap();
+
+        for from in [&first, &away] {
+            let sonda = picked_from(&first, begin, row_named(from, "sonda only")).unwrap();
+
+            assert!(sonda.lab.is_none() && !sonda.chooser);
+            assert_eq!(sonda.stacks, first.stacks);
+            let as_first = nobs_tui::Start {
+                chooser: true,
+                ..sonda.clone()
+            };
+            assert_eq!(all_but_the_rows(as_first), all_but_the_rows(first.clone()));
+            let model = nobs_tui::Shell::new(sonda);
+            assert_eq!(model.focus(), nobs_tui::Focus::Tabs);
+            assert_eq!(model.tab(), nobs_tui::Tab::Sonda);
+            let address = model.sonda_address(model.selected_stack());
+            assert_eq!(address, "http://127.0.0.1:9");
+        }
+    }
+
+    #[test]
+    fn a_pick_whose_folder_changed_gives_the_reason() {
+        let root = five_environments("screen-pick-fails");
+        let first = screen_start_with(&root.0, None, flags(None), None, &|_| None).unwrap();
+        let reason =
+            |name: &str| picked_from(&first, (&root.0, None), row_named(&first, name)).unwrap_err();
+
+        fs::write(root.0.join("file/.env"), "=x\n").unwrap();
+        fs::write(root.0.join("external/nobs.toml"), "kind = \"lab\"\n").unwrap();
+        fs::remove_file(root.0.join("infrahub/nobs.toml")).unwrap();
+
+        assert!(reason("file").ends_with(".env: line 1: empty key"));
+        assert!(reason("external").contains("nobs.toml: kind: no longer used"));
+        assert_eq!(
+            reason("infrahub"),
+            format!("no environment at {}", root.0.join("infrahub").display())
+        );
     }
 
     const TEST_PASSWORD: &str = "nobs-t-not-a-secret";

@@ -224,7 +224,7 @@ fn regions(model: &Model, area: Rect) -> (Vec<Line<'static>>, [Rect; 6]) {
     let least = workbench_least(model);
     let run_line = middle.height.saturating_sub(least).min(1);
     let bottom_height = if model.chooser() {
-        0
+        u16::from(model.run().is_some())
     } else if model.run_pane() {
         let width = usize::from(middle.width.saturating_sub(2));
         let grown = (model.focus() == Focus::Run).then(|| run_all_rows(model, width).len());
@@ -1116,8 +1116,7 @@ fn behind(model: &Model) -> Vec<String> {
         }
         Workbench::Services => {
             let mut pieces = vec!["services".to_string()];
-            let own = environment.filter(|_| model.in_lab_folder(model.selected_stack()));
-            if let Some(environment) = model.selected_environment().or(own) {
+            if let Some(environment) = environment {
                 pieces.push(match environment.services.host {
                     Host::Compose { .. } => "compose".to_string(),
                     Host::External => "external".to_string(),
@@ -4602,6 +4601,7 @@ fn esc_folds(model: &Model) -> bool {
 fn run_line(frame: &mut Frame, area: Rect, model: &Model) {
     let opens = model.run().is_some() || !model.untested().is_empty();
     let hint = match (model.run_pane(), opens) {
+        _ if model.chooser() => Line::raw(""),
         (true, _) if !esc_folds(model) => Line::raw(""),
         (true, _) => hints_line(&[keymap::FOLDS], model.theme()),
         (false, true) => hints_line(&[keymap::OPENS_PANE], model.theme()),
@@ -5523,8 +5523,9 @@ pub(crate) mod tests {
         alert, answer_to, book_model, code, compare, defined, devices_model, devices_model_of,
         environment_located, every_key, every_service_up, filtered, fixture,
         from_the_source_service, lab_devices_model, lab_devices_that_ask, listing, more_states,
-        nodes_model, peer_samples, pick_stack, refused_stack, rename, row, sonda_rows, sonda_stack,
-        sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane, Scene, REASON,
+        nodes_model, opened_among, peer_samples, pick_stack, refused_stack, rename, row,
+        sonda_rows, sonda_stack, sonda_tab, sonda_that_asks, stack, start,
+        with_an_error_and_the_run_pane, Scene, REASON,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -5783,22 +5784,15 @@ pub(crate) mod tests {
                 )
             })
             .collect();
-        let mut model = Model::new(start(stacks));
-        for _ in 1..12 {
-            press(&mut model, 'j');
-        }
-        handle(
-            &mut model,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        model.apply(listing(11, Ok(vec![row("sonda-server", "running")])));
+        let mut model = opened_among(stacks);
+        model.apply(listing(0, Ok(vec![row("sonda-server", "running")])));
         sonda_rows(&mut model);
         model
     }
 
     fn services_logs(model: &mut Model) {
         let lines = vec!["2026-11-09T13:53:32Z ready to serve".to_string()];
-        model.apply(Update::Logs(11, "sonda-server".to_string(), Ok(lines)));
+        model.apply(Update::Logs(0, "sonda-server".to_string(), Ok(lines)));
     }
 
     fn open_tab(model: &mut Model, tab: Tab) {
@@ -5846,7 +5840,10 @@ pub(crate) mod tests {
         let mut model = Model::new(Start {
             nodes: located.nodes(),
             topology: Some(located.topology()),
-            lab: Some(located),
+            lab: Some(Located {
+                dir: PathBuf::from(LAB_DIR),
+                ..located
+            }),
             home: Workbench::Lab,
             chooser: false,
             ..start(chapters)
@@ -6387,10 +6384,10 @@ pub(crate) mod tests {
         ];
         for (key, pairs) in cases {
             for width in 60..=100 {
-                let mut model = if key == 'm' {
-                    devices_bench()
-                } else {
-                    lab_bench(1)
+                let mut model = match key {
+                    'm' => devices_bench(),
+                    'P' => book_model(),
+                    _ => lab_bench(1),
                 };
                 press(&mut model, key);
                 let columns = u16::try_from(width).unwrap();
@@ -6538,11 +6535,7 @@ pub(crate) mod tests {
     fn the_header_holds_no_service_count() {
         let mut headers = Vec::new();
         for count in [0, 1, 2] {
-            let mut model = Model::new(start(vec![stack("a", &[])]));
-            handle(
-                &mut model,
-                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-            );
+            let mut model = opened("a");
             model.apply(Update::Services(0, names(count), Ok(Vec::new())));
             for (width, height) in SIZES {
                 let screen = drawn(&mut model, width, height);
@@ -6561,12 +6554,7 @@ pub(crate) mod tests {
     }
 
     fn opened(name: &str) -> Model {
-        let mut model = Model::new(start(vec![stack(name, &[])]));
-        handle(
-            &mut model,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        model
+        opened_among(vec![stack(name, &[])])
     }
 
     fn row_with<'a>(screen: &'a [String], text: &str) -> &'a str {
@@ -6784,13 +6772,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_chooser_shows_the_running_action() {
+        for (width, height) in [(60, 15), (80, 24), (100, 30)] {
+            let above_the_keys = |model: &mut Model| {
+                let screen = drawn(model, width, height);
+                screen[screen.len() - 2].trim_end().to_string()
+            };
+            let mut model = opened_among(vec![stack("one", &[]), stack("packt", &[])]);
+            press(&mut model, 'e');
+            let before = above_the_keys(&mut model);
+            assert!(!before.contains(" run "), "{before}");
+            code(&mut model, KeyCode::Esc);
+
+            press(&mut model, 'u');
+            for folded in [false, true] {
+                if folded {
+                    code(&mut model, KeyCode::Esc);
+                }
+                assert_eq!(model.run_pane(), !folded);
+                press(&mut model, 'e');
+                assert_eq!(above_the_keys(&mut model), " run  one up  running 0s");
+                code(&mut model, KeyCode::Esc);
+            }
+        }
+    }
+
+    #[test]
     fn the_key_line_on_a_refused_row_says_enter_why() {
         for (width, height) in SIZES {
             for (reopened, back) in [(false, ""), (true, "Esc back  ")] {
                 let rows = vec![stack("packt", &[]), refused_stack("old-lab")];
-                let mut model = Model::new(start(rows));
+                let mut model = if reopened {
+                    opened_among(rows)
+                } else {
+                    Model::new(start(rows))
+                };
                 if reopened {
-                    key(&mut model, KeyCode::Enter);
                     press(&mut model, 'e');
                 }
                 assert_eq!(model.chooser_reopened(), reopened);
@@ -7232,7 +7249,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_services_dim_line_says_how_the_services_of_the_picked_environment_run() {
+    fn the_services_dim_line_says_how_the_services_of_the_open_environment_run() {
         let hosted = |host: &str| {
             located_with(&format!(
                 "[sot]\nbackend = \"infrahub\"\n[services]\nhost = \"{host}\"\n"
@@ -7252,18 +7269,14 @@ pub(crate) mod tests {
                 },
             ];
             let mut model = devices_model_of(lab, stacks);
+            press(&mut model, '2');
 
-            for (row, word) in [('k', own), ('j', other), ('k', own)] {
-                pick_stack(&mut model, row);
-                press(&mut model, '2');
-
-                assert_eq!(behind(&model)[1], word, "started in {own}, picked {word}");
-            }
+            assert_eq!(behind(&model)[1], own);
         }
     }
 
     #[test]
-    fn the_services_dim_line_gives_a_picked_stack_of_another_folder_no_word_of_the_start() {
+    fn the_services_dim_line_takes_the_word_of_the_open_environment_when_its_row_has_none() {
         for own in ["compose", "external"] {
             let lab = located_with(&format!(
                 "[sot]\nbackend = \"infrahub\"\n[services]\nhost = \"{own}\"\n"
@@ -7276,18 +7289,9 @@ pub(crate) mod tests {
                 stack("two", &[]),
             ];
             let mut model = devices_model_of(lab, stacks);
+            press(&mut model, '2');
 
-            for (row, word) in [('k', Some(own)), ('j', None), ('k', Some(own))] {
-                pick_stack(&mut model, row);
-                press(&mut model, '2');
-
-                let pieces = behind(&model);
-                let shown = pieces
-                    .iter()
-                    .map(String::as_str)
-                    .find(|piece| ["compose", "external"].contains(piece));
-                assert_eq!(shown, word, "started in {own}, pressed {row}: {pieces:?}");
-            }
+            assert_eq!(behind(&model)[1], own);
         }
         let mut book = book_model();
         for row in ['j', 'k'] {
@@ -7591,16 +7595,20 @@ pub(crate) mod tests {
             assert_eq!(screen[1], dim);
         }
 
-        for (rows, top) in [
+        let sonda_among = |rows| {
+            Model::new(Start {
+                chooser: false,
+                ..start(rows)
+            })
+        };
+        for (mut model, top) in [
             (
-                vec![readable(), refused(), sonda_stack()],
+                opened_among(vec![readable(), refused(), sonda_stack()]),
                 "environment packt",
             ),
-            (vec![sonda_stack(), refused()], "sonda only"),
-            (vec![sonda_stack()], "sonda only"),
+            (sonda_among(vec![sonda_stack(), refused()]), "sonda only"),
+            (sonda_among(vec![sonda_stack()]), "sonda only"),
         ] {
-            let mut model = Model::new(start(rows));
-            key(&mut model, KeyCode::Enter);
             press(&mut model, 'e');
             assert!(model.chooser_reopened());
             let screen = drawn(&mut model, 60, 15);
@@ -7950,14 +7958,15 @@ pub(crate) mod tests {
                 let rows = drawn(&mut model, 100, 30);
                 let marked = opens_mark(&rows, name);
                 let (before, path) = (place(&model), trail(&model));
+                let first_chooser = model.chooser() && !model.chooser_reopened();
                 key(&mut model, KeyCode::Right);
                 assert_eq!(
                     marked,
-                    place(&model) != before,
+                    model.take_pick().is_some() || place(&model) != before,
                     "{name}: {before}\n{}",
                     rows.join("\n")
                 );
-                if marked {
+                if marked && !first_chooser {
                     let deeper = trail(&model);
                     assert_ne!(deeper, path, "{name}");
                 }
@@ -8407,11 +8416,7 @@ pub(crate) mod tests {
     }
 
     fn stacks_of(count: usize) -> Model {
-        let mut model = Model::new(start(many_stacks(count)));
-        handle(
-            &mut model,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
+        let mut model = opened_among(many_stacks(count));
         model.apply(Update::Services(0, names(count), Ok(Vec::new())));
         model
     }
@@ -8754,6 +8759,7 @@ pub(crate) mod tests {
             topology: Some(located.topology()),
             lab: Some(located),
             home: Workbench::Devices,
+            chooser: pane.is_none(),
             ..start(chapters)
         });
         let template = devices_model(environment_located("infrahub")).devices()[0].clone();
@@ -8803,10 +8809,6 @@ pub(crate) mod tests {
         let Some(pane) = pane else {
             return model;
         };
-        handle(
-            &mut model,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
         model.apply(Update::Sonda(data::Update {
             at: Instant::now(),
             list: Ok(scenarios(20)),
@@ -11700,9 +11702,13 @@ pub(crate) mod tests {
         assert_eq!(down, unknown);
         assert_eq!(no_answer, unknown);
 
+        let dir = fixture("book-lab");
+        let located = locate(&dir, Some(&dir)).unwrap();
+        let chapter = stacks(Some(&located), Vec::new()).unwrap().remove(0);
         let mut two = Model::new(Start {
+            lab: Some(located),
             chooser: false,
-            ..start(vec![stack("a", &[]), stack("b", &[])])
+            ..start(vec![chapter.clone(), chapter])
         });
         two.apply(every_service_up(0));
         two.apply(listing(1, Ok(Vec::new())));
@@ -11781,11 +11787,7 @@ pub(crate) mod tests {
     }
 
     fn stack_list(stacks: usize, services: usize) -> Model {
-        let mut model = Model::new(start(many_stacks(stacks)));
-        handle(
-            &mut model,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
+        let mut model = opened_among(many_stacks(stacks));
         model.apply(Update::Services(0, names(services), Ok(Vec::new())));
         if model.focus() != Focus::List {
             focus_tabs(&mut model);
@@ -13565,7 +13567,8 @@ pub(crate) mod tests {
             let line = (case.row)(&rows_of(&before));
             let commands = handle(&mut model, KeyEvent::new(case.key, case.modifiers));
             model.clear_notice();
-            let acted = !commands.is_empty() || frame(&mut model) != before;
+            let acted =
+                !commands.is_empty() || model.take_pick().is_some() || frame(&mut model) != before;
             let named = names_hint(&line, case.hint);
             assert_eq!(
                 (named && !case.named, named && !acted, acted),
@@ -13633,7 +13636,9 @@ pub(crate) mod tests {
                     let before = painted_buffer(&mut model, case.size);
                     let commands = handle(&mut model, key);
                     model.clear_notice();
-                    !commands.is_empty() || painted_buffer(&mut model, case.size) != before
+                    !commands.is_empty()
+                        || model.take_pick().is_some()
+                        || painted_buffer(&mut model, case.size) != before
                 });
                 assert!(acts, "{}: {hint} does nothing\n{line}", case.view);
             }
@@ -14968,11 +14973,11 @@ pub(crate) mod tests {
     fn a_question_that_needs_more_rows_than_the_box_has_ends_with_a_mark() {
         let parts: Vec<String> = (1..=90).map(|part| format!("part-{part:02}")).collect();
         for (name, full) in [(parts.join(" "), false), ("x".repeat(800), true)] {
-            let mut model = Model::new(start(vec![Stack {
+            let mut model = opened_among(vec![Stack {
                 name,
                 ..stack("a", &[])
-            }]));
-            press_all(&mut model, "\nX");
+            }]);
+            press_all(&mut model, "X");
             let text = one_spaced(&model.question().unwrap().text());
 
             let buffer = settled_buffer(&mut model, 60, 15);
@@ -15044,11 +15049,11 @@ pub(crate) mod tests {
     #[test]
     fn a_question_too_long_for_the_box_keeps_its_text_whole_and_drops_its_command() {
         let parts: Vec<String> = (1..=48).map(|part| format!("part-{part:02}")).collect();
-        let mut model = Model::new(start(vec![Stack {
+        let mut model = opened_among(vec![Stack {
             name: parts.join(" "),
             ..stack("a", &[])
-        }]));
-        press_all(&mut model, "\nX");
+        }]);
+        press_all(&mut model, "X");
         let question = model.question().unwrap();
         let text = one_spaced(&question.text());
         let command = one_spaced(question.command().unwrap());
@@ -15280,7 +15285,7 @@ pub(crate) mod tests {
         let mut model = services_bench();
         let long = "level=info ts=13:42:00 msg=\"Server is ready to receive web requests\" component=web listen=0.0.0.0:9090 end-of-line";
         model.apply(Update::Logs(
-            11,
+            0,
             "sonda-server".to_string(),
             Ok(vec![format!("2026-11-09T13:53:32Z {long}")]),
         ));

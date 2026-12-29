@@ -5,9 +5,7 @@
 │▌  srl1 —    ● degraded —       ▲ 1    ›││                                                        │
 │ ● srl2 —    ● ok       —              ›││╭ actions ─────────────────────────────────────────────╮│
 │                                        │││                                                      ││
-│                                        │││ m  maintenance: set on srl1  write · cannot run here █│
-│                                        │││    needs an environment with a nobs.toml             █│
-│                                        │││    type nobs maintenance                             █│
+│                                        │││ m  maintenance: set on srl1  write · asks first      █│
 │                                        │││ g  fetch                     read · cannot run here  █│
 │                                        │││    needs a lab with nodes that nobs reaches over SSH █│
 │                                        │││    type nobs device fetch                            █│
@@ -18,12 +16,14 @@
 │                                        │││    needs a lab with nodes that nobs reaches over SSH █│
 │                                        │││    type nobs device check                            █│
 │                                        │││ P  push                      write · cannot run here █│
-├ alerts 2 ──────────────────────────────┤││    needs a lab with nodes that nobs reaches over SSH █│
-│  ▲ BgpSessionNotUp  srl1  firing      ›│││    type nobs device push                             █│
-│  ▲ BgpSessionNotUp  srl1  silenced    ›│││ t  type in the terminal      write · cannot run here █│
+│                                        │││    needs a lab with nodes that nobs reaches over SSH █│
+│                                        │││    type nobs device push                             █│
+├ alerts 2 ──────────────────────────────┤││ t  type in the terminal      write · cannot run here █│
+│  ▲ BgpSessionNotUp  srl1  firing      ›│││    needs a lab with nodes that nobs reaches over SSH █│
+│  ▲ BgpSessionNotUp  srl1  silenced    ›│││    type nobs device shell                            █│
+│                                        │││ F  flap                      write · cannot run here █│
 │                                        │││    needs a lab with nodes that nobs reaches over SSH ││
-│                                        │││    type nobs device shell                            ││
-│                                        │││ F  flap                      write · cannot run here ││
+│                                        │││    type nobs device flap                             ││
 │                                        ││╰──────────────────────────────────────────────────────╯│
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  run  no action has run yet · a actions

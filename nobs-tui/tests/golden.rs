@@ -191,6 +191,18 @@ fn begin(lab: Option<Located>, stacks: Vec<Stack>, home: Workbench) -> Start {
     }
 }
 
+fn environment_start(lab: Option<Located>, stacks: Vec<Stack>) -> Start {
+    let lab = lab.unwrap_or_else(|| Located {
+        dir: stacks[0].path.clone(),
+        kind: Kind::Environment(stacks[0].environment.clone().unwrap()),
+    });
+    Start {
+        chooser: false,
+        source: Some(Arc::new(lab_vars_source(Path::new(ENV_ONE)))),
+        ..begin(Some(lab), stacks, Workbench::Devices)
+    }
+}
+
 fn found(name: &str) -> Option<String> {
     match name {
         USER => Some("nobs-t-x".to_string()),
@@ -214,22 +226,22 @@ fn login_prompt(password: bool) -> Shell {
     model
 }
 
-fn model(chooser: bool, packt_failed: bool) -> Shell {
-    model_with(chooser, packt_failed, None, None)
+fn model(chooser: bool, logs_failed: bool) -> Shell {
+    model_with(chooser, logs_failed, None, None)
 }
 
 fn model_with(
     chooser: bool,
-    packt_failed: bool,
+    logs_failed: bool,
     source: Option<Arc<dyn SourceOfTruth>>,
     lab: Option<Located>,
 ) -> Shell {
-    model_among(chooser, packt_failed, source, lab, None)
+    model_among(chooser, logs_failed, source, lab, None)
 }
 
 fn model_among(
     chooser: bool,
-    packt_failed: bool,
+    logs_failed: bool,
     source: Option<Arc<dyn SourceOfTruth>>,
     lab: Option<Located>,
     refused: Option<Stack>,
@@ -250,31 +262,34 @@ fn model_among(
     if chooser {
         stacks.push(sonda_only());
     }
+    let begun = if chooser {
+        begin(lab, stacks, Workbench::Services)
+    } else {
+        environment_start(lab, stacks)
+    };
     let mut model = Shell::new(Start {
-        source,
+        source: source.or_else(|| begun.source.clone()),
         urls: Urls {
             set: vec![status::Service::Flows],
             ..Urls::defaults()
         },
-        ..begin(lab, stacks, Workbench::Services)
+        ..begun
     });
     if !chooser {
-        press(&mut model, KeyCode::Enter);
+        press(&mut model, KeyCode::Char('2'));
     }
     model.tick(start, clock(), (80, 24));
-    if packt_failed {
-        model.apply(Update::Services(
-            1,
-            defined(&PACKT),
+    if logs_failed {
+        model.apply(Update::Logs(
+            0,
+            "grafana".to_string(),
             Err("exit 1".to_string()),
         ));
         model.tick(start + Duration::from_secs(10), clock(), (80, 24));
     }
     model.apply(listing(0, ps(&ENVIRONMENT)));
     model.apply(Update::Health(0, health()));
-    if !packt_failed {
-        model.apply(Update::Services(1, defined(&PACKT), Ok(Vec::new())));
-    }
+    model.apply(Update::Services(1, defined(&PACKT), Ok(Vec::new())));
     model.apply(listing(2, ps(&DEMO)));
     model
 }
@@ -559,16 +574,19 @@ fn lab_model_in(dir: &str) -> Shell {
 
 fn unpolled_lab_model(lab_dir: &str) -> Shell {
     let dir = PathBuf::from(BOOK_LAB);
-    let lab = locate(&dir, Some(&dir)).unwrap();
+    let mut lab = locate(&dir, Some(&dir)).unwrap();
     let mut chapters = stacks(Some(&lab), Vec::new()).unwrap();
     for chapter in &mut chapters {
         chapter.path = PathBuf::from(lab_dir);
     }
+    let backend = Some(lab.environment().sot.backend);
+    lab.dir = PathBuf::from(lab_dir);
     let mut model = Shell::new(Start {
         chooser: false,
         source: Some(Arc::new(lab_vars_source(
             &dir.join("containerlab/lab_vars.yml"),
         ))),
+        backend,
         ..begin(Some(lab), chapters, Workbench::Lab)
     });
     model.tick(Instant::now(), clock(), (80, 24));
@@ -656,8 +674,8 @@ fn long_question() -> Shell {
         path: PathBuf::from(LONG_DIR),
         ..stack("nobs-t-packt", &[])
     };
-    let mut model = Shell::new(begin(None, vec![packt], Workbench::Services));
-    press(&mut model, KeyCode::Enter);
+    let mut model = Shell::new(environment_start(None, vec![packt]));
+    press(&mut model, KeyCode::Char('2'));
     model.tick(Instant::now(), clock(), (80, 24));
     press(&mut model, KeyCode::Char('X'));
     model
@@ -925,6 +943,22 @@ fn the_reopened_chooser_frame_is_pinned() {
     golden("chooser-reopened", || {
         let mut model = model_with(false, false, None, Some(autocon5()));
         press(&mut model, KeyCode::Char('e'));
+        model
+    });
+}
+
+#[test]
+fn the_question_before_another_environment_opens_is_pinned() {
+    golden("chooser-open-question", || {
+        let mut model = model_with(false, false, None, Some(autocon5()));
+        press(&mut model, KeyCode::Char('u'));
+        later(&mut model, 10);
+        let mut model = after(
+            model,
+            &[KeyCode::Char('e'), KeyCode::Char('j'), KeyCode::Enter],
+        );
+        assert_eq!(model.take_pick(), Some(1));
+        assert!(model.ask_to_open(1));
         model
     });
 }
@@ -1270,9 +1304,8 @@ fn urls_at(login: &str) -> Urls {
 fn systems_model(env: &[(&str, &str)], urls: Urls, workbench: char) -> Shell {
     let mut model = Shell::new(Start {
         urls,
-        ..begin(None, vec![stack("日本日本", env)], Workbench::Devices)
+        ..environment_start(None, vec![stack("日本日本", env)])
     });
-    press(&mut model, KeyCode::Enter);
     model.apply(listing(0, Vec::new()));
     press(&mut model, KeyCode::Char(workbench));
     model
@@ -1381,10 +1414,7 @@ fn assert_no_login(rows: &[String]) {
 
 fn sonda_only_opened_with_a_login() -> Vec<String> {
     let address = format!("http://{LOGIN}sonda.test:8080");
-    let model = after(
-        chooser_with_sonda_at(&address),
-        &[KeyCode::Down, KeyCode::Enter],
-    );
+    let model = sonda_opened_among(vec![stack("packt", &[]), sonda_at(&address)]);
     assert_eq!(model.sonda_address(1), address);
     lines(&render(model, 150, 40))
 }
@@ -1436,13 +1466,8 @@ fn the_load_question_shows_the_address_without_its_login() {
         ..sonda_at(&address)
     };
     let model = after(
-        Shell::new(begin(None, vec![sonda], Workbench::Services)),
-        &[
-            KeyCode::Enter,
-            KeyCode::Char('n'),
-            KeyCode::Char('q'),
-            KeyCode::Enter,
-        ],
+        sonda_opened_among(vec![sonda]),
+        &[KeyCode::Char('n'), KeyCode::Char('q'), KeyCode::Enter],
     );
     assert_eq!(model.sonda_address(0), address);
 
@@ -1642,9 +1667,9 @@ fn the_service_overview_shows_an_address_without_its_login() {
             set: vec![status::Service::Grafana],
             ..Urls::defaults()
         },
-        ..begin(None, vec![stack("autocon5", &[])], Workbench::Services)
+        ..environment_start(None, vec![stack("autocon5", &[])])
     });
-    press(&mut model, KeyCode::Enter);
+    press(&mut model, KeyCode::Char('2'));
     let listed = r#"{"Service":"grafana","State":"external"}"#;
     model.apply(listing(0, services(listed).unwrap()));
 
@@ -1942,7 +1967,7 @@ fn the_action_menu_has_a_padding_row_accent_keys_and_the_kind_as_a_chip() {
     let chip = theme().chip(Role::Warning);
     assert_eq!(Some(buffer[kind].bg), chip.bg);
     assert_eq!(Some(buffer[(kind.0 - 1, kind.1)].bg), chip.bg);
-    let rest = position(&buffer, "maintenance", "· cannot run here");
+    let rest = position(&buffer, "maintenance", "· asks first");
     assert_ne!(Some(buffer[rest].bg), chip.bg);
 }
 
@@ -3726,20 +3751,21 @@ fn the_question_and_the_run_pane_show_each_lab_command_with_the_sudo_flag() {
     }
 }
 
-fn maintenance_model(packt_failed: bool) -> Shell {
+fn maintenance_model(logs_failed: bool) -> Shell {
     let source =
         Fixed::from_lab_vars(&lab_vars::read(&fs::read_to_string(ENV_ONE).unwrap()).unwrap());
     let devices = source.devices().unwrap();
     let dir = PathBuf::from(ENV_DIR);
-    let lab = locate(&dir, Some(&dir)).unwrap();
-    let mut model = model_with(false, packt_failed, Some(Arc::new(source)), Some(lab));
+    let mut lab = locate(&dir, Some(&dir)).unwrap();
+    lab.dir = PathBuf::from("/home/me/ws/autocon5");
+    let mut model = model_with(false, logs_failed, Some(Arc::new(source)), Some(lab));
     press(&mut model, KeyCode::Char('1'));
     model.apply(Update::Devices(Ok(devices)));
     model
 }
 
-fn maintained(packt_failed: bool) -> Shell {
-    let mut model = maintenance_model(packt_failed);
+fn maintained(logs_failed: bool) -> Shell {
+    let mut model = maintenance_model(logs_failed);
     press(&mut model, KeyCode::Char('m'));
     press(&mut model, KeyCode::Char('y'));
     model
@@ -5821,10 +5847,7 @@ fn the_metrics_view_of_a_lab_without_a_device_says_what_is_missing_in_grey() {
 
 #[test]
 fn the_devices_of_the_chooser_say_there_is_no_source_of_truth_in_grey() {
-    let model = after(
-        model_with(true, false, None, None),
-        &[KeyCode::Enter, KeyCode::Char('1')],
-    );
+    let model = after(sonda_only_stack(), &[KeyCode::Char('1')]);
     let buffer = render(model, 100, 30);
     let note = "no source of truth";
 
@@ -6199,9 +6222,13 @@ fn after(mut model: Shell, keys: &[KeyCode]) -> Shell {
 }
 
 fn sonda_only_stack() -> Shell {
+    sonda_opened_among(vec![sonda_only()])
+}
+
+fn sonda_opened_among(stacks: Vec<Stack>) -> Shell {
     Shell::new(Start {
         chooser: false,
-        ..begin(None, vec![sonda_only()], Workbench::Services)
+        ..begin(None, stacks, Workbench::Services)
     })
 }
 
