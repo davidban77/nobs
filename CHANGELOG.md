@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.0](https://github.com/davidban77/nobs/compare/v0.2.1...v0.3.0) (2026-12-29)
+
+
+### Features
+
+* a nobs.toml that nobs refuses is listed with its reason ([913f06e](https://github.com/davidban77/nobs/commit/913f06e97f108532e795bbce62913efce58cd229))
+* **core:** a device's kind comes from the source of truth ([8f419e8](https://github.com/davidban77/nobs/commit/8f419e8fa2fff3a928d5751331a5a19b2b987f8c))
+* **tui:** graphs, links and text widths are right, and the guide matches the screen ([abca01a](https://github.com/davidban77/nobs/commit/abca01ad401070de75f2ccc098f84713805dd47d))
+* **tui:** the flap is offered truthfully, and every question is one box ([69781f4](https://github.com/davidban77/nobs/commit/69781f401ac0b8dda66b3e2a1238676ba12cc416))
+* **tui:** what you set stays visible, and a key says what to do ([2fe824e](https://github.com/davidban77/nobs/commit/2fe824ef8b7612d401d837d5bd49f1ce93a8b2da))
+
+
+### Bug Fixes
+
+* **cli:** the preflight's flap stays down long enough to be logged ([4a1b89a](https://github.com/davidban77/nobs/commit/4a1b89a1f9983f33451198e375d5efffe04e8902))
+* **core:** no error text shows the login of an address ([87c9ab0](https://github.com/davidban77/nobs/commit/87c9ab09439814b6e0a4d561614eac53b28c577d))
+* nobs shows no password with a slash in it, and no BGP state it did not read ([cf72ed3](https://github.com/davidban77/nobs/commit/cf72ed35fb8dbd68e96de5a286f16402644e24f2))
+* **tui:** a pick in the chooser opens the whole environment ([15d2d74](https://github.com/davidban77/nobs/commit/15d2d74ba3388cbeb2b98549c99ce6e1c4ed32d8))
+* **tui:** the first screen says truly where nobs is ([bcaa21d](https://github.com/davidban77/nobs/commit/bcaa21d80eb48d79cbcc0652c537490ce2ad1bde))
+* **tui:** the screen shows what is open and offers only what works there ([9071142](https://github.com/davidban77/nobs/commit/90711426a389980c7ed87b97b9cb04a0e9dd77e1))
+
+
+### CI/CD
+
+* bump googleapis/release-please-action from 5.0.3 to 5.0.4 ([#108](https://github.com/davidban77/nobs/issues/108)) ([4ba4570](https://github.com/davidban77/nobs/commit/4ba4570f41499e477b8c93e1498dd54806a88ea2))
+* bump taiki-e/install-action from 2.91.1 to 2.91.6 ([#109](https://github.com/davidban77/nobs/issues/109)) ([ddfe368](https://github.com/davidban77/nobs/commit/ddfe36888c10696430b999504826e4ad096cc5bf))
+
+
+### Miscellaneous
+
+* **deps:** bump tokio to 1.55.0, russh to 0.66.2 and libc to 0.2.192 ([#123](https://github.com/davidban77/nobs/issues/123)) ([ab25af4](https://github.com/davidban77/nobs/commit/ab25af4b4f11e7287151c06b9666b10776e80ff7))
+
 ## [0.2.1](https://github.com/davidban77/nobs/compare/v0.2.0...v0.2.1) (2026-12-21)
 
 
