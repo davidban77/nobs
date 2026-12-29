@@ -9,7 +9,7 @@ use clap::{CommandFactory, Parser};
 use common::fixture_path;
 use nobs_cli::{Cli, Command};
 use nobs_core::device::{PASSWORD, USER};
-use nobs_core::locate::{locate, Kind, Located, Nodes};
+use nobs_core::locate::{locate, Found, Kind, Located, Nodes};
 use nobs_core::sot::Device;
 use nobs_core::status::Urls;
 use nobs_tui::actions::{arguments, Action, Ask, Row, Target, ACTIONS};
@@ -55,11 +55,11 @@ fn environment_model() -> Shell {
     let Kind::Environment(environment) = &located.kind else {
         panic!("{} is not an environment", dir.display());
     };
-    let found = vec![(
-        environment.name.clone(),
-        environment.title.clone(),
-        dir.clone(),
-    )];
+    let found = vec![Found::Readable {
+        name: environment.name.clone(),
+        title: environment.title.clone(),
+        folder: dir.clone(),
+    }];
     let stacks = stacks(Some(&located), found).unwrap();
     let mut model = model(located, stacks);
     model.apply(Update::Devices(Ok(vec![Device {

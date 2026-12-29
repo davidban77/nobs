@@ -99,6 +99,7 @@ fn stack(name: &str, env: &[(&str, &str)]) -> Stack {
             .collect(),
         shows_sonda: false,
         environment: Some(derived_environment(name, backend)),
+        refused: None,
     }
 }
 
@@ -160,6 +161,7 @@ fn sonda_only() -> Stack {
         .collect(),
         shows_sonda: true,
         environment: None,
+        refused: None,
     }
 }
 
@@ -222,6 +224,16 @@ fn model_with(
     source: Option<Arc<dyn SourceOfTruth>>,
     lab: Option<Located>,
 ) -> Shell {
+    model_among(chooser, packt_failed, source, lab, None)
+}
+
+fn model_among(
+    chooser: bool,
+    packt_failed: bool,
+    source: Option<Arc<dyn SourceOfTruth>>,
+    lab: Option<Located>,
+    refused: Option<Stack>,
+) -> Shell {
     let start = Instant::now();
     let mut stacks = vec![
         stack(
@@ -234,6 +246,7 @@ fn model_with(
         stack("packt", &[]),
         stack("demo", &[]),
     ];
+    stacks.extend(refused);
     if chooser {
         stacks.push(sonda_only());
     }
@@ -888,6 +901,23 @@ fn position(buffer: &Buffer, anchor: &str, needle: &str) -> (u16, u16) {
 #[test]
 fn the_chooser_frame_is_pinned() {
     golden("chooser", || model(true, false));
+}
+
+#[test]
+fn the_chooser_frame_with_a_refused_environment_is_pinned() {
+    let build = || {
+        let refused = Stack {
+            environment: None,
+            refused: Some(
+                "kind: no longer used; nobs.toml now describes an environment".to_string(),
+            ),
+            ..stack("old-lab", &[])
+        };
+        model_among(true, false, None, None, Some(refused))
+    };
+    golden("chooser-refused", build);
+    let buffer = render(build(), 60, 15);
+    assert_eq!(buffer_cell(&buffer, "old-lab", "● refused").fg, bad());
 }
 
 #[test]
@@ -3395,6 +3425,7 @@ fn topology_bench() -> Shell {
         env: Default::default(),
         shows_sonda: false,
         environment: None,
+        refused: None,
     };
     let lab = Located {
         dir,

@@ -32,9 +32,9 @@ use crate::history::{window_start, Key, Series};
 use crate::keymap::{self, Group, Hint, Place};
 use crate::run::End;
 use crate::shell::{
-    absent, kind_text, major_minor, Agreement, Cursor, FlapForm, Focus, IntendedView, LoginEntry,
-    MarkedBox, Model, Reach, Run, RunMeasure, RunState, SetMark, StackKind, StackState, Tab,
-    Workbench, EXTERNAL, NO_BREAK, OBSERVABILITY_TABS, RUNNING,
+    absent, held, kind_text, major_minor, Agreement, Cursor, FlapForm, Focus, Held, IntendedView,
+    LoginEntry, MarkedBox, Model, Reach, Run, RunMeasure, RunState, SetMark, StackKind, StackState,
+    Tab, Workbench, EXTERNAL, NO_BREAK, OBSERVABILITY_TABS, RUNNING,
 };
 use crate::theme::{fitting, state, text_width, Emoji, Mark, Role, Theme};
 use crate::view;
@@ -974,10 +974,14 @@ const PIECE_GAP: &str = " · ";
 
 fn switcher(frame: &mut Frame, area: Rect, model: &Model, links: &mut Vec<Link>) {
     if model.chooser() {
-        let text = if model.chooser_reopened() {
-            " choose an environment, or q to quit"
-        } else {
-            " no environment in this folder: choose one, or q to quit"
+        let text = match held(model.stacks()) {
+            Held::OnlyRefused if !model.chooser_reopened() => {
+                " no nobs.toml here can be read: choose a row, or q to quit"
+            }
+            Held::NoEnvironment if !model.chooser_reopened() => {
+                " no environment in this folder: choose one, or q to quit"
+            }
+            _ => " choose an environment, or q to quit",
         };
         frame.render_widget(Paragraph::new(text), area);
         return;
@@ -4458,9 +4462,10 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
     let places: Vec<String> = stacks
         .iter()
         .enumerate()
-        .map(|(index, stack)| match stack.kind {
-            StackKind::Sonda => sonda_place(model, index),
-            _ => stack.path.display().to_string(),
+        .map(|(index, stack)| match (stack.kind, &stack.refused) {
+            (StackKind::Sonda, _) => sonda_place(model, index),
+            (_, Some(reason)) => reason.clone(),
+            (_, None) => stack.path.display().to_string(),
         })
         .collect();
     let name_width = stacks
@@ -4510,16 +4515,20 @@ fn chooser_layout(model: &Model, area: Rect) -> (Rect, [Column; 4], Vec<TableRow
             let cells = if stack.kind == StackKind::Sonda {
                 vec![name, Line::default(), Line::from(place)]
             } else {
+                let place = match stack.refused {
+                    Some(_) => place,
+                    None => cut_middle(&place, place_room),
+                };
                 vec![
                     name,
                     Line::styled(kind_text(stack.kind), theme.dim()),
-                    Line::from(cut_middle(&place, place_room)),
+                    Line::from(place),
                     Line::from(stack_marked(model.stack_state(index), theme)),
                 ]
             };
             TableRow {
                 failed: model.failed(&Target::Stack(index)),
-                opens: true,
+                opens: stack.refused.is_none(),
                 ..table_row(cells)
             }
         })
@@ -4945,7 +4954,7 @@ fn lab_lines(model: &Model, width: usize, height: usize) -> Vec<Line<'static>> {
         let count = match model.stack_state(chapter) {
             StackState::Up { running, total } => format!("{running} of {total} running"),
             StackState::Down { total } => format!("0 of {total} running"),
-            StackState::Unknown | StackState::Failed => "?".to_string(),
+            StackState::Unknown | StackState::Failed | StackState::Refused => "?".to_string(),
         };
         lines.push(Line::raw(""));
         lines.push(section("Services", Some(count)));
@@ -5514,8 +5523,8 @@ pub(crate) mod tests {
         alert, answer_to, book_model, code, compare, defined, devices_model, devices_model_of,
         environment_located, every_key, every_service_up, filtered, fixture,
         from_the_source_service, lab_devices_model, lab_devices_that_ask, listing, more_states,
-        nodes_model, peer_samples, pick_stack, rename, row, sonda_rows, sonda_tab, sonda_that_asks,
-        stack, start, with_an_error_and_the_run_pane, Scene,
+        nodes_model, peer_samples, pick_stack, refused_stack, rename, row, sonda_rows, sonda_stack,
+        sonda_tab, sonda_that_asks, stack, start, with_an_error_and_the_run_pane, Scene, REASON,
     };
     use crate::shell::{handle, stacks, Command, Stack, Start, Update, DEVICE_TABS, WORKBENCHES};
     use crate::theme::{Depth, Mark};
@@ -6734,6 +6743,91 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_refused_row_keeps_its_mark_and_does_not_open() {
+        let long = "old-lab-that-nobody-renamed-after-the-workshop";
+        for (name, (width, height)) in ["old-lab", "old-lab-with-a-long-name", long]
+            .into_iter()
+            .flat_map(|name| SIZES.map(|size| (name, size)))
+        {
+            for pressed in [KeyCode::Enter, KeyCode::Right, KeyCode::Char('l')] {
+                let mut model = Model::new(start(vec![stack("packt", &[]), refused_stack(name)]));
+                press(&mut model, 'j');
+                let screen = drawn(&mut model, width, height);
+                let shown = screen.join("\n");
+
+                let row = row_with(&screen, "refused").trim_end_matches(['│', ' ']);
+                assert!(row.ends_with(" ● refused"), "{shown}");
+                assert!(row_with(&screen, " packt ").ends_with("›│"), "{shown}");
+                let (_, rest) = row.split_once(" environment ").unwrap();
+                match rest.trim_end_matches("● refused").trim() {
+                    "" => assert_eq!((name, width), (long, 60), "{shown}"),
+                    whole if whole == REASON => {}
+                    cut => {
+                        let kept = cut.strip_suffix('…').expect(&shown);
+                        assert!(REASON.starts_with(kept), "{shown}");
+                    }
+                }
+
+                assert_eq!(code(&mut model, pressed), [], "{pressed:?}");
+
+                assert!(model.chooser(), "{pressed:?}");
+                assert_eq!(model.selected_stack(), 1);
+                let screen = drawn(&mut model, width, height);
+                let keys = key_line(&model, usize::from(width)).len();
+                assert_eq!(
+                    screen[screen.len() - keys..].concat().replace(' ', ""),
+                    format!("{name} not opened: /ws/{name}/nobs.toml: {REASON}").replace(' ', ""),
+                );
+                assert!(screen.iter().any(|row| row.contains("● refused")));
+            }
+        }
+    }
+
+    #[test]
+    fn the_key_line_on_a_refused_row_says_enter_why() {
+        for (width, height) in SIZES {
+            for (reopened, back) in [(false, ""), (true, "Esc back  ")] {
+                let rows = vec![stack("packt", &[]), refused_stack("old-lab")];
+                let mut model = Model::new(start(rows));
+                if reopened {
+                    key(&mut model, KeyCode::Enter);
+                    press(&mut model, 'e');
+                }
+                assert_eq!(model.chooser_reopened(), reopened);
+                for (pressed, word) in [('j', "why"), ('k', "open")] {
+                    press(&mut model, pressed);
+                    let screen = drawn(&mut model, width, height);
+                    assert_eq!(
+                        screen.last().unwrap().trim_end(),
+                        format!(" Enter {word}  {back}j/k select  q quit  a actions  ? help"),
+                        "{width}x{height}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_keys_box_on_a_refused_row_says_enter_why() {
+        for (width, height) in SIZES {
+            let rows = vec![stack("packt", &[]), refused_stack("old-lab")];
+            let mut model = Model::new(start(rows));
+            for (pressed, word) in [('j', "why"), ('k', "open")] {
+                press(&mut model, pressed);
+                press(&mut model, '?');
+                let screen = drawn(&mut model, width, height);
+                let row = row_with(&screen, "→ l Enter");
+                assert!(row.contains(&format!("→ l Enter {word} ")), "{row}");
+                press(&mut model, '?');
+                let full = help_text(&model);
+                assert!(full.contains(&"→ l Enter  open it".to_string()), "{full:?}");
+                press(&mut model, '?');
+                assert!(!model.help());
+            }
+        }
+    }
+
+    #[test]
     fn a_long_stack_name_never_cuts_the_count_in_the_title() {
         for length in 40..=70 {
             let mut model = opened(&"a".repeat(length));
@@ -7445,13 +7539,13 @@ pub(crate) mod tests {
         assert!(trail(&model).is_empty());
         assert_eq!(
             drawn(&mut model, 100, 30)[1],
-            " no environment in this folder: choose one, or q to quit"
+            " choose an environment, or q to quit"
         );
     }
 
     #[test]
     fn only_the_first_chooser_says_that_this_folder_has_no_environment() {
-        let mut first = chooser_of_three();
+        let mut first = Model::new(start(vec![sonda_stack()]));
         let mut reopened = opened("a");
         press(&mut reopened, 'e');
         assert!(reopened.chooser_reopened());
@@ -7464,6 +7558,59 @@ pub(crate) mod tests {
             drawn(&mut reopened, 60, 15)[1],
             " choose an environment, or q to quit"
         );
+    }
+
+    #[test]
+    fn the_first_chooser_says_what_its_list_holds() {
+        let readable = || stack("packt", &[]);
+        let refused = || refused_stack("old-lab");
+        let open = "no environment open";
+        for (rows, top, dim) in [
+            (
+                vec![readable(), refused(), sonda_stack()],
+                open,
+                " choose an environment, or q to quit",
+            ),
+            (
+                vec![refused(), sonda_stack()],
+                open,
+                " no nobs.toml here can be read: choose a row, or q to quit",
+            ),
+            (
+                vec![sonda_stack()],
+                "no environment here",
+                " no environment in this folder: choose one, or q to quit",
+            ),
+        ] {
+            let screen = drawn(&mut Model::new(start(rows)), 60, 15);
+            assert!(
+                screen[0].starts_with(&format!(" nobs   {top}  ")),
+                "{}",
+                screen[0]
+            );
+            assert_eq!(screen[1], dim);
+        }
+
+        for (rows, top) in [
+            (
+                vec![readable(), refused(), sonda_stack()],
+                "environment packt",
+            ),
+            (vec![sonda_stack(), refused()], "sonda only"),
+            (vec![sonda_stack()], "sonda only"),
+        ] {
+            let mut model = Model::new(start(rows));
+            key(&mut model, KeyCode::Enter);
+            press(&mut model, 'e');
+            assert!(model.chooser_reopened());
+            let screen = drawn(&mut model, 60, 15);
+            assert!(
+                screen[0].starts_with(&format!(" nobs   {top} ")),
+                "{}",
+                screen[0]
+            );
+            assert_eq!(screen[1], " choose an environment, or q to quit");
+        }
     }
 
     #[test]

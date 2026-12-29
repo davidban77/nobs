@@ -1,5 +1,4 @@
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::de::value::MapAccessDeserializer;
@@ -332,16 +331,6 @@ fn only(backend: &str) -> System {
         backend: backend.to_string(),
         version: None,
     }
-}
-
-pub fn read_environment_file(path: &Path) -> Result<Environment, String> {
-    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    read_environment(&text, &folder_of(path))
-        .map(|environment| Environment {
-            file: Some(path.to_path_buf()),
-            ..environment
-        })
-        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub(crate) fn folder_of(file: &Path) -> String {
@@ -956,22 +945,5 @@ silence_hints = ["Workshop"]
         let error = error("[sot]\nbackend = \n");
         assert!(error.starts_with("line 2: "), "{error}");
         assert!(!error.contains('\n'), "{error}");
-    }
-
-    #[test]
-    fn read_environment_file_names_the_path_and_takes_the_folder_name() {
-        let dir = std::env::temp_dir().join(format!("nobs-environment-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("nobs.toml");
-        fs::write(&path, SMALL).unwrap();
-        let good = read_environment_file(&path);
-        fs::write(&path, "name = \"x\"\n").unwrap();
-        let bad = read_environment_file(&path);
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(
-            good.unwrap().name,
-            dir.file_name().unwrap().to_string_lossy()
-        );
-        assert_eq!(bad, Err(format!("{}: sot: missing", path.display())));
     }
 }

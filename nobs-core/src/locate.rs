@@ -3,8 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::environment::{
-    derived_environment, folder_of, read_environment, read_environment_file, Backend, Environment,
-    Host,
+    derived_environment, folder_of, read_environment, Backend, Environment, Host,
 };
 use crate::lab;
 use crate::project;
@@ -12,6 +11,8 @@ use crate::project;
 pub const FILE: &str = "nobs.toml";
 
 pub const LAB_VARS: &str = "containerlab/lab_vars.yml";
+
+const REASON_WIDTH: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LocateError {
@@ -150,6 +151,28 @@ impl Located {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Found {
+    Readable {
+        name: String,
+        title: String,
+        folder: PathBuf,
+    },
+    Refused {
+        name: String,
+        folder: PathBuf,
+        reason: String,
+    },
+}
+
+impl Found {
+    pub fn folder(&self) -> &Path {
+        match self {
+            Self::Readable { folder, .. } | Self::Refused { folder, .. } => folder,
+        }
+    }
+}
+
 type Marker = fn(&Path) -> Result<Option<Kind>, LocateError>;
 
 const MARKERS: [Marker; 5] = [
@@ -246,26 +269,51 @@ pub fn locate(start: &Path, given: Option<&Path>) -> Result<Located, LocateError
     Err(LocateError::NotFound)
 }
 
-pub fn find_environments(start: &Path) -> Vec<(String, String, PathBuf)> {
+pub fn find_environments(start: &Path) -> Vec<Found> {
     let mut found = Vec::new();
     if let Ok(located) = locate(start, None) {
         if let Some(environment) = located.file_environment() {
-            found.push((
-                environment.name.clone(),
-                environment.title.clone(),
-                located.dir.clone(),
-            ));
+            found.push(Found::Readable {
+                name: environment.name.clone(),
+                title: environment.title.clone(),
+                folder: located.dir.clone(),
+            });
         }
     }
     for child in entries(start) {
         for dir in entries(&child).into_iter().chain([child]) {
-            if let Ok(environment) = read_environment_file(&dir.join(FILE)) {
-                found.push((environment.name, environment.title, dir));
+            match environment_file(&dir) {
+                Ok(Some(Kind::Environment(environment) | Kind::BookLab(Some(environment)))) => {
+                    found.push(Found::Readable {
+                        name: environment.name,
+                        title: environment.title,
+                        folder: dir,
+                    });
+                }
+                Err(LocateError::Settings { path, reason }) => found.push(Found::Refused {
+                    name: folder_of(&path),
+                    folder: dir,
+                    reason: safe_line(&reason),
+                }),
+                _ => {}
             }
         }
     }
     found.sort();
     found
+}
+
+fn safe_line(reason: &str) -> String {
+    let words: Vec<&str> = reason
+        .split(|c: char| c.is_control() || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let line = words.join(" ");
+    if line.chars().count() <= REASON_WIDTH {
+        return line;
+    }
+    let cut: String = line.chars().take(REASON_WIDTH - 1).collect();
+    format!("{cut}…")
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
@@ -325,6 +373,22 @@ mod tests {
 
     fn environment_text() -> String {
         fs::read_to_string(fixture("env-one/nobs.toml")).unwrap()
+    }
+
+    fn readable(name: &str, title: &str, folder: PathBuf) -> Found {
+        Found::Readable {
+            name: name.to_string(),
+            title: title.to_string(),
+            folder,
+        }
+    }
+
+    fn refused(name: &str, folder: PathBuf, reason: &str) -> Found {
+        Found::Refused {
+            name: name.to_string(),
+            folder,
+            reason: reason.to_string(),
+        }
     }
 
     #[test]
@@ -570,9 +634,9 @@ mod tests {
     fn find_environments_from_the_environments_repo_holds_nobs_t_two_once() {
         assert_eq!(
             find_environments(&fixture("environments-repo")),
-            [(
-                "nobs-t-two".to_string(),
-                "Environment two".to_string(),
+            [readable(
+                "nobs-t-two",
+                "Environment two",
                 fixture("environments-repo/environments/nobs-t-two")
             )]
         );
@@ -582,9 +646,9 @@ mod tests {
     fn find_environments_from_inside_env_one_holds_the_located_environment() {
         assert_eq!(
             find_environments(&fixture("env-one/sub")),
-            [(
-                "nobs-t-one".to_string(),
-                "Environment one".to_string(),
+            [readable(
+                "nobs-t-one",
+                "Environment one",
                 fixture("env-one")
             )]
         );
@@ -778,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn find_environments_looks_two_levels_down_and_skips_an_old_and_a_bad_nobs_toml() {
+    fn find_environments_looks_two_levels_down_and_names_an_old_and_a_bad_nobs_toml() {
         let scratch = Scratch::new("find-bad");
         scratch.file("old/nobs.toml", &format!("kind = \"lab\"\n{FILE_SOT}"));
         scratch.file("a/b/deep/nobs.toml", &environment_text());
@@ -788,17 +852,74 @@ mod tests {
         assert_eq!(
             find_environments(&scratch.0),
             [
-                (
-                    "nobs-t-one".to_string(),
-                    "Environment one".to_string(),
+                readable(
+                    "nobs-t-one",
+                    "Environment one",
                     scratch.0.join("group/good")
                 ),
-                (
-                    "plain".to_string(),
-                    "plain".to_string(),
-                    scratch.0.join("plain")
+                readable("plain", "plain", scratch.0.join("plain")),
+                refused("bad", scratch.0.join("bad"), "sot: missing"),
+                refused(
+                    "old",
+                    scratch.0.join("old"),
+                    "kind: no longer used; nobs.toml now describes an environment"
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_refused_nobs_toml_is_found_with_its_reason_and_a_folder_without_one_is_not() {
+        let scratch = Scratch::new("find-refused");
+        scratch.file("a-old/nobs.toml", "kind = \"lab\"\n");
+        scratch.file("y/lab/nobs.toml", "name = \"other\"\n");
+        scratch.file("x/lab/nobs.toml", "[sot]\n");
+        fs::write(scratch.dir("bytes").join(FILE), [0xff]).unwrap();
+        scratch.file("compose/docker-compose.yml", "");
+        scratch.dir("empty");
+        scratch.file("z-good/nobs.toml", FILE_SOT);
+        assert_eq!(
+            find_environments(&scratch.0),
+            [
+                readable("z-good", "z-good", scratch.0.join("z-good")),
+                refused(
+                    "a-old",
+                    scratch.0.join("a-old"),
+                    "kind: no longer used; nobs.toml now describes an environment"
+                ),
+                refused(
+                    "bytes",
+                    scratch.0.join("bytes"),
+                    "stream did not contain valid UTF-8"
+                ),
+                refused("lab", scratch.0.join("x/lab"), "sot.backend: missing"),
+                refused("lab", scratch.0.join("y/lab"), "sot: missing"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reason_is_one_safe_line() {
+        let start = "sot.backend: must be \"infrahub\" or \"file\", not \"";
+        let fill = |total: usize| "é".repeat(total - start.chars().count());
+        let whole = fill(199);
+        for (backend, reason) in [
+            ("a\\n\\r\\n  b", format!("{start}a b\"")),
+            ("a\\u001B[31mb\\u009Bc", format!("{start}a [31mb c\"")),
+            (whole.as_str(), format!("{start}{whole}\"")),
+            (fill(200).as_str(), format!("{start}{whole}…")),
+            (fill(300).as_str(), format!("{start}{whole}…")),
+        ] {
+            let scratch = Scratch::new("safe-reason");
+            scratch.file(
+                "lab/nobs.toml",
+                &format!("[sot]\nbackend = \"{backend}\"\n"),
+            );
+            assert_eq!(
+                find_environments(&scratch.0),
+                [refused("lab", scratch.0.join("lab"), &reason)]
+            );
+            assert!(reason.chars().count() <= 200, "{reason}");
+        }
     }
 }
