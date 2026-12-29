@@ -557,36 +557,56 @@ pub enum Question {
         sessions: Vec<String>,
         action: bool,
     },
+    Open {
+        index: usize,
+        name: String,
+        sessions: Vec<String>,
+        action: bool,
+    },
 }
 
 impl Question {
     pub fn text(&self) -> String {
         match self {
             Question::Pending { text, .. } => text.clone(),
-            Question::Quit { sessions, .. } if sessions.is_empty() => {
-                "an action is running: stop it and quit? y/n".to_string()
-            }
-            Question::Quit { sessions, action } => {
-                let open = match sessions.len() {
-                    1 => "1 terminal session is open".to_string(),
-                    count => format!("{count} terminal sessions are open"),
-                };
-                let names = sessions.join(", ");
-                if *action {
-                    format!("an action is running and {open}: {names}\nstop it, close them and quit? y/n")
-                } else {
-                    format!("{open}: {names}\nquit and close them? y/n")
-                }
-            }
+            Question::Quit { sessions, action } => leaving(sessions, *action, "quit"),
+            Question::Open {
+                name,
+                sessions,
+                action,
+                ..
+            } => leaving(sessions, *action, &format!("open {name}")),
         }
     }
 
     pub fn command(&self) -> Option<&str> {
         match self {
             Question::Pending { command, .. } => Some(command),
-            Question::Quit { .. } => None,
+            Question::Quit { .. } | Question::Open { .. } => None,
         }
     }
+}
+
+fn leaving(sessions: &[String], action: bool, then: &str) -> String {
+    if sessions.is_empty() {
+        return format!("an action is running: stop it and {then}? y/n");
+    }
+    let open = match sessions.len() {
+        1 => "1 terminal session is open".to_string(),
+        count => format!("{count} terminal sessions are open"),
+    };
+    let names = sessions.join(", ");
+    if action {
+        format!("an action is running and {open}: {names}\nstop it, close them and {then}? y/n")
+    } else {
+        format!("{open}: {names}\n{then} and close them? y/n")
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Pick {
+    Ready(usize),
+    AfterTheStop(usize),
 }
 
 fn shown_command(args: &[Vec<OsString>]) -> String {
@@ -926,14 +946,15 @@ pub struct Model {
     focus: Focus,
     tab: Tab,
     chooser: bool,
-    chooser_back: Option<usize>,
+    chooser_row: Option<usize>,
+    pick: Option<Pick>,
     services: Vec<Service>,
     health: Vec<Health>,
     service: usize,
     logs: Option<LogsState>,
     server: Option<String>,
     sonda: data::Model,
-    errors: Vec<(String, String, Instant)>,
+    errors: Vec<(Option<usize>, String, String, Instant)>,
     help: bool,
     help_scroll: usize,
     help_all: bool,
@@ -1034,24 +1055,26 @@ impl Model {
             program,
             login,
         } = start;
-        let chapter = stacks
-            .iter()
-            .position(|stack| stack.kind == StackKind::BookLab)
-            .unwrap_or(0);
         let sonda_only_start = lab.is_none() && !chooser;
         let selected = match &lab {
-            Some(lab) => stacks.iter().position(|stack| stack.path == lab.dir),
+            Some(lab) => stacks
+                .iter()
+                .position(|stack| stack.path == lab.dir)
+                .unwrap_or(stacks.len()),
             None if sonda_only_start => stacks
                 .iter()
-                .position(|stack| stack.kind == StackKind::Sonda),
-            None => None,
-        }
-        .unwrap_or(0);
+                .position(|stack| stack.kind == StackKind::Sonda)
+                .unwrap_or(0),
+            None => 0,
+        };
         let url = sonda_url(sonda.server.as_deref(), stacks.get(selected));
         let now = Instant::now();
         let errors = source_error
             .clone()
-            .map(|text| (error_source(status::Service::Sot).to_string(), text, now))
+            .map(|text| {
+                let source = error_source(status::Service::Sot).to_string();
+                (None, source, text, now)
+            })
             .into_iter()
             .collect();
         let mut model = Model {
@@ -1084,7 +1107,8 @@ impl Model {
                 Tab::Overview
             },
             chooser,
-            chooser_back: None,
+            chooser_row: None,
+            pick: None,
             services: Vec::new(),
             health: Vec::new(),
             service: 0,
@@ -1161,7 +1185,7 @@ impl Model {
             failed: Vec::new(),
             configs: BTreeMap::new(),
             fetch_errors: BTreeMap::new(),
-            chapter,
+            chapter: 0,
             nodes: Vec::new(),
             nodes_ok: false,
             node_row: 0,
@@ -1173,6 +1197,7 @@ impl Model {
             kept_tab: Tab::Overview,
             title_row: false,
         };
+        model.chapter = model.chapters().first().copied().unwrap_or(0);
         if model.focus == Focus::List {
             model.focus = model.first_focus();
         }
@@ -1230,14 +1255,20 @@ impl Model {
     }
 
     pub fn reach(&self, service: status::Service) -> Reach {
-        if self.lab.is_none() && self.on_refused_row() {
+        if self.refused(self.selected) {
             return Reach::NotInLab;
         }
         self.reach_in(
             service,
-            |index| self.lab.is_some() || index == self.selected,
+            |index| self.in_open_folder(index),
             |index| index == self.selected,
         )
+    }
+
+    fn in_open_folder(&self, index: usize) -> bool {
+        self.lab.as_ref().map_or(index == self.selected, |lab| {
+            self.stacks[index].path == lab.dir
+        })
     }
 
     fn reach_in(
@@ -1283,7 +1314,7 @@ impl Model {
         let failed = self
             .errors
             .iter()
-            .any(|(source, ..)| source == error_source(service))
+            .any(|(_, source, ..)| source == error_source(service))
             || (service == status::Service::Sonda && self.sonda.error().is_some());
         if failed {
             Reach::NoAnswer
@@ -1297,19 +1328,17 @@ impl Model {
     }
 
     fn holds(&self, need: Need) -> bool {
+        let listed = |index: usize| self.lab.is_none() || self.in_open_folder(index);
+        let mut rows = (0..self.stacks.len()).filter(|index| listed(*index));
         match need {
-            Need::Service(service) => self.reach_in(service, |_| true, |_| true) != Reach::NotInLab,
+            Need::Service(service) => self.reach_in(service, listed, listed) != Reach::NotInLab,
             Need::AnyOf(needs) => needs.iter().any(|need| self.holds(*need)),
             Need::NoComposeServices => !self.holds(Need::ComposeServices),
-            Need::ComposeServices => self
-                .stacks
-                .iter()
-                .zip(&self.states)
-                .any(|(stack, state)| watched(stack) && state.total() != Some(0)),
-            Need::EnvironmentStack => self
-                .stacks
-                .iter()
-                .any(|stack| stack.kind == StackKind::Environment && stack.refused.is_none()),
+            Need::ComposeServices => rows
+                .any(|index| watched(&self.stacks[index]) && self.states[index].total() != Some(0)),
+            Need::EnvironmentStack => rows.any(|index| {
+                self.stacks[index].kind == StackKind::Environment && !self.refused(index)
+            }),
             Need::InfrahubSource => matches!(
                 self.lab.as_ref().map(|lab| &lab.kind),
                 Some(Kind::Environment(environment))
@@ -1332,6 +1361,9 @@ impl Model {
     }
 
     pub(crate) fn ask_changes(&mut self) -> Vec<Command> {
+        if self.in_first_chooser() {
+            return Vec::new();
+        }
         let asking = self.asking();
         let mut commands = Vec::new();
         for row in &SERVICES {
@@ -1813,6 +1845,13 @@ impl Model {
         }
         if self.quitting {
             self.quit = true;
+        } else if let Some(Pick::AfterTheStop(index)) = self.pick {
+            if let End::NotStopped { group } = end {
+                self.pick = None;
+                self.not_opened(index, &not_stopped(group));
+            } else {
+                self.pick = Some(Pick::Ready(index));
+            }
         }
     }
 
@@ -1858,18 +1897,31 @@ impl Model {
                 Answer::Did(self.start_run(allowed, args, target, hands_back, Login::default()))
             }
             Question::Pending { args, .. } => Answer::Said(format!("not run: {}", words(&args))),
-            Question::Quit { .. } if yes && self.active().is_some() => {
-                self.quitting = true;
-                let mut commands = self.sessions.close_live();
-                commands.extend(self.stop());
-                Answer::Did(commands)
-            }
             Question::Quit { .. } if yes => {
+                self.pick = None;
+                if self.active().is_some() {
+                    self.quitting = true;
+                    return Answer::Did(self.close_and_stop());
+                }
                 self.quit = true;
                 Answer::Did(self.quit_commands())
             }
-            Question::Quit { .. } => Answer::Did(Vec::new()),
+            Question::Open { index, .. } if yes => {
+                if self.active().is_some() {
+                    self.pick = Some(Pick::AfterTheStop(index));
+                    return Answer::Did(self.close_and_stop());
+                }
+                self.pick = Some(Pick::Ready(index));
+                Answer::Did(self.sessions.close_live())
+            }
+            Question::Quit { .. } | Question::Open { .. } => Answer::Did(Vec::new()),
         }
+    }
+
+    fn close_and_stop(&mut self) -> Vec<Command> {
+        let mut commands = self.sessions.close_live();
+        commands.extend(self.stop());
+        commands
     }
 
     fn came_of(&mut self, commands: Vec<Command>) -> Answer {
@@ -2600,35 +2652,53 @@ impl Model {
     }
 
     fn fail(&mut self, source: &str, text: String) {
-        let entry = (source.to_string(), text, self.now);
-        match self.errors.iter_mut().find(|(held, _, _)| held == source) {
+        self.fail_on(None, source, text);
+    }
+
+    fn fail_on(&mut self, row: Option<usize>, source: &str, text: String) {
+        let entry = (row, source.to_string(), text, self.now);
+        let same = |held: &&mut (Option<usize>, String, String, Instant)| {
+            held.0 == row && held.1 == source
+        };
+        match self.errors.iter_mut().find(same) {
             Some(held) => *held = entry,
             None => self.errors.push(entry),
         }
     }
 
     fn clear_error(&mut self, source: &str) {
-        self.errors.retain(|(held, _, _)| held != source);
+        self.clear_error_on(None, source);
     }
 
-    fn answered<T>(&mut self, source: &str, answer: Result<T, String>) -> Option<T> {
+    fn clear_error_on(&mut self, row: Option<usize>, source: &str) {
+        self.errors
+            .retain(|(at, held, ..)| *at != row || held != source);
+    }
+
+    fn answered<T>(&mut self, index: usize, source: &str, answer: Result<T, String>) -> Option<T> {
         match answer {
             Ok(value) => {
-                self.clear_error(source);
+                self.clear_error_on(Some(index), source);
                 Some(value)
             }
             Err(text) => {
-                self.fail(source, text);
+                self.fail_on(Some(index), source, text);
                 None
             }
         }
     }
 
+    fn shown_error(&self) -> Option<usize> {
+        self.errors.iter().position(|(row, ..)| {
+            self.chooser || row.is_none_or(|index| self.in_open_folder(index))
+        })
+    }
+
     fn dismiss_error(&mut self) -> Answer {
-        if self.errors.is_empty() {
+        let Some(at) = self.shown_error() else {
             return Answer::Idle;
-        }
-        self.errors.remove(0);
+        };
+        self.errors.remove(at);
         Answer::Did(Vec::new())
     }
 
@@ -2641,8 +2711,12 @@ impl Model {
         self.chooser
     }
 
+    fn in_first_chooser(&self) -> bool {
+        self.chooser && !self.chooser_reopened()
+    }
+
     pub(crate) fn chooser_reopened(&self) -> bool {
-        self.chooser_back.is_some()
+        self.chooser_row.is_some()
     }
 
     pub fn workbench(&self) -> Workbench {
@@ -2670,7 +2744,7 @@ impl Model {
     }
 
     pub fn selected_stack(&self) -> usize {
-        self.selected
+        self.chooser_row.unwrap_or(self.selected)
     }
 
     pub fn sonda_address(&self, index: usize) -> String {
@@ -2842,9 +2916,10 @@ impl Model {
     }
 
     pub fn error(&self) -> Option<(&str, &str, Instant)> {
-        self.errors
-            .first()
-            .map(|(source, text, at)| (source.as_str(), text.as_str(), *at))
+        self.shown_error().map(|index| {
+            let (_, source, text, at) = &self.errors[index];
+            (source.as_str(), text.as_str(), *at)
+        })
     }
 
     pub fn help(&self) -> bool {
@@ -3008,10 +3083,11 @@ impl Model {
             .map(|session| keymap::session_word(session.state))
     }
 
-    fn stack_name(&self) -> &str {
-        self.stacks
-            .get(self.selected)
-            .map_or("", |stack| stack.name.as_str())
+    fn stack_name(&self) -> String {
+        self.stack_drawn()
+            .map(|index| self.stacks[index].name.clone())
+            .or_else(|| self.lab_name())
+            .unwrap_or_default()
     }
 
     fn service_actions_reach(&self) -> bool {
@@ -3577,15 +3653,12 @@ impl Model {
     pub(crate) fn tab_line_shown(&self) -> bool {
         self.workbench != Workbench::Services
             || self.stacks.is_empty()
-            || self
-                .stacks
-                .iter()
-                .zip(&self.states)
-                .any(|(stack, state)| stack.refused.is_none() && state.total() != Some(0))
+            || (0..self.stacks.len())
+                .any(|index| self.in_open_folder(index) && self.states[index].total() != Some(0))
     }
 
     pub(crate) fn stack_drawn(&self) -> Option<usize> {
-        (self.selected < self.stacks.len() && !self.on_refused_row()).then_some(self.selected)
+        (self.selected < self.stacks.len()).then_some(self.selected)
     }
 
     fn stack_actions_reach(&self) -> bool {
@@ -3902,28 +3975,16 @@ impl Model {
         }
     }
 
-    pub(crate) fn in_lab_folder(&self, index: usize) -> bool {
-        let dir = self.lab.as_ref().map(|lab| &lab.dir);
-        self.stacks
-            .get(index)
-            .is_none_or(|stack| stack.refused.is_some() || Some(&stack.path) == dir)
-    }
-
     pub fn place(&self) -> (&'static str, String) {
-        if self.chooser && self.chooser_back.is_none() {
+        if self.in_first_chooser() {
             let label = match held(&self.stacks) {
                 Held::Readable | Held::OnlyRefused => "no environment open",
                 Held::NoEnvironment => "no environment here",
             };
             return (label, String::new());
         }
-        let picked = self.chooser_back.unwrap_or(self.selected);
-        let stack = self.stacks.get(picked);
-        let lab = self
-            .lab
-            .as_ref()
-            .filter(|_| self.workbench != Workbench::Services || self.in_lab_folder(picked));
-        let (name, kind) = match (lab, stack) {
+        let stack = self.stacks.get(self.selected);
+        let (name, kind) = match (&self.lab, stack) {
             (Some(lab), _) => located_name(lab),
             (None, Some(stack)) if stack.kind != StackKind::Sonda => {
                 (stack.name.clone(), kind_text(stack.kind))
@@ -3935,6 +3996,51 @@ impl Model {
 
     pub fn quit(&self) -> bool {
         self.quit
+    }
+
+    pub(crate) fn picked(&self) -> bool {
+        matches!(self.pick, Some(Pick::Ready(_))) && self.question.is_none()
+    }
+
+    pub fn take_pick(&mut self) -> Option<usize> {
+        match self.pick {
+            Some(Pick::Ready(index)) if self.picked() => {
+                self.pick = None;
+                Some(index)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn ask_to_open(&mut self, index: usize) -> bool {
+        let (sessions, action) = self.live();
+        if sessions.is_empty() && !action {
+            return false;
+        }
+        self.question = Some(Question::Open {
+            index,
+            name: self.stacks[index].name.clone(),
+            sessions,
+            action,
+        });
+        true
+    }
+
+    fn live(&self) -> (Vec<String>, bool) {
+        let sessions = self
+            .sessions
+            .live()
+            .map(|session| session.device.clone())
+            .collect();
+        (sessions, self.active().is_some())
+    }
+
+    pub(crate) fn not_opened(&mut self, index: usize, reason: &str) {
+        self.notice = Some(self.not_opened_text(index, reason));
+    }
+
+    fn not_opened_text(&self, index: usize, reason: &str) -> String {
+        format!("{} not opened: {reason}", self.stacks[index].name)
     }
 
     pub fn exit_code(&self) -> i32 {
@@ -3979,14 +4085,14 @@ impl Model {
     pub fn chapters(&self) -> Vec<usize> {
         (0..self.stacks.len())
             .filter(|index| self.stacks[*index].kind == StackKind::BookLab)
+            .filter(|index| self.in_open_folder(*index))
             .collect()
     }
 
     pub fn selected_chapter(&self) -> Option<usize> {
-        self.stacks
-            .get(self.chapter)
-            .filter(|stack| stack.kind == StackKind::BookLab)
-            .map(|_| self.chapter)
+        self.chapters()
+            .contains(&self.chapter)
+            .then_some(self.chapter)
     }
 
     pub fn nodes(&self) -> &[book::NodeRow] {
@@ -4195,8 +4301,8 @@ impl Model {
         let Some(name) = self.stacks.get(index).map(|stack| stack.name.clone()) else {
             return;
         };
-        let listed = self.answered(&format!("ps {name}"), listed);
-        let defined = self.answered(&format!("config {name}"), defined);
+        let listed = self.answered(index, &format!("ps {name}"), listed);
+        let defined = self.answered(index, &format!("config {name}"), defined);
         self.defined[index] = defined.clone();
         self.states[index] = match (&defined, &listed) {
             (Some(defined), Some(listed)) => StackState::of(defined, listed),
@@ -4257,9 +4363,26 @@ impl Model {
         }
     }
 
+    pub(crate) fn open_chapter(&mut self, picked: &Stack) {
+        let same = |index: &usize| {
+            let row = &self.stacks[*index];
+            (&row.path, row.kind, &row.name) == (&picked.path, picked.kind, &picked.name)
+        };
+        if let Some(index) = self.chapters().into_iter().find(same) {
+            self.chapter = index;
+            self.select(index);
+        }
+    }
+
     fn open_chooser(&mut self) {
         self.chooser = true;
-        self.chooser_back = Some(self.selected);
+        self.chooser_row = Some(self.stack_drawn().unwrap_or(0));
+    }
+
+    fn close_chooser(&mut self) {
+        self.chooser = false;
+        self.chooser_row = None;
+        self.pick = None;
     }
 
     fn open_help(&mut self) {
@@ -4269,14 +4392,12 @@ impl Model {
     }
 
     fn chooser_key(&mut self, code: KeyCode) -> Answer {
+        let row = self.chooser_row.as_mut().unwrap_or(&mut self.selected);
         match code {
-            KeyCode::Char('j') | KeyCode::Down => moved(
-                (self.selected + 1).min(self.stacks.len().saturating_sub(1)),
-                &mut self.selected,
-            ),
-            KeyCode::Char('k') | KeyCode::Up => {
-                moved(self.selected.saturating_sub(1), &mut self.selected)
+            KeyCode::Char('j') | KeyCode::Down => {
+                moved((*row + 1).min(self.stacks.len().saturating_sub(1)), row)
             }
+            KeyCode::Char('k') | KeyCode::Up => moved(row.saturating_sub(1), row),
             KeyCode::Char('a' | ' ') => moved(Some(0), &mut self.menu),
             KeyCode::Char('x') => self.dismiss_error(),
             KeyCode::Char('?') => {
@@ -4284,39 +4405,33 @@ impl Model {
                 Answer::Did(Vec::new())
             }
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
-                let Some(back) = self.chooser_back.take() else {
+                if !self.chooser_reopened() {
                     return Answer::Idle;
-                };
-                self.selected = back;
-                self.chooser = false;
+                }
+                self.close_chooser();
                 Answer::Did(Vec::new())
             }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
-                let index = self.selected;
+                let index = self.selected_stack();
                 let Some(stack) = self.stacks.get(index) else {
                     return Answer::Idle;
                 };
                 if let Some(reason) = &stack.refused {
-                    let file = stack.path.join(FILE);
-                    return Answer::Said(format!(
-                        "{} not opened: {}: {reason}",
-                        stack.name,
-                        file.display()
-                    ));
+                    let reason = format!("{}: {reason}", stack.path.join(FILE).display());
+                    return Answer::Said(self.not_opened_text(index, &reason));
                 }
-                let tab = if stack.kind == StackKind::Sonda {
-                    Tab::Sonda
-                } else {
-                    Tab::Overview
-                };
-                self.chooser = false;
-                self.chooser_back = None;
+                let open = index == self.selected;
+                if !self.chooser_reopened() || !self.in_open_folder(index) {
+                    self.pick = Some(Pick::Ready(index));
+                    return Answer::Did(Vec::new());
+                }
+                self.close_chooser();
+                if open {
+                    return Answer::Did(Vec::new());
+                }
                 self.select(index);
                 if self.workbench == Workbench::Services {
-                    self.tab = tab;
-                    if tab == Tab::Sonda {
-                        self.focus = Focus::Tabs;
-                    }
+                    self.tab = Tab::Overview;
                 }
                 Answer::Did(vec![Command::SelectStack(index)])
             }
@@ -5188,13 +5303,17 @@ impl Model {
     }
 
     pub(crate) fn on_refused_row(&self) -> bool {
+        self.refused(self.selected_stack())
+    }
+
+    fn refused(&self, index: usize) -> bool {
         self.stacks
-            .get(self.selected)
+            .get(index)
             .is_some_and(|stack| stack.refused.is_some())
     }
 
     fn keep_service(&mut self) -> Vec<Command> {
-        if self.workbench != Workbench::Services || self.on_refused_row() {
+        if self.workbench != Workbench::Services || self.in_first_chooser() {
             return Vec::new();
         }
         let tabs = self.service_tabs();
@@ -5380,12 +5499,7 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Answer {
             return model.answer(question, key);
         }
     }
-    let sessions: Vec<String> = model
-        .sessions
-        .live()
-        .map(|session| session.device.clone())
-        .collect();
-    let action = model.active().is_some();
+    let (sessions, action) = model.live();
     if quit && (action || (!ctrl_c && !sessions.is_empty())) {
         if model.too_small() {
             return Answer::Idle;
@@ -5395,7 +5509,7 @@ fn take_key(model: &mut Model, key: KeyEvent) -> Answer {
     }
     if quit {
         model.quit = true;
-        model.exit_code = i32::from(model.chooser && model.chooser_back.is_none());
+        model.exit_code = i32::from(model.in_first_chooser());
         return Answer::Did(model.quit_commands());
     }
     if control || alt || model.too_small() {
@@ -5827,9 +5941,34 @@ pub(crate) mod tests {
     }
 
     fn opened(names: &[&str]) -> Model {
-        let stacks = names.iter().map(|name| stack(name, &[])).collect();
-        let mut model = Model::new(start(stacks));
-        code(&mut model, KeyCode::Enter);
+        opened_among(names.iter().map(|name| stack(name, &[])).collect())
+    }
+
+    pub(crate) fn environment_start(stacks: Vec<Stack>) -> Start {
+        let own = &stacks[0];
+        let mut lab = environment_located("file");
+        lab.dir = own.path.clone();
+        if let Kind::Environment(environment) = &mut lab.kind {
+            match &own.environment {
+                Some(written) => *environment = written.clone(),
+                None => environment.name = own.name.clone(),
+            }
+        }
+        Start {
+            nodes: lab.nodes(),
+            topology: Some(lab.topology()),
+            backend: Some(lab.environment().sot.backend),
+            lab: Some(lab),
+            source: Some(environment_source()),
+            home: Workbench::Devices,
+            chooser: false,
+            ..start(stacks)
+        }
+    }
+
+    pub(crate) fn opened_among(stacks: Vec<Stack>) -> Model {
+        let mut model = Model::new(environment_start(stacks));
+        ch(&mut model, '2');
         model
     }
 
@@ -5990,17 +6129,326 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn enter_in_the_reopened_chooser_selects_the_stack_and_q_there_exits_with_0() {
+    fn enter_in_the_reopened_chooser_asks_for_the_row_and_q_there_exits_with_0() {
         let mut model = opened(&["a", "b"]);
 
-        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
-        assert!(!model.chooser());
-        assert_eq!(model.selected_stack(), 1);
-        assert_eq!(model.workbench(), Workbench::Services);
+        assert_eq!(pick_stack(&mut model, 'j'), []);
+        assert_eq!(model.take_pick(), Some(1));
 
-        ch(&mut model, 'e');
         assert_eq!(ch(&mut model, 'q'), [Command::Quit]);
         assert_eq!(model.exit_code(), 0);
+    }
+
+    #[test]
+    fn a_pick_of_another_environment_is_recorded_once_and_changes_nothing_else() {
+        let rows = || vec![stack("a", &[]), stack("b", &[]), sonda_stack()];
+        let first = || Model::new(start(rows()));
+        let reopened = || {
+            let mut model = opened_among(rows());
+            ch(&mut model, 'e');
+            model
+        };
+        let cases = [
+            ("", first(), 0),
+            ("j", first(), 1),
+            ("jj", first(), 2),
+            ("j", reopened(), 1),
+            ("jj", reopened(), 2),
+        ];
+        for (moves, mut model, row) in cases {
+            typed(&mut model, moves);
+            let before = (snapshot(&model), frame(&model));
+            for inward in IN_KEYS {
+                assert_eq!(code(&mut model, inward), [], "{inward:?} {row}");
+                assert_eq!((snapshot(&model), frame(&model)), before, "{inward:?}");
+                assert_eq!(model.take_pick(), Some(row), "{inward:?}");
+                assert_eq!(model.take_pick(), None, "{inward:?}");
+            }
+        }
+
+        let mut model = opened_among(vec![stack("a", &[]), refused_stack("old-lab")]);
+        assert_eq!(pick_stack(&mut model, 'j'), []);
+        assert!(model.chooser());
+        assert_eq!(model.take_pick(), None);
+    }
+
+    #[test]
+    fn a_pick_of_the_open_row_only_closes_the_chooser() {
+        let mut environment_of_the_book = book_lab_with(book_rows());
+        typed(&mut environment_of_the_book, "ejj");
+        code(&mut environment_of_the_book, KeyCode::Enter);
+        assert_eq!(environment_of_the_book.selected_stack(), 2);
+        let models = [
+            opened_among(vec![stack("a", &[]), stack("b", &[])]),
+            sonda_tab(),
+            book_lab_with(book_rows()),
+            environment_of_the_book,
+        ];
+        for mut model in models {
+            let before = (snapshot(&model), frame(&model));
+            ch(&mut model, 'e');
+
+            assert_eq!(code(&mut model, KeyCode::Enter), []);
+
+            assert_eq!((snapshot(&model), frame(&model)), before);
+            assert_eq!(model.take_pick(), None);
+        }
+    }
+
+    fn book_rows() -> Vec<Stack> {
+        let dir = fixture("book-lab");
+        let located = locate(&dir, Some(&dir)).unwrap();
+        let mut rows = stacks(Some(&located), Vec::new()).unwrap();
+        rows.push(Stack {
+            path: dir,
+            ..stack("book-lab", &[])
+        });
+        rows.push(Stack {
+            kind: StackKind::BookLab,
+            ..stack("ch9", &[])
+        });
+        rows
+    }
+
+    #[test]
+    fn only_another_row_of_the_open_labs_folder_is_selected_in_place_whatever_its_kind() {
+        let mut model = book_lab_with(book_rows());
+
+        for (step, row, kind) in [
+            ('j', 1, StackKind::BookLab),
+            ('j', 2, StackKind::Environment),
+            ('k', 1, StackKind::BookLab),
+            ('j', 2, StackKind::Environment),
+        ] {
+            assert_eq!(pick_stack(&mut model, step), [Command::SelectStack(row)]);
+            assert!(!model.chooser());
+            assert_eq!(model.selected_stack(), row);
+            assert_eq!(model.stacks()[row].kind, kind);
+            assert_eq!(model.take_pick(), None);
+        }
+
+        assert_eq!(pick_stack(&mut model, 'j'), []);
+        assert!(model.chooser());
+        assert_eq!(model.take_pick(), Some(3));
+    }
+
+    fn with_packt(mut model: Model) -> Model {
+        model.stacks.push(stack("packt", &[]));
+        model.states.push(StackState::Unknown);
+        model.defined.push(None);
+        model
+    }
+
+    fn live(action: bool, session: bool) -> (Model, Option<u64>) {
+        let mut model = with_packt(lab_devices_model());
+        if action {
+            ch(&mut model, 'g');
+            assert_eq!(state(&model), RunState::Running);
+        }
+        let id = session.then(|| opened_id(&ch(&mut model, 't')).unwrap());
+        leave(&mut model);
+        model.clear_notice();
+        (model, id)
+    }
+
+    fn asks_to_open_packt(model: &mut Model) -> bool {
+        assert_eq!(pick_stack(model, 'j'), []);
+        assert_eq!(model.take_pick(), Some(1));
+        model.ask_to_open(1)
+    }
+
+    #[test]
+    fn y_closes_what_is_live_and_the_pick_comes_back_only_after_the_action_ended() {
+        for (action, session, words) in [
+            (
+                true,
+                false,
+                "an action is running: stop it and open packt? y/n",
+            ),
+            (
+                true,
+                true,
+                "an action is running and 1 terminal session is open: nobs-t-srl1\nstop it, close them and open packt? y/n",
+            ),
+            (
+                false,
+                true,
+                "1 terminal session is open: nobs-t-srl1\nopen packt and close them? y/n",
+            ),
+        ] {
+            let (mut model, id) = live(action, session);
+            assert!(asks_to_open_packt(&mut model), "{words}");
+            assert_eq!(model.question().unwrap().text(), words);
+            assert_eq!(model.take_pick(), None, "{words}");
+
+            let mut sent: Vec<Command> = id.map(Command::TermClose).into_iter().collect();
+            sent.extend(action.then_some(Command::Stop));
+            assert_eq!(ch(&mut model, 'y'), sent, "{words}");
+            assert!(model.chooser(), "{words}");
+            if action {
+                assert_eq!(state(&model), RunState::Stopping);
+                assert!(screen_text(&model).contains("stopping"), "{words}");
+                assert_eq!(model.take_pick(), None, "{words}");
+                model.apply(Update::ActionEnded(End::Stopped));
+            }
+
+            assert_eq!(model.take_pick(), Some(1), "{words}");
+            assert!(!model.ask_to_open(1), "{words}");
+            assert_eq!(model.question(), None, "{words}");
+        }
+
+        let (mut model, _) = live(false, false);
+        assert!(!asks_to_open_packt(&mut model));
+
+        let (mut model, _) = live(true, false);
+        assert!(asks_to_open_packt(&mut model));
+        model.apply(Update::ActionEnded(End::Exited(0)));
+        assert_eq!(model.take_pick(), None);
+        assert_eq!(ch(&mut model, 'y'), []);
+        assert_eq!(model.take_pick(), Some(1));
+    }
+
+    #[test]
+    fn a_waiting_pick_starts_no_sudo_question_and_no_second_run() {
+        let (model, _) = sudo_started('X');
+        let mut model = with_packt(model);
+        ch(&mut model, 'e');
+        assert!(model.ask_to_open(2));
+        assert_eq!(ch(&mut model, 'y'), [Command::Stop]);
+
+        assert_eq!(refuse_sudo(&mut model, "destroy"), []);
+
+        assert_eq!(state(&model), RunState::Ended(End::Exited(1)));
+        assert_eq!(model.take_pick(), Some(2));
+    }
+
+    #[test]
+    fn any_other_key_keeps_the_action_and_the_chooser() {
+        let seen = |model: &Model| {
+            (
+                terminal_snapshot(model),
+                state(model),
+                frame(model),
+                model.sessions.live().count(),
+            )
+        };
+        for other in [
+            KeyCode::Char('n'),
+            KeyCode::Char('j'),
+            KeyCode::Char('q'),
+            KeyCode::Char('Y'),
+            KeyCode::Enter,
+            KeyCode::Esc,
+        ] {
+            let (mut model, _) = live(true, true);
+            ch(&mut model, 'e');
+            ch(&mut model, 'j');
+            let before = seen(&model);
+            code(&mut model, KeyCode::Enter);
+            assert_eq!(model.take_pick(), Some(1));
+            assert!(model.ask_to_open(1));
+
+            assert_eq!(code(&mut model, other), [], "{other:?}");
+
+            assert_eq!(seen(&model), before, "{other:?}");
+            assert!(model.chooser(), "{other:?}");
+            assert_eq!(state(&model), RunState::Running, "{other:?}");
+            model.apply(Update::ActionEnded(End::Exited(0)));
+            assert_eq!(model.take_pick(), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn an_action_that_did_not_stop_opens_nothing_and_a_second_pick_asks_nothing() {
+        let (mut model, _) = live(true, false);
+        asks_to_open_packt(&mut model);
+        ch(&mut model, 'y');
+
+        model.apply(Update::ActionEnded(End::NotStopped { group: 4242 }));
+
+        let words = "packt not opened: the action did not stop: a program it started is still running in process group 4242";
+        assert_eq!(model.notice(), Some(words));
+        let shown: Vec<String> = key_line(&model, 60)
+            .iter()
+            .map(|line| line.trim().to_string())
+            .collect();
+        assert_eq!(shown.join(" "), words);
+        assert!(model.chooser());
+        assert_eq!(model.take_pick(), None);
+
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(model.take_pick(), Some(1));
+        assert!(!model.ask_to_open(1));
+    }
+
+    #[test]
+    fn a_start_that_failed_keeps_the_chooser_open_and_says_why() {
+        let mut model = opened(&["a", "packt"]);
+        pick_stack(&mut model, 'j');
+        assert_eq!(model.take_pick(), Some(1));
+
+        model.not_opened(1, "no .env");
+
+        assert!(model.chooser());
+        assert_eq!(model.notice(), Some("packt not opened: no .env"));
+    }
+
+    #[test]
+    fn esc_in_the_chooser_forgets_the_waiting_pick_and_the_stop_goes_on() {
+        let (mut model, _) = live(true, false);
+        asks_to_open_packt(&mut model);
+        ch(&mut model, 'y');
+
+        assert_eq!(code(&mut model, KeyCode::Esc), []);
+
+        assert!(!model.chooser());
+        assert_eq!(state(&model), RunState::Stopping);
+        model.apply(Update::ActionEnded(End::Stopped));
+        assert_eq!(model.take_pick(), None);
+        assert_eq!(model.selected_stack(), 0);
+        assert!(!model.quit());
+    }
+
+    #[test]
+    fn a_quit_wins_over_a_waiting_pick() {
+        for (answer, ends_first) in [('y', false), ('y', true), ('n', true)] {
+            let (mut model, _) = live(true, false);
+            asks_to_open_packt(&mut model);
+            ch(&mut model, 'y');
+            ch(&mut model, 'q');
+            assert_eq!(
+                model.question().unwrap().text(),
+                "an action is running: stop it and quit? y/n"
+            );
+            if ends_first {
+                model.apply(Update::ActionEnded(End::Stopped));
+                assert_eq!(model.take_pick(), None);
+            }
+            ch(&mut model, answer);
+            if !ends_first {
+                model.apply(Update::ActionEnded(End::Stopped));
+            }
+
+            assert_eq!(model.quit(), answer == 'y', "{answer} {ends_first}");
+            let pick = (answer == 'n').then_some(1);
+            assert_eq!(model.take_pick(), pick, "{answer} {ends_first}");
+        }
+    }
+
+    #[test]
+    fn the_sonda_data_of_the_open_environment_stays_when_the_cursor_of_the_chooser_moves() {
+        let own = stack("a", &[("SONDA_SERVER_URL", "http://a:1")]);
+        let mut model = opened_among(vec![own, stack("b", &[]), sonda_stack()]);
+        model.apply(listing(0, Ok(Vec::new())));
+        sonda_rows(&mut model);
+        let seen = |model: &Model| (model.sonda().rows().len(), url_of(model));
+        assert_eq!(seen(&model), (2, "http://a:1".to_string()));
+
+        for typed in ['e', 'j', 'j', 'k'] {
+            assert_eq!(ch(&mut model, typed), [], "{typed}");
+            assert_eq!(model.ask_changes(), [], "{typed}");
+            assert_eq!(seen(&model), (2, "http://a:1".to_string()), "{typed}");
+        }
     }
 
     fn with(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
@@ -6170,7 +6618,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_chooser_moves_over_the_stacks_and_enter_opens_the_row() {
+    fn the_chooser_moves_over_the_stacks_and_enter_asks_for_the_row() {
         let mut model = chooser(&["a", "b"]);
         assert!(model.chooser());
         assert_eq!(ch(&mut model, 'k'), []);
@@ -6192,15 +6640,14 @@ pub(crate) mod tests {
         assert!(!model.help());
         assert_eq!(model.selected_stack(), 1);
 
-        assert_eq!(code(&mut model, KeyCode::Enter), [Command::SelectStack(1)]);
-        assert!(!model.chooser());
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(model.take_pick(), Some(1));
         assert_eq!(model.selected_stack(), 1);
-        assert_eq!(model.tab(), Tab::Overview);
         assert_eq!(model.stacks().len(), 2);
     }
 
     #[test]
-    fn the_chooser_sonda_row_is_a_stack_of_the_list_and_opens_the_sonda_tab() {
+    fn the_chooser_sonda_row_is_a_stack_of_the_list_and_enter_asks_for_it() {
         let sonda = Stack {
             env: [("SONDA_SERVER_URL".to_string(), "http://s:9".to_string())]
                 .into_iter()
@@ -6214,15 +6661,12 @@ pub(crate) mod tests {
         ch(&mut model, 'j');
         assert_eq!(model.selected_stack(), 1);
 
-        assert_eq!(code(&mut model, KeyCode::Enter), [Command::SelectStack(1)]);
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
 
-        assert!(!model.chooser());
-        assert_eq!(model.tab(), Tab::Sonda);
-        assert_eq!(model.focus(), Focus::Tabs);
+        assert_eq!(model.take_pick(), Some(1));
         assert_eq!(model.stacks().len(), 2);
         assert_eq!(model.stacks()[0].name, "a");
         assert_eq!(model.stacks()[1].kind, StackKind::Sonda);
-        assert_eq!(model.sonda().server(), "http://s:9");
     }
 
     #[test]
@@ -6693,34 +7137,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn outside_a_lab_the_selected_alert_comes_back_after_another_stack_was_selected() {
-        let mut model = opened(&["a", "b"]);
-        model.apply(every_service_up(0));
-        model.apply(Update::Services(
-            1,
-            defined(&["prometheus"]),
-            Ok(vec![row("prometheus", RUNNING)]),
-        ));
-        model.apply(Update::Alerts(Ok(three_alerts())));
-        ch(&mut model, '3');
-        ch(&mut model, 'j');
-        let chosen = selected_words(&model);
-        assert_eq!(model.workbench(), Workbench::Observability);
-
-        ch(&mut model, '2');
-        pick_stack(&mut model, 'j');
-        model.ask_changes();
-        let at_b = (model.reach(status::Service::Alerts), selected_words(&model));
-        pick_stack(&mut model, 'k');
-        model.ask_changes();
-        model.apply(Update::Alerts(Ok(three_alerts())));
-
-        assert_eq!(at_b, (Reach::NotInLab, None));
-        assert_eq!(chosen, alert_words("srl2", "BgpSessionNotUp"));
-        assert_eq!(selected_words(&model), chosen);
-    }
-
-    #[test]
     fn o_in_the_observability_workbench_keeps_the_focus_on_the_run_pane_only_while_it_is_drawn() {
         let mut model = observability_model(three_alerts());
 
@@ -6796,8 +7212,7 @@ pub(crate) mod tests {
             environment: Some(environment),
             ..stack("ext", &[])
         };
-        let mut model = Model::new(start(vec![external]));
-        code(&mut model, KeyCode::Enter);
+        let mut model = opened_among(vec![external]);
         let rows = vec![row("prometheus", EXTERNAL), row("sonda-server", EXTERNAL)];
         let asked = model.apply(listing(0, Ok(rows)));
         assert!(!asked
@@ -7201,8 +7616,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_cursor_on_a_refused_row_leaves_the_open_tab_and_its_logs() {
-        let mut model = Model::new(start(vec![stack("one", &[]), refused_stack("old-lab")]));
-        code(&mut model, KeyCode::Enter);
+        let mut model = opened_among(vec![stack("one", &[]), refused_stack("old-lab")]);
         with_services(&mut model, &["loki"]);
         code(&mut model, KeyCode::Enter);
         ch(&mut model, ']');
@@ -7224,8 +7638,7 @@ pub(crate) mod tests {
             environment: Some(environment),
             ..stack("ext", &[])
         };
-        let mut model = Model::new(start(vec![external, refused_stack("old-lab")]));
-        code(&mut model, KeyCode::Enter);
+        let mut model = opened_among(vec![external, refused_stack("old-lab")]);
         model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
         assert_eq!(model.workbench(), Workbench::Services);
         assert_eq!(model.services().len(), 1);
@@ -7236,6 +7649,243 @@ pub(crate) mod tests {
         assert_eq!(model.selected_stack(), 1);
         assert_eq!(sent, []);
         assert!(!model.logs_open());
+    }
+
+    #[test]
+    fn an_answer_for_the_row_under_the_cursor_stays_out_of_the_open_environment() {
+        let needs = |service: &str| BTreeMap::from([(service.to_string(), Vec::new())]);
+        let logs = |index, text: &str| Update::Logs(index, "loki".to_string(), Ok(timed(&[text])));
+        let seen = |model: &Model| {
+            (
+                model.services().to_vec(),
+                shown(model),
+                model.depends.clone(),
+            )
+        };
+        let mut model = opened(&["one", "two"]);
+        with_services(&mut model, &["loki"]);
+        model.apply(Update::Health(0, vec![health("loki", "ok")]));
+        model.apply(logs(0, "first"));
+        model.apply(Update::Depends(0, Ok(needs("loki"))));
+        let before = seen(&model);
+
+        let mut sent = [ch(&mut model, 'e'), ch(&mut model, 'j')].concat();
+        assert_eq!(model.selected_stack(), 1);
+        for update in [
+            listing(1, Ok(vec![row("grafana", RUNNING), row("loki", RUNNING)])),
+            Update::Health(1, vec![health("loki", "down")]),
+            logs(1, "other"),
+            Update::Depends(1, Ok(needs("grafana"))),
+        ] {
+            sent.extend(model.apply(update));
+        }
+
+        assert_eq!(seen(&model), before);
+        assert_eq!(sent, []);
+
+        model.apply(Update::Health(0, vec![health("loki", "http 503")]));
+        model.apply(listing(
+            0,
+            Ok(vec![row("loki", RUNNING), row("grafana", RUNNING)]),
+        ));
+        model.apply(logs(0, "second"));
+        model.apply(Update::Depends(0, Ok(needs("sonda-server"))));
+        let (services, lines, depends) = seen(&model);
+        assert_eq!(services.len(), 2);
+        assert_eq!(services[0].health.as_deref(), Some("http 503"));
+        assert_eq!(lines, ["first", "second"]);
+        assert_eq!(depends, Some(needs("sonda-server")));
+
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let external = Stack {
+            environment: Some(environment),
+            ..stack("ext", &[])
+        };
+        let mut model = opened_among(vec![external, stack("two", &[])]);
+        model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
+        let sent = [ch(&mut model, 'e'), ch(&mut model, 'j')].concat();
+        assert_eq!(sent, []);
+        assert!(!model.logs_open());
+    }
+
+    #[test]
+    fn an_error_of_another_row_shows_only_in_the_chooser() {
+        let red = |model: &Model| {
+            model
+                .error()
+                .map(|(source, text, _)| format!("{source}: {text}"))
+        };
+        let same_name = Stack {
+            path: PathBuf::from("/elsewhere/one"),
+            ..stack("one", &[])
+        };
+        for other in [stack("two", &[]), same_name] {
+            let name = other.name.clone();
+            for (update, line) in [
+                (listing(1, Err("exit 1".to_string())), "ps"),
+                (
+                    Update::Services(1, Err("exit 1".to_string()), Ok(Vec::new())),
+                    "config",
+                ),
+            ] {
+                let line = format!("{line} {name}: exit 1");
+                let mut model = opened_among(vec![stack("one", &[]), other.clone()]);
+                model.apply(update);
+                with_services(&mut model, &["loki"]);
+
+                assert_eq!(red(&model), None, "{line}");
+                assert!(!screen_text(&model).contains(&line), "{line}");
+                ch(&mut model, 'x');
+                ch(&mut model, 'e');
+                assert_eq!(red(&model), Some(line.clone()));
+                assert!(screen_text(&model).contains(&line), "{line}");
+
+                code(&mut model, KeyCode::Esc);
+                model.apply(listing(0, Err("exit 2".to_string())));
+                assert_eq!(red(&model), Some("ps one: exit 2".to_string()));
+                ch(&mut model, 'x');
+                assert_eq!(red(&model), None, "{line}");
+                ch(&mut model, 'e');
+                assert_eq!(red(&model), Some(line));
+                ch(&mut model, 'x');
+                assert_eq!(red(&model), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_of_another_folder_changes_no_mark_no_key_and_no_chapter_of_the_open_environment() {
+        let book = fixture("book-lab");
+        let located = locate(&book, Some(&book)).unwrap();
+        let chapters = stacks(Some(&located), Vec::new()).unwrap();
+        let others = [
+            stack("other", &[("SONDA_SERVER_URL", "http://o:1")]),
+            Stack {
+                kind: StackKind::BookLab,
+                ..stack("ch9", &[])
+            },
+        ];
+        let seen = |model: &Model| {
+            let reaches: Vec<Reach> = SERVICES
+                .iter()
+                .map(|row| model.reach(row.service))
+                .collect();
+            let had: Vec<bool> = SERVICES
+                .iter()
+                .map(|row| Need::Service(row.service))
+                .chain([
+                    Need::ComposeServices,
+                    Need::EnvironmentStack,
+                    Need::Chapters,
+                ])
+                .map(|need| model.has(&[need]))
+                .collect();
+            (
+                reaches,
+                had,
+                model.chapters(),
+                model.selected_chapter(),
+                model.tab_line_shown(),
+            )
+        };
+        let labs = [
+            (
+                opened_among as fn(Vec<Stack>) -> Model,
+                vec![stack("one", &[])],
+            ),
+            (book_lab_with, chapters),
+        ];
+        for (open, own) in labs {
+            let mut alone = open(own.clone());
+            let mut among = open([own.clone(), others.to_vec()].concat());
+            for model in [&mut alone, &mut among] {
+                ch(model, '2');
+                for index in 0..own.len() {
+                    model.apply(listing(index, Ok(Vec::new())));
+                }
+            }
+            for index in 0..others.len() {
+                among.apply(every_service_up(own.len() + index));
+            }
+
+            assert_eq!(seen(&among), seen(&alone));
+            assert_eq!(among.reach(status::Service::Metrics), Reach::NotInLab);
+        }
+    }
+
+    #[test]
+    fn a_b_and_t_never_act_on_a_refused_row_and_name_the_open_environment() {
+        let up = ACTIONS.iter().find(|action| action.key == 'u').unwrap();
+        let mut model = opened_among(vec![stack("one", &[]), refused_stack("old-lab")]);
+        with_services(&mut model, &["loki"]);
+        ch(&mut model, 'e');
+        ch(&mut model, 'j');
+        assert!(model.on_refused_row());
+        assert_eq!(model.menu_words(up), "up: start every service of one");
+        ch(&mut model, 'a');
+        assert_eq!(menu_keys(&model), []);
+        code(&mut model, KeyCode::Esc);
+
+        let mut book = book_lab_with(vec![refused_stack("old-lab")]);
+        ch(&mut book, '2');
+        assert_eq!(book.menu_words(up), "up: start every service of book-lab");
+        ch(&mut book, 'a');
+        assert!(!screen_text(&book).contains("old-lab"));
+        code(&mut book, KeyCode::Esc);
+
+        for model in [&mut model, &mut book] {
+            for key in ['b', 't'] {
+                assert_eq!(ch(model, key), [], "{key}");
+                assert_eq!(model.question(), None, "{key}");
+                assert_eq!(
+                    model.notice(),
+                    Some(format!("{key} works on a service row").as_str())
+                );
+                assert_ne!(model.tab(), Tab::Terminal);
+            }
+        }
+    }
+
+    #[test]
+    fn in_the_first_chooser_no_move_and_no_answer_sends_a_command_on_any_row() {
+        let mut environment = environment_located("infrahub").environment();
+        environment.services.host = Host::External;
+        let rows = vec![
+            stack("one", &[("SONDA_SERVER_URL", "http://one:1")]),
+            Stack {
+                environment: Some(environment),
+                ..stack("ext", &[])
+            },
+            refused_stack("old-lab"),
+            Stack {
+                kind: StackKind::BookLab,
+                ..stack("ch1", &[])
+            },
+            sonda_stack(),
+        ];
+        let answering: Vec<usize> = (0..rows.len())
+            .filter(|index| watched(&rows[*index]))
+            .collect();
+        let mut model = Model::new(Start {
+            urls: Urls {
+                set: SERVICES.iter().map(|row| row.service).collect(),
+                ..Urls::defaults()
+            },
+            ..start(rows)
+        });
+
+        assert_eq!(model.ask_changes(), []);
+        for typed in "kjjjjkkkk".chars() {
+            assert_eq!(ch(&mut model, typed), [], "{typed}");
+            assert_eq!(model.ask_changes(), [], "{typed}");
+            let row = model.selected_stack();
+            for &index in &answering {
+                assert_eq!(model.apply(every_service_up(index)), [], "{row} {index}");
+                let health = Update::Health(index, vec![health("loki", "ok")]);
+                assert_eq!(model.apply(health), [], "{row} {index}");
+            }
+        }
     }
 
     #[test]
@@ -7488,23 +8138,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn moving_to_another_stack_returns_select_stack_and_takes_that_stacks_sonda_address() {
-        let stacks = vec![
+    fn each_open_environment_takes_its_own_sonda_address() {
+        let mut stacks = vec![
             stack("x", &[("SONDA_SERVER_URL", "http://x:1")]),
             stack("y", &[]),
             stack("z", &[("SONDA_SERVER_URL", "   ")]),
         ];
-        let mut model = Model::new(start(stacks));
-        code(&mut model, KeyCode::Enter);
-        assert_eq!(url_of(&model), "http://x:1");
-
-        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
-        assert_eq!(url_of(&model), "http://localhost:8085");
-        assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(2)]);
-        assert_eq!(url_of(&model), "http://localhost:8085");
-        assert_eq!(pick_stack(&mut model, 'k'), [Command::SelectStack(1)]);
-        assert_eq!(pick_stack(&mut model, 'k'), [Command::SelectStack(0)]);
-        assert_eq!(url_of(&model), "http://x:1");
+        for url in [
+            "http://x:1",
+            "http://localhost:8085",
+            "http://localhost:8085",
+        ] {
+            assert_eq!(url_of(&opened_among(stacks.clone())), url);
+            stacks.rotate_left(1);
+        }
     }
 
     #[test]
@@ -7528,9 +8175,9 @@ pub(crate) mod tests {
         ];
         let mut model = Model::new(Start {
             sonda: target(Some("http://flag:9")),
-            ..start(stacks)
+            ..environment_start(stacks)
         });
-        code(&mut model, KeyCode::Enter);
+        ch(&mut model, '2');
         assert_eq!(url_of(&model), "http://flag:9");
         ch(&mut model, 'j');
         assert_eq!(url_of(&model), "http://flag:9");
@@ -7539,8 +8186,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn moving_to_another_stack_clears_the_services_health_and_logs_and_leaves_the_logs_tab() {
-        let mut model = opened(&["a", "b"]);
+    fn moving_to_another_chapter_clears_the_services_health_and_logs_and_leaves_the_logs_tab() {
+        let mut model = book_model();
+        ch(&mut model, '2');
         with_services(&mut model, &["grafana"]);
         model.apply(Update::Health(0, vec![health("grafana", "ok")]));
         ch(&mut model, 'l');
@@ -7797,13 +8445,15 @@ pub(crate) mod tests {
     #[test]
     fn a_source_that_could_not_be_opened_is_named_on_the_error_row() {
         let reason = "INFRAHUB_API_TOKEN is required (set it in .env or pass --token).";
+        let lab = environment_located("infrahub");
+        let own = own_row(&lab);
         let mut model = Model::new(Start {
-            lab: Some(environment_located("infrahub")),
+            lab: Some(lab),
             source: None,
             source_error: Some(reason.to_string()),
             home: Workbench::Devices,
             chooser: false,
-            ..start(vec![stack("a", &[])])
+            ..start(vec![own])
         });
 
         model.tick(Instant::now(), UNIX_EPOCH, (80, 24));
@@ -7862,18 +8512,14 @@ pub(crate) mod tests {
             "environment nobs-t-one  sot infrahub"
         );
 
-        let mut own = stack("one", &[("INFRAHUB_ADDRESS", "http://i:8000")]);
-        own.path = fixture("env-one");
-        let mut model = Model::new(Start {
-            nodes: locate(&dir, Some(&dir)).unwrap().nodes(),
-            topology: Some(locate(&dir, Some(&dir)).unwrap().topology()),
-            lab: Some(locate(&dir, Some(&dir)).unwrap()),
-            backend: Some(locate(&dir, Some(&dir)).unwrap().environment().sot.backend),
-            chooser: false,
-            ..start(vec![own, stack("other", &[])])
-        });
-        pick_stack(&mut model, 'j');
-        assert_eq!(model.selected_stack(), 1);
+        let other = Stack {
+            environment: Some(Environment {
+                name: "other".to_string(),
+                ..locate(&dir, Some(&dir)).unwrap().environment()
+            }),
+            ..stack("other", &[])
+        };
+        let model = opened_among(vec![other, stack("one", &[])]);
         assert_eq!(place_and_sot(&model), "environment other  sot infrahub");
 
         let mut plain = stack("autocon5", &[("INFRAHUB_ADDRESS", "  ")]);
@@ -7933,26 +8579,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn after_a_pick_only_the_services_workbench_names_the_picked_stack() {
-        let mut model = started_in_one();
-        model.nodes_from = Some(Nodes::Topology);
-        let one = "environment nobs-t-one";
-
-        for (row, picked) in [
-            ('j', "environment other"),
-            ('j', "sonda only http://localhost:8080"),
-            ('k', "environment other"),
-            ('k', one),
-        ] {
-            pick_stack(&mut model, row);
+    fn after_a_pick_every_workbench_names_the_picked_environment() {
+        for (picked, before) in [("other", "one"), ("one", "other")] {
+            let mut model = opened(&[picked, before]);
+            model.nodes_from = Some(Nodes::Topology);
+            let place = format!("environment {picked}");
 
             assert_eq!(
                 place_on_each_workbench(&mut model),
                 [
-                    (Workbench::Devices, one.to_string()),
-                    (Workbench::Services, picked.to_string()),
-                    (Workbench::Lab, one.to_string()),
-                    (Workbench::Observability, one.to_string()),
+                    (Workbench::Devices, place.clone()),
+                    (Workbench::Services, place.clone()),
+                    (Workbench::Lab, place.clone()),
+                    (Workbench::Observability, place),
                 ]
             );
         }
@@ -7961,20 +8600,14 @@ pub(crate) mod tests {
     #[test]
     fn the_reopened_chooser_keeps_the_header_it_was_opened_from() {
         let sonda_start = || {
-            let mut model = Model::new(start(vec![stack("a", &[]), sonda_stack()]));
-            ch(&mut model, 'j');
-            code(&mut model, KeyCode::Enter);
-            model
-        };
-        let picked = || {
-            let mut model = started_in_one();
-            ch(&mut model, '2');
-            pick_stack(&mut model, 'j');
-            model
+            Model::new(Start {
+                chooser: false,
+                ..start(vec![stack("a", &[]), sonda_stack()])
+            })
         };
         for (mut model, place) in [
             (started_in_one(), "environment nobs-t-one"),
-            (picked(), "environment other"),
+            (opened(&["other", "one"]), "environment other"),
             (opened(&["a", "b"]), "environment a"),
             (sonda_start(), "sonda only http://localhost:8080"),
         ] {
@@ -8017,43 +8650,107 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_book_lab_without_chapters_leaves_the_services_header_to_the_other_environment() {
+    fn a_book_lab_without_chapters_keeps_its_own_name_beside_another_environment() {
         let mut model = book_lab_with(vec![stack("other", &[])]);
 
         for (workbench, place) in place_on_each_workbench(&mut model) {
-            let named = match workbench {
-                Workbench::Services => "environment other",
-                _ => "book lab book-lab",
-            };
-            assert_eq!(place, named, "{workbench:?}");
+            assert_eq!(place, "book lab book-lab", "{workbench:?}");
         }
     }
 
     #[test]
     fn a_book_lab_without_chapters_does_not_open_a_refused_environment() {
-        let stack_actions = || ACTIONS.iter().filter(|action| action.row == Row::Stack);
-        let mut readable = book_lab_with(vec![stack("other", &[])]);
-        ch(&mut readable, '2');
-        assert_eq!(readable.stack_drawn(), Some(0));
-        for action in stack_actions() {
-            assert!(offered(action, &readable), "{}", action.key);
-        }
-        assert_eq!(
-            ch(&mut readable, 'u'),
-            [nobs(&["--environment", "/ws/other", "up", "--yes"])]
-        );
-
         let mut model = book_lab_with(vec![refused_stack("old-lab")]);
         for (workbench, place) in place_on_each_workbench(&mut model) {
             assert_eq!(place, "book lab book-lab", "{workbench:?}");
         }
         ch(&mut model, '2');
         assert_eq!(model.stack_drawn(), None);
-        for action in stack_actions() {
+        for action in ACTIONS.iter().filter(|action| action.row == Row::Stack) {
             assert!(!offered(action, &model), "{}", action.key);
             assert_eq!(ch(&mut model, action.key), [], "{}", action.key);
             assert_eq!(model.question(), None, "{}", action.key);
             assert!(model.run().is_none(), "{}", action.key);
+        }
+    }
+
+    #[test]
+    fn a_book_lab_without_chapters_has_no_open_row_and_no_key_acts_on_another_environment() {
+        let others = || {
+            vec![
+                stack("other", &[("SONDA_SERVER_URL", "http://other:1")]),
+                stack("two", &[]),
+            ]
+        };
+        let mut model = book_lab_with(others());
+        let mut sent = model.ask_changes();
+        sent.extend(ch(&mut model, '2'));
+        for update in [
+            every_service_up(0),
+            Update::Health(0, vec![health("loki", "ok")]),
+            Update::Logs(0, "loki".to_string(), Ok(timed(&["first"]))),
+            Update::Depends(0, Ok(BTreeMap::from([("loki".to_string(), Vec::new())]))),
+        ] {
+            sent.extend(model.apply(update));
+        }
+
+        assert_eq!(sent, []);
+        assert_eq!(model.stack_drawn(), None);
+        assert_eq!(model.services(), []);
+        assert_eq!(model.health, []);
+        assert_eq!(model.depends, None);
+        assert!(!model.logs_open());
+        assert_eq!(model.sonda().server(), Sonda::DEFAULT_URL);
+        for row in &SERVICES {
+            assert_eq!(model.reach(row.service), Reach::NotInLab, "{}", row.word);
+        }
+        let mut beside_refused = book_lab_with(vec![refused_stack("old-lab")]);
+        ch(&mut beside_refused, '2');
+        assert_eq!(frame(&model), frame(&beside_refused));
+        assert!(frame(&model).contains("no services in this environment"));
+
+        for key in ['u', 'd', 'b', 't', 'X'].map(KeyCode::Char) {
+            assert_eq!(code(&mut model, key), [], "{key:?}");
+            assert_eq!(model.question(), None, "{key:?}");
+            assert!(model.run().is_none(), "{key:?}");
+        }
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(model.focus(), Focus::List);
+        assert_eq!(ch(&mut model, 'r'), [Command::Refresh]);
+
+        assert_eq!(ch(&mut model, 'e'), []);
+        assert_eq!(model.selected_stack(), 0);
+        assert!(frame(&model).contains("▌ other"));
+        assert_eq!(code(&mut model, KeyCode::Enter), []);
+        assert_eq!(model.take_pick(), Some(0));
+    }
+
+    #[test]
+    fn a_book_lab_without_chapters_shows_no_chapter_of_another_book_lab_and_sends_nothing_for_it() {
+        let chapter = Stack {
+            kind: StackKind::BookLab,
+            ..stack("other-ch1", &[("SONDA_SERVER_URL", "http://other:1")])
+        };
+        let mut model = book_lab_with(vec![chapter]);
+        let mut sent = model.ask_changes();
+        sent.extend(ch(&mut model, '2'));
+        sent.extend(model.apply(every_service_up(0)));
+
+        assert_eq!(sent, []);
+        assert_eq!(model.stack_drawn(), None);
+        assert_eq!(model.services(), []);
+        assert!(model.chapters().is_empty());
+        assert_eq!(model.selected_chapter(), None);
+        assert_eq!(model.sonda().server(), Sonda::DEFAULT_URL);
+        for (workbench, row) in [('2', Row::Stack), ('3', Row::Chapter)] {
+            ch(&mut model, workbench);
+            assert!(!frame(&model).contains("other-ch1"), "{workbench}");
+            for action in ACTIONS.iter().filter(|action| action.row == row) {
+                assert!(!offered(action, &model), "{}", action.key);
+                assert_eq!(ch(&mut model, action.key), [], "{}", action.key);
+                assert_eq!(model.question(), None, "{}", action.key);
+                assert!(model.run().is_none(), "{}", action.key);
+            }
         }
     }
 
@@ -8164,8 +8861,16 @@ pub(crate) mod tests {
         Command::SelectDevice("srl1".to_string())
     }
 
+    fn own_row(lab: &Located) -> Stack {
+        Stack {
+            path: lab.dir.clone(),
+            ..stack("a", &[])
+        }
+    }
+
     pub(crate) fn devices_model(lab: Located) -> Model {
-        devices_model_of(lab, vec![stack("a", &[])])
+        let own = own_row(&lab);
+        devices_model_of(lab, vec![own])
     }
 
     fn started_in_one() -> Model {
@@ -8175,26 +8880,6 @@ pub(crate) mod tests {
             ..stack("one", &[])
         };
         devices_model_of(lab, vec![own, stack("other", &[]), sonda_stack()])
-    }
-
-    #[test]
-    fn a_pick_keeps_the_devices_of_the_start_environment_and_asks_no_source_and_no_metrics() {
-        let names = |devices: &[Device]| -> Vec<String> {
-            devices.iter().map(|device| device.name.clone()).collect()
-        };
-        let mut model = started_in_one();
-        model.ask_changes();
-
-        let sent = pick_stack(&mut model, 'j');
-        let asked = model.ask_changes();
-
-        assert_eq!(model.selected_stack(), 1);
-        assert_eq!(sent, [Command::SelectStack(1)]);
-        assert_eq!(asked, []);
-        assert_eq!(
-            names(model.devices()),
-            names(&environment_source().devices().unwrap())
-        );
     }
 
     pub(crate) fn devices_model_of(lab: Located, stacks: Vec<Stack>) -> Model {
@@ -8244,6 +8929,10 @@ pub(crate) mod tests {
     fn lab_model_finding(folder: &str, lab_vars: &str, login: Lookup) -> Model {
         let dir = fixture(folder);
         let source = lab_vars_source(lab_vars);
+        let own = Stack {
+            path: dir.clone(),
+            ..stack("a", &[])
+        };
         let mut model = Model::new(Start {
             nodes: locate(&dir, Some(&dir)).unwrap().nodes(),
             topology: Some(locate(&dir, Some(&dir)).unwrap().topology()),
@@ -8252,7 +8941,7 @@ pub(crate) mod tests {
             home: Workbench::Devices,
             chooser: false,
             login,
-            ..start(vec![stack("a", &[])])
+            ..start(vec![own])
         });
         model.apply(Update::Devices(Ok(source.devices().unwrap())));
         model
@@ -8800,10 +9489,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_lab_answer_while_the_logs_service_is_not_asked_is_dropped() {
+        let lab = environment_located("infrahub");
+        let own = own_row(&lab);
         let mut model = Model::new(Start {
-            lab: Some(environment_located("infrahub")),
+            lab: Some(lab),
             chooser: false,
-            ..start(vec![stack("a", &[])])
+            ..start(vec![own])
         });
         assert_eq!(model.reach(status::Service::Logs), Reach::Unknown);
 
@@ -9352,30 +10043,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn outside_a_lab_another_stack_keeps_the_marked_device_while_it_is_listed() {
-        let mut model = opened(&["a", "b"]);
-        model.apply(every_service_up(0));
-        model.apply(every_service_up(1));
-        model.apply(named(&["srl1", "srl2", "srl3"]));
-        typed(&mut model, "3[j");
-        assert_eq!(marked_device(&model), Some("srl2"));
-
-        ch(&mut model, '2');
-        pick_stack(&mut model, 'j');
-        model.ask_changes();
-        ch(&mut model, '3');
-        assert_eq!(model.selected_stack(), 1);
-        assert_eq!(marked_device(&model), Some("srl2"));
-        ch(&mut model, '2');
-        pick_stack(&mut model, 'k');
-        model.apply(named(&["srl1", "srl3"]));
-        ch(&mut model, '3');
-
-        assert_eq!(model.selected_stack(), 0);
-        assert_eq!(marked_device(&model), Some("srl1"));
-    }
-
-    #[test]
     fn every_device_has_a_row_in_the_order_of_the_devices_list() {
         let mut model = metrics_view(&["srl3", "srl1", "srl2"]);
 
@@ -9851,8 +10518,7 @@ pub(crate) mod tests {
         };
         for stack in [labcli, sonda_stack()] {
             let kind = stack.kind;
-            let mut model = Model::new(start(vec![stack]));
-            code(&mut model, KeyCode::Enter);
+            let mut model = opened_alone(stack);
             code(&mut model, KeyCode::Enter);
             if model.focus() == Focus::Lines {
                 code(&mut model, KeyCode::Esc);
@@ -9899,11 +10565,6 @@ pub(crate) mod tests {
         let reach = |model: &Model| {
             [status::Service::Metrics, status::Service::Sonda].map(|service| model.reach(service))
         };
-        let asks = |commands: &[Command], on: bool| {
-            commands
-                .iter()
-                .any(|command| matches!(command, Command::Ask(status::Service::Metrics, asked) if *asked == on))
-        };
 
         model.apply(Update::Services(
             1,
@@ -9929,8 +10590,8 @@ pub(crate) mod tests {
         assert_eq!(at_a, [Reach::StackDown, Reach::StackDown]);
         assert_eq!(at_b, [Reach::Answers, Reach::NotInLab]);
         assert_eq!(at_sonda, [Reach::NotInLab, Reach::Answers]);
-        assert!(asks(&to_b, true), "{to_b:?}");
-        assert!(asks(&to_sonda, false), "{to_sonda:?}");
+        assert_eq!(to_b, []);
+        assert_eq!(to_sonda, []);
     }
 
     #[test]
@@ -10244,12 +10905,13 @@ pub(crate) mod tests {
 
         for (dir, nodes) in cases {
             let located = locate(&dir, Some(&dir)).unwrap();
+            let own = own_row(&located);
             let model = Model::new(Start {
                 nodes: located.nodes(),
                 topology: Some(located.topology()),
                 lab: Some(located),
                 chooser: false,
-                ..start(vec![stack("a", &[])])
+                ..start(vec![own])
             });
             let mut expected = vec![
                 Workbench::Devices,
@@ -10425,12 +11087,16 @@ pub(crate) mod tests {
             }
             Row::Node | Row::EveryNode => devices_model(environment_located("infrahub")),
             Row::Interface => ssh_environment(),
-            Row::Chapter | Row::Lab(_) => Model::new(Start {
-                lab: Some(environment_located("infrahub")),
-                home: Workbench::Lab,
-                chooser: false,
-                ..start(vec![stack("a", &[])])
-            }),
+            Row::Chapter | Row::Lab(_) => {
+                let lab = environment_located("infrahub");
+                let own = own_row(&lab);
+                Model::new(Start {
+                    lab: Some(lab),
+                    home: Workbench::Lab,
+                    chooser: false,
+                    ..start(vec![own])
+                })
+            }
         }
     }
 
@@ -10728,10 +11394,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_notice_shows_once_and_the_next_key_clears_it_and_still_acts() {
-        let mut model = opened(&["nobs-t-packt", "other"]);
+        let mut model = book_model();
         ch(&mut model, 'X');
         ch(&mut model, 'n');
-        assert_eq!(model.notice(), Some("not run: destroy"));
+        assert_eq!(
+            model.notice(),
+            Some("not run: lab destroy --sudo-no-prompt -s\u{a0}ch1")
+        );
 
         assert_eq!(pick_stack(&mut model, 'j'), [Command::SelectStack(1)]);
 
@@ -10796,7 +11465,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_lines_keep_coming_after_the_end_and_only_a_clean_exit_clears_the_mark() {
-        let mut model = opened(&["nobs-t-packt", "other"]);
+        let mut model = opened(&["nobs-t-packt"]);
         running(&mut model);
         model.apply(Update::ActionEnded(End::Exited(1)));
         assert!(model.failed(&Target::Stack(0)));
@@ -10804,13 +11473,6 @@ pub(crate) mod tests {
         assert_eq!(model.run().unwrap().lines, ["late"]);
         assert_eq!(state(&model), RunState::Ended(End::Exited(1)));
 
-        pick_stack(&mut model, 'j');
-        running(&mut model);
-        model.apply(Update::ActionEnded(End::Exited(0)));
-        assert!(model.failed(&Target::Stack(0)));
-        assert!(!model.failed(&Target::Stack(1)));
-
-        pick_stack(&mut model, 'k');
         running(&mut model);
         model.apply(Update::ActionEnded(End::Exited(0)));
         assert!(!model.failed(&Target::Stack(0)));
@@ -11125,12 +11787,8 @@ pub(crate) mod tests {
     fn right_l_and_enter_go_into_the_selected_thing_on_every_workbench_and_the_chooser() {
         for inward in IN_KEYS {
             let mut model = chooser(&["a", "b"]);
-            assert_eq!(
-                code(&mut model, inward),
-                [Command::SelectStack(0)],
-                "{inward:?}"
-            );
-            assert!(!model.chooser(), "{inward:?}");
+            assert_eq!(code(&mut model, inward), [], "{inward:?}");
+            assert_eq!(model.take_pick(), Some(0), "{inward:?}");
 
             let mut model = web_stack();
             code(&mut model, inward);
@@ -11960,9 +12618,23 @@ pub(crate) mod tests {
         }
     }
 
+    fn opened_alone(stack: Stack) -> Model {
+        let kind = match stack.kind {
+            StackKind::Environment => return opened_among(vec![stack]),
+            StackKind::BookLab => Some(Kind::BookLab(None)),
+            StackKind::Lab => Some(Kind::LabcliLab),
+            StackKind::Sonda => None,
+        };
+        let dir = stack.path.clone();
+        Model::new(Start {
+            lab: kind.map(|kind| Located { dir, kind }),
+            chooser: false,
+            ..start(vec![stack])
+        })
+    }
+
     fn on_services(stack: Stack) -> Model {
-        let mut model = Model::new(start(vec![stack]));
-        code(&mut model, KeyCode::Enter);
+        let mut model = opened_alone(stack);
         with_services(&mut model, &["grafana", "loki"]);
         model
     }
@@ -12406,8 +13078,7 @@ pub(crate) mod tests {
     }
 
     fn every_place() -> Vec<(&'static str, Model)> {
-        let mut sonda = Model::new(start(vec![sonda_stack()]));
-        code(&mut sonda, KeyCode::Enter);
+        let sonda = opened_alone(sonda_stack());
         vec![
             ("devices", lab_devices_model()),
             ("services", opened(&["nobs-t-packt"])),
@@ -12425,7 +13096,7 @@ pub(crate) mod tests {
             let before = frame(&model);
             let commands = code(&mut model, pressed);
             model.clear_notice();
-            !commands.is_empty() || frame(&model) != before
+            !commands.is_empty() || model.take_pick().is_some() || frame(&model) != before
         };
         for (index, (place, mut model)) in every_place().into_iter().enumerate() {
             ch(&mut model, '?');
@@ -12544,7 +13215,8 @@ pub(crate) mod tests {
 
                 let commands = code(&mut model, *pressed);
 
-                let acted = !commands.is_empty() || frame(&model) != before;
+                let acted =
+                    !commands.is_empty() || model.take_pick().is_some() || frame(&model) != before;
                 assert!(
                     acted || model.notice().is_some(),
                     "{place}: {pressed:?} is silent"
@@ -12733,6 +13405,7 @@ pub(crate) mod tests {
                 .as_deref()
                 .is_some_and(|notice| cannot_work(&self.model, pressed.code, notice));
             let silent = commands.is_empty()
+                && self.model.take_pick().is_none()
                 && self.model.question.is_none()
                 && (cannot || notice.is_none());
             let after = (silent && before.is_some()).then(|| self.draw());
@@ -12936,22 +13609,20 @@ pub(crate) mod tests {
         let external: fn() -> Model = || {
             let mut environment = environment_located("infrahub").environment();
             environment.services.host = Host::External;
-            let mut model = Model::new(start(vec![Stack {
+            let mut model = opened_among(vec![Stack {
                 environment: Some(environment),
                 ..stack("ext", &[])
-            }]));
-            code(&mut model, KeyCode::Enter);
+            }]);
             model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
             model
         };
         let external_tabs: fn() -> Model = || {
             let mut environment = environment_located("infrahub").environment();
             environment.services.host = Host::External;
-            let mut model = Model::new(start(vec![Stack {
+            let mut model = opened_among(vec![Stack {
                 environment: Some(environment),
                 ..stack("ext", &[])
-            }]));
-            code(&mut model, KeyCode::Enter);
+            }]);
             model.apply(listing(0, Ok(vec![row("prometheus", EXTERNAL)])));
             code(&mut model, KeyCode::Enter);
             model
@@ -16257,13 +16928,15 @@ pub(crate) mod tests {
         let mut no_device = asking(None, None);
         no_device.apply(Update::Devices(Ok(Vec::new())));
         let source = environment_source();
+        let lab = environment_located("infrahub");
+        let own = own_row(&lab);
         let mut environment = Model::new(Start {
-            lab: Some(environment_located("infrahub")),
+            lab: Some(lab),
             source: Some(source.clone()),
             home: Workbench::Devices,
             chooser: false,
             login: finding(None, None),
-            ..start(vec![stack("a", &[])])
+            ..start(vec![own])
         });
         environment.apply(Update::Devices(Ok(source.devices().unwrap())));
         for (name, mut model) in [("no device", no_device), ("environment", environment)] {

@@ -60,8 +60,11 @@ const DRAIN_LIMIT: Duration = Duration::from_millis(50);
 const TYPE_WAIT: Duration = Duration::from_millis(20);
 const TYPE_DRAIN: Duration = Duration::from_millis(10);
 
+pub type Opener<'a> = &'a dyn Fn(&Stack) -> Result<Start, String>;
+
 pub fn run(
     start: Start,
+    opener: Opener<'_>,
     runner: Arc<dyn Runner + Send + Sync>,
     launcher: Arc<dyn Launcher>,
     terminals: Arc<dyn Terminals>,
@@ -72,10 +75,9 @@ pub fn run(
     }
     panic::set_hook(panic_hook(thread::current().id(), panic::take_hook()));
     let mut screen = Screen::open(io::stdout(), raw_mode)?;
-    let (mut model, pollers, updates) = started(start, runner);
     let variable = |name| std::env::var(name).ok();
-    model.set_theme(
-        Theme::new(theme::depth(
+    let kept = Kept {
+        theme: Theme::new(theme::depth(
             variable("NO_COLOR").as_deref(),
             variable("COLORTERM").as_deref(),
             variable("TERM").as_deref(),
@@ -86,39 +88,101 @@ pub fn run(
             variable("LANG").as_deref(),
         ))
         .with_emoji(theme::emoji_on(variable("NOBS_EMOJI").as_deref())),
-    );
-    model.set_links(nobs_core::look::links_on(
-        io::stdout().is_terminal(),
-        variable("NO_COLOR").as_deref(),
-        variable("TERM").as_deref(),
-    ));
-    let mut actions = Actions::new(launcher, asker);
-    let mut wires = Wires::new(terminals);
+        links: nobs_core::look::links_on(
+            io::stdout().is_terminal(),
+            variable("NO_COLOR").as_deref(),
+            variable("TERM").as_deref(),
+        ),
+        runner,
+        launcher,
+        terminals,
+        asker,
+    };
     let result = Terminal::new(CrosstermBackend::new(io::stdout()))
         .map_err(failed)
         .and_then(|mut terminal| {
-            turns(
+            environments(
                 &mut Console {
                     terminal: &mut terminal,
                     screen: &mut screen,
                 },
-                &mut model,
-                &mut Workers {
-                    pollers: &pollers,
-                    updates: &updates,
-                    actions: &mut actions,
-                    wires: &mut wires,
-                },
+                start,
+                opener,
+                &kept,
                 read_key,
             )
         });
     drop(screen);
-    pollers.send(Command::Quit);
     result
+}
+
+struct Kept {
+    theme: Theme,
+    links: bool,
+    runner: Arc<dyn Runner + Send + Sync>,
+    launcher: Arc<dyn Launcher>,
+    terminals: Arc<dyn Terminals>,
+    asker: Arc<dyn Asker>,
+}
+
+fn environments<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
+    console: &mut Console<'_, B, W, R>,
+    mut start: Start,
+    opener: Opener<'_>,
+    kept: &Kept,
+    mut next_key: impl FnMut(Duration) -> Result<Option<KeyEvent>, String>,
+) -> Result<i32, String> {
+    let mut picked = None;
+    loop {
+        let (mut model, pollers, updates) =
+            started(start, picked.as_ref(), Arc::clone(&kept.runner));
+        model.set_theme(kept.theme);
+        model.set_links(kept.links);
+        let next = next_start(
+            console,
+            &mut model,
+            &mut Workers {
+                pollers: &pollers,
+                updates: &updates,
+                actions: &mut Actions::new(Arc::clone(&kept.launcher), Arc::clone(&kept.asker)),
+                wires: &mut Wires::new(Arc::clone(&kept.terminals)),
+            },
+            opener,
+            &mut next_key,
+        );
+        pollers.send(Command::Quit);
+        match next? {
+            Some((row, next)) => (picked, start) = (Some(row), next),
+            None => return Ok(model.exit_code()),
+        }
+    }
+}
+
+fn next_start<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
+    console: &mut Console<'_, B, W, R>,
+    model: &mut Model,
+    workers: &mut Workers<'_>,
+    opener: Opener<'_>,
+    next_key: &mut impl FnMut(Duration) -> Result<Option<KeyEvent>, String>,
+) -> Result<Option<(Stack, Start)>, String> {
+    loop {
+        turns(console, model, workers, &mut *next_key)?;
+        let Some(index) = model.take_pick().filter(|_| !model.quit()) else {
+            return Ok(None);
+        };
+        match opener(&model.stacks()[index]) {
+            Err(reason) => model.not_opened(index, &reason),
+            Ok(start) if !model.ask_to_open(index) => {
+                return Ok(Some((model.stacks()[index].clone(), start)))
+            }
+            Ok(_) => {}
+        }
+    }
 }
 
 fn started(
     start: Start,
+    picked: Option<&Stack>,
     runner: Arc<dyn Runner + Send + Sync>,
 ) -> (Model, Pollers, Receiver<Update>) {
     let sonda = start.sonda.clone();
@@ -128,7 +192,10 @@ fn started(
         .map(|source| (source, start.source_service));
     let urls = start.lab.is_some().then(|| start.urls.clone());
     let lab = LabFiles::of(&start);
-    let model = Model::new(start);
+    let mut model = Model::new(start);
+    if let Some(picked) = picked {
+        model.open_chapter(picked);
+    }
     let (pollers, updates) = Pollers::start(
         runner,
         model.stacks().to_vec(),
@@ -331,7 +398,9 @@ fn turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
     next_key: impl FnMut(Duration) -> Result<Option<KeyEvent>, String>,
 ) -> Result<i32, String> {
     let result = loop_turns(console, model, workers, next_key);
-    workers.wires.close_all();
+    if !model.picked() {
+        workers.wires.close_all();
+    }
     result
 }
 
@@ -379,7 +448,7 @@ fn loop_turns<B: Backend, W: Write, R: FnMut(bool) -> io::Result<()>>(
             send(handle(model, key), actions, wires, pollers);
             send(model.ask_changes(), actions, wires, pollers);
         }
-        if model.quit() {
+        if model.quit() || model.picked() {
             return Ok(model.exit_code());
         }
     }
@@ -575,10 +644,13 @@ impl<W: Write, R: FnMut(bool) -> io::Result<()>> Drop for Screen<W, R> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell as Count, RefCell};
     use std::collections::VecDeque;
+    use std::convert::Infallible;
     use std::ffi::OsString;
     use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::sync::Mutex;
@@ -590,6 +662,7 @@ mod tests {
     use nobs_core::compose::Compose;
     use nobs_core::containerlab::sudo_refused_line;
     use nobs_core::device::{self, Password};
+    use nobs_core::environment::Host;
     use nobs_core::intended::Failure;
     use nobs_core::lab;
     use nobs_core::locate::{locate, Kind, Located};
@@ -597,19 +670,25 @@ mod tests {
     use nobs_core::runner::Output;
     use nobs_core::sot::{self, Device, Maintenance, SourceOfTruth};
     use nobs_core::status::{Service, Urls, SERVICES};
-    use ratatui::backend::TestBackend;
-    use ratatui::layout::Position;
+    use ratatui::backend::{ClearType, TestBackend, WindowSize};
+    use ratatui::buffer::{Buffer, Cell};
+    use ratatui::layout::{Position, Size};
+    use ratatui::style::Style;
 
     use super::*;
     use crate::aside::tests::{is_child, Child};
     use crate::book::NodeRow;
     use crate::data::stub::Stub;
+    use crate::data::tests::Held;
     use crate::pty::tests::{Call, FakeTerminals};
     use crate::run::tests::FakeLauncher;
+    use crate::screen::tests::painted_on;
     use crate::shell::tests::{
-        defined, every_service_up, finding, listing, peer_samples, SECRET, USER,
+        defined, environment_located, environment_start, every_service_up, finding, listing,
+        peer_samples, refused_stack, sonda_stack, SECRET, USER,
     };
     use crate::shell::{Agreement, Login, RunState};
+    use crate::theme::Depth;
 
     // Port 1 lies below every ephemeral range, so no test listener's bind(":0") can be given it.
     const REFUSING: &str = "http://127.0.0.1:1";
@@ -1713,19 +1792,14 @@ mod tests {
                 .collect(),
             ..stack(&[])
         };
-        let mut model = Model::new(start(vec![stack(&[CLOSED]), sonda], true));
+        let model = Model::new(Start {
+            chooser: false,
+            ..start(vec![stack(&[CLOSED]), sonda], true)
+        });
+        assert_eq!(model.selected_stack(), 1);
         let (pollers, _updates) = launch(&scripted(Vec::new()), &model);
         pollers.send(Command::Ask(Service::Sonda, true));
 
-        let commands: Vec<Command> = [KeyCode::Char('j'), KeyCode::Enter]
-            .into_iter()
-            .flat_map(|code| handle(&mut model, key(code)))
-            .collect();
-        for command in &commands {
-            pollers.send(command.clone());
-        }
-
-        assert_eq!(commands, [Command::SelectStack(1)]);
         let listed = || stub.requests().iter().any(|seen| seen.path == "/scenarios");
         let end = Instant::now() + Duration::from_secs(2);
         while !listed() && Instant::now() < end {
@@ -1857,6 +1931,10 @@ mod tests {
 
     fn devices_finding(folder: &str, login: shell::Lookup) -> Model {
         let dir = fixture(folder);
+        let own = Stack {
+            path: dir.clone(),
+            ..stack(&[CLOSED])
+        };
         let mut model = Model::new(Start {
             nodes: locate(&dir, Some(&dir)).unwrap().nodes(),
             topology: Some(locate(&dir, Some(&dir)).unwrap().topology()),
@@ -1868,7 +1946,7 @@ mod tests {
                 set: SERVICES.iter().map(|row| row.service).collect(),
                 ..Urls::defaults()
             },
-            ..start(vec![stack(&[CLOSED])], false)
+            ..start(vec![own], false)
         });
         model.apply(every_service_up(0));
         model.apply(Update::Devices(Ok(vec![device("srl1")])));
@@ -2004,7 +2082,7 @@ mod tests {
             source_error: Some("refused".to_string()),
             ..project_start()
         };
-        let (mut model, pollers, updates) = started(start, scripted(Vec::new()));
+        let (mut model, pollers, updates) = started(start, None, scripted(Vec::new()));
         let mut turns_left = 40;
 
         turns(
@@ -2051,6 +2129,10 @@ mod tests {
         let source: Arc<dyn SourceOfTruth> = Arc::new(sot::Fixed::from_lab_vars(
             &nobs_core::lab_vars::read(&vars).unwrap(),
         ));
+        let own = Stack {
+            path: dir.clone(),
+            ..stack(&[])
+        };
         let start = Start {
             lab: Some(Located {
                 dir: dir.clone(),
@@ -2060,9 +2142,9 @@ mod tests {
             topology: Some(topology),
             source: Some(Arc::clone(&source)),
             home: Workbench::Devices,
-            ..start(vec![stack(&[])], false)
+            ..start(vec![own], false)
         };
-        let (mut model, pollers, updates) = started(start, scripted(Vec::new()));
+        let (mut model, pollers, updates) = started(start, None, scripted(Vec::new()));
         let mut turns_left = 40;
 
         turns(
@@ -3418,6 +3500,7 @@ mod tests {
         names: Vec<&'static str>,
         up: AtomicBool,
         sleep: Duration,
+        calls: Mutex<Vec<Vec<OsString>>>,
     }
 
     impl Docker {
@@ -3426,7 +3509,15 @@ mod tests {
                 names: names.to_vec(),
                 up: AtomicBool::new(up),
                 sleep: Duration::ZERO,
+                calls: Mutex::default(),
             })
+        }
+
+        fn asked(&self, words: &[&str]) -> usize {
+            let calls = self.calls.lock().unwrap();
+            let holds =
+                |call: &[OsString]| words.iter().all(|word| call.iter().any(|arg| arg == word));
+            calls.iter().filter(|call| holds(call)).count()
         }
     }
 
@@ -3436,6 +3527,7 @@ mod tests {
         }
 
         fn output(&self, _program: &str, args: &[OsString]) -> io::Result<Output> {
+            self.calls.lock().unwrap().push(args.to_vec());
             thread::sleep(self.sleep);
             let config = args.iter().any(|arg| arg == "config");
             let state = if self.up.load(Ordering::SeqCst) {
@@ -3623,6 +3715,42 @@ mod tests {
         assert_eq!(model.workbench(), Workbench::Observability);
         assert_eq!(model.reach(Service::Alerts), shell::Reach::NotInLab);
         assert_eq!(model.error(), None);
+    }
+
+    #[test]
+    fn the_pollers_of_a_book_lab_without_chapters_ask_nothing_of_another_environment() {
+        let counter = Counter::start();
+        let runner = scripted(vec![
+            answer(0, &compose_names().join("\n"), ""),
+            answer(0, LOKI, ""),
+        ]);
+        let begin = Start {
+            lab: Some(Located {
+                dir: PathBuf::from("/book"),
+                kind: Kind::BookLab(None),
+            }),
+            ..start(vec![composed(&every_setting(&counter.url))], false)
+        };
+        let (mut model, pollers, updates) = polled(begin, runner.clone(), None);
+
+        let limit = Duration::from_secs(5);
+        assert!(turn_until(&mut model, &pollers, &updates, limit, |model| {
+            matches!(model.stack_state(0), StackState::Up { .. })
+        }));
+        turn_until(
+            &mut model,
+            &pollers,
+            &updates,
+            Duration::from_millis(500),
+            |_| false,
+        );
+        pollers.send(Command::Quit);
+
+        assert_eq!(counter.count(), 0);
+        for (_, args) in runner.calls() {
+            let states = args.iter().any(|arg| arg == "ps" || arg == "--services");
+            assert!(states, "{args:?}");
+        }
     }
 
     #[test]
@@ -3865,7 +3993,7 @@ mod tests {
     }
 
     #[test]
-    fn outside_a_lab_a_stack_whose_env_sets_the_sonda_address_is_asked_there() {
+    fn in_the_first_chooser_a_stack_whose_env_sets_the_sonda_address_is_not_asked_there() {
         let counter = Counter::start();
         let sonda = nobs_core::status::row(Service::Sonda).setting.unwrap();
         let begin = start(vec![composed(&[(sonda, counter.url.as_str())])], true);
@@ -3881,7 +4009,29 @@ mod tests {
         pollers.send(Command::Quit);
 
         assert_eq!(model.reach(Service::Sonda), shell::Reach::Answers);
-        assert!(asked);
+        assert!(!asked);
+    }
+
+    #[test]
+    fn in_the_first_chooser_the_cursor_on_sonda_only_asks_nothing_at_the_address_of_the_first_row()
+    {
+        let counter = Counter::start();
+        let first = composed(&every_setting(&counter.url));
+        let begin = start(vec![first, sonda_stack()], true);
+        let (mut model, pollers, updates) = polled(begin, Docker::new(&["prometheus"], true), None);
+        assert_eq!(handle(&mut model, ch('j')), []);
+
+        let asked = turn_until(
+            &mut model,
+            &pollers,
+            &updates,
+            Duration::from_millis(1500),
+            |_| counter.count() > 0,
+        );
+        pollers.send(Command::Quit);
+
+        assert_eq!(model.selected_stack(), 1);
+        assert!(!asked);
     }
 
     #[test]
@@ -3893,7 +4043,7 @@ mod tests {
             path: PathBuf::from("/other"),
             ..composed(&[(sonda, counter.url.as_str())])
         };
-        let begin = start(vec![composed(&[]), other], false);
+        let begin = start(vec![composed(&[]), other.clone()], false);
         let (mut model, pollers, updates) = polled(begin, Docker::new(&["prometheus"], true), None);
 
         turn_until(
@@ -3903,14 +4053,10 @@ mod tests {
             Duration::from_millis(1500),
             |_| false,
         );
+        pollers.send(Command::Quit);
         let at_the_first = (model.reach(Service::Sonda), counter.count());
-        let moved: Vec<Command> = [KeyCode::Char('e'), KeyCode::Char('j'), KeyCode::Enter]
-            .into_iter()
-            .flat_map(|code| handle(&mut model, key(code)))
-            .collect();
-        for command in &moved {
-            pollers.send(command.clone());
-        }
+        let begin = start(vec![other, composed(&[])], false);
+        let (mut model, pollers, updates) = polled(begin, Docker::new(&["prometheus"], true), None);
         let asked = turn_until(
             &mut model,
             &pollers,
@@ -3921,7 +4067,6 @@ mod tests {
         pollers.send(Command::Quit);
 
         assert_eq!(at_the_first, (shell::Reach::NotInLab, 0));
-        assert_eq!(moved, [Command::SelectStack(1)]);
         assert!(asked);
         assert_eq!(model.sonda().server(), counter.url);
         assert!(
@@ -3941,7 +4086,10 @@ mod tests {
             shows_sonda: true,
             ..stack(&[])
         };
-        let begin = start(vec![sonda_only], true);
+        let begin = Start {
+            chooser: false,
+            ..start(vec![sonda_only], true)
+        };
 
         let (model, asked) = counted_by_the_pollers_only(begin, &[]);
 
@@ -4033,5 +4181,967 @@ mod tests {
 
         assert_eq!(model.page(), shown - 1);
         assert_eq!(model.cursor(), shell::Cursor::Device(model.page()));
+    }
+
+    #[derive(Clone)]
+    struct Shared(Rc<RefCell<TestBackend>>);
+
+    impl Backend for Shared {
+        type Error = Infallible;
+
+        fn draw<'a, I>(&mut self, content: I) -> Result<(), Infallible>
+        where
+            I: Iterator<Item = (u16, u16, &'a Cell)>,
+        {
+            self.0.borrow_mut().draw(content)
+        }
+
+        fn hide_cursor(&mut self) -> Result<(), Infallible> {
+            self.0.borrow_mut().hide_cursor()
+        }
+
+        fn show_cursor(&mut self) -> Result<(), Infallible> {
+            self.0.borrow_mut().show_cursor()
+        }
+
+        fn get_cursor_position(&mut self) -> Result<Position, Infallible> {
+            self.0.borrow_mut().get_cursor_position()
+        }
+
+        fn set_cursor_position<P: Into<Position>>(&mut self, at: P) -> Result<(), Infallible> {
+            self.0.borrow_mut().set_cursor_position(at)
+        }
+
+        fn clear(&mut self) -> Result<(), Infallible> {
+            self.0.borrow_mut().clear()
+        }
+
+        fn clear_region(&mut self, region: ClearType) -> Result<(), Infallible> {
+            self.0.borrow_mut().clear_region(region)
+        }
+
+        fn size(&self) -> Result<Size, Infallible> {
+            self.0.borrow().size()
+        }
+
+        fn window_size(&mut self) -> Result<WindowSize, Infallible> {
+            self.0.borrow_mut().window_size()
+        }
+
+        fn flush(&mut self) -> Result<(), Infallible> {
+            self.0.borrow_mut().flush()
+        }
+    }
+
+    #[derive(Default)]
+    struct Stage {
+        launcher: Arc<FakeLauncher>,
+        terminals: Arc<FakeTerminals>,
+        runner: Arc<Scripted>,
+    }
+
+    struct Seen {
+        screen: String,
+        badge: Style,
+        closes: Vec<u64>,
+        stops: usize,
+    }
+
+    const LINK: &str = "\u{1b}]8;;";
+
+    impl Stage {
+        fn kept(&self) -> Kept {
+            Kept {
+                theme: Theme::new(Depth::TrueColor),
+                links: true,
+                runner: self.runner.clone(),
+                launcher: self.launcher.clone(),
+                terminals: self.terminals.clone(),
+                asker: asker(1),
+            }
+        }
+
+        fn play(
+            &self,
+            begin: Start,
+            opener: Opener<'_>,
+            steps: &[(&str, Option<KeyEvent>)],
+        ) -> (Result<i32, String>, Vec<Seen>) {
+            self.play_then(100, &self.kept(), begin, opener, steps, |screen| {
+                panic!("a key was asked for after the last step:\n{screen}")
+            })
+        }
+
+        fn play_then(
+            &self,
+            width: u16,
+            kept: &Kept,
+            begin: Start,
+            opener: Opener<'_>,
+            steps: &[(&str, Option<KeyEvent>)],
+            mut then: impl FnMut(&str) -> Result<Option<KeyEvent>, String>,
+        ) -> (Result<i32, String>, Vec<Seen>) {
+            let shared = Shared(Rc::new(RefCell::new(TestBackend::new(width, 30))));
+            let mut screen = bare_screen();
+            let mut steps = steps.iter().peekable();
+            let mut seen = Vec::new();
+            let mut end = Instant::now() + Duration::from_secs(10);
+            let result = environments(
+                &mut Console {
+                    terminal: &mut Terminal::new(shared.clone()).unwrap(),
+                    screen: &mut screen,
+                },
+                begin,
+                opener,
+                kept,
+                |_| {
+                    let backend = shared.0.borrow();
+                    let cells = backend.buffer().content();
+                    let screen: Vec<String> = cells
+                        .chunks(usize::from(width))
+                        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+                        .collect();
+                    let screen = screen.join("\n");
+                    let Some((wanted, _)) = steps.peek() else {
+                        let next = then(&screen);
+                        if next == Ok(None) {
+                            assert!(Instant::now() < end, "still waiting at\n{screen}");
+                            thread::sleep(Duration::from_millis(10));
+                        }
+                        return next;
+                    };
+                    if !screen.contains(wanted) {
+                        assert!(Instant::now() < end, "no {wanted:?} in\n{screen}");
+                        thread::sleep(Duration::from_millis(10));
+                        return Ok(None);
+                    }
+                    end = Instant::now() + Duration::from_secs(30);
+                    seen.push(Seen {
+                        screen,
+                        badge: cells[1].style(),
+                        closes: closes(&self.terminals.calls()),
+                        stops: self.launcher.stops(),
+                    });
+                    let (_, pressed) = steps.next().unwrap();
+                    pressed.map(Some).ok_or_else(|| PAUSED.to_string())
+                },
+            );
+            assert!(screen.out.is_empty(), "the terminal was left");
+            (result, seen)
+        }
+    }
+
+    fn named(names: &[&str]) -> Vec<Stack> {
+        names
+            .iter()
+            .map(|name| shell::tests::stack(name, &[]))
+            .collect()
+    }
+
+    fn sonda_start(stacks: Vec<Stack>) -> Start {
+        Start {
+            sonda: SondaTarget {
+                server: Some(REFUSING.to_string()),
+                api_key: None,
+            },
+            chooser: false,
+            ..start(stacks, true)
+        }
+    }
+
+    fn never(row: &Stack) -> Result<Start, String> {
+        panic!("{} was opened", row.name)
+    }
+
+    #[test]
+    fn a_pick_opens_the_new_environment_in_the_same_terminal() {
+        let mut environment = environment_located("file").environment();
+        environment.name = "packt".to_string();
+        environment.services.host = Host::External;
+        let picked = Count::new(0);
+        let opener = |row: &Stack| {
+            picked.set(picked.get() + 1);
+            assert_eq!(row.name, "packt");
+            let own = Stack {
+                environment: Some(environment.clone()),
+                ..shell::tests::stack("packt", &every_setting(REFUSING))
+            };
+            let start = environment_start(vec![own]);
+            Ok(Start {
+                home: Workbench::Services,
+                stacks: [named(&["first"]), start.stacks.clone(), named(&["third"])].concat(),
+                ..start
+            })
+        };
+        let stage = Stage::default();
+
+        let (result, seen) = stage.play(
+            environment_start(named(&["one", "packt"])),
+            &opener,
+            &[
+                ("srl2", Some(ch('/'))),
+                ("", Some(ch('2'))),
+                ("/2 1 of 2", Some(key(KeyCode::Enter))),
+                ("", Some(ch('e'))),
+                ("", Some(ch('j'))),
+                ("", Some(key(KeyCode::Enter))),
+                (LINK, Some(ch('1'))),
+                ("srl1", Some(ch('e'))),
+                ("third", Some(q())),
+            ],
+        );
+
+        assert_eq!(result, Ok(0));
+        assert_eq!(picked.get(), 1);
+        assert!(seen[3].screen.contains("environment one"));
+        assert!(!seen[3].screen.contains("srl1"), "{}", seen[3].screen);
+        let opened = &seen[6].screen;
+        assert!(opened.contains("environment packt"), "{opened}");
+        assert!(opened.contains("packt › services"), "{opened}");
+        let list = &seen[8].screen;
+        assert!(list.contains("▌ packt"), "{list}");
+        assert!(list.contains("  first "), "{list}");
+        assert!(!list.contains("  one "), "{list}");
+        let accent = Theme::new(Depth::TrueColor).filled().bg;
+        assert!(seen.iter().all(|seen| seen.badge.bg == accent));
+    }
+
+    #[test]
+    fn a_pick_from_the_first_chooser_asks_every_service_of_the_opened_environment() {
+        let counters: Vec<(Service, &str, Counter)> = SERVICES
+            .iter()
+            .filter_map(|row| Some((row.service, row.setting?, Counter::start())))
+            .collect();
+        let env: Vec<(&str, &str)> = counters
+            .iter()
+            .map(|(_, setting, counter)| (*setting, counter.url.as_str()))
+            .collect();
+        let mut environment = environment_located("file").environment();
+        environment.services.host = Host::External;
+        let address = |name: &str| {
+            env.iter()
+                .find(|(setting, _)| *setting == name)
+                .map(|(_, url)| url.to_string())
+        };
+        let opener = |_: &Stack| {
+            let own = Stack {
+                environment: Some(environment.clone()),
+                ..shell::tests::stack("packt", &env)
+            };
+            Ok(Start {
+                home: Workbench::Services,
+                urls: Urls::from_lookup(&[&address]),
+                ..environment_start(vec![own])
+            })
+        };
+
+        let (result, _) = Stage::default().play(
+            start(named(&["packt"]), true),
+            &opener,
+            &[
+                ("environments found", Some(key(KeyCode::Enter))),
+                ("sonda-server     external  ● down", Some(q())),
+            ],
+        );
+
+        assert_eq!(result, Ok(0));
+        for (service, _, counter) in &counters {
+            assert!(counter.count() > 0, "{service:?}");
+        }
+    }
+
+    #[test]
+    fn q_gives_1_in_the_first_chooser_and_0_after_a_pick() {
+        let begin = || start(named(&["one"]), true);
+        let refused = |_: &Stack| Err("no .env".to_string());
+        let opened = |_: &Stack| Ok(environment_start(named(&["one"])));
+        let enter = Some(key(KeyCode::Enter));
+        let list = "environments found";
+
+        let play = |opener: Opener<'_>, steps: &[(&str, Option<KeyEvent>)]| {
+            Stage::default().play(begin(), opener, steps).0
+        };
+
+        assert_eq!(play(&never, &[(list, Some(q()))]), Ok(1));
+        assert_eq!(
+            play(
+                &refused,
+                &[(list, enter), ("one not opened: no .env", Some(q()))]
+            ),
+            Ok(1)
+        );
+        assert_eq!(
+            play(&opened, &[(list, enter), ("environment one", Some(q()))]),
+            Ok(0)
+        );
+    }
+
+    #[test]
+    fn a_pick_of_the_open_environment_asks_nothing() {
+        let counter = Counter::start();
+        let environment = Start {
+            urls: at(&counter.url, Vec::new()),
+            ..environment_start(named(&["one", "packt"]))
+        };
+        let sonda = sonda_start([named(&["packt"]), vec![sonda_stack()]].concat());
+        for (begin, wanted, first) in [
+            (environment, "srl2", ch('j')),
+            (sonda, "refused", key(KeyCode::Tab)),
+        ] {
+            let stage = Stage::default();
+
+            let (_, seen) = stage.play(
+                begin,
+                &never,
+                &[
+                    (wanted, Some(first)),
+                    ("", Some(ch('e'))),
+                    ("environments found", Some(key(KeyCode::Enter))),
+                    ("", None),
+                ],
+            );
+
+            let frame = |at: usize| seen[at].screen.replace(|c: char| c.is_ascii_digit(), "0");
+            assert_eq!(frame(3), frame(1), "{wanted}");
+            assert!(stage.launcher.calls().is_empty());
+            assert!(stage.terminals.calls().is_empty());
+            assert!(stage.runner.calls().is_empty());
+        }
+        assert_eq!(counter.count(), 0);
+    }
+
+    fn book_start() -> Start {
+        let dir = fixture("book-lab");
+        let located = locate(&dir, Some(&dir)).unwrap();
+        let chapters = shell::stacks(Some(&located), Vec::new()).unwrap();
+        let source = sot::FileSource::new(&dir.join("containerlab/lab_vars.yml"));
+        Start {
+            nodes: located.nodes(),
+            topology: Some(located.topology()),
+            lab: Some(located),
+            source: Some(Arc::new(source)),
+            home: Workbench::Devices,
+            ..start([chapters, named(&["packt"])].concat(), false)
+        }
+    }
+
+    fn rows_of_other_folders() -> Vec<Stack> {
+        let set = [("SONDA_SERVER_URL", "http://other:1")];
+        let mut outside = environment_located("infrahub").environment();
+        outside.services.host = Host::External;
+        let chapter = |name| Stack {
+            kind: StackKind::BookLab,
+            path: PathBuf::from("/ws/second-book"),
+            environment: Some(environment_located("file").environment()),
+            ..shell::tests::stack(name, &set)
+        };
+        vec![
+            shell::tests::stack("other", &set),
+            Stack {
+                environment: Some(outside),
+                ..shell::tests::stack("outside", &set)
+            },
+            refused_stack("old-lab"),
+            chapter("ch1"),
+            chapter("ch2"),
+            sonda_stack(),
+        ]
+    }
+
+    fn every_view(model: &mut Model, now: Instant) -> Vec<(String, Buffer)> {
+        let steps = [
+            "", "?", "?", "\u{1b}", "a", "\u{1b}", "\n", "]", "]", "?", "\u{1b}", "a", "\u{1b}",
+            "]", "\u{1b}", "\u{1b}",
+        ];
+        let mut views = Vec::new();
+        for bench in ["1", "2", "3", "4"] {
+            let mut pressed = String::new();
+            for step in std::iter::once(bench).chain(steps) {
+                for typed in step.chars() {
+                    let code = match typed {
+                        '\n' => KeyCode::Enter,
+                        '\u{1b}' => KeyCode::Esc,
+                        typed => KeyCode::Char(typed),
+                    };
+                    handle(model, key(code));
+                }
+                pressed.push_str(step);
+                if step == "\u{1b}" {
+                    continue;
+                }
+                for (width, height) in [(60, 15), (80, 24), (100, 30)] {
+                    model.tick(now, SystemTime::UNIX_EPOCH, (width, height));
+                    measure(model, Rect::new(0, 0, width, height));
+                    let view = painted_on(width, height, |frame| draw(frame, model));
+                    views.push((format!("{pressed:?} at {width}x{height}"), view));
+                }
+            }
+        }
+        views
+    }
+
+    #[test]
+    fn the_screen_after_a_pick_is_the_screen_of_a_start_there() {
+        let own = |environment| Stack {
+            environment: Some(environment),
+            ..shell::tests::stack("packt", &[("SONDA_SERVER_URL", "http://packt:1")])
+        };
+        let simulated = environment_located("infrahub").environment();
+        let mut external = simulated.clone();
+        external.services.host = Host::External;
+        let with_sot = |start| Start {
+            source_service: Some(Service::Sot),
+            ..start
+        };
+        let mut book = book_start();
+        book.stacks.pop();
+        let starts = [
+            (
+                "simulated",
+                with_sot(environment_start(vec![own(simulated)])),
+            ),
+            (
+                "external",
+                Start {
+                    urls: at("http://packt:1", every_service()),
+                    ..with_sot(environment_start(vec![own(external)]))
+                },
+            ),
+            ("book lab", book),
+        ];
+        type Answer = fn(usize) -> Update;
+        let answers: [(&str, Option<Answer>); 4] = [
+            ("no answer yet", None),
+            ("every service up", Some(every_service_up)),
+            ("no service", Some(|index| listing(index, Ok(Vec::new())))),
+            (
+                "no docker",
+                Some(|index| listing(index, Err(DOCKER_DOWN.to_string()))),
+            ),
+        ];
+        let now = Instant::now();
+        for (lab, start) in &starts {
+            for (state, answer) in &answers {
+                let opened = |before: Vec<Stack>, after: Vec<Stack>| {
+                    let first = before.len();
+                    let own = first..first + start.stacks.len();
+                    let mut model = Model::new(Start {
+                        stacks: [before, start.stacks.clone(), after].concat(),
+                        ..start.clone()
+                    });
+                    model.tick(now, SystemTime::UNIX_EPOCH, (100, 30));
+                    let others: Vec<usize> = (0..model.stacks().len())
+                        .filter(|index| !own.contains(index))
+                        .filter(|index| shell::watched(&model.stacks()[*index]))
+                        .collect();
+                    for &index in &others {
+                        let failed = || Err("exit 2".to_string());
+                        model.apply(Update::Services(index, failed(), Err("exit 3".to_string())));
+                    }
+                    for index in own {
+                        if let Some(answer) = answer {
+                            model.apply(answer(index));
+                        }
+                    }
+                    for &index in others.iter().skip(1) {
+                        model.apply(every_service_up(index));
+                    }
+                    let devices = start.source.as_ref().unwrap().devices().unwrap();
+                    model.apply(Update::Devices(Ok(devices)));
+                    model.apply(Update::Metrics(Ok(peer_samples(1.0))));
+                    model
+                };
+                let mut alone = opened(Vec::new(), Vec::new());
+                let mut others = rows_of_other_folders();
+                let after = others.split_off(1);
+                let mut among = opened(others, after);
+
+                let views = every_view(&mut among, now)
+                    .into_iter()
+                    .zip(every_view(&mut alone, now));
+                for ((view, picked), (_, started)) in views {
+                    let same = picked == started;
+                    assert!(same, "{lab}, {state}, {view}:\n{picked:?}\n{started:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chapter_of_a_closed_book_lab_opens_on_that_chapter() {
+        let counter = Counter::start();
+        let book = || {
+            let mut start = Start {
+                home: Workbench::Lab,
+                ..book_start()
+            };
+            start.stacks[1].env = shell::tests::stack("", &every_setting(&counter.url)).env;
+            let same_name = Stack {
+                kind: StackKind::BookLab,
+                ..shell::tests::stack("ch2", &[])
+            };
+            start.stacks.insert(0, same_name);
+            start
+        };
+        let chapters = book().stacks[1..3].to_vec();
+        let picks = [
+            (chapters[1].clone(), 2),
+            (chapters[0].clone(), 1),
+            (
+                Stack {
+                    name: "gone".to_string(),
+                    ..chapters[1].clone()
+                },
+                1,
+            ),
+            (
+                Stack {
+                    kind: StackKind::Environment,
+                    ..chapters[1].clone()
+                },
+                1,
+            ),
+        ];
+        for (picked, row) in picks {
+            let before = counter.count();
+            let (mut model, pollers, updates) =
+                started(book(), Some(&picked), scripted(Vec::new()));
+
+            assert_eq!(model.selected_stack(), row, "{}", picked.name);
+            assert_eq!(model.selected_chapter(), Some(row), "{}", picked.name);
+            if row == 2 {
+                let limit = Duration::from_secs(5);
+                assert!(turn_until(&mut model, &pollers, &updates, limit, |_| {
+                    counter.count() > before
+                }));
+            }
+            pollers.send(Command::Quit);
+        }
+
+        let (_, seen) = Stage::default().play(
+            environment_start([named(&["one"]), chapters].concat()),
+            &|_| Ok(book()),
+            &[
+                ("environment one", Some(ch('e'))),
+                ("", Some(ch('j'))),
+                ("", Some(ch('j'))),
+                ("", Some(key(KeyCode::Enter))),
+                ("book-lab › lab › ch2", Some(ch('e'))),
+                ("environments found", None),
+            ],
+        );
+
+        let list = &seen[5].screen;
+        let row = list.lines().find(|row| row.contains('▌')).unwrap();
+        assert!(row.contains("ch2") && row.contains("book-lab"), "{list}");
+    }
+
+    fn live_then_pick() -> Vec<(&'static str, Option<KeyEvent>)> {
+        vec![
+            ("nobs-t-srl1", Some(ch('g'))),
+            ("", Some(ch('t'))),
+            ("", Some(ctrl(']'))),
+            ("", Some(ch('e'))),
+            ("environments found", Some(ch('j'))),
+            ("", Some(ch('j'))),
+            ("▌packt", Some(key(KeyCode::Enter))),
+        ]
+    }
+
+    const BOTH_LIVE: &str = "an action is running and 1 terminal session is open: nobs-t-srl1";
+
+    #[test]
+    fn a_start_that_fails_keeps_everything_and_says_why() {
+        let stage = Stage::default();
+        let runs = Count::new(0);
+        let opener = |_: &Stack| {
+            runs.set(runs.get() + 1);
+            assert!(closes(&stage.terminals.calls()).is_empty());
+            Err("no .env".to_string())
+        };
+        let mut steps = live_then_pick();
+        steps.extend([
+            ("packt not opened: no .env", Some(q())),
+            (BOTH_LIVE, Some(ch('n'))),
+            ("environments found", Some(key(KeyCode::Esc))),
+            ("book lab book-lab", None),
+        ]);
+
+        let (_, seen) = stage.play(book_start(), &opener, &steps);
+
+        assert_eq!(runs.get(), 1);
+        let last = seen.last().unwrap();
+        assert!(last.closes.is_empty(), "{:?}", last.closes);
+        assert_eq!(last.stops, 0);
+        assert_eq!(stage.launcher.calls().len(), 1);
+        assert_eq!(opens(&stage.terminals.calls()).len(), 1);
+    }
+
+    #[test]
+    fn a_start_that_fails_after_the_yes_keeps_the_earlier_environment_open_and_says_why() {
+        let stage = Stage::default();
+        let runs = Count::new(0);
+        let opener = |_: &Stack| {
+            runs.set(runs.get() + 1);
+            match runs.get() {
+                1 => Ok(environment_start(named(&["packt"]))),
+                _ => Err("no .env now".to_string()),
+            }
+        };
+        let mut steps = live_then_pick();
+        steps.extend([
+            (BOTH_LIVE, Some(ch('y'))),
+            ("packt not opened: no .env now", Some(key(KeyCode::Esc))),
+            ("book-lab › devices", None),
+        ]);
+
+        let (_, seen) = stage.play(book_start(), &opener, &steps);
+
+        assert_eq!(runs.get(), 2);
+        let [.., asked, failed, last] = &seen[..] else {
+            panic!("{}", seen.len());
+        };
+        assert_eq!((asked.closes.len(), asked.stops), (0, 0));
+        assert_eq!((&failed.closes[..], failed.stops), (&[1][..], 1));
+        assert!(last.screen.contains("nobs-t-srl1"), "{}", last.screen);
+        assert_eq!(stage.launcher.calls().len(), 1);
+    }
+
+    #[test]
+    fn q_right_after_the_yes_quits_and_opens_nothing() {
+        let runs = Count::new(0);
+        let opener = |_: &Stack| {
+            runs.set(runs.get() + 1);
+            Ok(environment_start(named(&["packt"])))
+        };
+        let mut steps = live_then_pick();
+        steps.extend([(BOTH_LIVE, Some(ch('y'))), ("", Some(q()))]);
+
+        let (result, _) = Stage::default().play(book_start(), &opener, &steps);
+
+        assert_eq!(result, Ok(0));
+        assert_eq!(runs.get(), 1);
+    }
+
+    fn asking_all(name: &str, url: &str) -> Start {
+        let own = shell::tests::stack(name, &every_setting(url));
+        Start {
+            urls: at(url, every_service()),
+            ..environment_start([vec![own], named(&["packt"])].concat())
+        }
+    }
+
+    fn rounds_of_the_fastest_poller(stub: &Stub) -> usize {
+        let requests = stub.requests();
+        let rounds = requests.iter().filter(|seen| seen.path == "/scenarios");
+        rounds.count()
+    }
+
+    fn pick_packt(wanted: &str) -> [(&str, Option<KeyEvent>); 3] {
+        [
+            (wanted, Some(ch('e'))),
+            ("environments found", Some(ch('j'))),
+            ("▌ packt", Some(key(KeyCode::Enter))),
+        ]
+    }
+
+    #[test]
+    fn after_a_pick_no_request_goes_to_the_earlier_environment() {
+        let earlier = Counter::start();
+        let held = Held::start("GET /api/v2/silences", "[]");
+        let opened = Stub::start(&[]);
+        let docker = Docker::new(&compose_names(), true);
+        let own_calls = || (docker.asked(&["logs"]), docker.asked(&["config", "json"]));
+        let mut begin = Start {
+            source: Some(Arc::new(Dialing(earlier.url.clone()))),
+            home: Workbench::Services,
+            ..asking_all("one", &earlier.url)
+        };
+        begin.urls.alertmanager = held.url.clone();
+        begin.stacks[0].compose = fixture("env-one/docker-compose.yml");
+        let first = begin.stacks[0].clone();
+        let opener = |_: &Stack| {
+            held.wait();
+            let mut start = asking_all("packt", opened.url());
+            start.stacks[1] = first.clone();
+            Ok(start)
+        };
+        let stage = Stage::default();
+        let mut released = false;
+        let mut quiet = None;
+
+        let (result, _) = stage.play_then(
+            100,
+            &Kept {
+                runner: docker.clone(),
+                ..stage.kept()
+            },
+            begin,
+            &opener,
+            &pick_packt("● down"),
+            |screen| {
+                assert!(screen.contains("environment packt"), "{screen}");
+                if !mem::replace(&mut released, true) {
+                    held.release();
+                }
+                let asked = (earlier.count(), own_calls());
+                let rounds = rounds_of_the_fastest_poller(&opened);
+                match quiet {
+                    Some((before, since)) if before == asked => {
+                        if rounds > since + 2 {
+                            return Err(PAUSED.to_string());
+                        }
+                    }
+                    _ => quiet = Some((asked, rounds)),
+                }
+                Ok(None)
+            },
+        );
+
+        assert_eq!(result, Err(PAUSED.to_string()));
+        assert!(earlier.count() > 0);
+        assert!(own_calls().0 > 0 && own_calls().1 > 0, "{:?}", own_calls());
+        assert_eq!(held.after_the_held(), [""; 0]);
+    }
+
+    #[test]
+    fn a_late_answer_of_the_earlier_environment_never_shows() {
+        let held = Held::start(
+            "GET /api/v2/alerts",
+            r#"[{"labels":{"alertname":"OnlyInOne","device":"srl1"},"status":{"state":"active"},"startsAt":"2026-11-06T10:00:00Z"},{"labels":{"alertname":"OnlyInOne","device":"srl2"},"status":{"state":"active"},"startsAt":"2026-11-06T10:00:00Z"}]"#,
+        );
+        let opened = Stub::start(&[
+            ("GET", "/api/v2/silences", 200, "[]"),
+            (
+                "GET",
+                "/api/v2/alerts*",
+                200,
+                r#"[{"labels":{"alertname":"OnlyInPackt","device":"srl1"},"status":{"state":"active"},"startsAt":"2026-11-06T10:00:00Z"}]"#,
+            ),
+        ]);
+        let mut begin = asking_all("one", REFUSING);
+        begin.urls.alertmanager = held.url.clone();
+        let opener = |_: &Stack| {
+            held.wait();
+            Ok(asking_all("packt", opened.url()))
+        };
+        let stage = Stage::default();
+        let mut since = None;
+        let mut frames = Vec::new();
+
+        let (result, _) = stage.play_then(
+            100,
+            &stage.kept(),
+            begin,
+            &opener,
+            &pick_packt("alerts ?"),
+            |screen| {
+                assert!(!screen.contains("OnlyInOne"), "{screen}");
+                let rounds = rounds_of_the_fastest_poller(&opened);
+                match since {
+                    None if screen.contains("OnlyInPackt") => {
+                        held.release();
+                        since = Some(rounds);
+                    }
+                    None => {}
+                    Some(since) => {
+                        frames.push(screen.to_string());
+                        if frames.len() >= 5 && rounds > since + 1 {
+                            return Err(PAUSED.to_string());
+                        }
+                    }
+                }
+                Ok(None)
+            },
+        );
+
+        assert_eq!(result, Err(PAUSED.to_string()));
+        for frame in &frames {
+            assert!(frame.contains("environment packt"), "{frame}");
+            assert!(
+                frame.contains("▲1") && frame.contains(" alerts 1 "),
+                "{frame}"
+            );
+        }
+    }
+
+    #[derive(Default)]
+    struct SlowToStop {
+        fake: FakeLauncher,
+        out: Mutex<Option<Sender<Update>>>,
+    }
+
+    impl Launcher for SlowToStop {
+        fn start(
+            &self,
+            child: Invocation<'_>,
+            out: Sender<Update>,
+        ) -> io::Result<Box<dyn Running>> {
+            *self.out.lock().unwrap() = Some(out);
+            self.fake.start(child, mpsc::channel().0)
+        }
+    }
+
+    impl SlowToStop {
+        fn send(&self, update: Update) {
+            let _ = self.out.lock().unwrap().as_ref().unwrap().send(update);
+        }
+    }
+
+    #[derive(Default)]
+    struct Leaving {
+        stage: Stage,
+        launcher: Arc<SlowToStop>,
+        opened: Count<usize>,
+    }
+
+    impl Leaving {
+        fn play_after_the_yes(
+            &self,
+            width: u16,
+            mut steps: Vec<(&'static str, Option<KeyEvent>)>,
+            question: &'static str,
+            then: impl FnMut(&str) -> Result<Option<KeyEvent>, String>,
+        ) -> Vec<Seen> {
+            steps.push((question, Some(ch('y'))));
+            let opener = |_: &Stack| {
+                self.opened.set(self.opened.get() + 1);
+                Ok(Start {
+                    source: book_start().source,
+                    ..environment_start(named(&["packt"]))
+                })
+            };
+            let kept = Kept {
+                launcher: self.launcher.clone(),
+                ..self.stage.kept()
+            };
+            let (result, seen) =
+                self.stage
+                    .play_then(width, &kept, book_start(), &opener, &steps, then);
+            assert_eq!(result, Err(PAUSED.to_string()));
+            seen
+        }
+
+        fn closes(&self) -> Vec<u64> {
+            closes(&self.stage.terminals.calls())
+        }
+    }
+
+    fn action_then_pick() -> Vec<(&'static str, Option<KeyEvent>)> {
+        let mut steps = live_then_pick();
+        steps.drain(1..3);
+        steps
+    }
+
+    const ACTION_LIVE: &str = "an action is running: stop it and open packt? y/n";
+
+    fn shows_stopping(screen: &str) -> bool {
+        screen
+            .lines()
+            .any(|line| line.contains(" run  ") && line.contains("  stopping"))
+    }
+
+    #[test]
+    fn a_pick_while_an_action_runs_asks_and_y_stops_it_and_opens() {
+        for (steps, questions, closed) in [
+            (action_then_pick(), [ACTION_LIVE, ACTION_LIVE], vec![]),
+            (
+                live_then_pick(),
+                [BOTH_LIVE, "stop it, close them and open packt? y/n"],
+                vec![1],
+            ),
+        ] {
+            let leaving = Leaving::default();
+            let mut waited = 0;
+
+            let seen = leaving.play_after_the_yes(100, steps, questions[0], |screen| {
+                if waited < 5 {
+                    assert_eq!(leaving.opened.get(), 1);
+                    assert!(shows_stopping(screen), "{screen}");
+                    assert_eq!(leaving.closes(), closed);
+                    waited += 1;
+                    if waited == 5 {
+                        leaving.launcher.send(Update::ActionEnded(End::Stopped));
+                    }
+                    return Ok(None);
+                }
+                match screen.contains("environment packt") {
+                    true => Err(PAUSED.to_string()),
+                    false => Ok(None),
+                }
+            });
+
+            let asked = seen.last().unwrap();
+            assert!(asked.screen.contains(questions[1]), "{}", asked.screen);
+            assert!(asked.closes.is_empty());
+            assert_eq!(leaving.opened.get(), 2);
+            assert_eq!(leaving.launcher.fake.stops(), 1);
+            assert_eq!(leaving.closes(), closed);
+        }
+    }
+
+    #[test]
+    fn an_action_that_did_not_stop_keeps_the_environment_open() {
+        let words = "packt not opened: the action did not stop: a program it started is still running in process group 4242";
+        let leaving = Leaving::default();
+        let mut ended = false;
+        let mut again = false;
+
+        leaving.play_after_the_yes(60, action_then_pick(), ACTION_LIVE, |screen| {
+            if !mem::replace(&mut ended, true) {
+                let end = End::NotStopped { group: 4242 };
+                leaving.launcher.send(Update::ActionEnded(end));
+                return Ok(None);
+            }
+            if again {
+                assert!(!screen.contains("y/n"), "{screen}");
+                return match screen.contains("no action has run yet") {
+                    true => Err(PAUSED.to_string()),
+                    false => Ok(None),
+                };
+            }
+            assert_eq!(leaving.opened.get(), 1, "{screen}");
+            let shown: Vec<&str> = screen.split_whitespace().collect();
+            again = shown.join(" ").contains(words);
+            Ok(again.then(|| key(KeyCode::Enter)))
+        });
+
+        assert_eq!(leaving.opened.get(), 2);
+        assert_eq!(leaving.launcher.fake.stops(), 1);
+    }
+
+    #[test]
+    fn nothing_of_an_action_of_the_earlier_environment_shows_after_the_pick() {
+        for end in [End::Stopped, End::NotStopped { group: 4242 }] {
+            let leaving = Leaving::default();
+            let mut ended = false;
+            let mut frames = Vec::new();
+
+            leaving.play_after_the_yes(100, action_then_pick(), ACTION_LIVE, |screen| {
+                if !mem::replace(&mut ended, true) {
+                    leaving.launcher.send(Update::ActionEnded(end));
+                } else if screen.contains("packt not opened") {
+                    return Ok(Some(key(KeyCode::Enter)));
+                } else if screen.contains("environment packt") && screen.contains("nobs-t-srl1") {
+                    frames.push(screen.to_string());
+                    if frames.len() == 1 {
+                        let late = "a late line".to_string();
+                        leaving.launcher.send(Update::ActionLine(late));
+                        return Ok(Some(ch('o')));
+                    }
+                    if frames.len() > 5 {
+                        return Err(PAUSED.to_string());
+                    }
+                }
+                Ok(None)
+            });
+
+            let shown = frames.iter().find(|frame| frame.contains("a late line"));
+            assert_eq!(shown, None);
+            for frame in &frames {
+                assert!(!frame.contains('!'), "{frame}");
+                assert!(frame.contains("no action has run yet"), "{frame}");
+            }
+        }
     }
 }

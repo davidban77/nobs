@@ -1,6 +1,6 @@
  nobs   autocon5   1   2 services   3            m○? l● a○?
  autocon5 › services › grafana               ? help  q quit
- ps packt: exit 1  12s ago
+ docker logs: grafana: exit 1  12s ago
 ╭ services 7 of 7 up ─╮╭ grafana ──────────────────────────╮
 │   SERVICE           ││ Overview   Logs                   │
 │▌● grafana          ›││ image    —                        │

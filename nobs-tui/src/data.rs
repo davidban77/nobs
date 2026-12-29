@@ -1,5 +1,7 @@
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -310,10 +312,19 @@ impl Model {
 
 impl Poller {
     pub fn start(sonda: Sonda, period: Duration) -> (Poller, Receiver<Update>, Receiver<Note>) {
+        Poller::start_under(Arc::default(), sonda, period)
+    }
+
+    pub(crate) fn start_under(
+        stopped: Arc<AtomicBool>,
+        sonda: Sonda,
+        period: Duration,
+    ) -> (Poller, Receiver<Update>, Receiver<Note>) {
         let (commands, inbox) = mpsc::channel();
         let (updates, update_out) = mpsc::channel();
         let (notes, note_out) = mpsc::channel();
-        let thread = thread::spawn(move || poll(&sonda, period, &inbox, &updates, &notes));
+        let thread =
+            thread::spawn(move || poll(&sonda, period, &stopped, &inbox, &updates, &notes));
         (Poller { commands, thread }, update_out, note_out)
     }
 
@@ -340,21 +351,30 @@ fn pick(rows: &[ScenarioRow], id: Option<&str>) -> Option<usize> {
 fn poll(
     sonda: &Sonda,
     period: Duration,
+    stopped: &AtomicBool,
     inbox: &Receiver<Command>,
     updates: &Sender<Update>,
     notes: &Sender<Note>,
 ) {
+    let stopped = || stopped.load(Ordering::SeqCst);
+    let ask = |request: &dyn Fn() -> Result<Reply, String>| match stopped() {
+        true => Err(String::new()),
+        false => body(request()),
+    };
     let mut selected: Option<String> = None;
     loop {
-        let list = body(sonda.list());
+        let list = ask(&|| sonda.list());
         let details = match list.as_deref().map(scenario_rows) {
             Ok(Ok(rows)) => {
                 selected = pick(&rows, selected.as_deref()).map(|index| rows[index].id.clone());
-                selected.clone().map(|id| {
-                    let show = body(sonda.show(&id));
-                    let stats = body(sonda.stats(&id));
-                    (id, show, stats)
-                })
+                match selected.clone() {
+                    Some(id) => {
+                        let show = ask(&|| sonda.show(&id));
+                        let stats = ask(&|| sonda.stats(&id));
+                        Some((id, show, stats))
+                    }
+                    None => None,
+                }
             }
             _ => None,
         };
@@ -363,8 +383,8 @@ fn poll(
             list,
             selected: details,
         };
-        if updates.send(update).is_err() {
-            return;
+        if !stopped() {
+            let _ = updates.send(update);
         }
         let mut next = Some(Instant::now() + period);
         loop {
@@ -373,6 +393,7 @@ fn poll(
                 Ok(Command::Select(id)) => selected = Some(id),
                 Ok(Command::Load(path, _)) => send_note(notes, load(sonda, &path)),
                 Ok(Command::Delete(id, _)) => send_note(notes, note_text(sonda.delete(&id))),
+                Ok(Command::Refresh) | Err(RecvTimeoutError::Timeout) if stopped() => next = None,
                 Ok(Command::Refresh) | Err(RecvTimeoutError::Timeout) => break,
                 Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -430,9 +451,12 @@ fn send_note(notes: &Sender<Note>, text: String) {
 pub(crate) mod stub;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
     use std::path::PathBuf;
     use std::sync::mpsc::TryRecvError;
+    use std::sync::Mutex;
 
     use crossterm::event::KeyModifiers;
 
@@ -442,7 +466,78 @@ mod tests {
 
     const PERIOD: Duration = Duration::from_millis(300);
     const WAIT: Duration = Duration::from_secs(5);
-    const TWO: &str = r#"{"scenarios":[{"id":"a1","name":"cpu","state":"running"},{"id":"b2","name":"mem","state":"paused"}]}"#;
+    pub(crate) const TWO: &str = r#"{"scenarios":[{"id":"a1","name":"cpu","state":"running"},{"id":"b2","name":"mem","state":"paused"}]}"#;
+
+    const REQUESTS: [&str; 3] = [
+        "GET /scenarios",
+        "GET /scenarios/a1",
+        "GET /scenarios/a1/stats",
+    ];
+
+    pub(crate) struct Held {
+        pub(crate) url: String,
+        held: &'static str,
+        seen: Arc<Mutex<Vec<String>>>,
+        arrived: Receiver<()>,
+        release: Sender<()>,
+    }
+
+    impl Held {
+        pub(crate) fn start(held: &'static str, reply: &'static str) -> Held {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let (arrival, arrived) = mpsc::channel();
+            let (release, released) = mpsc::channel();
+            let requests = Arc::clone(&seen);
+            thread::spawn(move || {
+                let mut holds = true;
+                for mut stream in listener.incoming().flatten() {
+                    let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                    let head: Vec<String> = lines
+                        .map_while(Result::ok)
+                        .take_while(|line| !line.is_empty())
+                        .collect();
+                    let Some(request) = head.into_iter().next() else {
+                        continue;
+                    };
+                    let hold = holds && request.starts_with(held);
+                    requests.lock().unwrap().push(request);
+                    if hold {
+                        holds = false;
+                        let _ = arrival.send(());
+                        let _ = released.recv();
+                    }
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                        reply.len()
+                    );
+                }
+            });
+            Held {
+                url,
+                held,
+                seen,
+                arrived,
+                release,
+            }
+        }
+
+        pub(crate) fn wait(&self) {
+            self.arrived.recv_timeout(WAIT).unwrap();
+        }
+
+        pub(crate) fn release(&self) {
+            self.release.send(()).unwrap();
+        }
+
+        pub(crate) fn after_the_held(&self) -> Vec<String> {
+            let seen = self.seen.lock().unwrap().clone();
+            let at = seen.iter().position(|line| line.starts_with(self.held));
+            seen[at.unwrap() + 1..].to_vec()
+        }
+    }
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -803,6 +898,65 @@ mod tests {
             .requests()
             .iter()
             .any(|seen| seen.method == "DELETE" && seen.path == "/scenarios/a1"));
+    }
+
+    #[test]
+    fn a_delete_queued_before_stop_is_still_sent() {
+        for held in REQUESTS {
+            let server = Held::start(held, TWO);
+            let (poller, updates, notes) = Poller::start(Sonda::new(server.url.as_str()), PERIOD);
+            server.wait();
+            poller.send(Command::Delete("a1".to_string(), granted()));
+            poller.send(Command::Stop);
+            drop((updates, notes));
+            server.release();
+            poller.thread.join().unwrap();
+
+            let sent = server.after_the_held();
+            let deletes = sent.iter().filter(|line| line.starts_with("DELETE "));
+            assert_eq!(deletes.count(), 1, "{held}: {sent:?}");
+        }
+    }
+
+    #[test]
+    fn under_the_flag_of_all_pollers_only_a_queued_delete_is_still_sent() {
+        for held in REQUESTS {
+            let server = Held::start(held, TWO);
+            let stopped = Arc::new(AtomicBool::new(false));
+            let (poller, updates, _notes) = Poller::start_under(
+                Arc::clone(&stopped),
+                Sonda::new(server.url.as_str()),
+                PERIOD,
+            );
+            server.wait();
+            poller.send(Command::Delete("a1".to_string(), granted()));
+            poller.send(Command::Refresh);
+            stopped.store(true, Ordering::SeqCst);
+            poller.send(Command::Stop);
+            server.release();
+
+            while updates.recv_timeout(WAIT).is_ok() {}
+
+            assert_eq!(
+                updates.try_recv().unwrap_err(),
+                TryRecvError::Disconnected,
+                "{held}"
+            );
+            let sent = server.after_the_held();
+            assert_eq!(sent, ["DELETE /scenarios/a1 HTTP/1.1"], "{held}");
+        }
+    }
+
+    #[test]
+    fn a_poller_stopped_before_its_first_round_sends_nothing() {
+        let stub = Stub::start(&[]);
+        let stopped = Arc::new(AtomicBool::new(true));
+
+        let (poller, _updates, _notes) =
+            Poller::start_under(stopped, Sonda::new(stub.url()), PERIOD);
+        poller.stop();
+
+        assert!(stub.requests().is_empty());
     }
 
     #[test]
